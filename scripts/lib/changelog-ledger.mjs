@@ -18,6 +18,8 @@ export const INDEX_PREFIX = '> 이전 릴리스(월별 보관본): '
 
 const UNRELEASED = '## [Unreleased]'
 const RELEASE_RE = /^## \[[^\]]+\] - ((\d{4}-\d{2})-\d{2})(?:[\s(].*)?$/
+// 날짜 릴리스 제목이면 대괄호 안의 판, 아니면 null — 날짜 제목 문법의 소유자는 RELEASE_RE 하나다(`[Unreleased]` 는 날짜가 없어 null).
+export const datedReleaseVersion = (heading) => (RELEASE_RE.test(heading) ? heading.slice(4, heading.indexOf(']')) : null)
 
 // 루트 `[Unreleased]` 의 **고정 문단** — 미출시 노트는 `changelog.d/` 의 조각 파일이다(문법: changelog-fragments.mjs).
 // ⚠️ 링크를 두지 않는다 — 검사 5 가 링크 대상을 재는데, 대기 조각이 없으면 `changelog.d/` 가 없다.

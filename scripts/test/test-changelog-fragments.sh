@@ -663,6 +663,18 @@ rfix; _out="$(rel --date=2026-12-01 node=1.0.7)"
 assert_contains "$_out" '__rc=0' "R3d 다른 언어의 같은 번호는 받는다"
 assert_eq 1 "$(grep -c -xF -- '## [1.0.7] - 2026-12-01 (Node)' "$CL" || true)" "R3d [1.0.7] (Node) 절이 생긴다"
 
+# R3e 괄호 없는 날짜 제목 — 어느 언어가 나갔는지 모르니 모든 언어의 그 판으로 센다(실제 원장의 옛 제목 여섯이 이 꼴이다).
+# 날짜 절이 없는 루트와 보관본 changelog/2026-08.md 의 `## [1.0.0] - 2026-08-30`. R3b 와 같은 픽스처 꼴이다.
+fresh; printf '# Changelog\n\n## [Unreleased]\n\n' > "$CL"; mig > /dev/null
+mkdir -p "$TMP/changelog"; printf '# Changelog — 2026-08\n\n보관본.\n\n## [1.0.0] - 2026-08-30\n\n- x\n' > "$TMP/changelog/2026-08.md"
+_before="$(snap)"; _out="$(rel --date=2026-12-01 go=1.0.0)"
+assert_rejects "$_out" '이미 있는 판 — Go 1.0.0: 「## [1.0.0] - 2026-08-30」(changelog/2026-08.md)' "R3e 괄호 없는 날짜 제목은 모든 언어의 그 판이다"
+assert_eq "$_before" "$(snap)" "R3e 아무것도 안 쓴다"
+
+# R3f 대조군 — 같은 픽스처에서 어느 제목에도 없는 판(go=1.0.2)은 받는다. 괄호 없는 제목이 모든 판을 막으면 여기서 운다.
+_out="$(rel --date=2026-12-01 go=1.0.2)"
+assert_contains "$_out" '__rc=0' "R3f 괄호 없는 제목에 없는 판은 받는다"
+
 # R4(검토 초점 3) 대기 노트가 없는 언어(의존성만 올린 판)는 실패가 아니다 — 제목과 손글 자리(판 하나짜리 물결이라 물결 머리말
 # 자리)만 있는 절을 만들고, stdout 의 ok 줄 뒤에 알린다. 조각은 그대로다.
 rfix; printf '## [1.5.3] - 2026-12-01 (PHP)\n\nTODO(release-notes) 물결 머리말 — 이 물결이 내보내는 언어 · 판과 그 근거를 쓴다.\n\n' > "$MS/r4.block"

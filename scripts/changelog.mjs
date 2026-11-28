@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFile
 import { join } from 'node:path'
 import { readDeployLangs, readFragmentDir, parseFragment, renderFragment, FRAGMENT_DIR, SECTIONS, DISPLAY } from './lib/changelog-fragments.mjs'
 import { HEADING_RE, compileWave, verifyWave, renderPreview, isWaveDate, checkFragmentTree, percentOf } from './lib/changelog-wave.mjs'
-import { ROOT_FILE, UNRELEASED_POINTER, VOLUME_DIR, VOLUME_RE, isUnreleasedPointer, parseLedgerFile, itemsOf } from './lib/changelog-ledger.mjs'
+import { ROOT_FILE, UNRELEASED_POINTER, VOLUME_DIR, VOLUME_RE, datedReleaseVersion, isUnreleasedPointer, parseLedgerFile, itemsOf } from './lib/changelog-ledger.mjs'
 
 const usage = (msg) => {
   console.error(`changelog: ${msg}\n사용: ${USAGE} — 아무것도 쓰지 않았다`)
@@ -141,10 +141,12 @@ function volumeHeadings(root) {
     .sort()
     .map((n) => [`${VOLUME_DIR}/${n}`, parseLedgerFile(readFileSync(join(dir, n), 'utf8').replace(/\r\n/g, '\n')).order.map((b) => b.heading)])
 }
-// 이미 나간 (언어, 판) — 꼴이 `## [<판>] - <YYYY-MM-DD> (<표시명 · …>)` 인 제목의 괄호 안 표시명마다 하나. 괄호가 없는 제목과
-// 표시명이 아닌 조각은 건너뛴다(제목의 꼴은 8d 의 몫이다). `[Unreleased]` 는 날짜가 없어 이 꼴 밖이고, `[물결]` 절의 괄호 안은
-// `<표시명> <판>` 이라 표시명이 아니다 — 따로 거르는 줄을 두지 않는다(그 줄에는 어떤 입력도 닿지 않는다: 판 꼴을 지난 물결 판이
-// `물결` · `Unreleased` 일 수 없다). files = [[경로, 제목들], …] — 루트 먼저, 보관본은 이름순. → Map(pairKey → 처음 나온 { heading, where }).
+// 이미 나간 (언어, 판) — 꼴이 `## [<판>] - <YYYY-MM-DD> (<표시명 · …>)` 인 제목의 괄호 안 표시명마다 하나(표시명이 아닌 조각은
+// 건너뛴다 — 제목의 꼴은 8d 의 몫이다). `[물결]` 절의 괄호 안은 `<표시명> <판>` 이라 표시명이 아니다 — 따로 거르는 줄을 두지 않는다
+// (판 꼴을 지난 물결 판이 `물결` · `Unreleased` 일 수 없다). ⚠️ 날짜는 있고 표시명 괄호가 없는 제목(옛 원장에 여섯: 2026-08 보관본의
+// 1.0.0 · 0.1.1 · 0.2.1 · 0.2.0 · 0.1.0 · 2026-09 의 1.0.1)은 어느 언어가 나갔는지 모르므로 **모든 언어**의 그 판으로 센다 —
+// 모르면 거부하는 쪽이다. 현재 판(deploy-facts.sh:163-165, 가장 낮은 것 1.0.7)은 모두 그 위라 앞으로 가는 릴리스는 막히지 않는다.
+// `[Unreleased]` 는 날짜가 없어 밖이다. files = [[경로, 제목들], …] — 루트 먼저, 보관본은 이름순. → Map(pairKey → 처음 나온 { heading, where }).
 const pairKey = (lang, ver) => `${lang} ${ver}`
 function shippedPairs(files) {
   const token = new Map(Object.entries(DISPLAY).map(([tok, name]) => [name, tok]))
@@ -152,10 +154,12 @@ function shippedPairs(files) {
   for (const [where, headings] of files) {
     for (const heading of headings) {
       const m = HEADING_RE.exec(heading) // m[1] = 대괄호 판 · m[3] = 괄호 안 표시명들
-      if (!m) continue
-      for (const name of m[3].split(' · ')) {
-        const lang = token.get(name)
-        if (lang !== undefined && !pairs.has(pairKey(lang, m[1]))) pairs.set(pairKey(lang, m[1]), { heading, where })
+      const untagged = m ? null : datedReleaseVersion(heading) // 날짜 제목인데 표시명 괄호 꼴이 아니다 → 모든 언어
+      const ver = m ? m[1] : untagged
+      if (ver === null) continue
+      const langs = m ? m[3].split(' · ').map((name) => token.get(name)) : [...token.values()]
+      for (const lang of langs) {
+        if (lang !== undefined && !pairs.has(pairKey(lang, ver))) pairs.set(pairKey(lang, ver), { heading, where })
       }
     }
   }
