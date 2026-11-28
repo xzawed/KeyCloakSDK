@@ -114,6 +114,16 @@ _o="$(cd "$SB" && node scripts/mutation-sweep.mjs 2>&1)" && _c=0 || _c=$?
 assert_eq '1' "$_c" '⚠️ 약한 시험이 하나라도 있으면 스윕은 exit 1'
 assert_contains "$_o" 'SILENT  M1  test-weak.sh × check-x.mjs' '메시지만 보는 시험을 SILENT 로 짚는다'
 assert_contains "$_o" 'CAUGHT  M1  test-good.sh × check-x.mjs' '거부를 단언하는 시험은 CAUGHT'
+# 샤드 — 계획 순서(0 번 test-good · 1 번 test-weak)로 나뉜다. 약한 시험은 자기 샤드만 빨갛게 한다.
+_c=0; _o="$(cd "$SB" && node scripts/mutation-sweep.mjs --shard 1/2 2>&1)" || _c=$?
+assert_eq '0' "$_c" '샤드 1/2 는 거부를 단언하는 시험뿐이라 exit 0'
+assert_contains "$_o" 'CAUGHT  M1  test-good.sh × check-x.mjs' '샤드 1/2 는 0 번 항목을 돌린다'
+assert_contains "$_o" '샤드 1/2: 전체 2 개 중 1 개' '샤드 머리 줄이 전체 · 선택 수를 말한다'
+assert_not_contains "$_o" 'test-weak.sh' '샤드 1/2 는 약한 시험을 돌리지 않는다'
+_c=0; _o="$(cd "$SB" && node scripts/mutation-sweep.mjs --shard 2/2 2>&1)" || _c=$?
+assert_eq '1' "$_c" '⚠️ 약한 시험은 자기 샤드만 빨갛게 한다(샤드 2/2 exit 1)'
+assert_contains "$_o" 'SILENT  M1  test-weak.sh × check-x.mjs' '약한 시험은 자기 샤드에서 SILENT'
+assert_not_contains "$_o" 'test-good.sh' '샤드 2/2 는 좋은 시험을 돌리지 않는다'
 # 대조군 — 약한 시험을 없애면 초록이다(스윕이 늘 빨갛지 않다).
 (cd "$SB" && git rm -q scripts/test/test-weak.sh && git commit -qm drop-weak) >/dev/null 2>&1
 _c=0; (cd "$SB" && node scripts/mutation-sweep.mjs >/dev/null 2>&1) || _c=$?
@@ -144,5 +154,36 @@ assert_contains "$_o" 'SILENT  REC test-good.sh :: noop' '안 잡히는 레코�
 rec stale scripts/test/test-good.sh scripts/test/test-good.sh 'no such line' 'x' 'x' >> "$SB/scripts/test/mutation-records.txt"
 _c=0; (cd "$SB" && node scripts/mutation-sweep.mjs --list >/dev/null 2>&1) || _c=$?
 assert_eq '2' "$_c" 'OLD 가 파일에 없는 레코드면 계획이 서지 않는다(exit 2)'
+
+# ── 6. 샤드 — 세 샤드는 서로소이고 합이 전체 계획이다 ──────────────────────────────────────────────
+_items() { printf '%s\n' "$1" | grep -E '^(M1 |REC) ' | LC_ALL=C sort; }
+_full="$(cd "$ROOT" && node "$SWEEP" --list 2>&1)"
+_all="$(_items "$_full")"
+_N="$(printf '%s\n' "$_all" | grep -c . || true)"
+_cat=''; _min=999999; _max=0
+for _i in 1 2 3; do
+  _c=0; _s="$(cd "$ROOT" && node "$SWEEP" --list --shard "$_i/3" 2>&1)" || _c=$?
+  assert_eq '0' "$_c" "샤드 $_i/3 의 계획이 선다"
+  assert_contains "$_s" "샤드 $_i/3: 전체 $_N 개 중 " "샤드 $_i/3 머리 줄이 전체 수 $_N 을 말한다"
+  _part="$(_items "$_s")"
+  _k="$(printf '%s\n' "$_part" | grep -c . || true)"
+  [ "$_k" -lt "$_min" ] && _min="$_k"
+  [ "$_k" -gt "$_max" ] && _max="$_k"
+  _cat="$_cat$_part
+"
+done
+assert_eq "$_all" "$(printf '%s' "$_cat" | grep . | LC_ALL=C sort)" '세 샤드의 합이 전체 계획과 같다(빠짐도 겹침도 없다)'
+assert_ok test "$((_max - _min))" -le 1
+for _spec in 0/3 4/3 3 a/b 1/0; do
+  _c=0; _o="$(cd "$ROOT" && node "$SWEEP" --list --shard "$_spec" 2>&1)" || _c=$?
+  assert_eq '2' "$_c" "--shard $_spec 는 exit 2"
+  assert_contains "$_o" '--shard 는 <i>/<n> 꼴이다' "--shard $_spec 는 꼴을 말한다"
+done
+_c=0; _o="$(cd "$ROOT" && node "$SWEEP" --list --shard 2>&1)" || _c=$?
+assert_eq '2' "$_c" '값 없는 --shard 는 exit 2'
+assert_contains "$_o" '--shard 는 <i>/<n> 꼴이다' '값 없는 --shard 는 꼴을 말한다'
+_c=0; _o="$(cd "$ROOT" && node "$SWEEP" --list --only x --shard 1/2 2>&1)" || _c=$?
+assert_eq '2' "$_c" '--only 와 --shard 를 함께 주면 exit 2'
+assert_contains "$_o" '--only 와 --shard 는 함께 쓰지 않는다' '--only 와 --shard 는 함께 쓰지 않는다고 말한다'
 
 assert_report

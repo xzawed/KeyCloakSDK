@@ -2238,3 +2238,10 @@ TEST:scripts/test/test-changelog-fragments.sh
 OLD:      if (n > BULLET_MAX_BYTES) E(3, `${at(b.heading)} — 항목 ${n}B > ${BULLET_MAX_BYTES}B ${cut(item.trim())}`)
 NEW:      if (n < 0) E(3, `${at(b.heading)} — 항목 ${n}B > ${BULLET_MAX_BYTES}B ${cut(item.trim())}`) // PROBE-REC cf6
 SITE:// PROBE-REC cf6
+
+### sweep-shard-partition
+FILE:scripts/mutation-sweep.mjs
+TEST:scripts/test/test-mutation-sweep.sh
+OLD:  const run = sharding ? items.filter((_, k) => k % n === i - 1) : only ? items.filter((it) => it.desc.includes(only)) : items
+NEW:  const run = sharding ? items.filter((_, k) => k % n <= i - 1) : only ? items.filter((it) => it.desc.includes(only)) : items // PROBE-REC shard
+SITE:// PROBE-REC shard
