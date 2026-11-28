@@ -157,7 +157,8 @@ assert_eq '2' "$_c" 'OLD 가 파일에 없는 레코드면 계획이 서지 않�
 
 # ── 6. 샤드 — 세 샤드는 서로소이고 합이 전체 계획이다 ──────────────────────────────────────────────
 _items() { printf '%s\n' "$1" | grep -E '^(M1 |REC) ' | LC_ALL=C sort; }
-_full="$(cd "$ROOT" && node "$SWEEP" --list 2>&1)"
+_c=0; _full="$(cd "$ROOT" && node "$SWEEP" --list 2>&1)" || _c=$?
+assert_eq '0' "$_c" '샤드 비교의 기준이 되는 전체 계획이 선다'
 _all="$(_items "$_full")"
 _N="$(printf '%s\n' "$_all" | grep -c . || true)"
 _cat=''; _min=999999; _max=0
