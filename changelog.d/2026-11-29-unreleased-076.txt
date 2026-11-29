@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+끝까지 온 토큰 · introspection 응답을 쓸 수 없는 세 경우가 이제 `KeycloakAuthError` 입니다 — 짝 없는 서로게이트 이스케이프(`\ud800` — 값 · 멤버 이름 어디든, `… holds an unpaired surrogate escape`)는 두 미러가 그대로 돌려줬고(그 refresh token 을 다시 보내면 `KeycloakTransportError`), 풀 수 없는 gzip · deflate 본문(`… could not be decoded` — 상태와 무관, logout 도)은 `KeycloakTransportError` 였으며, 0x00 을 품은 본문(`… is not valid JSON`)은 aio 가 BOM 없는 UTF-16 으로 짐작해 받아들였습니다. 200 의 꼬리(CRC · 길이) 없는 gzip 은 받아들였습니다 — 이제 잘린 압축이라 `KeycloakTransportError`(`… was cut short`)이고, 오류 상태는 상태가 판정합니다. 첫 조각이 한 바이트인 날 deflate 응답도 이제 받습니다. sync 는 응답의 `charset` 을 따르지 않습니다(RFC 8259 §11).

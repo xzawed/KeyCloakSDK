@@ -1,0 +1,4 @@
+langs: ruby rust
+section: Fixed
+---
+오류 메시지가 사실대로입니다 — Rust `introspect` 의 실패는 `token …` 대신 `introspection …` 을 댑니다. Ruby 그랜트는 `error` 없는 오류 응답(본문 없는 503 등)에 `non-standard error code` 대신 `no OAuth error code` 입니다. 계급과 코드 칸은 그대로입니다.

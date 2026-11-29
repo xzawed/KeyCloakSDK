@@ -1,0 +1,4 @@
+langs: go
+section: Security
+---
+모듈이 `github.com/go-jose/go-jose/v4` **4.1.9** 를 요구합니다(4.1.6 에서) — 4.1.7 이 go-jose 의 보안 권고 다섯을 고쳤습니다: GHSA-p9j4-2j95-j4rv · GHSA-c67m-wr4h-2ccg · GHSA-v6h2-qj3f-2h6v · GHSA-27pc-rm86-68pq · GHSA-r39w-98wm-9pp6. SDK 는 그 경로를 쓰지 않습니다(JWE · JSON 직렬화 · `x5c` · `Thumbprint` 없음, 토큰은 compact 만) — 이 SDK 를 거쳐 go-jose 를 받는 앱의 하한이 올라갑니다.

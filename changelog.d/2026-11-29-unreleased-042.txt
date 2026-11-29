@@ -1,0 +1,4 @@
+langs: node
+section: Fixed
+---
+토큰 · introspection 의 OAuth 오류 본문에 `code` · `name` · `cause` 멤버(`"code":"ECONNRESET"` 등)가 있으면 `KeycloakTransportError` 였습니다 — 이제 그 멤버가 없을 때와 같은 `KeycloakAuthError`(`oauthError` 포함)입니다.

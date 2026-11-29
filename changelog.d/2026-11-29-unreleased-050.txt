@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+`raw` 의 `upload_certificate` · `a_upload_certificate` 가 던진 오류의 프레임 로컬에 bearer 가 남지 않습니다 — 지역 변수를 찍는 오류 수집기(Sentry Python 기본값 · `TracebackException(capture_locals=True)`)가 python-keycloak · httpx · requests · urllib3 프레임의 헤더와, 아래 `IN_URL` 거부에서는 URL 문자열 안의 토큰(이름으로 거르는 스크러버가 못 지웁니다)까지 찍었습니다. 끝난 프레임의 로컬만 비우고 traceback(파일 · 줄)과 예외 객체 · 사슬은 그대로입니다. ⚠️ 다른 `raw` 호출이 전송 단계에서 실패하면 하위 라이브러리 프레임의 `headers` 에 bearer 가 그대로 있습니다(탈출구는 python-keycloak 의 오류를 그대로 냅니다) — 그런 수집기를 쓴다면 `raw` 오류의 지역 변수를 거르십시오. 파사드의 오류에는 남지 않습니다.

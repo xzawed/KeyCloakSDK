@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+auth 레인(`client_credentials_token` · `exchange_code` · `refresh` · `introspect` · `logout`)과 admin 의 자기 토큰 요청도 오류 응답의 본문 JSON 이 객체가 아니면 메시지에서 상태를 잃었습니다(sync · async 같다) — 클래스는 옳았지만(`KeycloakAuthError`) 메시지가 `Keycloak returned an unusable response (TypeError)` 였습니다(깊은 중첩이면 `RecursionError`). 이제 객체 본문과 같은 `Keycloak request failed: HTTP <상태>` 이고 OAuth 코드는 싣지 않습니다(본문이 객체가 아닙니다). 2xx 를 못 쓴 응답은 그대로입니다.

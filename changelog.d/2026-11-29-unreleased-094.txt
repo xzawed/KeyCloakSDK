@@ -1,0 +1,4 @@
+langs: python dotnet ruby rust java kotlin go php
+section: Security
+---
+JWKS 의 대칭(`oct`) 키를 더는 검증 키로 쓰지 않습니다 — JWKS 는 공개 문서라 그 키는 비밀이 아닌데, 서명 알고리즘 설정(`signatureAlgorithms` 등)에 HS 계열을 허용한 소비자에게는 JWKS 에 `oct` 키가 있으면 키셋을 읽은 누구나 그 키로 서명한 위조 토큰이 통과했습니다(실측 — 기본값 `["RS256"]` 은 영향이 없고, Keycloak 은 `oct` 를 JWKS 에 내지 않습니다). `oct` 만 있는 키셋은 쓸 수 있는 키가 없는 키셋처럼 조회 실패입니다. **.NET** 은 호스트가 IdentityModel 의 전역 `JsonWebKeySet.DefaultSkipUnresolvedJsonWebKeys` 를 `false` 로 둔 경우에만 같은 위조가 통과했고, 이제 그 값과 무관하게 버립니다. Node 는 원래 거부했고 시험으로 고정합니다.

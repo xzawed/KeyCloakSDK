@@ -1,0 +1,4 @@
+langs: dotnet
+section: Added
+---
+패키지가 `net8.0` 과 함께 **`net10.0`** 빌드도 싣습니다(.NET 10 이상 앱이 저절로 고릅니다). 하한은 그대로 .NET 8 입니다 — admin 의존성 `Keycloak.AuthServices.Sdk` 2.7.0 이 net8.0 전용이라 더 낮출 수 없고, .NET 8 · 9 는 2026-11-10 에 지원이 끝났지만 남깁니다. 두 대상의 의존성과 공개 API 는 같습니다.

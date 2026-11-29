@@ -1,0 +1,4 @@
+langs: php
+section: Security
+---
+⚠️ `introspect()` 가 응답의 `active` 를 `(bool)` 로 캐스트해 문자열 `"false"` 와 `1` 을 **활성**으로 읽었습니다 — 비활성 토큰이 활성으로 통과하는 fail-open 입니다(게시본 `1.0.0`–`1.5.2`, 실측). 이제 `IntrospectionResult::fromArray()` 가 `active` 가 없거나 JSON boolean 이 아닌 응답을 `KeycloakAuthError` 로 거부하고, `introspect()` 도 그 길을 지납니다(RFC 7662 §2.2 — 없는 `active` 는 비활성으로 읽었습니다). 그 예외를 「허용」으로 처리하지 마십시오.

@@ -1,0 +1,4 @@
+langs: dotnet
+section: Fixed
+---
+`error` 멤버가 없는 400(`{}` · `error_description` 만 · 빈 본문)에 세 그랜트 · `IntrospectAsync` · `AdminAsync` 의 메시지 꼬리가 `error is not a JSON string` 에서 `error is missing` 으로 바뀝니다. 문자열이 아닌 `error`(수 · `null`)는 `error is not a JSON string`, 싣지 않는 문자열은 `error value withheld` 그대로이고, 셋 다 `OAuthError` 는 `null` 입니다.

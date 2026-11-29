@@ -1,0 +1,4 @@
+langs: node
+section: Fixed
+---
+끝까지 온 토큰 · introspection 응답의 짝 없는 서로게이트 이스케이프(`\ud800` — 값 · 멤버 이름 · 토큰 자체)를 `JSON.parse` 가 홀로 선 서로게이트로 두어 세 그랜트 · `introspect()` 가 성공했습니다. 이제 `KeycloakAuthError`(`… holds an unpaired surrogate escape`)입니다. 풀 수 없는 gzip(머리 아님 · 깨진 deflate · CRC · 멤버 뒤의 바이트)은 undici 가 본문을 끊어 `KeycloakTransportError` 였습니다 — 이제 토큰 · introspection 응답이면 상태와 무관하게 `KeycloakAuthError`(`… could not be decoded`)입니다. admin 의 자기 토큰 요청도 같고, discovery 와 본문 중간에 끊긴 연결은 그대로입니다.

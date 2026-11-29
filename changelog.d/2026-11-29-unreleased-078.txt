@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+admin 파사드가 받은 오류 응답(400 이상)의 본문 JSON 이 객체가 아니면 상태를 잃었습니다(sync · async 같다) — 배열 · 문자열 · 수 · 참거짓 · null 이면 python-keycloak 이 `response.json()["message"]` 에서 `TypeError`(아주 깊은 중첩이면 `RecursionError`)로 깨져, 25 호출 전부가 404 든 500 이든 상태 없는 `KeycloakTransportError` 였습니다. 이제 그 호출이 받은 마지막 응답의 상태로 객체 본문과 같은 오류(`KeycloakNotFoundError` 등 · `status_code` · `keycloak_error`)입니다. 401 의 재시도(새 그랜트 뒤 한 번 더)는 그대로입니다.

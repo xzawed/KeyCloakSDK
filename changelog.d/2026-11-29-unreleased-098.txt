@@ -1,0 +1,4 @@
+langs: python dotnet ruby node rust java kotlin go php
+section: Security
+---
+인증 오류의 OAuth `error` 코드와 그 코드를 보이는 메시지는 그 요청이 보낸 비밀과의 겹침을 ASCII 대소문자를 무시하고 봅니다 — 받은 값을 소문자로 바꿔 되울리는 IdP 나 프록시 앞에서 시크릿 `MySecret` 의 되울림 `mysecret`(잘리거나 덧붙은 것도)이 코드 모양이라 코드(와 그것을 보이는 메시지)에 그대로 실렸습니다. 접는 것은 A–Z 뿐이라 아홉 언어가 같은 답을 내고, 비밀의 비 ASCII 글자는 그 글자 그대로 댑니다. **(Rust)** 코드 모양이 나머지 여덟과 같은 `[a-z_]{1,64}` 입니다 — 지금까지는 `_` 로 시작하거나 끝나는 값과 `__` 를 품은 값(`invalid__grant` · `_`)을 코드로 싣지 않았습니다.

@@ -1,0 +1,4 @@
+langs: python dotnet ruby node java kotlin go
+section: Changed
+---
+⚠️ admin 쓰기 본문을 JSON 이 그대로 싣지 못하면 요청 전에 언어의 전송 오류(`admin request failed: the request body could not be encoded as JSON`)입니다 — 어디에 있든 NaN · ±Infinity(지금까지 Node 는 `null`, Java · Kotlin 은 문자열 `"NaN"`, Python 은 JSON 이 아닌 `NaN` 토큰으로 보냈습니다)와, 인코더가 바꿔 쓰던 텍스트(.NET 짝 없는 서로게이트 · Go 잘못된 UTF-8 → U+FFFD). 짝 없는 서로게이트를 이스케이프로 그대로 싣는 Node · Python · Java · Kotlin 은 그대로입니다. Ruby · Go 는 클래스는 그대로 문구만 맞췄고, Java · Kotlin 의 순환 본문도 이제 요청 전에 같은 문구입니다(PHP 는 #1139, Rust 는 타입이 막습니다).

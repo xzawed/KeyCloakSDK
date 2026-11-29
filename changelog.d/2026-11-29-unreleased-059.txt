@@ -1,0 +1,4 @@
+langs: ruby
+section: Fixed
+---
+헤더 이름이 깨진 응답(net-http 0.10 의 응답 헤더 검증)에 `client_credentials_token` · `refresh` · `exchange_code` 가 「unusable token response (ArgumentError)」 `AuthError` 였습니다 — 응답이 오지 않은 실패라 이제 `TransportError`(`token endpoint transport error: ArgumentError`)입니다(introspect · logout · admin 과 같습니다). 그리고 `charset=utf-16`(utf-32 · utf-7 · iso-2022-jp 도)을 적은 응답은 토큰 · introspection · JWKS · logout 모두 `TransportError` 였습니다 — 이제 charset 은 효과가 없어(RFC 8259 §11) UTF-8 본문은 성공하고 UTF-16 본문은 `AuthError`(`… response is not valid JSON`)이며, 오류 상태는 상태가 판정합니다.

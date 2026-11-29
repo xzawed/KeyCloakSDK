@@ -1,0 +1,4 @@
+langs: python dotnet ruby node rust java kotlin go php
+section: Changed
+---
+⚠️ 토큰 · introspection 응답은 HTTP 200 일 때만 성공입니다 — 201–299 는 이제 같은 본문의 400 처럼 그 레인의 오류입니다(지금까지는 언어 · 레인에 따라 201 이나 모든 2xx 를 받았습니다).
