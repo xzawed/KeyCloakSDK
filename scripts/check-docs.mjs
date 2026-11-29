@@ -2135,13 +2135,19 @@ function checkBudgetCoverage() {
   }
 }
 
+// ⚠️ 조각 검사(문법 · 시험 물결 · 75 % 경고)와 조각 디렉터리 이름은 라이브러리가 갖는다 — CLI `check` 와 같은 함수다(사본을 두지 않는다).
+import { FRAGMENT_DIR } from './lib/changelog-fragments.mjs'
+import { checkFragmentTree } from './lib/changelog-wave.mjs'
+
 // 검사 8d — CHANGELOG 원장. 8c 가 원장을 예산에서 뺀 이유(「릴리스마다 올리면 고무도장」)는 옳았지만
 // 그 자리에 아무 상한도 없어서, 항목이 길어지자 한 달 만에 27 KB → 214 KB 가 됐다(2026-10-28).
 // 원장은 이제 **루트 상한 + 월별 보관본**으로 산다(파서·상수: scripts/lib/changelog-ledger.mjs).
 // 나가는 길은 회전(`node scripts/changelog-rotate.mjs`)뿐이고, 상한을 올리는 분기는 없다.
 //   구조 — 제목 종류 · 최신순 · 보관본 머리와 달 · 날짜 하나는 한 곳 · 제목 유일 · 색인 줄 = 실제 보관본
 //   크기 — 루트 ≤ ROOT_MAX_BYTES (날짜가 하나뿐이면 예외 — 날짜는 쪼개지 않는다)
-//   항목 — `[Unreleased]` 와 기준에 없던 새 절의 항목 하나 ≤ BULLET_MAX_BYTES
+//   미출시 — `[Unreleased]` 는 고정 문단 하나(isUnreleasedPointer) · 루트에 손글 자리표시(HAND_MARK)가 없다 — 기준 없이 돈다
+//   조각 — `changelog.d/` 는 checkFragmentTree 가 본다: 오류는 실패 · 경고는 ::warning:: · 던지면 실패 — 기준 없이 돈다
+//   항목 — 기준에 없던 새 절의 항목 하나 ≤ BULLET_MAX_BYTES (면제 없음 — release 가 쓰기 전에 같은 잼을 한다: verifyWave 3)
 //   보존 — 기준의 절은 사라지지 않는다 · 보관본은 고치지 않는다 · 옮기면서 고치지 않는다 · 새 절은 루트에만
 // ⚠️ **보존의 기준은 main 의 끝이 아니라 `HEAD` 와 main 의 merge-base** 다. 끝과 비교하면 main 이
 // 새 절을 얻은 뒤 낡은 브랜치에서 돌릴 때 「절이 사라졌다」는 거짓 빨강이 난다. PR CI 는 병합 커밋을
@@ -2226,14 +2232,12 @@ function checkLedger() {
   // 예외」가 날짜 0 개(=[Unreleased] 만 있는 루트)까지 통과시켰다(독립 레그 2 차 → 재현 RED).
   const fixedBytes = ledger.bytes(root.head + root.unreleased.map((b) => b.text).join(''))
   if (fixedBytes > ledger.ROOT_MAX_BYTES)
-    E(`${R}: 머리말과 [Unreleased] 만으로 ${fixedBytes}B > 원장 루트 상한 ${ledger.ROOT_MAX_BYTES}B — 회전으로 줄일 수 없다(회전은 날짜 절만 옮긴다). 릴리스해 항목을 날짜 절로 내리거나 줄여라`)
+    E(`${R}: 머리말과 [Unreleased] 만으로 ${fixedBytes}B > 원장 루트 상한 ${ledger.ROOT_MAX_BYTES}B — 회전으로 줄일 수 없다(회전은 날짜 절만 옮긴다). 머리말을 줄여라([Unreleased] 에는 고정 문단만 둔다)`)
 
-  // 항목은 목록 항목·문단·제목 줄 전부다(`itemsOf`). `exempt` 는 기준의 [Unreleased] 에 글자 그대로 있던
-  // 항목이다 — 이미 들어와 있던 글이 무관한 PR 도, 그 글을 날짜 절로 옮기는 범프도 막지 않게 한다(독립 레그
-  // 1·2 차 → 재현 RED). 고치면 새 글이다.
-  const capBullets = (b, exempt = new Set()) => {
+  // 항목은 목록 항목·문단·제목 줄 전부다(`itemsOf`). 면제는 없다 — 새 날짜 절은 release 가 쓰고, release 는 쓰기 전에
+  // 같은 잼을 한다(verifyWave 3). 그래서 도구가 만든 절이 여기서 처음 걸리지 않는다.
+  const capBullets = (b) => {
     for (const item of ledger.itemsOf(b.text)) {
-      if (exempt.has(item)) continue
       const n = ledger.bytes(item)
       if (n > ledger.BULLET_MAX_BYTES)
         E(
@@ -2242,8 +2246,7 @@ function checkLedger() {
         )
     }
   }
-  // 기준(merge-base) — 보존 · 차분 상한 · 절 성장 제한이 함께 쓴다. 기준을 못 읽어도 [Unreleased]
-  // 상한은 돈다(그때는 면제 집합이 비어 전부 센다) — 호출이 한 곳이라 분기마다 빠뜨릴 수 없다.
+  // 기준(merge-base) — 보존 · 새 절 상한 · 절 성장 제한이 함께 쓴다. 미출시 · 조각 검사는 기준을 쓰지 않는다(아래).
   let baseParsed = null
   const ref = inGitRepo() ? baselineRef() : null
   if (!ref) {
@@ -2270,8 +2273,20 @@ function checkLedger() {
       if (selfTree) E(`기준(main)에서 원장을 읽지 못했다(${base}:${R} 또는 그 보관본) — 「새 원장」으로 넘기지 않는다(체크아웃이 main 의 이력을 가져왔는지 확인할 것)`)
     }
   }
-  const baseUnrel = new Set((baseParsed?.unreleased ?? []).flatMap((b) => ledger.itemsOf(b.text)))
-  for (const b of root.unreleased) capBullets(b, baseUnrel)
+  // 미출시 · 조각 — 아래 return 앞 한 곳이라 기준을 못 잡는 분기에서도 돈다.
+  for (const b of root.unreleased)
+    if (!ledger.isUnreleasedPointer(b.text))
+      E(`${R}: [Unreleased] 에는 고정 문단만 둔다 — 미출시 노트는 ${FRAGMENT_DIR}/ 의 조각으로 쓴다(문단 글: scripts/lib/changelog-ledger.mjs 의 UNRELEASED_POINTER)`)
+  if (rootText.includes(ledger.HAND_MARK))
+    E(`${R}: 손글 자리표시가 남았다 — release 가 쓴 \`${ledger.HAND_MARK}\` 문단을 릴리스 커밋에서 손글로 바꿔 쓴다`)
+  let tree = { errors: [], warnings: [] }
+  try {
+    tree = checkFragmentTree(ROOT)
+  } catch (e) {
+    E(`${FRAGMENT_DIR}/ 를 검사하지 못했다 — ${e.message}`) // DEPLOY_LANGS 를 못 읽는 등 — 건너뛰지 않는다
+  }
+  for (const m of tree.errors) E(m)
+  for (const w of tree.warnings) warnings.push(`검사 8d: ${w}`)
   if (!baseParsed) return
   const base = baseParsed.base
   // ⚠️ 보관본 절은 **원문 그대로** 견준다 — 정규화(`fromVolume`)해서 견주면 `](../x)` → `](x)` 처럼 링크를
@@ -2294,7 +2309,7 @@ function checkLedger() {
   for (const [h, t] of baseVol) {
     if (!treeVol.has(h)) E(`기준의 보관본 절 「${h}」 이 보관본에서 사라졌다 — 보관본은 지우지도 되돌리지도 않는다`)
     else if (treeVol.get(h) !== t)
-      E(`보관본 절 「${h}」 이 기준과 다르다 — 보관본은 고치지 않는다(바로잡을 것이 있으면 그 사실을 [Unreleased] 의 새 항목으로 쓴다)`)
+      E(`보관본 절 「${h}」 이 기준과 다르다 — 보관본은 고치지 않는다(바로잡을 것이 있으면 그 사실을 ${FRAGMENT_DIR}/ 의 새 조각으로 쓴다)`)
   }
   for (const [h, t] of baseRoot) {
     if (treeRoot.has(h)) continue
@@ -2309,15 +2324,15 @@ function checkLedger() {
   const noIndex = (head) => head.split(/(?<=\n)/).filter((l) => !l.startsWith(ledger.INDEX_PREFIX)).join('')
   const headGrew = ledger.bytes(noIndex(root.head)) - ledger.bytes(noIndex(baseParsed.head))
   if (headGrew > ledger.BULLET_MAX_BYTES)
-    E(`${R}: 머리말이 기준보다 ${headGrew}B 자랐다 — 머리말에는 원장 글을 쓰지 않는다(새 항목은 [Unreleased] 로, 한 변경에 ${ledger.BULLET_MAX_BYTES}B 까지)`)
+    E(`${R}: 머리말이 기준보다 ${headGrew}B 자랐다 — 머리말에는 원장 글을 쓰지 않는다(새 노트는 ${FRAGMENT_DIR}/ 의 조각으로 — 머리말이 자라는 것은 한 변경에 ${ledger.BULLET_MAX_BYTES}B 까지)`)
   for (const b of root.releases) {
-    if (!baseRoot.has(b.heading) && !baseVol.has(b.heading)) capBullets(b, baseUnrel)
+    if (!baseRoot.has(b.heading) && !baseVol.has(b.heading)) capBullets(b)
     // 이미 나간 절에 긴 새 글을 덧붙여 항목 상한을 피하지 못하게 한다(독립 레그 주장 → 재현 RED). 오탈자
     // 수정처럼 크기가 그대로인 고침은 지나가야 하므로 항목 대조가 아니라 **절의 성장**을 잰다.
     else if (baseRoot.has(b.heading)) {
       const grew = ledger.bytes(b.text) - ledger.bytes(baseRoot.get(b.heading))
       if (grew > ledger.BULLET_MAX_BYTES)
-        E(`「${b.heading}」 이 기준보다 ${grew}B 자랐다 — 이미 나간 절에는 새 글을 덧붙이지 않는다(새 항목은 [Unreleased] 로, 한 변경에 ${ledger.BULLET_MAX_BYTES}B 까지)`)
+        E(`「${b.heading}」 이 기준보다 ${grew}B 자랐다 — 이미 나간 절에는 새 글을 덧붙이지 않는다(새 노트는 ${FRAGMENT_DIR}/ 의 조각으로 — 나간 절이 자라는 것은 한 변경에 ${ledger.BULLET_MAX_BYTES}B 까지)`)
     }
   }
 }

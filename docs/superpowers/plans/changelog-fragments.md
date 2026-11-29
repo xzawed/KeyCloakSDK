@@ -353,7 +353,7 @@ TODO(release-notes) 이 절의 판 종류 · 공개 API 변경 수 · 같은 번
 
 #### 과제 7 — PR 1: 변이 레코드 · 적대 레그 · 병합
 
-- [x] **7.1** `scripts/test/mutation-records.txt` 에 줄 변이 여섯(OLD 는 구현된 줄을 그대로 옮긴다): CF1 조각 크기 비교(F4 가 잡는다) · CF2 `verifyWave` 의 다중집합 비교를 늘 같게(W4) · CF3 75 % 비교(K2) · CF4 `covered` 의 같은 본문 기준(V1) · CF5 release 의 이미 있는 판 거부(R3) · CF6 `verifyWave` 의 항목 상한(R9). 제외 하나: `test-changelog-fragments.sh` × `lib/doc-tripwire.mjs` — 정의 줄만 읽고, 모듈은 위 두 쌍이 덮는다.
+- [x] **7.1** `scripts/test/mutation-records.txt` 에 줄 변이 여섯(OLD 는 구현된 줄을 그대로 옮긴다): CF1 조각 크기 비교(F4 가 잡는다) · CF2 `verifyWave` 의 다중집합 비교를 늘 같게(W4) · CF3 75 % 비교(K2) · CF4 `covered` 의 같은 본문 기준(V1) · CF5 release 의 이미 있는 판 거부(R3) · CF6 `verifyWave` 의 항목 상한(R9). 제외 하나: `test-changelog-fragments.sh` × `lib/doc-tripwire.mjs` — 정의 줄만 읽고, 모듈은 M1 두 쌍이 덮는다.
 - [x] **7.2** `node scripts/mutation-sweep.mjs --list` 의 새 쌍이 계획한 둘(`test-changelog-fragments.sh` × `changelog.mjs` · × `check-docs.mjs`, doc-tripwire 쌍 제외)뿐인지 본다 — 쌍 파생은 주석 속 경로도 읽고, 실행 줄에는 파일 이름만 있으면 된다(`pairsOf`). 커밋 뒤 `node scripts/mutation-sweep.mjs --only changelog` → M1 쌍과 CF1–CF6 전부 CAUGHT. `sh scripts/test/test-mutation-sweep.sh` green.
 - [x] **7.3** Grok 적대 레그 — PR 1 diff 와 §5 를 인라인, 닫힌 질문(조각이 빠지거나 다른 언어 절로 가는 입력이 있는가 · `verifyWave` 가 잘못된 컴파일을 통과시키는 입력이 있는가 · release 가 쓰다 멈춰 반쯤 쓴 상태가 남는가), 심은 거짓 주장 둘. PM 이 주장마다 재현해 판정한다.
 - [x] **7.4** 로컬 doc-facts — `sh scripts/test/test-check-docs.sh` · `test-changelog-ledger.sh` · `test-changelog-fragments.sh` · `test-selftest-hygiene.sh` · `test-mutation-sweep.sh` · §3 의 check-docs 명령, 전부 rc 0.
