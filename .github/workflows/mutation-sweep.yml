@@ -2,6 +2,7 @@ name: mutation-sweep
 # 자가테스트가 판정기의 **거부**를 실제로 단언하는지 주간으로 잰다 — 판정기의 실패 종료를 0 으로 바꾸는 M1 쌍(트리에서
 # 파생)과 커밋된 줄 레코드(scripts/test/mutation-records.txt)를 scripts/probe.sh 로 돌린다. SILENT · INVALID 면 빨강이고
 # nightly-alert 가 이슈로 연다(판정 · 형식: scripts/mutation-sweep.mjs 머리 · 등록부 selftests-with-no-negative-case).
+# 계획은 matrix 의 세 잡으로 나뉜다 — 한 잡이 150분 한도에 닿았다(--shard <i>/<n> · scripts/mutation-sweep.mjs).
 #
 # PR 마다 돌리지 않는 이유: 쌍 하나가 그 자가테스트를 두 번(기준선 · 변이) 돌려 전부 합치면 repo-hygiene 의 몇 배다.
 # 레코드의 정적 유효성(OLD 줄 · SITE)은 PR 마다 repo-hygiene 의 test-mutation-sweep.sh 가 본다. 스윕 장치 자신을 고친
@@ -17,9 +18,13 @@ permissions:
   contents: read
 jobs:
   sweep:
-    name: 변이 스윕
+    name: 변이 스윕 (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       # 자가테스트 몇이 gh 로 「조회 불가는 exit 2」 를 잰다 — 토큰이 없으면 미인증 경로로 통과해 기준선이 다른 것을 잰다
       # (repo-hygiene 의 repo-config 잡과 같은 이유).
@@ -35,4 +40,8 @@ jobs:
         with:
           node-version: '22'
       - name: 변이 스윕(SILENT · INVALID 면 빨강)
-        run: node scripts/mutation-sweep.mjs
+        # 샤드 번호는 job-index/job-total 에서 온다 — 손으로 쓴 둘째 목록이 없어 돌지 않는 샤드가 생기지 않는다. `${{ }}` 는 env 로만 넘기고 셸 본문에 넣지 않는다.
+        env:
+          SHARD_INDEX: ${{ strategy.job-index }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+        run: node scripts/mutation-sweep.mjs --shard "$((SHARD_INDEX + 1))/$SHARD_TOTAL"

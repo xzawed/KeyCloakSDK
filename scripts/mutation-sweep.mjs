@@ -19,7 +19,9 @@
 // 거부를 단언하지 않아도 CAUGHT 이 난다 — CAUGHT 의 근거는 probe.sh 가 찍는 실패 단언 목록이다. (b) 판정기 경로를
 // 문자열로 조립하면(`"$DIR/../check-$L.mjs"`) 쌍이 파생되지 않는다 — 그 시험은 이 스윕 밖이다.
 //
-// 사용: node scripts/mutation-sweep.mjs [--list] [--only <부분 문자열>] [--timeout <초>]
+// 사용: node scripts/mutation-sweep.mjs [--list] [--only <부분 문자열> | --shard <i>/<n>] [--timeout <초>]
+// --shard i/n 은 0 번부터 센 계획 순번 k 가 `k % n == i - 1` 인 항목만 남긴다 — 워크플로 matrix 의 잡마다 샤드 하나를
+// 돌린다(mutation-sweep.yml). 샤드는 서로소이고 합이 계획이다(test-mutation-sweep.sh 가 실제 트리에서 본다).
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -124,13 +126,31 @@ function main() {
   const argv = process.argv.slice(2)
   const opt = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined }
   const root = fileURLToPath(new URL('..', import.meta.url))
+  const sharding = argv.includes('--shard')
+  let i = 0
+  let n = 0
+  if (sharding) {
+    if (argv.includes('--only')) {
+      console.log('::error::--only 와 --shard 는 함께 쓰지 않는다')
+      process.exit(2)
+    }
+    const raw = opt('--shard') ?? ''
+    const m = raw.match(/^([1-9][0-9]*)\/([1-9][0-9]*)$/)
+    if (!m || Number(m[1]) > Number(m[2])) {
+      console.log(`::error::--shard 는 <i>/<n> 꼴이다(1 ≤ i ≤ n): ${raw}`)
+      process.exit(2)
+    }
+    i = Number(m[1])
+    n = Number(m[2])
+  }
   const { items, exclusions, errors } = plan(root)
   if (errors.length) {
     for (const e of errors) console.log(`::error::${e}`)
     process.exit(2)
   }
   const only = opt('--only')
-  const run = only ? items.filter((i) => i.desc.includes(only)) : items
+  const run = sharding ? items.filter((_, k) => k % n === i - 1) : only ? items.filter((it) => it.desc.includes(only)) : items
+  if (sharding) console.log(`샤드 ${i}/${n}: 전체 ${items.length} 개 중 ${run.length} 개`)
   if (argv.includes('--list')) {
     for (const i of run) console.log(`${i.kind.padEnd(3)} ${i.desc}`)
     for (const [t, j, why] of exclusions) console.log(`--  제외 ${t} × ${j} — ${why}`)

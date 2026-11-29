@@ -3,6 +3,7 @@
 #   제외:   TEST · JUDGE · WHY        — 파생된 M1 쌍 중 실행이 아닌 언급을 이유와 함께 뺀다.
 #   줄 변이: FILE · TEST · OLD · NEW · SITE — 「FILE 의 OLD 줄을 NEW 로 바꾸면 TEST 가 잡아야 한다」.
 # OLD 줄을 고치면 그 레코드도 고친다 — 안 그러면 test-mutation-sweep.sh 가 PR 에서 빨갛다.
+# ⚠️ FILE 이 scripts/mutation-sweep.mjs 인 줄 레코드는 두지 않는다 — test-mutation-sweep.sh 가 실제 트리에서 모든 레코드의 OLD 를 검사해, 그런 변이는 레코드 자신이 낡아 늘 잡힌다(공허한 CAUGHT).
 
 ### exclude-deploy-md-mirror
 TEST:test-deploy-md.sh
