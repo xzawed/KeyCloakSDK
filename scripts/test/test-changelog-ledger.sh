@@ -38,7 +38,7 @@ assert_rejects() { # <run 의 출력> <바늘> <메시지>
 GIT() { git -C "$TMP" -c user.email=t@example.invalid -c user.name=t "$@" >/dev/null 2>&1; }
 commit_main() { git init -q -b main "$TMP" >/dev/null 2>&1; GIT add -A; GIT commit -qm base; }
 
-# ---- A. 구조 · 미출시 (git 없음 — A7 만 새 절이라 기준을 커밋한다) ----
+# ---- A. 구조 · 미출시 (git 없음 — A7 · A9 만 기준을 커밋한다) ----
 # A1 정상 — 작은 원장은 통과한다.
 fresh; { sec 1.0.2 2026-10-02 10; sec 1.0.1 2026-09-01 10; } | root_file
 assert_ok node "$GUARD" "$TMP"
@@ -118,6 +118,16 @@ _body="$(big 1000)"; _i=1
 while [ "$_i" -le 210 ]; do printf 'langs: go\nsection: Fixed\n---\n%s\n' "$_body" > "$TMP/changelog.d/2026-11-25-n$_i.txt"; _i=$((_i + 1)); done
 _out="$(run)"; assert_contains "$_out" "::warning::검사 8d: 대기 노트를 아홉 언어 물결로 내면 루트가 " "75 % 를 넘는 대기 노트를 경고한다"
 assert_contains "$_out" '__rc=0' "대기 노트 경고는 실패가 아니다 — rc 0"
+# A9 같은 세 규칙을 기준(git)이 있는 트리에서 — CI 는 늘 기준을 잡는데 A6 · A8 은 git 밖이라, 규칙을 「기준이 없을 때만」으로
+# 좁히는 고침이 초록이었다(scripts/probe.sh SILENT 셋). 작은 원장을 기준으로 커밋한 뒤 하나씩 비튼다.
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; commit_main; add_section '- 항목 하나'
+_out="$(run)"; assert_rejects "$_out" "$_UP" "기준이 있어도 고정 문단 뒤에 항목을 둔 [Unreleased] 를 거부한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; commit_main
+add_section "$(printf '## [1.0.2] - 2026-10-02 (Go)\n\nTODO(release-notes) 물결 머리말 — 이 물결이 내보내는 언어 · 판과 그 근거를 쓴다.\n\n- 짧다')"
+_out="$(run)"; assert_rejects "$_out" "손글 자리표시가 남았다" "기준이 있어도 새 날짜 절의 손글 자리표시를 거부한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; facts; commit_main; mkdir -p "$TMP/changelog.d"
+printf 'langs: go\nsection: Fix\n---\nx\n' > "$TMP/changelog.d/2026-11-27-x.txt"
+_out="$(run)"; assert_rejects "$_out" "검사 8d: changelog.d/2026-11-27-x.txt" "기준이 있어도 문법이 깨진 조각을 거부한다"
 
 # ---- C. 회전 ----
 # C1 상한 안이면 아무것도 하지 않는다.
