@@ -35,6 +35,11 @@ TEST:test-changelog-ledger.sh
 JUDGE:changelog.mjs
 WHY:migrate 를 픽스처 생성기로만 부른다(옛 꼴 루트 → 포인터 꼴) — changelog.mjs 의 거부는 test-changelog-fragments.sh 가 종료 코드로 단언한다
 
+### exclude-landing-changelog-cli
+TEST:test-changelog-landing.sh
+JUDGE:changelog.mjs
+WHY:covered 의 출력만 읽는다 — changelog.mjs 의 판정은 test-changelog-fragments.sh 가 종료 코드로 단언한다
+
 ### capab-php-unanchored
 FILE:scripts/check-admin-capability.mjs
 TEST:scripts/test/test-admin-capability.sh
@@ -733,12 +738,12 @@ OLD:    | grep -c '[^[:space:]]' || true
 NEW:    | grep -c '' || true
 SITE:grep -c '' || true
 
-### CL4
+### CL5
 FILE:scripts/test/test-changelog-landing.sh
 TEST:scripts/test/test-changelog-landing.sh
-OLD:_grew() { [ "$2" -gt "$1" ] && echo grew || echo flat; }
-NEW:_grew() { [ "$2" -ge "$2" ] && echo grew || echo flat; }
-SITE:-ge "$2" ]
+OLD:    case " $2 " in *" $_l "*) ;; *) printf '%s\n' "$_l" ;; esac
+NEW:    case " $2 " in *) ;; *) printf '%s\n' "$_l" ;; esac
+SITE:case " $2 " in *) ;;
 
 ### RW3
 FILE:scripts/test/test-remaining-work-shape.sh

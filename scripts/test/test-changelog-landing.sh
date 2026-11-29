@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# 게시되는 라이브러리 소스를 건드린 변경은 `CHANGELOG.md` 의 `[Unreleased]` 절을 **자라게**
-# 해야 한다.
+# 게시되는 라이브러리 소스를 건드린 변경은 **바뀐 언어마다 그 언어의 `changelog.d/` 조각이
+# 생겨야** 한다(`node scripts/changelog.mjs covered` 가 덮인 언어를 댄다).
 #
 # ⚠️ 왜 기제가 필요한가: 아홉 패키지가 `1.0.0` 으로 게시된 뒤 `main` 에 157 커밋이 쌓였고
 # 그중 **31 건이 게시 소스**를 고쳤다(PKCE verifier·토큰 누출, JWKS 바이트 상한, 백채널 SSRF,
@@ -8,9 +8,8 @@
 # 이미 있었고 지켜지지 않았다 — 착지 시점에 거는 기제가 아니면 다음 릴리스에서 또 이력을
 # 복원해야 하고, 그 복원은 커밋 제목을 베껴 쓰는 일이라 반드시 틀린다.
 #
-# ⚠️ **「CHANGELOG.md 를 건드렸는가」로 묻지 않는다.** 그렇게 물으면 공백 한 줄이나 옛
-# `[1.0.0]` 절 수정으로 통과하고, `[Unreleased]` 는 읽히지 않는 소음이 된다. 묻는 것은 하나다 —
-# **`[Unreleased]` 절의 내용 줄이 늘었는가.**
+# ⚠️ **「CHANGELOG.md 를 건드렸는가」로 묻지 않는다.** 묻는 것은 하나다 —
+# **바뀐 언어마다 그 언어의 조각이 생겼는가.** 한 언어의 조각이 다른 언어의 변경을 덮지 못한다.
 #
 # ⚠️ 면제는 커밋 메시지의 `[no-changelog: <이유>]` 다. **이유가 비면 면제되지 않는다.** 주석
 # 수정·테스트 지원처럼 소비자 행동이 안 바뀌는 소스 변경을 위한 자리이고, 그 판정이 git
@@ -51,10 +50,15 @@ _shipped() {
   '
 }
 
-# CHANGELOG 본문(stdin) → `[Unreleased]` 절의 **내용 줄 수**. 헤딩 자신과 빈 줄은 안 센다.
-# 다음 `## ` 에서 멈추므로 옛 릴리스 절을 고쳐도 이 수는 안 움직인다.
-_unreleased_lines() {
-  awk '/^## \[Unreleased\]/ { f = 1; next } f && /^## / { exit } f && NF { n++ } END { print n + 0 }'
+# 게시 경로(stdin) → 첫 경로 조각, 정렬·중복 제거. 그 조각이 곧 `DEPLOY_LANGS` 토큰이다.
+_langs() { sed 's#/.*##' | LC_ALL=C sort -u; }
+
+# <바뀐 언어(줄마다)> <덮인 언어(공백 구분)> → 덮이지 않은 언어(줄마다). **낱말 단위** 비교다
+# (`go` 는 `gox` 로 덮이지 않는다).
+_missing() {
+  for _l in $1; do
+    case " $2 " in *" $_l "*) ;; *) printf '%s\n' "$_l" ;; esac
+  done
 }
 
 # 커밋 메시지들(stdin) → `[no-changelog: <이유>]` 면제 수. **이유가 빈칸이 아닌 것만** 센다.
@@ -62,9 +66,6 @@ _exemptions() {
   sed -n 's/.*\[no-changelog:[[:space:]]*\([^]]*\)\].*/\1/p' \
     | grep -c '[^[:space:]]' || true
 }
-
-# 착지 판정 — <착지 전 줄 수> <착지 후 줄 수> → grew | flat. 줄어든 것은 자란 것이 아니다.
-_grew() { [ "$2" -gt "$1" ] && echo grew || echo flat; }
 
 # ── 음성 대조 — 판정기가 실제로 가르는가 ──────────────────────────────────────────
 # ⚠️ 살아 있는 상태만 단언하면 판정기를 지워도 초록이 된다(등록부 `selftests-with-no-negative-case`).
@@ -87,41 +88,26 @@ assert_eq "0" "$(printf '%s\n' 'go/jwt_test.go' | _shipped | grep -c . || true)"
 assert_eq "0" "$(printf '%s\n' 'dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj' | _shipped | grep -c . || true)" \
   "[착지게이트] 게시 디렉터리 안의 매니페스트(.csproj)가 잡히면 dependabot PR 이 전부 빨개진다"
 
-assert_eq "0" "$(printf '%s\n' '## [Unreleased]
+assert_eq "go
+ruby
+rust" "$(printf '%s\n' "$_FIX_PATHS" | _shipped | _langs)" \
+  "[착지게이트] 게시 경로는 첫 조각(= DEPLOY_LANGS 토큰)으로 줄어 정렬·중복 제거돼야 한다"
 
-## [1.0.0] - 2026-08-30
-- 뭔가 고침
-' | _unreleased_lines)" \
-  "[착지게이트] 빈 절은 0 이어야 한다 — 다음 릴리스 절의 줄을 세면 영원히 통과한다"
-
-assert_eq "2" "$(printf '%s\n' '## [Unreleased]
-
-### Security
-- 토큰 누출을 막았다
-
-## [1.0.0] - 2026-08-30
-- 옛 줄
-- 옛 줄
-' | _unreleased_lines)" \
-  "[착지게이트] 내용 줄 둘을 세야 한다(헤딩 자신과 빈 줄은 빼고)"
-
-assert_eq "0" "$(printf '%s\n' '## [Unreleased]
-
-
-
-## [1.0.0] - 2026-08-30
-' | _unreleased_lines)" \
-  "[착지게이트] 공백만 있는 절은 0 이어야 한다 — 빈 줄 하나로 통과되면 소음이 된다"
+assert_eq "go" "$(_missing "go
+ruby" "ruby")" \
+  "[착지게이트] 바뀐 언어 중 조각이 덮지 않은 언어(go)를 돌려줘야 한다"
+assert_eq "" "$(_missing "go" "go")" \
+  "[착지게이트] 조각이 덮은 언어는 빠진 것이 아니다"
+assert_eq "go" "$(_missing "go" "")" \
+  "[착지게이트] 덮인 언어가 하나도 없으면 바뀐 언어가 전부 빠진 것이다"
+assert_eq "go" "$(_missing "go" "gox")" \
+  "[착지게이트] 낱말 단위 비교 — go 는 gox 로 덮이지 않는다"
 
 # 면제 판정 — 이유가 빈 표지는 면제가 아니다. 살아 있는 검사는 빈 이유를 한 번도 본 적이 없다(실측 2026-11-14 SILENT).
 assert_eq "1" "$(printf '%s\n' 'fix(go): 주석 [no-changelog: 주석만 고쳤다]' | _exemptions)" \
   "[착지게이트] 이유가 있는 면제 표지 하나를 세야 한다"
 assert_eq "0" "$(printf '%s\n' 'fix: a [no-changelog: ]' 'fix: b [no-changelog:]' 'fix: c [no-changelog:    ]' 'fix: d' | _exemptions)" \
   "[착지게이트] 이유가 빈 면제 표지를 세면 안 된다 — 빈 이유로 게이트가 꺼진다"
-
-# 자람 판정 — 살아 있는 비교는 기준점 = HEAD 이면 건너뛰어 main 에서는 돌지 않는다(실측 2026-11-14 SILENT). 세 경우를 먹인다.
-assert_eq "grew flat flat" "$(_grew 3 4) $(_grew 3 3) $(_grew 4 3)" \
-  "[착지게이트] 자람 판정이 grew(3→4) · flat(3→3) · flat(4→3, 줄었다) 을 가르지 못한다"
 
 # ── 공허 방지 — 글롭이 **언어마다** 실제로 무언가를 잡는가 ──────────────────────────
 # ⚠️ 숫자 하한(「N 개 이상」)을 두지 않는다. 파일이 정당하게 줄면 그 수를 다시 맞춰야 하고,
@@ -138,7 +124,7 @@ for _spec in 'java/*/src/main/*' 'python/src/keycloak_sdk/*' 'node/src/*' 'dotne
     "[착지게이트] '$_spec' 가 게시 소스를 0 개 잡는다 — 그 언어에서 게이트가 꺼져 있다"
 done
 
-# ── 살아 있는 검사 — 이 브랜치가 게시 소스를 고쳤다면 [Unreleased] 가 자랐는가 ────────
+# ── 살아 있는 검사 — 이 브랜치가 게시 소스를 고쳤다면 그 언어의 조각이 생겼는가 ──────
 _head="$(cd "$ROOT" && git rev-parse HEAD)"
 _base=''
 if [ -n "${GITHUB_BASE_REF:-}" ]; then
@@ -167,14 +153,22 @@ else
   else
     # 면제: `[no-changelog: <이유>]` 에서 **이유가 비어 있지 않은 것**만 센다(위 _exemptions).
     _exempt="$(cd "$ROOT" && git log --format='%B' "$_base..$_head" | _exemptions)"
-    _before="$(cd "$ROOT" && git show "$_base:CHANGELOG.md" | _unreleased_lines)"
-    _after="$(_unreleased_lines < "$ROOT/CHANGELOG.md")"
     if [ "$_exempt" -gt 0 ]; then
       printf '[착지게이트] `[no-changelog: …]` 면제 %s 건 — 게시 소스 %s 개 변경을 통과시킨다\n' \
         "$_exempt" "$(printf '%s\n' "$_ship" | grep -c .)"
     else
-      assert_eq "grew" "$(_grew "$_before" "$_after")" \
-        "[착지게이트] 게시 소스를 고쳤는데 [Unreleased] 가 안 자랐다($_before → $_after 줄). 소비자에게 무엇이 바뀌는지 한 줄 적거나, 안 바뀐다면 커밋에 '[no-changelog: 이유]' 를 남겨라. 대상: $(printf '%s\n' "$_ship" | tr '\n' ' ')"
+      # ⚠️ `covered` 가 실패하면 빈 값을 「아무것도 안 늘었다」로 읽지 않고 그 사유를 단언으로 낸다.
+      _c=0
+      _err="$(mktemp)"
+      _covered="$(node "$DIR/../changelog.mjs" covered --root="$ROOT" --base="$_base" 2>"$_err")" || _c=$?
+      _why="$(tr '\n' ' ' < "$_err")"
+      rm -f "$_err"
+      assert_eq "0" "$_c" \
+        "[착지게이트] changelog.mjs covered 가 실패했다(종료 $_c) — $_why"
+      _langs_changed="$(printf '%s\n' "$_ship" | _langs)"
+      _gap="$(_missing "$_langs_changed" "$_covered")"
+      assert_eq "" "$_gap" \
+        "[착지게이트] 게시 소스를 고쳤는데 그 언어의 조각이 없다 — 빠진 언어: $(printf '%s' "$_gap" | tr '\n' ' '). changelog.d/<YYYY-MM-DD>-<슬러그>.txt 에 한 건 적거나(쓰는 법: CONTRIBUTING.md), 소비자 행동이 안 바뀐다면 커밋에 '[no-changelog: <이유>]' 를 남겨라(이유에 ']' 불가). 대상: $(printf '%s\n' "$_ship" | tr '\n' ' ')"
     fi
   fi
 fi
