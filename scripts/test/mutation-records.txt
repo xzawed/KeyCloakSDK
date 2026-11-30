@@ -2328,8 +2328,8 @@ SITE:// PROBE-REC cfx12
 ### CF13
 FILE:scripts/changelog.mjs
 TEST:scripts/test/test-changelog-fragments.sh
-OLD:      if (lang !== undefined && versions[0][1] !== tagVer)
-NEW:      if (false) // PROBE-REC cfx13
+OLD:      const dfBehind = lang !== undefined && versions[0][1] !== tagVer
+NEW:      const dfBehind = false // PROBE-REC cfx13
 SITE:// PROBE-REC cfx13
 
 ### CF14
@@ -2338,6 +2338,13 @@ TEST:scripts/test/test-changelog-fragments.sh
 OLD:      const spelled = VERSION_RE.test(tagVer ?? '')
 NEW:      const spelled = true // PROBE-REC cfx14
 SITE:// PROBE-REC cfx14
+
+### CF15
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      for (const f of dfBehind ? [] : late) {
+NEW:      for (const f of late) { // PROBE-REC cfx15
+SITE:// PROBE-REC cfx15
 
 ### ledger-8d-pointer
 FILE:scripts/check-docs.mjs

@@ -1069,6 +1069,14 @@ assert_rejects "$_out" 'changelog.d/2026-11-29-late.txt' "P7 그 언어의 대�
 assert_contains "$_out" '[changelog-drop: <이유>]' "P7 복구 PR 의 면제 표지를 댄다"
 assert_contains "$_out" 'workflow_dispatch(lang=go, version=1.2.5)' "P7 재실행 길을 댄다"
 assert_eq "$_before" "$(snap)" "P7 아무것도 안 쓴다"
+# P7b 같은 대기 조각인데 태그 판(1.2.6)이 df(1.2.5)와 다르다 — 1단계를 건너뛴 것이라 늦은 조각의 복구 길(changelog-drop · 재실행)을
+# 대면 틀린 안내다(1.2.6 날짜 절이 없다). df 불일치로 거부하고 조각은 「release 가 가져간다」 한 줄로만 알린다.
+_out="$(pub go=1.2.6)"
+assert_rejects "$_out" 'df_published_version go 은 「1.2.5」' "P7b df 불일치로 거부한다"
+assert_contains "$_out" '대기 조각 1개' "P7b 대기 조각 수를 알린다"
+assert_contains "$_out" 'release go=1.2.6' "P7b 그 조각을 가져갈 release 를 댄다"
+assert_not_contains "$_out" 'changelog-drop' "P7b 늦은 조각의 복구 길(changelog-drop)을 대지 않는다"
+assert_not_contains "$_out" 'workflow_dispatch' "P7b 재실행 길을 대지 않는다"
 # P8 대조군 — 남의 조각(ruby 만)은 go=1.2.5 를 막지 않고, 인자가 없으면 대기 조각은 묻지 않는다.
 _out="$(pub)"; assert_contains "$_out" '__rc=0' "P8 인자 없이 — 대기 조각은 묻지 않는다"
 frag 2026-11-29-late.txt 'langs: ruby

@@ -10,7 +10,7 @@
 //       node scripts/changelog.mjs release [--root=<디렉터리>] [--date=YYYY-MM-DD] <lang>=<판> …
 //       node scripts/changelog.mjs covered [--root=<디렉터리>] --base=<rev>
 //       node scripts/changelog.mjs dropped [--root=<디렉터리>] --base=<rev>
-//       node scripts/changelog.mjs published [<lang>] [--root=<디렉터리>]
+//       node scripts/changelog.mjs published [<lang>=<판>] [--root=<디렉터리>]
 //
 // 종료 코드: 0 성공 · 1 거부(트리 상태 · 검사 실패 — 쓰기 전) 또는 쓰다 던진 예외(release 는 ok 줄이 없으면 일부가 남았을 수 있다 — git 으로 되돌린다) · 2 사용법.
 // ⚠️ 인자 규칙은 changelog-rotate.mjs 를 따른다 — 하위명령마다 받는 `--<이름>=<값>` · 불리언 플래그 `--<이름>` 과 위치 인자 수가
@@ -488,7 +488,8 @@ const COMMANDS = {
       const ok = []
       const warnings = []
       const errors = []
-      if (lang !== undefined && versions[0][1] !== tagVer)
+      const dfBehind = lang !== undefined && versions[0][1] !== tagVer
+      if (dfBehind)
         errors.push(`changelog: 태그는 ${lang} ${tagVer} 인데 df_published_version ${lang} 은 「${versions[0][1]}」다 — 릴리스 커밋에서 df_published_version 을 그 판으로 옮기고 \`node scripts/changelog.mjs release\` 를 돌린다(DEPLOY.md §4 1단계)`)
       for (const [l, ver] of versions) {
         if (ver === '') continue
@@ -498,7 +499,11 @@ const COMMANDS = {
       }
       const late = lang === undefined ? [] : pendingFragments(root, order).filter((f) => f.langs.includes(lang))
       const spelled = VERSION_RE.test(tagVer ?? '')
-      for (const f of late) {
+      // df 가 태그 판과 다르면 릴리스 커밋(1단계)을 건너뛴 것이다 — 그 커밋의 `release` 가 대기 조각을 가져가므로 늦은 조각의 복구 길
+      // (날짜 절로 옮기기 · changelog-drop · 재실행)을 대지 않는다(그 판의 날짜 절이 아직 없다 — 리뷰 재검토 N2). 조각 수만 알린다.
+      if (dfBehind && late.length)
+        warnings.push(`⚠️  ${lang} 을 담은 대기 조각 ${late.length}개 — 릴리스 커밋의 \`release ${lang}=${tagVer}\` 가 가져간다(위 df_published_version 불일치를 먼저 고친다)`)
+      for (const f of dfBehind ? [] : late) {
         if (spelled)
           errors.push(`changelog: ${FRAGMENT_DIR}/${f.name} 가 대기 중이다(langs 에 ${lang}) — 태그에 실린 변경의 노트가 대기로 남는다(절단 뒤 병합 · 릴리스 PR 안에서 새로 쓴 조각). 복구: 노트를 ${DISPLAY[lang]} ${tagVer} 날짜 절로 옮기고 조각의 langs 에서 ${lang} 을 빼는 PR 을 머지한다 — 착지 게이트의 dropped 가 그 축소를 짚으므로 커밋에 \`[changelog-drop: <이유>]\` 를 단다. 그 PR 은 .github/release-request.json 을 건드리지 않으니 머지 뒤 workflow_dispatch(lang=${lang}, version=${tagVer})를 다시 돌린다(main 머리에 태그한다 — Go 는 태그 줄을 다시 친다)`)
         else warnings.push(`⚠️  ${FRAGMENT_DIR}/${f.name}: langs 에 ${lang} — ${lang} ${tagVer} 는 release 의 판 꼴 밖이라 이 태그로는 노트를 날짜 절로 옮길 수 없다. 그 노트는 release 꼴 판의 다음 릴리스까지 대기로 남는다`)
