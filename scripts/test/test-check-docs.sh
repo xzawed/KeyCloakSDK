@@ -1494,8 +1494,13 @@ assert_ok node "$GUARD" "$TMP"
 
 # ---- 검사 8b: doc-budget 을 **올리는 것** 자체 ----
 # 검사 8 은 상한 초과만 본다. 상한을 올려 버리면 그 초과가 사라지므로 인상은 오래 무가드였다.
-# 규칙: 인상은 교환이어야 하고(앵커 주석에 `옛값 → 새값`), 300B 를 넘으면 사람 판정이다.
+# 규칙: 인상은 교환이어야 하고(앵커 주석에 `옛값 → 새값`), 무심사 상한(BUDGET_RAISE_CAP)을 넘으면 사람 판정이다.
 # ⚠️ 오라클은 트리가 아니라 `main` 이다 — 트리끼리 비교하면 인상이 보이지 않는다.
+# ⚠️ 상한 값은 **가드에서 읽는다** — 그 값을 바꾸는 diff 가 사람 판정이고(CLAUDE.md 문서 규칙), 이 시험이 고정하는 것은
+# 기제(상한 + 1 은 실패 · 상한은 통과)다. 못 읽으면 FAIL 이다(경계 사례가 공허해진다).
+_cap="$(tr -d '\r' < "$GUARD" | sed -n 's/^const BUDGET_RAISE_CAP = \([0-9][0-9]*\)$/\1/p')"
+assert_eq "ok" "$(case "$_cap" in '' | *[!0-9]*) echo "NOCAP:$_cap" ;; *) echo ok ;; esac)" \
+  "[8b] check-docs.mjs 에서 BUDGET_RAISE_CAP 을 못 읽었다 — 경계 사례가 공허해진다"
 budget_doc() { # <max-bytes> [로그줄]
   { printf '# fixture\n<!-- doc-budget: max-bytes=%s -->\n' "$1"
     [ $# -ge 2 ] && printf '<!-- %s -->\n' "$2"
@@ -1530,14 +1535,14 @@ assert_ok node "$GUARD" "$TMP"
 budget_doc 1100 '1,000 → **1,100** (교환 기록)'
 assert_ok node "$GUARD" "$TMP"
 
-# (f) 인상 301B — 기록이 있어도 무심사 상한을 넘으면 사람 판정이다.
-budget_doc 1301 '1000 → 1301 (교환 기록)'
+# (f) 인상 상한 + 1 — 기록이 있어도 무심사 상한을 넘으면 사람 판정이다.
+budget_doc "$((1000 + _cap + 1))" "1000 → $((1000 + _cap + 1)) (교환 기록)"
 assert_fails node "$GUARD" "$TMP"
 _out="$(node "$GUARD" "$TMP" 2>&1 || true)"
 assert_contains "$_out" "사람 판정" "상한 초과를 사람 판정으로 지목한다"
 
-# (g) 경계 — 정확히 300B 는 통과한다(상한이 실제로 300 임을 고정한다).
-budget_doc 1300 '1000 → 1300 (교환 기록)'
+# (g) 경계 — 정확히 상한만큼은 통과한다(경계가 상한 값 그대로임을 고정한다).
+budget_doc "$((1000 + _cap))" "1000 → $((1000 + _cap)) (교환 기록)"
 assert_ok node "$GUARD" "$TMP"
 
 # (h) 기록이 **다른 쌍**이면 인정하지 않는다 — 아무 화살표나 통과시키면 규칙이 장식이 된다.
@@ -1634,13 +1639,13 @@ raw_doc 5100 '5000 → 5100 (교환 기록)'
 _out="$(node "$GUARD" "$TMP" 2>&1 || true)"
 assert_not_contains "$_out" "max-raw-bytes 를 5000" "기록된 원본 인상은 통과한다"
 
-# (f) 인상 301B — 기록이 있어도 상한을 넘는다. (g) 정확히 300B 는 통과한다.
-raw_doc 5301 '5000 → 5301 (교환 기록)'
+# (f) 인상 상한 + 1 — 기록이 있어도 상한을 넘는다. (g) 정확히 상한만큼은 통과한다.
+raw_doc "$((5000 + _cap + 1))" "5000 → $((5000 + _cap + 1)) (교환 기록)"
 _out="$(node "$GUARD" "$TMP" 2>&1 || true)"
-assert_contains "$_out" "max-raw-bytes 인상 +301B 가 무심사 상한 300B 를 넘는다" "원본 인상 상한을 지목한다"
-raw_doc 5300 '5000 → 5300 (교환 기록)'
+assert_contains "$_out" "max-raw-bytes 인상 +$((_cap + 1))B 가 무심사 상한 ${_cap}B 를 넘는다" "원본 인상 상한을 지목한다"
+raw_doc "$((5000 + _cap))" "5000 → $((5000 + _cap)) (교환 기록)"
 _out="$(node "$GUARD" "$TMP" 2>&1 || true)"
-assert_not_contains "$_out" "max-raw-bytes 인상" "원본 인상 300B 는 상한 안이다"
+assert_not_contains "$_out" "max-raw-bytes 인상" "원본 인상이 정확히 상한이면 상한 안이다"
 
 # (h) 기준에 있던 키를 지우면 실패한다 — 지우는 것은 무한 인상이다.
 raw_doc -
