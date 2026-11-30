@@ -174,9 +174,9 @@
  [x]   5   check 시험 컴파일 · 75 % · --stats     구현          K 절 green · test-check-docs.sh green
  [x]   6   covered                               구현          V 절 green
  [x]   7   PR 1 — 변이 레코드 · 적대 레그 · 병합  PM · Grok     sweep --only changelog CAUGHT · CI green
- [ ]   8   이관(PR 2 시작)                       구현 · PM · Grok  이관 대조 차이 0 · 저장소 check-docs green
- [ ]   9   8d 전환                               구현          test-changelog-ledger.sh green
- [ ]  10   착지 게이트(언어 단위)                구현          test-changelog-landing.sh green
+ [x]   8   이관(PR 2 시작)                       구현 · PM · Grok  이관 대조 차이 0 · 저장소 check-docs green
+ [x]   9   8d 전환                               구현          test-changelog-ledger.sh green
+ [x]  10   착지 게이트(언어 단위)                구현          test-changelog-landing.sh green
  [ ]  11   문서 · PR 2                           구현 · PM · Grok  doc-facts green · 병합
  [ ]  12   마감(PR 3)                            PM            지도 행 · 이 문서 내림 · 등록부
 ```
@@ -363,9 +363,9 @@ TODO(release-notes) 이 절의 판 종류 · 공개 API 변경 수 · 같은 번
 
 이관을 맨 앞에 둔다. 옛 8d 는 포인터 문단을 받고(1,024 B 아래 문단 하나) 조각 파일은 아직 어느 검사도 보지 않으므로 PR 2 의 모든 커밋이 저장소 check-docs 에서 초록이다 — 8d 를 먼저 바꾸면 이관 전 커밋이 빨갛다(Grok 레그 지적).
 
-- [ ] **8.1** 이관 전 항목 수 N 을 잰다(지금 97 — 원장 파서를 쓰는 스크래치 `items-shape.mjs`). `node scripts/changelog.mjs migrate --date=<그날>` → `항목 N개 → 조각 N개`. 이어서 `check` rc 0 · `preview --stats`.
-- [ ] **8.2 독립 대조** — PM: `git show origin/main:CHANGELOG.md` 의 `[Unreleased]` 줄들과 `preview` 줄들을 태그 정규화 뒤 비교하면 차이 0(원장 파서를 쓰는 스크래치 스크립트). Grok 손실 점검 레그: 원본과 조각 세트에 심은 대조군 둘(조각 하나 지움 · 본문 한 글자 바꿈)을 함께 준다 — 둘 다 잡고 진짜 차이는 0 이어야 받는다.
-- [ ] **8.3** `.gitattributes` 에 `changelog.d/** text eol=lf`(주석 한 줄 — 도구가 다시 쓰는 데이터라 기계마다 바이트가 같아야 한다). 저장소 check-docs(§3 의 명령) rc 0 → 커밋.
+- [x] **8.1** 이관 전 항목 수 N 을 잰다(지금 97 — 원장 파서를 쓰는 스크래치 `items-shape.mjs`). `node scripts/changelog.mjs migrate --date=<그날>` → `항목 N개 → 조각 N개`. 이어서 `check` rc 0 · `preview --stats`.
+- [x] **8.2 독립 대조** — PM: `git show origin/main:CHANGELOG.md` 의 `[Unreleased]` 줄들과 `preview` 줄들을 태그 정규화 뒤 비교하면 차이 0(원장 파서를 쓰는 스크래치 스크립트). Grok 손실 점검 레그: 원본과 조각 세트에 심은 대조군 둘(조각 하나 지움 · 본문 한 글자 바꿈)을 함께 준다 — 둘 다 잡고 진짜 차이는 0 이어야 받는다.
+- [x] **8.3** `.gitattributes` 에 `changelog.d/** text eol=lf`(주석 한 줄 — 도구가 다시 쓰는 데이터라 기계마다 바이트가 같아야 한다). 저장소 check-docs(§3 의 명령) rc 0 → 커밋.
 
 #### 과제 9 — 8d 전환
 
@@ -377,9 +377,9 @@ TODO(release-notes) 이 절의 판 종류 · 공개 API 변경 수 · 같은 번
 - `checkFragmentTree(ROOT)` — errors 는 `검사 8d: ` 로, warnings 는 `warnings` 로(`::warning::` · 실패 아님).
 - 머리 주석(2144–2156)을 새 규칙으로 고친다.
 
-- [ ] **9.1 시험부터** — `root_file` 은 옛 꼴로 쓴 뒤 `node "$CL" migrate --root="$TMP"` 로 포인터 꼴로 바꾼다. `add_section <절 글>` 도우미(루트의 첫 날짜 절 앞, 없으면 끝에 넣는다)를 두고, `replace('## [Unreleased]\n\n', …)` 꼴의 node 치환은 전부 그것으로 바꾼다(그대로 두면 포인터 문단이 새 절 안으로 밀린다). A6 · A7 → 포인터 + 항목 하나 · 포인터 한 글자 변경 · 빈 `[Unreleased]` 를 각각 거부하고, 세 우회 모양(`* ` · 게으른 이어짐 · 표지 없는 문단)은 기준에 없던 새 날짜 절에서 거부한다(`commit_main` 뒤 `add_section`). G4 · H6 은 지운다 — 기준 `[Unreleased]` 면제가 없어졌다(이유는 커밋 메시지에). H4 → 70 KB 머리말로 「회전으로 줄일 수 없다」. H5 의 `[Unreleased]` 소제목 반쪽은 지우고 새 절 제목 줄 반쪽은 둔다. H7 은 새 날짜 절에서. 새 A8 — `TODO(release-notes)` 가 남은 루트 rc 1 · 문법이 깨진 조각 rc 1 + `changelog.d/` 바늘 · 75 % 픽스처는 `::warning::` 과 rc 0.
-- [ ] **9.2** FAIL 확인 → **9.3** check-docs 를 고친다 → **9.4** PASS + `sh scripts/test/test-check-docs.sh` · 저장소 check-docs rc 0.
-- [ ] **9.5** 레코드 — 제외 `test-changelog-ledger.sh` × `changelog.mjs`(픽스처 생성기로만 부른다 — 그 거부는 `test-changelog-fragments.sh` 가 종료 코드로 단언한다). 커밋.
+- [x] **9.1 시험부터** — `root_file` 은 옛 꼴로 쓴 뒤 `node "$CL" migrate --root="$TMP"` 로 포인터 꼴로 바꾼다. `add_section <절 글>` 도우미(루트의 첫 날짜 절 앞, 없으면 끝에 넣는다)를 두고, `replace('## [Unreleased]\n\n', …)` 꼴의 node 치환은 전부 그것으로 바꾼다(그대로 두면 포인터 문단이 새 절 안으로 밀린다). A6 · A7 → 포인터 + 항목 하나 · 포인터 한 글자 변경 · 빈 `[Unreleased]` 를 각각 거부하고, 세 우회 모양(`* ` · 게으른 이어짐 · 표지 없는 문단)은 기준에 없던 새 날짜 절에서 거부한다(`commit_main` 뒤 `add_section`). G4 · H6 은 지운다 — 기준 `[Unreleased]` 면제가 없어졌다(이유는 커밋 메시지에). H4 → 70 KB 머리말로 「회전으로 줄일 수 없다」. H5 의 `[Unreleased]` 소제목 반쪽은 지우고 새 절 제목 줄 반쪽은 둔다. H7 은 새 날짜 절에서. 새 A8 — `TODO(release-notes)` 가 남은 루트 rc 1 · 문법이 깨진 조각 rc 1 + `changelog.d/` 바늘 · 75 % 픽스처는 `::warning::` 과 rc 0.
+- [x] **9.2** FAIL 확인 → **9.3** check-docs 를 고친다 → **9.4** PASS + `sh scripts/test/test-check-docs.sh` · 저장소 check-docs rc 0.
+- [x] **9.5** 레코드 — 제외 `test-changelog-ledger.sh` × `changelog.mjs`(픽스처 생성기로만 부른다 — 그 거부는 `test-changelog-fragments.sh` 가 종료 코드로 단언한다). 커밋.
 
 #### 과제 10 — 착지 게이트(언어 단위)
 
@@ -389,20 +389,20 @@ TODO(release-notes) 이 절의 판 종류 · 공개 API 변경 수 · 같은 번
 - 살아 있는 검사 — `_covered="$(node "$DIR/../changelog.mjs" covered --root="$ROOT" --base="$_base")"` 가 실패하면 단언으로 실패한다(조용히 통과시키지 않는다). `_missing` 이 비어야 통과하고, 메시지는 빠진 언어와 조각 쓰는 법(CONTRIBUTING.md)과 면제 꼴을 댄다. 면제 · 기준점 처리는 그대로다. 머리 주석은 새 질문(「바뀐 언어마다 그 언어의 조각이 생겼는가」)으로 고친다.
 - `_shipped` 의 확장자 제외(`.json` · `.xml` · `.toml` …)는 그대로 둔다. 게시 디렉터리 안의 데이터 파일 변경이 대상 밖으로 빠지는 기존 틈이다(Grok 레그 지적 — 지금 트리에서 그 규칙이 거르는 것은 의도한 `.csproj` 하나와 `.gitkeep` 둘뿐, 2026-11-24). 이 계획 밖이고 과제 12 가 등록부에 남긴다.
 
-- [ ] **10.1 시험** — `_langs` 에 지금의 `_FIX_PATHS` 를 `_shipped` 로 거른 것 → `go` / `ruby` / `rust`. `_missing` 대조 넷 — (`go`+`ruby`, `ruby`) → `go` · (`go`, `go`) → 빈 값 · (`go`, 빈 값) → `go` · (`go`, `gox`) → `go`.
-- [ ] **10.2** FAIL → **10.3** 구현 → **10.4** PASS.
-- [ ] **10.5** 레코드 — CL4(`_grew`)를 지우고 CL5(`_missing` 의 비교를 늘 덮인 것으로 → 대조가 잡는다)를 더한다. 제외 `test-changelog-landing.sh` × `changelog.mjs`(`covered` 의 출력만 읽는다). 커밋 뒤 `node scripts/mutation-sweep.mjs --only CL` · `--only changelog` 전부 CAUGHT.
+- [x] **10.1 시험** — `_langs` 에 지금의 `_FIX_PATHS` 를 `_shipped` 로 거른 것 → `go` / `ruby` / `rust`. `_missing` 대조 넷 — (`go`+`ruby`, `ruby`) → `go` · (`go`, `go`) → 빈 값 · (`go`, 빈 값) → `go` · (`go`, `gox`) → `go`.
+- [x] **10.2** FAIL → **10.3** 구현 → **10.4** PASS.
+- [x] **10.5** 레코드 — CL4(`_grew`)를 지우고 CL5(`_missing` 의 비교를 늘 덮인 것으로 → 대조가 잡는다)를 더한다. 제외 `test-changelog-landing.sh` × `changelog.mjs`(`covered` 의 출력만 읽는다). 커밋 뒤 `node scripts/mutation-sweep.mjs --only CL` · `--only changelog` 전부 CAUGHT.
 
 #### 과제 11 — 문서 · PR 2
 
-- [ ] **11.1 문서**(바꿀 글을 그대로):
+- [x] **11.1 문서**(바꿀 글을 그대로):
   - `CLAUDE.md` 문서 규칙 표 — `(항목은 짧게 — 상한은 검사 8d)` → ``(미출시 노트는 `changelog.d/` 조각 한 줄 — 상한은 검사 8d)``.
   - `DEPLOY.md` §4 step 1 의 마지막 문장 → ``The same commit runs `node scripts/changelog.mjs release <lang>=<ver> …` once for the whole wave: it writes the wave's dated sections right under `[Unreleased]` (a common wave section first when the versions differ) and removes the shipped languages from the `changelog.d/` fragments. Then replace each `TODO(release-notes)` paragraph with the wave intro and the per-language lines — `check-docs` fails while one remains.``
   - `CONTRIBUTING.md` §3 PR checklist 에 한 항목 → ``- [ ] Published library source changed → one note per change in `changelog.d/<YYYY-MM-DD>-<slug>.txt` (`langs:` tokens from `DEPLOY_LANGS` · `section:` Added/Changed/Deprecated/Removed/Fixed/Security · `---` · one line). `node scripts/changelog.mjs check` validates it; `doc-facts` fails when a changed language has no note (exempt: `[no-changelog: <reason>]` in a commit message)``.
   - 등록부 106 행 ``[Unreleased]` 는 아홉 언어 몫`` → ``미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`)`` · 112 행의 「⚠️ CHANGELOG 의 묶는 상한은 … 릴리스뿐이다).」 → 「⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다.」 · (bb) → 「`[no-changelog: …]` 표지 하나가 범위 전체의 언어별 조각 검사를 끈다(`scripts/test/test-changelog-landing.sh`) — 조각을 더하는 브랜치에는 달지 않는다.」
   - `repo-hygiene.yml:380-385` 주석을 새 판정으로.
-- [ ] **11.2 예산** — check-docs 가 찍는 값대로 맞춘다. 커지는 문서(DEPLOY · CONTRIBUTING)는 +300 B 안에서 앵커 주석에 `옛값 → 새값 (날짜): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다`, 넘치면 교환으로 줄인다. 등록부는 8f(raw)도.
-- [ ] **11.3 부류 재스캔** — `git grep -n "Unreleased\|_unreleased_lines\|test-changelog-landing"` 의 남은 언급이 전부 참인지(남는 것: 원장 파서 · 8d · 회전기 · 자가시험 · 이력).
+- [x] **11.2 예산** — check-docs 가 찍는 값대로 맞춘다. 커지는 문서(DEPLOY · CONTRIBUTING)는 +300 B 안에서 앵커 주석에 `옛값 → 새값 (날짜): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다`, 넘치면 교환으로 줄인다. 등록부는 8f(raw)도.
+- [x] **11.3 부류 재스캔** — `git grep -n "Unreleased\|_unreleased_lines\|test-changelog-landing"` 의 남은 언급이 전부 참인지(남는 것: 원장 파서 · 8d · 회전기 · 자가시험 · 이력).
 - [ ] **11.4** 로컬 doc-facts 전부(과제 7.4 의 목록) rc 0 · `mutation-sweep.mjs --list` 의 새 쌍이 넷(PR 1 의 둘 + 과제 9 · 10 의 제외 둘)뿐 → Grok 적대 레그(PR 2 diff — 이관 · 8d · 게이트) → PM 재현 판정 → §7 「PR 2」 체크 → push → PR → CI green → 병합.
 
 #### 과제 12 — 마감(PR 3)
