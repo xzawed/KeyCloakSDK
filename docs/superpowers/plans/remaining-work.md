@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=127692 max-raw-bytes=138581 -->
+<!-- doc-budget: max-bytes=129273 max-raw-bytes=140162 -->
+
 <!-- max-bytes 128332 → 127877 · max-raw-bytes 138946 → 138766: 묶음 마감 — 닫힘 넷(#1177 · #1178 · #1180 · #1181) · 진행 하나(#1179) · 새 항목 셋. 긴 닫힌 줄 여섯을 06cb32e9 포인터로(되살릴 조건 · 재판정 명령은 남김). -->
 <!-- max-bytes 128598 → 128332 · max-raw-bytes 139266 → 138946: 묶음 마감 — 닫힘 셋(#1165–#1167) · 진행 하나(#1168) · 새 항목 둘. 긴 닫힌 줄 넷을 de07b19c 포인터로(교훈은 남김). -->
 <!-- max-bytes 128884 → 128598 · max-raw-bytes 139329 → 139266: 묶음 마감 — 닫힘 셋(#1159–#1161) · 진행 하나(#1162) · 새 항목 넷. 긴 닫힌 줄 둘을 c4ef6dc2 포인터로(교훈은 남김). -->
@@ -79,7 +80,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `369`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `376`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -111,6 +112,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
+3. CHANGELOG 조각 전환 — 설계 · 계획은 `git show de007a50:docs/superpowers/plans/changelog-fragments.md`. 후속은 2026-11-30 열린 일곱.
 
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 셋 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다 · Dependabot PR 스캔 안 함(`rejected.md`). 2026-10-23 판정 둘 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석) · sonarcloud 는 잡 분리(규칙 12 — 닫힘).
 
@@ -251,7 +253,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 204건 (열림 44)
+## C. 품질 부채 — 211건 (열림 51)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -407,7 +409,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `dotnet-rawserver-reads-once-flaky` **[L/S · 신규 2026-10-27 · 닫힘 2026-11-13 #1059]** 풀이 닫힌 연결을 본문 있는 POST 에 재사용했다(재시도 없음) — keep-alive 로 고침 · `Raw_server_answers_every_request_on_one_kept_alive_connection`
 - [x] `rust-integration-floor-toolchain-drift` **[H/S · 신규 · 닫힘 2026-11-13 #1056]** rustc 1.100.0 이 줄 귀속만 바꿨다(실행 판정 불변) — 하한 88.5 → 86.9 · 판정 방법은 `scripts/integration-coverage.mjs` 머리
 
-### 가드·CI — 32
+### 가드·CI — 37
 
 - [x] `selftest-exit-code-contract-two-leaks` **[H/M · 닫힘 2026-09-23 #540]** 자가테스트의 「실패하면 비영 종료」 계약이 한 곳에서 샜다 — 탐지기는 #405, 계수기는 #540(파일 눈금 오라클) · `scripts/test/test-selftest-hygiene.sh:20`
 - [x] `sweeps-without-vacuity-floor` **[H/M · 닫힘 2026-09-08 #443]** 스윕/스캔이 0건을 훑고 통과했다 — 이 저장소의 하한 관용이 적용되지 않았다 · `.github/workflows/repo-hygiene.yml:234`
@@ -447,9 +449,14 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `coverage-marker-scan-stop-residuals` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1238]** 표지 스캔의 가리기가 멈춘 뒤(컴파일되지 않는 입력뿐) `Generated` 를 담은 이름을 전부 낸다 · 가드 `scripts/integration-coverage.mjs` 의 `javaRawTail` · `kotlinRawTail`(자리 규칙 · 경계는 머리 주석) · `test-unit-unreached.sh` 절 (7) · 서사: #1238 본문
 - [ ] `unit-marker-scan-kotlin-default-java-dir` **[L/S · 신규 2026-11-27 · 미측정]** 표지 스캔의 kotlin 자리는 `kotlin/src/main/kotlin` 뿐 — KGP 의 기본 `kotlin/src/main/java` 는 안 읽는다 · 오늘 그 폴더의 추적 파일 0 · Gradle 이 그 폴더를 컴파일하는지는 안 쟀다 · `scripts/integration-coverage.mjs`
 - [ ] `coverage-boundary-deep-template-overflow` **[L/S · 신규 2026-11-27]** 조인 가드의 재귀 lexer 가 깊이 겹친 kotlin 문자열 템플릿에서 스택이 넘친다(#1219 회차 3 구현 보고) — 표지 스캔의 lexer 는 묶였다(`K_DEEP` 100 · fail-closed) · `scripts/coverage-boundary.mjs`
+- [ ] `landing-gate-drops-published-data` **[L/S · 열림 2026-11-30 #1245]** 착지 게이트의 확장자 제외가 게시 디렉터리 안 데이터 파일도 뺀다 · `scripts/test/test-changelog-landing.sh:40`
+- [ ] `release-step-skippable` **[M/S · 열림 2026-11-30 #1245]** go · php · dotnet · java 는 DEPLOY §4 1 단계(`release`)를 건너뛰어도 게이트가 모른다 — 후보: 게시 버전마다 날짜 표제 대조 · `DEPLOY.md:370`
+- [ ] `fragment-narrowing-unguarded` **[L/S · 열림 2026-11-30 #1245]** 릴리스 밖에서 타 언어 대기 조각을 줄이거나 지워도 막는 것이 없다(`covered` 는 증가만, 8d 는 문법만) · `scripts/changelog.mjs:373`
+- [ ] `fragment-landed-after-cut` **[M/S · 열림 2026-11-30 #1245]** 절단 뒤 병합 전에 들어온 조각은 코드가 태그에 실려도 대기로 남는다 — 후보: 태그 전 `preview <lang>` 글머리 0 · `scripts/changelog.mjs:373`
+- [ ] `fragment-bodies-skip-8d-scans` **[L/S · 열림 2026-11-30 #1245]** 조각 본문은 풀리기 전까지 8d 손 표지 스캔·링크·blob 검사를 건너뛴다(해당 0 건) — 후보: `parseFragment` 규칙 · `scripts/check-docs.mjs:2280`
 
 
-### 문서·규칙 — 15
+### 문서·규칙 — 17
 
 - [x] `docs-kcsdk-env-ssot` **[M/S · 닫힘 2026-11-14 #1078]** 표 하나(가이드)에 다섯 — test-doctor 9절이 문서 · scripts 와 대조
 - [x] `keycloak-image-tag-fiction` **[M/M · 재판정으로 닫힘 2026-09-11]** 이미 참이 아니었다(아홉이 같은 태그) — 가드 구멍은 `keycloak-server-tag-ssot` 가 소유한다 · 서사 `git show 6a01d65a:docs/superpowers/plans/remaining-work.md`
@@ -466,6 +473,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `new-language-deliverables` **[L/M]** 10번째 언어 체크리스트가 필수 게이트·등록을 빠뜨렸고, 그 구멍이 .NET에 이미 결과로 남았다 · `docs/guides/add-a-language-playbook.md:69`
 - [ ] `admin-capability-vestigial` **[L/S]** 25/25가 된 표를 감싼 산문이 빈 칸 시절 문장으로 남았고 두 항목이 서로 모순한다 · `docs/reference/admin-capability.md:16`
 - [ ] `roadmap-vestigial` **[L/S]** 로드맵이 출처 없는 CVE를 확정 사실로 적고, 후보가 0행인 표에 '후보 전용 caveat'를 건다 · `docs/roadmap/language-support.md:11`
+- [ ] `restore-pathspec-error` **[L/S · 열림 2026-11-30 #1245]** §4 1 단계 복구 `git checkout -- CHANGELOG.md changelog.d/` 는 `changelog.d/` 에 추적 파일이 없으면 pathspec 오류로 복원 0 · `DEPLOY.md:370`
+- [ ] `rotate-eager-rationale-stale` **[L/S · 열림 2026-11-30 #1245]** `--eager` 근거(「여러 PR 이 `[Unreleased]` 를 함께 키우기 전에」)는 8d 가 금하는 흐름 — `test-changelog-ledger.sh:170–172` · (ff) 도 · `scripts/changelog-rotate.mjs:8`
 
 ### harness 사각지대 — 16
 
