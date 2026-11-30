@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=128040 max-raw-bytes=138916 -->
+<!-- doc-budget: max-bytes=128112 max-raw-bytes=139134 -->
+<!-- max-bytes 128040 → 128112 · max-raw-bytes 138916 → 139134: #1252 — 닫힘 셋 · 새 항목 하나(exemption-reason-unvalidated). -->
 <!-- max-bytes 127968 → 128040 · max-raw-bytes 138730 → 138916: #1247 — 닫힘 셋 · (ff) 한 구절. -->
 <!-- max-bytes 127692 → 127968 · max-raw-bytes 138581 → 138730: 묶음 마감 — 조각 전환 PR 3 · 새 항목 일곱 · 진입점 한 줄. 긴 닫힌 줄 열을 de007a50 포인터로 · 포인터 없이 줄인 여덟(되살릴 조건 · 재판정 명령은 남김). 옛 앵커 이력 둘(#1061 · #1064)은 git log 로 보냈다. -->
 
@@ -79,7 +80,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `376`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `377`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -252,7 +253,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 211건 (열림 48)
+## C. 품질 부채 — 212건 (열림 46)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -408,7 +409,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `dotnet-rawserver-reads-once-flaky` **[L/S · 신규 2026-10-27 · 닫힘 2026-11-13 #1059]** 풀이 닫힌 연결을 본문 있는 POST 에 재사용했다(재시도 없음) — keep-alive 로 고침 · `Raw_server_answers_every_request_on_one_kept_alive_connection`
 - [x] `rust-integration-floor-toolchain-drift` **[H/S · 신규 · 닫힘 2026-11-13 #1056]** rustc 1.100.0 이 줄 귀속만 바꿨다(실행 판정 불변) — 하한 88.5 → 86.9 · 판정 방법은 `scripts/integration-coverage.mjs` 머리
 
-### 가드·CI — 37
+### 가드·CI — 38
 
 - [x] `selftest-exit-code-contract-two-leaks` **[H/M · 닫힘 2026-09-23 #540]** 자가테스트의 「실패하면 비영 종료」 계약이 한 곳에서 샜다 — 탐지기는 #405, 계수기는 #540(파일 눈금 오라클) · `scripts/test/test-selftest-hygiene.sh:20`
 - [x] `sweeps-without-vacuity-floor` **[H/M · 닫힘 2026-09-08 #443]** 스윕/스캔이 0건을 훑고 통과했다 — 이 저장소의 하한 관용이 적용되지 않았다 · `.github/workflows/repo-hygiene.yml:234`
@@ -449,10 +450,11 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `unit-marker-scan-kotlin-default-java-dir` **[L/S · 신규 2026-11-27 · 미측정]** 표지 스캔의 kotlin 자리는 `kotlin/src/main/kotlin` 뿐 — KGP 의 기본 `kotlin/src/main/java` 는 안 읽는다 · 오늘 그 폴더의 추적 파일 0 · Gradle 이 그 폴더를 컴파일하는지는 안 쟀다 · `scripts/integration-coverage.mjs`
 - [ ] `coverage-boundary-deep-template-overflow` **[L/S · 신규 2026-11-27]** 조인 가드의 재귀 lexer 가 깊이 겹친 kotlin 문자열 템플릿에서 스택이 넘친다(#1219 회차 3 구현 보고) — 표지 스캔의 lexer 는 묶였다(`K_DEEP` 100 · fail-closed) · `scripts/coverage-boundary.mjs`
 - [x] `landing-gate-drops-published-data` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** 제외는 매니페스트 이름 — 데이터 파일 양성 대조 · 레코드 `CL6`
-- [ ] `release-step-skippable` **[M/S · 열림 2026-11-30 #1245]** go · php · dotnet · java 는 §4 1 단계(`release`)를 건너뛰어도 게이트가 모른다 · `DEPLOY.md:370`
-- [ ] `fragment-narrowing-unguarded` **[L/S · 열림 2026-11-30 #1245]** 릴리스 밖에서 타 언어 대기 조각을 줄여도 막는 것이 없다 · `scripts/changelog.mjs:373`
-- [ ] `fragment-landed-after-cut` **[M/S · 열림 2026-11-30 #1245]** 절단 뒤 병합 전에 들어온 조각은 태그에 실려도 대기로 남는다 · `scripts/changelog.mjs:373`
+- [x] `release-step-skippable` **[M/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** doc-facts · 태그 자리의 `changelog.mjs published`
+- [x] `fragment-narrowing-unguarded` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** 착지 게이트의 `changelog.mjs dropped`
+- [x] `fragment-landed-after-cut` **[M/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** 태그 커밋의 `published <lang>=<판>`
 - [ ] `fragment-bodies-skip-8d-scans` **[L/S · 열림 2026-11-30 #1245]** 조각 본문은 풀리기 전까지 8d 스캔·링크 검사를 건너뛴다 · `scripts/check-docs.mjs:2280`
+- [ ] `exemption-reason-unvalidated` **[L/S · 열림 2026-11-30 #1252]** 면제 이유가 낱말 하나여도 센다(자리표시만 거른다) · `scripts/test/test-changelog-landing.sh:76`
 
 
 ### 문서·규칙 — 17

@@ -98,8 +98,12 @@ jobs:
         run: sh scripts/test/test-check-docs.sh
       - name: CHANGELOG 원장 자가테스트(검사 8d · 회전)
         run: sh scripts/test/test-changelog-ledger.sh
-      - name: CHANGELOG 조각 자가테스트(문법 · 물결 · migrate · release · check · covered)
+      - name: CHANGELOG 조각 자가테스트(문법 · 물결 · migrate · release · check · covered · dropped · published)
         run: sh scripts/test/test-changelog-fragments.sh
+      # ⚠️ 게시 판(df_published_version)마다 원장에 그 언어의 날짜 절이 있는가 — DEPLOY §4 1단계가 같은 커밋에서 둘을 옮긴다.
+      # 판만 옮기고 `changelog.mjs release` 를 안 돌린 PR 을 여기서 막는다(태그 자리의 대기 조각 판정은 dispatch-release.yml 몫).
+      - name: CHANGELOG 게시 판 대조(df_published_version ↔ 날짜 절 — 실제 트리)
+        run: node scripts/changelog.mjs published
 
       # ⚠️ 잔여작업 등록부가 **다시 이력 저장소가 되지 않게** 한다. 예산 없이 256,624 B 까지
       # 자랐고 그중 닫힌 70 건의 하위 서사가 65,347 B 였다(2026-09-22 에 아카이브 태그로 이관).

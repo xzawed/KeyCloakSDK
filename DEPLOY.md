@@ -1,5 +1,6 @@
 # Deployment Guide (DEPLOY)
-<!-- doc-budget: max-bytes=74310 -->
+<!-- doc-budget: max-bytes=74603 -->
+<!-- 74310 → 74603 (2026-11-30, +293B · check-docs 가 잰 적재): 래칫 조건 (1) — §4 1단계의 거짓 문장을 교환했다. `changelog.mjs release` 가 「수동 범프 언어라면」 조건 아래 있어 자동 범프 언어(go · php · dotnet · java)는 그 항목을 통째로 건너뛸 수 있었다 — 모든 릴리스가 돈다. 증가분은 그 단계를 기계로 다시 재는 명령 둘(맨 `changelog.mjs published` — doc-facts · `published <lang>=<ver>` — 태그 자리)과 5단계가 인용하는 Go 태그 줄(test-release-trigger.sh 가 인쇄 줄의 꼴과 대조)이다. 5단계의 늦은 조각 복구 구절은 상한 300 안에 들지 않아 실패 메시지에만 둔다. -->
 <!-- 74295 → 74310 (2026-11-30): 래칫 조건 (1) — §4 1단계의 복구 명령을 교환했다(+15B). 옛 `git checkout -- CHANGELOG.md changelog.d/` 는 추적 조각이 0 이면 pathspec 오류로 실패하고 루트도 못 되살리는 거짓이었다. 새 명령은 `test-deploy-md.sh` 가 문서에서 글자 그대로 뽑아 일회용 저장소에서 실행한다. -->
 <!-- 74002 → 74295 (2026-11-29): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다 — §4 1단계의 마지막 문장을 `changelog.mjs release` 절차로 바꿨다(+293B). -->
 <!-- 73940 → 74002 (2026-11-14): 래칫 조건 (1) — §9 PHP 게시 확인의 눈 확인 둘(미러 태그 · Packagist 페이지)을
@@ -368,7 +369,7 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
 ## §4. Release Procedure Summary
 
 0. **Decide the version** — for a language's *first* release, make it a release candidate (§7), not `0.1.0`. After 1.0 the number is SemVer against the **published** API surface, which is what step 9's baselines measure: *removed* is **major**, additions-only is **minor**, nothing visible is **patch**. ⚠️ **Two of the seven gated lanes see less, so there the call is human**: node's api-extractor diff reads only lines that *disappeared*, so a **new required field** on an input interface passes as additive though it breaks callers; ruby's `yard diff` looks for deletions (`^D `) alone, so a changed signature is invisible.
-1. **Version bump** (if the language is subject to manual bump — see the §1 table) — commit. The tag↔version guard will reject a mismatch, so this must land before the tag. The same commit runs `node scripts/changelog.mjs release <lang>=<ver> …` once per wave: it writes the dated sections right under `[Unreleased]` (a common wave section first when versions differ) and removes the shipped languages from `changelog.d/`. Replace each `TODO(release-notes)` paragraph with the wave intro and per-language lines (`check-docs` fails while one remains). No `ok` line printed → `git checkout -- CHANGELOG.md $(git ls-files changelog.d)` and rerun.
+1. **Release commit** — every release. A manual-bump language (§1 table) bumps its version here; the tag↔version guard rejects a mismatch, so it must land before the tag. Run `node scripts/changelog.mjs release <lang>=<ver> …` once per wave: it writes the dated sections under `[Unreleased]` (a common wave section first when versions differ) and removes the shipped languages from `changelog.d/`. Replace each `TODO(release-notes)` paragraph with the wave intro and per-language lines (`check-docs` fails while one remains). No `ok` line printed → `git checkout -- CHANGELOG.md $(git ls-files changelog.d)` and rerun. Bare `node scripts/changelog.mjs published` (doc-facts) fails on a `df_published_version` with no dated section; the tag's `published <lang>=<ver>` also needs df = `<ver>` and no fragment listing the language (an `rc1`-style spelling only warns; its notes stay pending).
 
    ⚠️ **The same commit must also move that language's README banner and its `df_published_version`.** Each `<lang>/README.md` ships inside the package and *becomes the registry landing page*, and its banner states a **version** — so **every** release moves it, not only a newly added language. Fixing it afterwards costs a new version, because registries pin the README per version. `test-publication-claims.sh` asserts banner ↔ `df_published_version` for all nine, so the SSOT moves in this same commit. Two things to correct:
    - the banner — state the version being released (for an RC, that it *is* published);
@@ -381,8 +382,8 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
 3. **`./scripts/release-readiness.sh --version <X.Y.Z> <lang>`** — check the secret/registry/tag readiness for that exact version (omit `--version` only for a language that has never been published).
 4. **`./scripts/release-trigger.sh <lang> <ver>`** — prints the version-bump guidance, dry-run command, pre-checks, and exact tag command (does not execute them). It validates the version per language — **do not skip it for an RC** (§7 explains why).
 5. **A human approves** — either merge the release PR (step 1 is in the PR; steps 2–4 still happen
-   before you open it), or, for Go, copy and run the printed `git tag ... && git push origin ...`
-   as-is. The PR path requires the one-time setup in §2-F.
+   before you open it), or, for Go, copy and run the printed
+   `node scripts/changelog.mjs published go=<ver> && git tag ... && git push origin ...` as-is. The PR path requires the one-time setup in §2-F.
    > ⚠️ **Merging is not the trigger — `.github/release-request.json` is** (§1; validate it with
    > `sh scripts/release-request.sh`). A PR that only bumps the version cuts no tag and no error.
    > ⚠️ **Merge release PRs one at a time, and confirm the tag exists before merging the next.**

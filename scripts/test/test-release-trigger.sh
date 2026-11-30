@@ -6,12 +6,25 @@ SH="$DIR/../release-trigger.sh"
 
 out="$(sh "$SH" python 0.1.0)"
 assert_contains "$out" "git tag py-v0.1.0 && git push origin py-v0.1.0" "python 태그 명령"
+assert_contains "$out" "node scripts/changelog.mjs published python=0.1.0 && git tag py-v0.1.0" "python 태그 줄은 changelog.mjs published python=0.1.0 이 앞선다"
 assert_contains "$out" "python/pyproject.toml" "python 버전범프 파일"
 assert_contains "$out" "python -m build" "python dry-run"
 assert_contains "$out" "pending-publisher" "python OIDC 주의(사전등록)"
 
 out="$(sh "$SH" go 0.1.0)"
 assert_contains "$out" "git tag go/v0.1.0 && git push origin go/v0.1.0" "go 태그 명령(go/ 접두)"
+# Go 는 사람이 이 줄을 그대로 친다 — 태그 앞에서 원장(df = 그 판 · 날짜 절 · 그 언어의 대기 조각)을 묻는 명령이 `&&` 로 앞서야 한다.
+_go_line="node scripts/changelog.mjs published go=0.1.0 && git tag go/v0.1.0 && git push origin go/v0.1.0"
+assert_contains "$out" "$_go_line" "go 태그 줄은 changelog.mjs published go=0.1.0 이 앞선다"
+# DEPLOY.md §4 5단계가 인용하는 Go 줄(`<ver>` · `...` 는 자리표시)이 이 줄의 꼴과 맞는가 — 인용을 정규식으로 바꿔 인쇄된 줄에 댄다.
+_quote="$(tr -d '\r' < "$DIR/../../DEPLOY.md" | sed -n 's/.*`\(node scripts\/changelog\.mjs published go[^`]*\)`.*/\1/p')"
+assert_eq "1" "$(printf '%s\n' "$_quote" | grep -c . || true)" "DEPLOY.md 에서 Go 태그 줄 인용(\`node scripts/changelog.mjs published go…\`)을 정확히 하나 뽑아야 한다"
+_quote_re="$(printf '%s\n' "$_quote" | sed -e 's/[.][.][.]/@ANY@/g' -e 's/<ver>/@ANY@/g' -e 's/[.]/[.]/g' -e 's/@ANY@/[^ ]+/g')"
+assert_eq "yes" "$(printf '%s\n' "$_go_line" | grep -Eq "^${_quote_re}\$" && echo yes || echo no)" \
+  "DEPLOY.md §4 5단계의 Go 줄 인용 [$_quote] 이 release-trigger.sh 가 찍는 줄 [$_go_line] 의 꼴과 다르다"
+# 대조군 — 옛 꼴(판 없는 published go)의 인용은 맞지 않아야 한다(위 비교가 늘 yes 가 아님을 보인다).
+_old_re="$(printf '%s\n' 'node scripts/changelog.mjs published go && git tag ... && git push origin ...' | sed -e 's/[.][.][.]/@ANY@/g' -e 's/[.]/[.]/g' -e 's/@ANY@/[^ ]+/g')"
+assert_eq "no" "$(printf '%s\n' "$_go_line" | grep -Eq "^${_old_re}\$" && echo yes || echo no)" "[음성대조] 판 없는 옛 인용이 새 줄과 맞는다 — 꼴 비교가 공허하다"
 assert_contains "$out" "버전 파일 수정 불필요" "go 자동버전 안내"
 
 out="$(sh "$SH" java 2.0.0)"

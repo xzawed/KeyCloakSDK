@@ -1,5 +1,6 @@
 # Contribution Guide (CONTRIBUTING)
-<!-- doc-budget: max-bytes=16247 -->
+<!-- doc-budget: max-bytes=16351 -->
+<!-- 16247 → 16351 (2026-11-30, +104B · check-docs 가 잰 적재): 래칫 조건 (1) — §3 체크리스트에 착지 게이트(doc-facts · required)가 새로 묻는 면제 `[changelog-drop: <reason>]` 항목 하나(그 판정은 게시 소스와 무관하게 모든 PR 에서 돌아 「Library source changed →」 항목 밖에 둔다). 같은 변경이 거짓 하나를 지웠다 — §1 의 「Those and three more」는 `.claude/rules/ci.md` 「Invariants CI enforces」 의 항목 8 개(awk 로 센 수)와 어긋났고, 재는 수를 문서에 박지 않으려고 「the rest」로 바꿨다. -->
 <!-- 15950 → 16247 (2026-11-29): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다 — §3 체크리스트에 `changelog.d/` 항목 하나(+297B). -->
 <!-- 15940 → 15950 (2026-09-06, +10B). 규약 (1) — `--min-count-anchors=4` 를 붙였다.
      이 블록은 「exactly what CI runs」라고 말하므로 CI 와 **함께** 옮겨야 한다. -->
@@ -78,7 +79,7 @@ sh scripts/test/test-doctor.sh
 > ⚠️ **Adding a shell script or a self-test?** Two invariants block the PR and neither is visible
 > from the code you are writing: a tracked `*.sh` needs the exec bit in the git index
 > (`git update-index --chmod=+x`), and a self-test must end with `assert_report` or its failures
-> never become an exit code. Those and three more are listed in
+> never become an exit code. Those and the rest are listed in
 > [`.claude/rules/ci.md`](.claude/rules/ci.md).
 
 > ⚠️ **`gofmt` / `prettier` / `php-cs-fixer` flag every file on a Windows CRLF working tree.**
@@ -159,6 +160,7 @@ assertions **non-vacuous** (sign the fixtures for real) so an accidental pass is
 - [ ] Library source changed → add `changelog.d/<YYYY-MM-DD>-<slug>.txt` (`langs: go ruby` ·
       `section: Fixed` · `---` · one line); `node scripts/changelog.mjs check` validates it; CI fails
       per changed language without one (exempt: `[no-changelog: <reason>]` in a commit message)
+- [ ] A fragment deleted or narrowed outside a release → CI fails (exempt: `[changelog-drop: <reason>]`)
 - [ ] (Governance tasks) the verdict — and its revival condition, if rejected — is in the commit message
 
 ---
