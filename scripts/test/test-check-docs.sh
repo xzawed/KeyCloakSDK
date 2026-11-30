@@ -2066,11 +2066,14 @@ assert_fails node "$GUARD" "$TMP" --strict
 assert_contains "$(_fb_out)" "changelog.d/2026-11-25-a.txt 절대 self-link 의 대상이 없다" "조각 본문의 없는 self-blob"
 _fb_body 'git show 0000000deadbeef:ok.md'
 assert_fails node "$GUARD" "$TMP" --strict
-assert_contains "$(_fb_out)" "changelog.d/2026-11-25-a.txt:1 아카이브 참조가 해석되지 않는다" "조각 본문의 해석 안 되는 git show 참조"
+assert_contains "$(_fb_out)" "changelog.d/2026-11-25-a.txt:4 아카이브 참조가 해석되지 않는다" "조각 본문의 해석 안 되는 git show 참조(본문은 파일의 4 번째 줄)"
 # 같은 조건은 한 곳에서만 — 문법이 깨진 조각은 이 스캔이 건너뛴다(그 실패는 8d 의 조각 검사 몫이다).
 printf 'langs: go\nsection: Fix\n---\n[없음](nope.md)\n' > "$TMP/changelog.d/2026-11-25-bad.txt"
 _fb_body '링크 없는 조각'
-assert_not_contains "$(_fb_out)" "2026-11-25-bad.txt 링크 대상 없음" "문법이 깨진 조각의 본문은 이 스캔이 읽지 않는다"
+assert_fails node "$GUARD" "$TMP" --strict
+OUT="$(_fb_out)"
+assert_contains "$OUT" "2026-11-25-bad.txt" "문법이 깨진 조각은 8d 의 조각 검사가 짚는다(스캔이 조용히 죽어 통과하지 않는다)"
+assert_not_contains "$OUT" "2026-11-25-bad.txt 링크 대상 없음" "문법이 깨진 조각의 본문은 이 스캔이 읽지 않는다"
 rm -rf "$TMP" && mkdir -p "$TMP"
 
 assert_report

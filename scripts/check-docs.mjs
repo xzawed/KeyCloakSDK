@@ -2144,8 +2144,7 @@ import { checkFragmentTree } from './lib/changelog-wave.mjs'
 // 루트 CHANGELOG.md 의 날짜 절로 옮긴다 — 그래서 상대 링크는 **루트 CHANGELOG.md 기준**으로 푼다(보고 위치는 `changelog.d/<이름>`).
 // 파서는 라이브러리의 것이다 — 깨진 조각은 여기서 건너뛴다(그 실패는 8d 의 checkFragmentTree 가 낸다: 같은 조건을 두 곳에서 내지 않는다).
 function checkFragmentBodies() {
-  if (!existsSync(join(ROOT, FRAGMENT_DIR))) return
-  let fragments
+  let fragments // 디렉터리가 없으면 readFragmentDir 가 빈 목록을 준다(따로 묻지 않는다 — 중복 가드는 변이를 공허하게 한다)
   try {
     fragments = readFragmentDir(ROOT, readDeployLangs(ROOT)).fragments
   } catch {
@@ -2154,7 +2153,7 @@ function checkFragmentBodies() {
   const home = join(ROOT, ledger.ROOT_FILE)
   for (const f of fragments) {
     const rel = `${FRAGMENT_DIR}/${f.name}`
-    const lines = [f.body]
+    const lines = ['', '', '', f.body] // 본문은 조각 파일의 4 번째 줄이다(langs · section · `---` 다음 — parseFragment 의 문법) — 보고 줄 번호가 파일과 맞게
     checkLinks(home, rel, lines)
     checkAnchors(home, rel, lines)
     checkSelfBlobTargets(home, rel, lines)
