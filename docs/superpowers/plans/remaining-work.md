@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=128028 max-raw-bytes=138950 -->
-<!-- max-bytes 127968 → 128028 · max-raw-bytes 138730 → 138950: (ff) 한 구절(+60B) — A4 가 닫힘 줄을 줄이면 내린다. -->
+<!-- doc-budget: max-bytes=128040 max-raw-bytes=138916 -->
+<!-- max-bytes 127968 → 128040 · max-raw-bytes 138730 → 138916: #1247 — 닫힘 셋 · (ff) 한 구절. -->
 <!-- max-bytes 127692 → 127968 · max-raw-bytes 138581 → 138730: 묶음 마감 — 조각 전환 PR 3 · 새 항목 일곱 · 진입점 한 줄. 긴 닫힌 줄 열을 de007a50 포인터로 · 포인터 없이 줄인 여덟(되살릴 조건 · 재판정 명령은 남김). 옛 앵커 이력 둘(#1061 · #1064)은 git log 로 보냈다. -->
 
 <!-- max-bytes 128332 → 127877 · max-raw-bytes 138946 → 138766: 묶음 마감 — 닫힘 넷(#1177 · #1178 · #1180 · #1181) · 진행 하나(#1179) · 새 항목 셋. 긴 닫힌 줄 여섯을 06cb32e9 포인터로(되살릴 조건 · 재판정 명령은 남김). -->
@@ -252,7 +252,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 211건 (열림 51)
+## C. 품질 부채 — 211건 (열림 48)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -448,7 +448,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `coverage-marker-scan-stop-residuals` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1238]** 표지 스캔의 가리기가 멈춘 뒤(컴파일되지 않는 입력뿐) `Generated` 를 담은 이름을 전부 낸다 · 가드 `scripts/integration-coverage.mjs` 의 `javaRawTail` · `kotlinRawTail` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 447행
 - [ ] `unit-marker-scan-kotlin-default-java-dir` **[L/S · 신규 2026-11-27 · 미측정]** 표지 스캔의 kotlin 자리는 `kotlin/src/main/kotlin` 뿐 — KGP 의 기본 `kotlin/src/main/java` 는 안 읽는다 · 오늘 그 폴더의 추적 파일 0 · Gradle 이 그 폴더를 컴파일하는지는 안 쟀다 · `scripts/integration-coverage.mjs`
 - [ ] `coverage-boundary-deep-template-overflow` **[L/S · 신규 2026-11-27]** 조인 가드의 재귀 lexer 가 깊이 겹친 kotlin 문자열 템플릿에서 스택이 넘친다(#1219 회차 3 구현 보고) — 표지 스캔의 lexer 는 묶였다(`K_DEEP` 100 · fail-closed) · `scripts/coverage-boundary.mjs`
-- [ ] `landing-gate-drops-published-data` **[L/S · 열림 2026-11-30 #1245]** 확장자 제외가 게시 디렉터리의 데이터 파일도 뺀다 · `scripts/test/test-changelog-landing.sh:40`
+- [x] `landing-gate-drops-published-data` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** 제외는 매니페스트 이름 — 데이터 파일 양성 대조 · 레코드 `CL6`
 - [ ] `release-step-skippable` **[M/S · 열림 2026-11-30 #1245]** go · php · dotnet · java 는 §4 1 단계(`release`)를 건너뛰어도 게이트가 모른다 · `DEPLOY.md:370`
 - [ ] `fragment-narrowing-unguarded` **[L/S · 열림 2026-11-30 #1245]** 릴리스 밖에서 타 언어 대기 조각을 줄여도 막는 것이 없다 · `scripts/changelog.mjs:373`
 - [ ] `fragment-landed-after-cut` **[M/S · 열림 2026-11-30 #1245]** 절단 뒤 병합 전에 들어온 조각은 태그에 실려도 대기로 남는다 · `scripts/changelog.mjs:373`
@@ -472,8 +472,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `new-language-deliverables` **[L/M]** 10번째 언어 체크리스트가 필수 게이트·등록을 빠뜨렸고, 그 구멍이 .NET에 이미 결과로 남았다 · `docs/guides/add-a-language-playbook.md:69`
 - [ ] `admin-capability-vestigial` **[L/S]** 25/25가 된 표를 감싼 산문이 빈 칸 시절 문장으로 남았고 두 항목이 서로 모순한다 · `docs/reference/admin-capability.md:16`
 - [ ] `roadmap-vestigial` **[L/S]** 로드맵이 출처 없는 CVE를 확정 사실로 적고, 후보가 0행인 표에 '후보 전용 caveat'를 건다 · `docs/roadmap/language-support.md:11`
-- [ ] `restore-pathspec-error` **[L/S · 열림 2026-11-30 #1245]** §4 1 단계 복구 `git checkout -- … changelog.d/` 는 추적 파일이 없으면 pathspec 오류 · `DEPLOY.md:370`
-- [ ] `rotate-eager-rationale-stale` **[L/S · 열림 2026-11-30 #1245]** `--eager` 근거가 8d 가 금하는 흐름이다(ledger 시험 170–172 · (ff) 도) · `scripts/changelog-rotate.mjs:8`
+- [x] `restore-pathspec-error` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** `git checkout -- CHANGELOG.md $(git ls-files changelog.d)` — `test-deploy-md.sh` 가 문서에서 뽑아 실행(옛 명령은 음성 대조)
+- [x] `rotate-eager-rationale-stale` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** 회전을 릴리스 PR 과 따로 낼 때로 · 동작 불변
 
 ### harness 사각지대 — 16
 
