@@ -1,5 +1,5 @@
-<!-- doc-budget: max-bytes=18419 -->
-<!-- 13044 → 18419 (2026-11-30, +5375B). 규약 (2) — 사람이 이 문서의 역할을 바꿨다: 「현재 ReadMe의 퀄리티를 최상으로 올리고 싶습니다.
+<!-- doc-budget: max-bytes=18425 -->
+<!-- 13044 → 18425 (2026-11-30, +5381B). 규약 (2) — 사람이 이 문서의 역할을 바꿨다: 「현재 ReadMe의 퀄리티를 최상으로 올리고 싶습니다.
      이미지와 표, 다이어그램을 적극활용해주시고 가독성과 가시성이 좋게 작성을 해주세요. 사용자에게 유용한 정보를 제공해주세요.」 ·
      「이번 PR에 한해 상한 인상 (권장)」. 산문을 표 · Mermaid 둘 · 히어로 SVG 로 재편했다(사실은 옮기고 새로 만들지 않았다). -->
 <!-- 12837 → 13044 (2026-11-17, +207B). 규약 (1) — 교환: Status 의 「nonce 를 생략하면 아홉 모두 id_token 검증을
@@ -53,7 +53,7 @@ Issue a token, validate it safely and drive the Admin REST API — same concepts
 
 </div>
 
-**What it is:** a client library. The Keycloak server is a separate product — [step 2](#2-run-a-keycloak-server) starts a throwaway one. *"Polyglot" here means **programming languages**, not natural-language localization (i18n).*
+**What it is:** a client library. The Keycloak server is a separate product — [step 2](#2-run-a-keycloak-server) starts a throwaway one. *"Nine languages" here means **programming languages**, not natural-language localization (i18n).*
 
 **Who it's for:** teams running Keycloak behind services written in more than one language, who would rather not re-learn a client — and re-decide JWT validation — in every stack.
 
