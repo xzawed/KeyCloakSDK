@@ -722,12 +722,15 @@ assert_rejects "$_out" 'changelog.d/2026-11-27-x.txt' "R7 깨진 조각"
 assert_contains "$_out" '중 하나다 — Fix' "R7 깨진 조각 — 사유"
 assert_eq "$_before" "$(snap)" "R7 아무것도 안 쓴다"
 
-# R8 R1 의 결과에서 TODO(release-notes) 줄을 손글로 바꾸면 검사 8d 가 받는다. 대조군 — 같은 뿌리에 8d 결함(모르는 `## ` 제목)
-# 하나를 심으면 `검사 8d` · rc 1 이다(8d 에 닿지 않아 빈 출력을 「받는다」로 읽지 않게).
+# R8 R1 의 결과에서 TODO(release-notes) 줄을 손글로 바꾸면 검사 8d 가 받는다 — 바꾸기 전(손글 자리 그대로)은 거부한다(반대).
+# 대조군 — 같은 뿌리에 8d 결함(모르는 `## ` 제목) 하나를 심으면 `검사 8d` · rc 1 이다(8d 에 닿지 않아 빈 출력을 「받는다」로 읽지 않게).
 DOCS="$DIR/../check-docs.mjs"
 docs() { node "$DOCS" "$TMP" 2>&1 && echo '__rc=0' || echo "__rc=$?"; }
 rfix; _out="$(r1)"; assert_contains "$_out" '__rc=0' "R8 물결 rc 0"
 assert_eq 3 "$(grep -c '^TODO(release-notes) ' "$CL" || true)" "R8 손글 자리 셋(물결 머리말 · 언어 절 둘)"
+_out="$(docs)"
+assert_rejects "$_out" '검사 8d' "R8 반대 — 손글 자리를 그대로 둔 물결은 8d 가 거부한다"
+assert_contains "$_out" '손글 자리표시가 남았다' "R8 반대 — 사유는 남은 손글 자리표시다"
 awk 'index($0, "TODO(release-notes) ") == 1 { print "판 종류 patch — 공개 API 변경 0 · 같은 번호 경고 없음."; next } { print }' "$CL" > "$MS/r8.txt"
 cp "$MS/r8.txt" "$CL"
 assert_eq 0 "$(grep -c 'TODO(release-notes)' "$CL" || true)" "R8 손글로 다 바꿨다"

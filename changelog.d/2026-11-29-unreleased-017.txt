@@ -1,0 +1,4 @@
+langs: go
+section: Changed
+---
+⚠️ 200 토큰 응답(세 그랜트 · admin 로그인)과 introspection 응답의 본문이 UTF-8 이 아니면 `*AuthError`(`… token response is not valid UTF-8` · `introspection response is not valid UTF-8`)입니다 — `encoding/json` 이 잘못된 바이트를 U+FFFD 로 바꿔, IdP 가 내지 않은 토큰 · 클레임이 성공으로 돌아왔습니다. `Introspect` 는 `active` 가 없거나 boolean 이 아니면 `*AuthError`(`introspection response has no boolean active`)입니다 — 지금까지는 `false` 로 읽었습니다. 그 오류를 「허용」으로 처리하지 마십시오.

@@ -1,5 +1,6 @@
 # Contribution Guide (CONTRIBUTING)
-<!-- doc-budget: max-bytes=15950 -->
+<!-- doc-budget: max-bytes=16247 -->
+<!-- 15950 → 16247 (2026-11-29): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다 — §3 체크리스트에 `changelog.d/` 항목 하나(+297B). -->
 <!-- 15940 → 15950 (2026-09-06, +10B). 규약 (1) — `--min-count-anchors=4` 를 붙였다.
      이 블록은 「exactly what CI runs」라고 말하므로 CI 와 **함께** 옮겨야 한다. -->
 <!-- 15856 → 15940 (2026-09-06): 래칫 조건 (1) — **정확성 수정이 판정 방법을 사 온다.** §4 의
@@ -155,6 +156,9 @@ assertions **non-vacuous** (sign the fixtures for real) so an accidental pass is
 - [ ] Docs updated where the *behaviour* changed. Do **not** hand-copy versions or test counts
       into prose — the build files and CI output are the source of truth, and
       `node scripts/check-docs.mjs .` enforces the anchored subset
+- [ ] Library source changed → add `changelog.d/<YYYY-MM-DD>-<slug>.txt` (`langs: go ruby` ·
+      `section: Fixed` · `---` · one line); `node scripts/changelog.mjs check` validates it; CI fails
+      per changed language without one (exempt: `[no-changelog: <reason>]` in a commit message)
 - [ ] (Governance tasks) the verdict — and its revival condition, if rejected — is in the commit message
 
 ---

@@ -25,6 +25,8 @@ gradlew text eol=lf
 # 데이터다. `*.sh`·`*.md`를 이미 같은 이유로 고정하고 있다.
 # (가드 스크립트 자체는 CRLF에 안전하다 — `\r?\n`으로 분리하고 `trimEnd()`한다.)
 scripts/test/fixtures/** text eol=lf
+# changelog.d/ fragments are data that scripts/changelog.mjs rewrites, so their bytes must be identical on every machine.
+changelog.d/** text eol=lf
 # 배치 파일(.bat)은 Windows `cmd.exe`가 직접 실행하며 줄바꿈에 민감하다(괄호
 # 블록 안의 goto/label이 LF 전용에서 오동작할 수 있다) — 그래서 `*.sh`와 반대
 # 방향인 CRLF로 고정한다. 직전 커밋의 `git add --renormalize .`가 이 규칙 없이

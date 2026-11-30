@@ -103,13 +103,13 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ### 다음 세션 진입점 (2026-11-27 · #1217–#1222 반영)
 
-**지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). `[Unreleased]` 는 아홉 언어 몫 — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR 은 없다. 래퍼 9.8 은 #682·#788.
+**지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR 은 없다. 래퍼 9.8 은 #682·#788.
 
 열린 항목 수는 위 「규모」의 명령으로 센다. 게시 번호는 루트 `CLAUDE.md` 현재 상태 표가 소유한다. 릴리스 물결의 경위는 `CHANGELOG.md` 와 `git log --oneline d7439f5..HEAD` 가 소유한다.
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. 사용자 판정 하나 — `docs/changelog-fragments` 브랜치의 구현 계획 검토(아래 8d 여유의 구조적 해법). ⚠️ CHANGELOG 의 묶는 상한은 머리말+`[Unreleased]` ≤ 65,536 B(검사 8d)이고 여유 11 B 다 — 회전은 날짜 절만 옮겨 못 줄인다: 새 항목은 기존 `[Unreleased]` 항목을 줄이거나 낡은 문장을 참으로 고쳐 자리를 낸다(릴리스는 권하지 않는다 — 이 상한을 크게 푸는 것은 릴리스뿐이다). ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 셋 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다 · Dependabot PR 스캔 안 함(`rejected.md`). 2026-10-23 판정 둘 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석) · sonarcloud 는 잡 분리(규칙 12 — 닫힘).
@@ -142,7 +142,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - (y) **Git Bash 는 `origin/main:<path>` 인자를 경로로 바꿔 `git show` 를 깨뜨린다** — `2>/dev/null` 이면 빈 출력이 「없다」로 읽힌다(아홉 언어 CI 의 `paths:` 가 전부 비어 보였다). `MSYS_NO_PATHCONV=1` 로 돌리고(그때 경로는 `/d/…` 가 아니라 `D:/…`), 알려진 파일 하나로 양성 대조를 먼저 찍는다.
 - (z) **`git -C <워크트리> config <키>` 는 공용 `.git/config` 에 쓴다** — 워크트리 하나만 LF 로 받으려다 저장소 전체의 `core.autocrlf` 를 덮었다(2026-10-01, 되돌림). 명령 단위로 준다: `git -c core.autocrlf=false worktree add …`.
 - (aa) **Edit·Write 툴은 백슬래시-u 이스케이프를 글자로 풀어 쓴다** — .NET 시험의 U+2028 이 컴파일을 깼고 python 소스에 U+2028·U+FEFF 가 박혔다(ruff RUF001). 그런 줄을 옮길 때는 `git merge-file --union`, 새로 쓸 때는 `chr(0x…)` 꼴.
-- (bb) **`[no-changelog: …]` 표지 하나가 범위 전체의 착지 성장 검사를 끈다**(`scripts/test/test-changelog-landing.sh:150`) — `[Unreleased]` 를 키우는 브랜치에는 달지 않는다.
+- (bb) **`[no-changelog: …]` 표지 하나가 범위 전체의 언어별 조각 검사를 끈다**(`scripts/test/test-changelog-landing.sh`) — 조각을 더하는 브랜치에는 달지 않는다.
 - (cc) **PHP `vendor/` 를 정션으로 걸면 Composer 오토로더가 원 트리의 `src` 를 읽는다** — 파스 오류를 넣은 워크트리가 「OK (21 tests)」를 냈다(2026-10-09). 변이·프로브 워크트리에는 `vendor/` 를 복사한다. node_modules 정션은 의존성만 풀어 안전하다(실측).
 - (dd) **워크트리끼리(probe.sh 포함) `CARGO_TARGET_DIR` 을 같이 쓰면 소스가 더 오래된 쪽이 남이 지은 라이브러리를 돈다**(#768 · #844). 돌리기 전에 `.rs` 를 touch 하고 `-v` 에 `--crate-name keycloak_sdk` 의 lib 호출이 있는지 본다 — 「Compiling」 줄은 증거가 아니다.
 - (ee) **스쿼시는 `git merge-base HEAD origin/main` 위에서** — `origin/main` 위에서 하면 그 사이 main 의 변경을 되돌린다(#774, 307 줄 삭제로 발견).

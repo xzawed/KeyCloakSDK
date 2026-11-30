@@ -4,22 +4,26 @@
 # 겨누는 것: 원장이 다시 상한 없이 자라는 것(2026-10: 한 달에 27 KB → 214 KB), 그리고 회전이
 # 내용을 잃거나 바꾸는 것. 보관본 머리는 테스트가 다시 쓰지 않는다 — 회전이 만든 파일을 쓰고,
 # 부정 사례는 그 파일을 비틀어 만든다(그래야 테스트가 생성 규칙을 두 번째로 구현하지 않는다).
+# `[Unreleased]` 의 고정 문단도 같다 — 루트는 옛 꼴로 쓴 뒤 changelog.mjs migrate 가 포인터 꼴로 바꾼다(문단 글을 다시 쓰지 않는다).
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/assert.sh"
 GUARD="$DIR/../check-docs.mjs"
 ROT="$DIR/../changelog-rotate.mjs"
+CL="$DIR/../changelog.mjs"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 big() { head -c "$1" /dev/zero | tr '\0' 'x'; }
 # 절 하나: <판> <날짜> <본문 바이트>
 sec() { printf '## [%s] - %s (Go)\n\n- %s\n\n' "$1" "$2" "$(big "$3")"; }
-# 루트: stdin 의 절들을 [Unreleased] 뒤에 붙인다. UNREL 이 있으면 [Unreleased] 의 본문이 된다.
-root_file() {
-  { printf '# Changelog\n\n머리말.\n\n## [Unreleased]\n\n'
-    [ -n "${UNREL:-}" ] && printf '%s\n' "$UNREL"
-    cat; } > "$TMP/CHANGELOG.md"
+# 옛 꼴 루트: 머리말 · 빈 [Unreleased] · stdin 의 절들. 포인터 꼴 루트(root_file)는 이것을 migrate 로 바꾼 것이다.
+old_root() { { printf '# Changelog\n\n머리말.\n\n## [Unreleased]\n\n'; cat; } > "$TMP/CHANGELOG.md"; }
+root_file() { old_root; node "$CL" migrate --root="$TMP" >/dev/null; }
+# 루트의 첫 날짜 절 앞(날짜 절이 없으면 끝)에 <절 글> 을 넣는다 — 끝의 빈 줄은 도우미가 붙인다. `## [Unreleased]\n\n` 뒤에
+# 끼우면 고정 문단이 새 절 안으로 밀린다. 글은 stdin 으로 넘긴다(30 KB 인자는 윈도 명령 줄 한도 32,767 자에 닿는다).
+add_section() { # <절 글>
+  printf '%s' "$1" | node -e "const f=process.argv[1],fs=require('fs');const s=fs.readFileSync(0,'utf8').replace(/\n*\$/,'\n\n');const t=fs.readFileSync(f,'utf8');const m=/^## \[[^\]]*\] - \d{4}-\d{2}-\d{2}/m.exec(t);fs.writeFileSync(f,m?t.slice(0,m.index)+s+t.slice(m.index):t+s)" "$TMP/CHANGELOG.md"
 }
 fresh() { rm -rf "$TMP"; mkdir -p "$TMP"; }
 # 출력 끝에 가드의 종료 코드를 `__rc=N` 으로 붙인다. 거부 사례는 메시지와 **종료 코드** 둘 다 본다 —
@@ -34,7 +38,7 @@ assert_rejects() { # <run 의 출력> <바늘> <메시지>
 GIT() { git -C "$TMP" -c user.email=t@example.invalid -c user.name=t "$@" >/dev/null 2>&1; }
 commit_main() { git init -q -b main "$TMP" >/dev/null 2>&1; GIT add -A; GIT commit -qm base; }
 
-# ---- A. 구조 (git 없음) ----
+# ---- A. 구조 · 미출시 (git 없음 — A7 · A9 만 기준을 커밋한다) ----
 # A1 정상 — 작은 원장은 통과한다.
 fresh; { sec 1.0.2 2026-10-02 10; sec 1.0.1 2026-09-01 10; } | root_file
 assert_ok node "$GUARD" "$TMP"
@@ -68,20 +72,62 @@ _out="$(run)"; assert_not_contains "$_out" "원장 루트 상한" "정확히 상
 printf 'x' >> "$TMP/CHANGELOG.md"
 _out="$(run)"; assert_rejects "$_out" "65537B > 원장 루트 상한" "1 바이트 넘으면 실패한다"
 
-# A6 [Unreleased] 항목 상한 — 경계 1024B 통과, 1025B 실패, 들여쓴 이어짐 줄도 센다.
-fresh; UNREL="- $(big 1021)"; : | root_file; unset UNREL
+# A6 [Unreleased] 에는 고정 문단만 — 포인터 + 항목 하나 · 포인터 한 글자 변경 · 빈 [Unreleased](옛 꼴)를 각각 거부한다.
+# git 밖이다(기준 없이도 돈다). 받는 쪽 대조군은 A1 이다(migrate 가 쓴 포인터 꼴은 통과한다).
+_UP='[Unreleased] 에는 고정 문단만 둔다 — 미출시 노트는 changelog.d/ 의 조각으로'
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; add_section '- 항목 하나'
+_out="$(run)"; assert_rejects "$_out" "$_UP" "고정 문단 뒤에 항목 하나를 둔 [Unreleased] 를 거부한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file
+node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/(## \[Unreleased\]\n\n[^\n]*)[^\n]\n/,(m,a)=>a+'x\n'))" "$TMP/CHANGELOG.md"
+_out="$(run)"; assert_rejects "$_out" "$_UP" "끝 글자 하나를 바꾼 고정 문단을 거부한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | old_root
+_out="$(run)"; assert_rejects "$_out" "$_UP" "빈 [Unreleased](옛 꼴)를 거부한다"
+# A7 기준에 없던 새 날짜 절의 항목 상한(면제 없음) — 경계 1024B 통과 · 1025B 실패 · 들여쓴 이어짐 줄도 센다. 상한을 피해 가는
+# 세 모양(`* ` 표지 · 들여쓰지 않은 「게으른 이어짐」 · 표지 없는 문단)도 거부한다. 작은 원장을 기준으로 커밋한 뒤 새 절을 넣는다.
+new_sec() { # <새 절 [1.0.2] 의 본문>
+  fresh; { sec 1.0.1 2026-09-01 10; } | root_file; commit_main
+  add_section "$(printf '## [1.0.2] - 2026-10-02 (Go)\n\n%s' "$1")"
+}
+new_sec "- $(big 1021)"
 assert_ok node "$GUARD" "$TMP"
-fresh; UNREL="- $(big 1022)"; : | root_file; unset UNREL
-_out="$(run)"; assert_rejects "$_out" "항목 1025B > 1024B" "1025B 항목을 지목한다"
-fresh; UNREL="$(printf -- '- %s\n  %s' "$(big 500)" "$(big 521)")"; : | root_file; unset UNREL
+new_sec "- $(big 1022)"
+_out="$(run)"; assert_rejects "$_out" "「## [1.0.2] - 2026-10-02 (Go)」: 항목 1025B > 1024B" "새 절의 1025B 항목을 지목한다"
+new_sec "$(printf -- '- %s\n  %s' "$(big 500)" "$(big 521)")"
 _out="$(run)"; assert_rejects "$_out" "항목 1027B > 1024B" "이어지는 줄까지 한 항목으로 센다"
-# A7 상한을 피해 가는 세 모양 — `* ` 표지 · 들여쓰지 않은 「게으른 이어짐」 · 표지 없는 문단.
-fresh; UNREL="* $(big 1022)"; : | root_file; unset UNREL
+new_sec "* $(big 1022)"
 _out="$(run)"; assert_rejects "$_out" "항목 1025B > 1024B" "\`* \` 표지도 항목이다"
-fresh; UNREL="$(printf -- '- short\n%s' "$(big 1100)")"; : | root_file; unset UNREL
+new_sec "$(printf -- '- short\n%s' "$(big 1100)")"
 _out="$(run)"; assert_rejects "$_out" "항목 1109B > 1024B" "들여쓰지 않은 이어짐 줄도 그 항목에 센다"
-fresh; UNREL="$(big 1024)"; : | root_file; unset UNREL
-_out="$(run)"; assert_rejects "$_out" "항목 1025B > 1024B" "[Unreleased] 의 표지 없는 문단도 항목이다"
+new_sec "$(big 1024)"
+_out="$(run)"; assert_rejects "$_out" "항목 1025B > 1024B" "새 절의 표지 없는 문단도 항목이다"
+
+# A8 루트에 손글 자리표시(TODO(release-notes))가 남으면 실패 · changelog.d/ 의 조각도 8d 가 본다 — 문법이 깨지면 실패,
+# DEPLOY_LANGS 를 못 읽으면 실패(건너뛰지 않는다), 대기 노트가 아홉 언어 물결로 75 % 를 넘으면 경고(실패 아님). git 밖이다.
+facts() { mkdir -p "$TMP/scripts/lib"; printf 'DEPLOY_LANGS="python dotnet ruby node rust java kotlin go php"\n' > "$TMP/scripts/lib/deploy-facts.sh"; }
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file
+add_section "$(printf '## [1.0.2] - 2026-10-02 (Go)\n\nTODO(release-notes) 물결 머리말 — 이 물결이 내보내는 언어 · 판과 그 근거를 쓴다.\n\n- 짧다')"
+_out="$(run)"; assert_rejects "$_out" "손글 자리표시가 남았다" "손글 자리표시가 남은 루트를 거부한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; facts; mkdir -p "$TMP/changelog.d"
+printf 'langs: go\nsection: Fix\n---\nx\n' > "$TMP/changelog.d/2026-11-27-x.txt"
+_out="$(run)"; assert_rejects "$_out" "검사 8d: changelog.d/2026-11-27-x.txt" "문법이 깨진 조각을 8d 가 거부한다"
+rm -f "$TMP/scripts/lib/deploy-facts.sh"
+_out="$(run)"; assert_rejects "$_out" "검사 8d: changelog.d/ 를 검사하지 못했다" "DEPLOY_LANGS 를 못 읽으면 조각 검사를 건너뛰지 않고 실패한다"
+# 본문 1,000 B · langs: go 조각 210 개 ≈ 82 %(test-changelog-fragments.sh K2 와 같은 꼴) — 경고선은 라이브러리의 것이다.
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; facts; mkdir -p "$TMP/changelog.d"
+_body="$(big 1000)"; _i=1
+while [ "$_i" -le 210 ]; do printf 'langs: go\nsection: Fixed\n---\n%s\n' "$_body" > "$TMP/changelog.d/2026-11-25-n$_i.txt"; _i=$((_i + 1)); done
+_out="$(run)"; assert_contains "$_out" "::warning::검사 8d: 대기 노트를 아홉 언어 물결로 내면 루트가 " "75 % 를 넘는 대기 노트를 경고한다"
+assert_contains "$_out" '__rc=0' "대기 노트 경고는 실패가 아니다 — rc 0"
+# A9 같은 세 규칙을 기준(git)이 있는 트리에서 — CI 는 늘 기준을 잡는데 A6 · A8 은 git 밖이라, 규칙을 「기준이 없을 때만」으로
+# 좁히는 고침이 초록이었다(scripts/probe.sh SILENT 셋). 작은 원장을 기준으로 커밋한 뒤 하나씩 비튼다.
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; commit_main; add_section '- 항목 하나'
+_out="$(run)"; assert_rejects "$_out" "$_UP" "기준이 있어도 고정 문단 뒤에 항목을 둔 [Unreleased] 를 거부한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; commit_main
+add_section "$(printf '## [1.0.2] - 2026-10-02 (Go)\n\nTODO(release-notes) 물결 머리말 — 이 물결이 내보내는 언어 · 판과 그 근거를 쓴다.\n\n- 짧다')"
+_out="$(run)"; assert_rejects "$_out" "손글 자리표시가 남았다" "기준이 있어도 새 날짜 절의 손글 자리표시를 거부한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; facts; commit_main; mkdir -p "$TMP/changelog.d"
+printf 'langs: go\nsection: Fix\n---\nx\n' > "$TMP/changelog.d/2026-11-27-x.txt"
+_out="$(run)"; assert_rejects "$_out" "검사 8d: changelog.d/2026-11-27-x.txt" "기준이 있어도 문법이 깨진 조각을 거부한다"
 
 # ---- C. 회전 ----
 # C1 상한 안이면 아무것도 하지 않는다.
@@ -116,7 +162,7 @@ assert_eq "$_c1" "$(cat "$TMP/CHANGELOG.md" "$TMP/changelog/"*.md | cksum)" "두
 # C3 보관본 형식이 깨져 있으면 회전은 손대지 않는다 — 루트를 다시 상한 위로 올려도 아무것도 쓰지 않는다.
 rot_fix; node "$ROT" --root="$TMP" >/dev/null 2>&1
 node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('# Changelog — 2026-08','# 메모'))" "$TMP/changelog/2026-08.md"
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [Unreleased]\n\n','## [Unreleased]\n\n## [1.0.9] - 2026-10-28 (Go)\n\n- '+'x'.repeat(30000)+'\n\n'))" "$TMP/CHANGELOG.md"
+add_section "$(printf '## [1.0.9] - 2026-10-28 (Go)\n\n- %s' "$(big 30000)")"
 _before="$(cat "$TMP/CHANGELOG.md" "$TMP/changelog/"*.md | cksum)"
 _o="$(node "$ROT" --root="$TMP" 2>&1 || true)"; assert_contains "$_o" "보관본 형식이 아니다" "깨진 보관본을 지목한다"
 assert_eq "$_before" "$(cat "$TMP/CHANGELOG.md" "$TMP/changelog/"*.md | cksum)" "멈출 때 원장을 한 바이트도 쓰지 않는다"
@@ -217,25 +263,21 @@ node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFile
 _out="$(run)"; assert_rejects "$_out" "옮기면서 내용이 바뀌었다" "옮기며 고친 것을 지목한다"
 
 # B6 기준에 없던 새 루트 절(범프)의 항목도 상한을 받는다 — 우회 차단. 짧으면 통과(대조군).
-rot_base
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [Unreleased]\n\n','## [Unreleased]\n\n## [1.0.6] - 2026-10-27 (Go)\n\n- '+'x'.repeat(1100)+'\n\n'))" "$TMP/CHANGELOG.md"
+rot_base; add_section "$(printf '## [1.0.6] - 2026-10-27 (Go)\n\n- %s' "$(big 1100)")"
 _out="$(run)"; assert_rejects "$_out" "「## [1.0.6] - 2026-10-27 (Go)」: 항목 1103B > 1024B" "새 절의 긴 항목을 지목한다"
-rot_base
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [Unreleased]\n\n','## [Unreleased]\n\n## [1.0.6] - 2026-10-27 (Go)\n\n- 짧다\n\n'))" "$TMP/CHANGELOG.md"
+rot_base; add_section "$(printf '## [1.0.6] - 2026-10-27 (Go)\n\n- 짧다')"
 _out="$(run)"; assert_not_contains "$_out" "검사 8d" "새 절의 짧은 항목은 통과한다"
 # 새 절의 물결 머리말 문단도 항목이다 — 범프가 긴 서사를 머리말로 쓰면 상한을 피해 갔다(PM 2 차 패스).
-rot_base
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [Unreleased]\n\n','## [Unreleased]\n\n## [1.0.6] - 2026-10-27 (Go)\n\n**'+'y'.repeat(1100)+'**\n\n- 짧다\n\n'))" "$TMP/CHANGELOG.md"
+rot_base; add_section "$(printf '## [1.0.6] - 2026-10-27 (Go)\n\n**%s**\n\n- 짧다' "$(big 1100)")"
 _out="$(run)"; assert_rejects "$_out" "항목 1105B > 1024B" "새 절의 긴 머리말 문단을 지목한다"
-rot_base
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [Unreleased]\n\n','## [Unreleased]\n\n## [1.0.6] - 2026-10-27 (Go)\n\n**'+'y'.repeat(900)+'**\n\n- 짧다\n\n'))" "$TMP/CHANGELOG.md"
+rot_base; add_section "$(printf '## [1.0.6] - 2026-10-27 (Go)\n\n**%s**\n\n- 짧다' "$(big 900)")"
 _out="$(run)"; assert_not_contains "$_out" "검사 8d" "새 절의 짧은 머리말 문단은 통과한다(대조군)"
 
 # B7 낡은 브랜치 — main 이 새 절을 얻은 뒤에도, 갈라진 브랜치에는 거짓 「사라졌다」가 없다.
 rot_base
 GIT checkout -q -b topic
 GIT checkout -q main
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [Unreleased]\n\n','## [Unreleased]\n\n## [1.0.6] - 2026-10-27 (Go)\n\n- 짧다\n\n'))" "$TMP/CHANGELOG.md"
+add_section "$(printf '## [1.0.6] - 2026-10-27 (Go)\n\n- 짧다')"
 GIT commit -qam main-moved
 GIT checkout -q topic
 _out="$(run)"; assert_not_contains "$_out" "사라졌다" "merge-base 기준이라 낡은 브랜치에 거짓 빨강이 없다"
@@ -263,13 +305,6 @@ _out="$(run)"; assert_rejects "$_out" "「## [1.0.5] - 2026-10-20 (Go)」 이 �
 rot_base
 node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [1.0.5] - 2026-10-20 (Go)\n\n- x','## [1.0.5] - 2026-10-20 (Go)\n\n- y'))" "$TMP/CHANGELOG.md"
 _out="$(run)"; assert_not_contains "$_out" "검사 8d" "기존 절의 같은 크기 수정은 통과한다"
-# G4 기준에 이미 있던 [Unreleased] 항목은 그 자체로 다른 PR 을 막지 않는다(차분 기준).
-fresh; UNREL="- $(big 2000)"; { sec 1.0.1 2026-09-01 10; } | root_file; unset UNREL; commit_main
-printf 'readme\n' > "$TMP/README.txt"
-_out="$(run)"; assert_not_contains "$_out" "항목 2003B" "기준과 같은 [Unreleased] 항목은 무관한 PR 을 막지 않는다"
-# 대조군 — 그 항목을 고치면(새 글이 되면) 상한을 받는다.
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('- x','- w'))" "$TMP/CHANGELOG.md"
-_out="$(run)"; assert_rejects "$_out" "항목 2003B > 1024B" "고친 [Unreleased] 항목은 상한을 받는다"
 # G5 CRLF 로 체크아웃된 원장도 같은 원장이다(읽을 때 줄 끝을 맞춘다) — 이 저장소는 *.md eol=lf 라
 #    실제로는 안 생기지만, 체크아웃 설정 하나로 거짓 빨강이 나서는 안 된다.
 rot_fix; node "$ROT" --root="$TMP" >/dev/null 2>&1
@@ -296,23 +331,18 @@ _out="$(run)"; assert_rejects "$_out" "옮기면서 내용이 바뀌었다" "옮
 # H3 기준에 같은 제목이 둘이면 보존 대조가 하나를 잃는다 — 실패로 닫는다.
 fresh; { sec 1.0.1 2026-09-01 10; sec 1.0.1 2026-09-01 20; } | root_file; commit_main
 _out="$(run)"; assert_rejects "$_out" "기준에 같은 제목이 둘 이상 있다" "기준의 중복 제목을 지목한다"
-# H4 회전으로 줄일 수 없는 초과 — 머리말+[Unreleased] 만으로 상한을 넘으면 날짜가 없어도·하나여도 실패.
-fresh; UNREL="$(_i=0; while [ "$_i" -lt 70 ]; do printf -- '- %s\n' "$(big 1000)"; _i=$((_i + 1)); done)"; : | root_file; unset UNREL
-_out="$(run)"; assert_rejects "$_out" "회전으로 줄일 수 없다" "날짜 없는 루트의 [Unreleased] 초과를 지목한다"
-fresh; UNREL="$(_i=0; while [ "$_i" -lt 70 ]; do printf -- '- %s\n' "$(big 1000)"; _i=$((_i + 1)); done)"; { sec 1.0.1 2026-09-01 10; } | root_file; unset UNREL
-_out="$(run)"; assert_rejects "$_out" "회전으로 줄일 수 없다" "날짜 하나뿐이어도 [Unreleased] 초과는 지목한다"
-# H5 제목 줄에 긴 글을 숨기지 못한다 — [Unreleased] 의 소제목, 새 절의 제목 줄.
-fresh; UNREL="### $(big 1100)"; : | root_file; unset UNREL
-_out="$(run)"; assert_rejects "$_out" "항목 1105B > 1024B" "[Unreleased] 의 긴 소제목을 지목한다"
-rot_base
-node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('## [Unreleased]\n\n','## [Unreleased]\n\n## [1.0.6] - 2026-10-27 (Go) '+'h'.repeat(1100)+'\n\n- 짧다\n\n'))" "$TMP/CHANGELOG.md"
+# H4 회전으로 줄일 수 없는 초과 — 머리말+[Unreleased] 만으로 상한을 넘으면 날짜가 없어도·하나여도 실패. [Unreleased] 는
+# 고정 문단뿐이라 넘치는 것은 머리말이다(70 KB 문단 하나).
+long_head() { node -e "const f=process.argv[1],fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('머리말.\n','머리말.\n\n'+'q'.repeat(70000)+'\n'))" "$TMP/CHANGELOG.md"; }
+fresh; : | root_file; long_head
+_out="$(run)"; assert_rejects "$_out" "회전으로 줄일 수 없다" "날짜 없는 루트의 70 KB 머리말을 지목한다"
+fresh; { sec 1.0.1 2026-09-01 10; } | root_file; long_head
+_out="$(run)"; assert_rejects "$_out" "회전으로 줄일 수 없다" "날짜 하나뿐이어도 70 KB 머리말은 지목한다"
+# H5 제목 줄에 긴 글을 숨기지 못한다 — 새 절의 제목 줄.
+rot_base; add_section "$(printf '## [1.0.6] - 2026-10-27 (Go) %s\n\n- 짧다' "$(big 1100)")"
 _out="$(run)"; assert_rejects "$_out" "항목 1130B > 1024B" "새 절의 긴 제목 줄을 지목한다"
-# H6 기준 [Unreleased] 에 그대로 있던 항목은 범프가 새 절로 옮겨도 다시 재지 않는다(거짓 빨강 방지).
-fresh; UNREL="- $(big 2000)"; { sec 1.0.1 2026-09-01 10; } | root_file; unset UNREL; commit_main
-node -e "const f=process.argv[1],fs=require('fs');const t=fs.readFileSync(f,'utf8');const m=t.match(/## \[Unreleased\]\n\n(- x+\n)/);fs.writeFileSync(f,t.replace(m[0],'## [Unreleased]\n\n## [1.0.2] - 2026-10-02 (Go)\n\n**머리말**\n\n'+m[1]))" "$TMP/CHANGELOG.md"
-_out="$(run)"; assert_not_contains "$_out" "검사 8d" "기준의 [Unreleased] 항목을 옮긴 범프는 통과한다"
-# H7 표지가 다른 항목 둘은 두 항목이다 — 나누지 못하면 둘이 합쳐져 거짓 빨강이 난다(변이 L10 이 여기서 SILENT 였다).
-fresh; UNREL="$(printf -- '- %s\n* %s' "$(big 600)" "$(big 600)")"; : | root_file; unset UNREL
+# H7 표지가 다른 항목 둘은 두 항목이다 — 나누지 못하면 둘이 합쳐져 거짓 빨강이 난다(변이 L10 이 여기서 SILENT 였다). 새 날짜 절에서.
+new_sec "$(printf -- '- %s\n* %s' "$(big 600)" "$(big 600)")"
 assert_ok node "$GUARD" "$TMP"
 
 # ---- 구조: 회전된 보관본을 비튼다 ----

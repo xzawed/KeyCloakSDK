@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Fixed
+---
+토큰 · introspection 응답의 짝 없는 서로게이트 이스케이프(`\ud800` — 값 · 확장 멤버 · 멤버 이름 · 중첩)를 세 그랜트 · `ClientCredentialsTokenProvider` · `introspect` 가 그대로 돌려줬습니다 — 그 refresh token 을 다시 보내면 `?`(`%3F`)로 바뀌어 나갔습니다. 이제 `KeycloakAuthException`(`… response holds an unpaired surrogate escape`)입니다. admin 의 자기 토큰 요청은 Content-Type 없는 2xx 와 본문 없는 204 · 205 가 `KeycloakTransportException` 이었고 BOM 없는 UTF-16 본문 · 짝 없는 서로게이트를 받아들였으며 `resteasy.allowGzip` 의 깨진 gzip(머리 포함)이 전송 실패였습니다 — 이제 모두 `KeycloakAuthException`(`… HTTP <상태> (unusable token response)`)입니다.

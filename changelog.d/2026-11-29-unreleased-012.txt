@@ -1,0 +1,4 @@
+langs: python ruby php
+section: Changed
+---
+⚠️ 위 redirect URI 검사의 언어별 경계 — Python · Ruby 는 문자열이 아닌 값을 예전처럼 `str()` · `to_s` 로 읽어 그 문자열을 검사하고 그대로 싣습니다(Starlette `request.url_for()` 의 `URL` · Ruby `URI(...)` 는 계속 동작합니다). Python `bytes` 는 이제 거부합니다(`b'…'` 로 읽힙니다 — 서명은 `str`). PHP 는 호출 인자도 설정의 `redirectUri` 도 없으면 거부합니다(빈 `redirect_uri=` 가 실렸습니다).

@@ -1,0 +1,4 @@
+langs: go
+section: Fixed
+---
+JWKS 에 go-jose 가 못 읽는 키가 하나라도 있으면 키셋 전체를 버려, 같은 키셋의 지원되는 키로 서명한 토큰까지 `Validate` 와 nonce 를 준 `ExchangeCode` 에서 거부했습니다 — Keycloak realm 에 Ed448 키(`eddsa-generated`)를 더하면 그 키셋을 받은 뒤의 검증이 전부 실패했습니다. 이제 go-jose 가 거부하는 원소는 무엇이든 건너뜁니다(RFC 7517 §5) — 모르는 `kty` · 곡선(Ed448 · X25519 · P-192), 4,096 비트를 넘는 RSA 모듈러스, 빠진 멤버, 키와 맞지 않는 `x5c` · `x5t`, JWK 가 아닌 원소. 거부된 키는 쓰지 않습니다. 쓸 수 있는 키가 하나도 없는 키셋은 빈 키셋처럼 거부하고(`*TransportError` — 첫 키의 거부 원인을 담습니다) 이전 키 캐시를 덮지 않습니다.

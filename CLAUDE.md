@@ -1,5 +1,6 @@
 # CLAUDE.md
-<!-- doc-budget: max-bytes=25114 max-lines=308 -->
+<!-- doc-budget: max-bytes=25135 max-lines=308 -->
+<!-- 25114 → 25135 (2026-11-29, +21B). 규약 (1) — 교환이다. 지운 거짓: 「항목은 짧게」 — 미출시 노트는 이제 `changelog.d/` 조각 한 줄이고 8d 가 그 상한을 소유한다. -->
 <!-- 25101 → 25114 (2026-11-14, +13B). 규약 (1) — 교환이다. 지운 거짓: 「CI 매트릭스 하한(`parallel`)」 열거 — simplecov 가
      같은 이유로 ignore 에 들어가 그 열거가 불완전해졌다. +13B 는 `simplecov` 한 낱말이고 kind=ignores 가 양방향으로 대조한다. -->
 <!-- 25095 → 25101 (2026-10-29, +6B). 규약 (1) — 교환이다. 지운 거짓: PHP 표의 guzzle `^7.9`·psr7 `^2.7`(composer.json
@@ -387,7 +388,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 교차언어 계약·제약 | 이 파일 | 경로와 무관하게 상주 |
 | 단계·WBS·역할·게이트·기각 체크리스트 | [작업 프로세스](docs/governance/process.md) | 절차 |
 | 소비자용 사용법 | [`docs/guides/`](docs/guides/) · 각 언어 README | **영문** |
-| 왜 그렇게 됐는가 | git log · PR 본문 · [CHANGELOG.md](CHANGELOG.md)(항목은 짧게 — 상한은 검사 8d) | **문서로 옮기지 않는다** |
+| 왜 그렇게 됐는가 | git log · PR 본문 · [CHANGELOG.md](CHANGELOG.md)(미출시 노트는 `changelog.d/` 조각 한 줄 — 상한은 검사 8d) | **문서로 옮기지 않는다** |
 
 ⚠️ **규칙은 한 줄로 쓴다.** 근거가 필요하면 한 절까지고, 재현 로그·PR 번호·측정표는 커밋 메시지에 남긴다 — 문서에 쌓으면 규칙 하나마다 문단 하나씩 늘어난다.
 

@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Fixed
+---
+JWKS 에 Nimbus 가 못 읽는 원소(지원 밖 곡선 P-192 · `n` 이 빠진 RSA · JWK 가 아닌 원소)가 하나라도 있으면 키셋 전체를 버려, 같은 키셋의 지원되는 키로 서명한 토큰까지 `TokenValidationException`(원인 `JWKSetParseException`)이었습니다 — Nimbus 의 `JWKSet.parse` 는 모르는 `kty` 만 건너뜁니다. 이제 원소마다 `JWK.parse` 해 읽지 못하는 원소는 건너뜁니다(RFC 7517 §5). 쓸 수 있는 키가 하나도 없는 키셋은 빈 키셋처럼 조회 실패이고 이전 키 캐시를 덮지 않습니다.

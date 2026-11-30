@@ -1,0 +1,4 @@
+langs: python dotnet ruby node rust java kotlin go php
+section: Security
+---
+⚠️ 200 의 토큰 응답(그랜트 · 토큰 공급자 · admin 그랜트)과 introspection 응답에 비어 있지 않은 문자열 `error` 가 있으면 그 레인이 같은 `error` 의 400 에 내는 오류로 실패하고 본문의 나머지는 쓰지 않습니다 — 지금까지는 함께 온 `access_token` 을 돌려주고 캐시해 admin 요청에 실었고(Go 는 admin · PHP 는 공급자와 admin · .NET 은 공백 문자뿐인 `error` 에서만) `active: true` 를 활성으로 읽었습니다(.NET 밖 여덟). OAuth 코드는 지금 규칙대로 싣습니다.

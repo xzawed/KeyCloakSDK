@@ -1,0 +1,4 @@
+langs: node rust
+section: Fixed
+---
+`logout` 의 204 가 아닌 답이 끝까지 오지 않아도 — 본문이 끝나기 전에 연결이 끊기거나, 읽기 타임아웃을 넘겨 멈추거나, 1,048,576 바이트를 넘어도 — 인증 오류(`KeycloakAuthError` · `KeycloakError::Auth`)였습니다. 두 언어만 본문을 읽지 않고 상태로 판정했습니다(다른 일곱 언어는 본문을 상한까지 읽습니다). 이제 전송 오류(`KeycloakTransportError` · `KeycloakError::Transport`)입니다. 끝까지 온 204 아닌 답은 그대로 같은 문구(`Logout failed (HTTP <상태>)` · `logout failed (HTTP <상태>)`)의 인증 오류이고, 본문은 읽어 버릴 뿐 판정에 쓰지 않습니다.

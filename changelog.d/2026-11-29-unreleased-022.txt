@@ -1,0 +1,4 @@
+langs: python
+section: Changed
+---
+⚠️ 200 토큰 · introspection 응답 본문이 UTF-8 이 아니면 `KeycloakAuthError`(`token response is not valid UTF-8` 등)입니다 — sync 는 잘못된 바이트를 U+FFFD 로 바꿔 **받아들였습니다**(IdP 가 내지 않은 토큰 · 바뀐 클레임이 성공으로). async 의 세 그랜트 · introspection 은 이미 거부했고 메시지만 같아집니다(async admin 그랜트는 위 항목 — 전송 오류였습니다).

@@ -1,0 +1,4 @@
+langs: ruby
+section: Security
+---
+JWKS 의 문자열 원소는 거부되지 않고 ruby-jwt 에서 **그 문자열이 비밀인 HMAC 키**가 되었습니다(`JWT::JWK::HMAC` 이 `String` 을 받습니다). `signature_algorithms` 에 HS 계열을 허용한 소비자에게는, JWKS 에 그런 원소가 있을 때 공개된 그 문자열로 서명한 위조 토큰이 통과했습니다(실측 — 기본값 `["RS256"]` 은 해당하지 않습니다). 이제 해시가 아닌 원소는 키로 읽지 않고 버립니다. ⚠️ JWKS 에 실린 `oct` 키는 지금도 HMAC 키로 쓰입니다 — 공개 JWKS 를 쓰는 검증에는 HS 계열을 허용하지 마십시오.

@@ -1,0 +1,4 @@
+langs: ruby
+section: Changed
+---
+⚠️ `introspect` 는 응답에 `active` 가 없거나(null 포함) JSON boolean 이 아니면 `AuthError`(`introspection response has no boolean active`)입니다(RFC 7662 §2.2 REQUIRED) — 지금까지는 비활성(`active? == false`)으로 읽었습니다. `IntrospectionResult.from_response` 도 같습니다. 그 예외를 「허용」으로 처리하지 마십시오.

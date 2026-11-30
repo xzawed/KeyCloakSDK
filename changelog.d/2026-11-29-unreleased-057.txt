@@ -1,0 +1,4 @@
+langs: php
+section: Fixed
+---
+끝까지 온 응답을 못 쓰면 `KeycloakAuthError`, 오지 않았으면 `KeycloakTransportError` 로 바로잡습니다 — `error` 가 문자열이 아닌 400(배열 · 빈 배열)과 `expires_in` 이 숫자가 아닌 200, curl 이 content-coding 을 풀지 못한 응답(오류 61 — 세 그랜트 · `ClientCredentialsTokenProvider` · admin 토큰 요청)은 transport 였고, `introspect()` · `logout()` 의 TLS 실패 · 깨진 응답 머리는 auth 였습니다(이제 `… request failed`). ext-curl 없는 설치(StreamHandler)는 깨진 content-coding 을 소켓 읽기 실패와 구별할 수 없어 transport 그대로입니다.

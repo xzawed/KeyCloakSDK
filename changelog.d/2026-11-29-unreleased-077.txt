@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+admin 파사드가 따라가지 않은 3xx(300 · `Location` 없는 302 · 399)를 잘못 읽는 자리가 여섯이었습니다(sync · async 같다) — `groups.get` 은 3xx 의 JSON 객체를 그룹으로 돌려줬고, 목록 다섯(`users.search` · `clients.find_by_client_id` · `groups.list` · `roles.list` · `realms.list`)은 python-keycloak 이 배열 본문에서 깨져 상태 없는 `KeycloakTransportError` 였습니다. 이제 25 호출 전부 404 처럼 그 상태의 `KeycloakAdminError` 입니다. `raw` 로 부른 메서드는 그대로입니다.

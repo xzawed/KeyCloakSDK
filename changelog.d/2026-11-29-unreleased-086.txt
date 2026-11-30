@@ -1,0 +1,4 @@
+langs: python dotnet ruby node rust java kotlin go php
+section: Security
+---
+id_token 경로(코드 교환 · `validateIdToken`)가 페이로드 `typ` 이 정확히 `"ID"` 인 토큰만 받습니다 — 그렇지 않으면 PHP `JwtValidator::validateIdToken` 같은 공개 경로가 `aud` 에 client id 가 든 액세스 토큰(그 클라이언트의 역할을 가진 사용자의 토큰 — audience resolve 매퍼)이나 로그아웃 토큰을 id_token 으로 받았습니다. Keycloak 26.6.9 는 id_token 을 한 곳에서 만들고 늘 `"ID"` 를 붙입니다(실서버 측정 #1131). 액세스 토큰은 클라이언트 옵션으로 소문자 `bearer` 가 되므로 거부 목록이 아니라 허용 목록입니다.

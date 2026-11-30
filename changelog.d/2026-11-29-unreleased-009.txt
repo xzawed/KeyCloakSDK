@@ -1,0 +1,4 @@
+langs: node
+section: Changed
+---
+⚠️ 인가 요청이 보낼 `href` 에 Keycloak 의 `URI.create` 가 거부하는 문자가 남으면 요청 전에 `KeycloakConfigError`(`invalid redirect_uri: not a valid URI (RFC 3986 §2)`)입니다 — WHATWG 직렬화가 그대로 두는 문자(불투명 값의 `"` `<` `>` `{` `|` `}` · 공백, 경로의 `|` — Node 22 는 `^` 도, 호스트의 `{` `}`)와 16진 두 자리가 따르지 않는 `%`(`a%zz`)입니다. 짝 없는 서로게이트도 거부합니다 — 지금까지는 U+FFFD(`%EF%BF%BD`)로 바뀌어 실렸습니다. 다른 언어의 R3 와 같은 판정입니다.

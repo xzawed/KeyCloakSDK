@@ -1,0 +1,4 @@
+langs: go
+section: Fixed
+---
+admin 파사드의 25 호출 중 24 가 따라가지 않은 3xx(300 · `Location` 없는 302 · 399)를 성공으로 읽어 오류 없이 빈 값을 돌려줬습니다 — `Users.Get` 은 빈 `*User`, 목록 · 검색은 0 건, `Create` 는 id `""`, `Update` · `Delete` 는 nil 이었습니다(gocloak 은 400 이상만 오류로 봅니다 · `Realms.Update` 만 오류였습니다). 이제 404 처럼 그 상태를 실은 `*AdminError` 입니다. 따라갈 수 있는 리다이렉트(`Location` 이 있는 301 · 302 · 303 · 307 · 308)는 전처럼 따라가지 않고(그 클래스는 아래), `Raw()` 는 그대로입니다.

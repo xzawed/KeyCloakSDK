@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+`raw` 의 `upload_certificate` · `a_upload_certificate` 가 admin 연결의 헤더를 갈아 끼우지 않습니다 — python-keycloak 7.1.1 은 연결의 헤더를 multipart 사본으로 바꾼 채 보내, 업로드가 진행되는 동안 같은 클라이언트의 다른 요청(다른 스레드 · 업로드가 토큰을 기다리는 동안의 다른 태스크)이 multipart 로 나갔고, 그 사이 새로 받은 토큰은 업로드가 끝나면 헤더에서 사라졌습니다. 이제 업로드는 그 요청 하나의 헤더로 보내고, python-keycloak 이 bearer 를 URL 에 실어 거부되던 aio 업로드도 동작합니다. 401 뒤의 재시도도 본문을 다 보냅니다(sync 는 본문 없이 보냈습니다). 하위 클래스가 `super()` 로 부르는 python-keycloak 의 업로드는 그대로입니다(실패 뒤는 아래 항목).

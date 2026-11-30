@@ -1,0 +1,4 @@
+langs: dotnet
+section: Changed
+---
+⚠️ 응답의 `charset` 은 효과가 없습니다(RFC 8259 §11) — 토큰 · introspection 응답은 늘, admin 응답은 JSON 이라 적혔으면 UTF-8 로 읽고, `Raw` 가 넘기는 JSON 응답의 `charset` 도 `utf-8` 로 바뀝니다. 모르는 이름 탓에 쓸 수 있는 토큰이 `KeycloakTransportException`, admin 읽기가 서버가 안 낸 500 이던 것, `iso-8859-1` 이라 적힌 UTF-8 이 깨져 읽히던 것이 없어집니다. 거꾸로 .NET 이 읽던 charset(`utf-16` · `iso-8859-1`)으로 **정말 인코딩된** 본문은 실패합니다 — 토큰 · introspection 은 `KeycloakAuthException`(400 의 OAuth 코드는 잃음), admin 읽기는 `KeycloakAdminException(500)`, admin 오류 상태는 상태를 지킨 `admin error response body could not be decoded` 이고, 어느 오류도 NUL · U+FFFD · 디코더의 바이트 인용(`[E9]`)을 싣지 않습니다. `1.0.5` 노트의 동작은 JSON 이 아닌 본문에만 남습니다.

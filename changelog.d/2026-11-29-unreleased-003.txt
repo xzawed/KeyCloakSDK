@@ -1,0 +1,4 @@
+langs: ruby
+section: Added
+---
+`JwtValidator#validate_id_token(token, client_id:)` — id_token 을 코드 교환과 같은 규칙(서명 · `iss` · `aud` 에 client id · `exp` · `typ` `"ID"` · `azp`)으로 검증합니다(PHP `validateIdToken` 과 같은 자리). 코드 교환이 이것을 부르고, `validate` 는 이제 id_token 을 거부합니다(아래 Security).

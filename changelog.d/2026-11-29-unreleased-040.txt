@@ -1,0 +1,4 @@
+langs: node
+section: Fixed
+---
+200 토큰 응답의 id_token 헤더나 페이로드가 base64url 이 아니면 `KeycloakTransportError` 였습니다 — 이제 JSON 이 아닐 때와 같은 `KeycloakAuthError` 입니다.

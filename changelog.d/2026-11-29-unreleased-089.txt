@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Security
+---
+admin 레인도 응답 머리·청크 크기 줄·트레일러·TLS 레코드까지 요청을 보낸 때부터 읽기 타임아웃 안에 읽습니다 — 지금까지는 그 틀을 읽기마다만 묶어, 바이트를 읽기 타임아웃보다 조금 짧게 흘리는 서버가 1 초 설정에 7 초(틀)·33.5 초(TLS 레코드 하나) 호출을 붙잡았습니다. 이제 같은 `KeycloakTransportException` 으로 1.5 초 안에 끝납니다. ⚠️ 컨테이너가 RESTEasy `ClientConfigProvider` 를 두면(WildFly Elytron 등) 그 TLS 정책을 지키려 RESTEasy 의 풀을 그대로 쓰고, 그때 머리·틀은 지금처럼 읽기마다만 묶입니다.

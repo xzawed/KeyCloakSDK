@@ -1,0 +1,4 @@
+langs: python
+section: Changed
+---
+⚠️ admin 의 자기 토큰 요청이 끝까지 온 응답으로 실패하면 auth 레인과 같은 `KeycloakAuthError`(`Keycloak request failed: HTTP <상태>` 등)입니다(sync · async). 지금까지는 그 상태로 admin 형을 골라 토큰 엔드포인트의 404 가 `KeycloakNotFoundError`(403 · 409 는 Forbidden · Conflict)였고, 토큰을 받지 못한 `users.delete` 가 admin 요청 없이 「이미 없음」으로 읽혔습니다. JSON 객체가 아닌 2xx 와 python-keycloak 이 쓰지 못하는 `expires_in`(없음 · 문자열 · 무한대 · 날짜를 넘치는 수)은 `KeycloakTransportError` 였습니다. admin 호출을 `KeycloakAdminError` · `KeycloakTransportError` 로만 잡던 코드는 `KeycloakAuthError` 도 잡으십시오.
