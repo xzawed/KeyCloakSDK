@@ -2027,4 +2027,50 @@ sed -i '/languageVersion/d' "$TMP/kotlin/build.gradle.kts"
 assert_fails node "$GUARD" "$TMP"
 assert_contains "$(_compat_out)" "트리:kotlin/build.gradle.kts 에서 소비자 하한을 읽지 못했다" "[compat] 소비자 하한을 못 읽으면 실패한다"
 
+# ---- 검사 8d 의 조각 본문 스캔 — 조각은 `*.md` 가 아니라 문서 순회 밖이다(checkFragmentBodies) ----
+# 본문은 release 가 루트 CHANGELOG.md 로 옮기므로 링크는 **루트 기준**으로 풀린다: `ok.md` 는 루트에 있어 맞고(조각 디렉터리
+# 기준이면 틀린다), `../ok.md` 는 조각 디렉터리 기준으로만 맞아 틀리다. 보고는 `changelog.d/<이름>` 으로 한다.
+_fb_fix() {
+  rm -rf "$TMP" && mkdir -p "$TMP/changelog.d" "$TMP/scripts/lib"
+  cp -r "$FIX/." "$TMP/"
+  printf 'DEPLOY_LANGS="python dotnet ruby node rust java kotlin go php"\n' > "$TMP/scripts/lib/deploy-facts.sh"
+  git init -q "$TMP" >/dev/null 2>&1
+  git -C "$TMP" add -A >/dev/null 2>&1
+  git -C "$TMP" -c user.email=t@example.invalid -c user.name=t commit -qm base >/dev/null 2>&1
+  _FB_SHA="$(git -C "$TMP" rev-parse HEAD)"
+}
+_fb_body() { # <본문> [<이름>] — 문법이 맞는 조각 하나
+  printf 'langs: go\nsection: Fixed\n---\n%s\n' "$1" > "$TMP/changelog.d/${2:-2026-11-25-a.txt}"
+}
+_fb_out() { node "$GUARD" "$TMP" --strict 2>&1 || true; }
+_fb_fix
+_fb_body '링크 없는 조각'
+assert_ok node "$GUARD" "$TMP" --strict
+# 대조군 — 루트 기준으로 맞는 링크 · 앵커 · self-blob · 아카이브 참조는 통과한다.
+_fb_body '[맞음](ok.md) [앵커](ok.md#fixture) [blob](https://github.com/xzawed/KeyCloakSDK/blob/main/ok.md) git show '"$_FB_SHA"':ok.md'
+assert_ok node "$GUARD" "$TMP" --strict
+# 깨진 링크 — 루트 기준으로는 없는 `nope.md` · 조각 디렉터리 기준으로만 맞는 `../ok.md`. 보고는 조각 이름으로.
+_fb_body '[없음](nope.md)'
+assert_fails node "$GUARD" "$TMP" --strict
+assert_ok node "$GUARD" "$TMP"                  # 기본은 경고 — 검사 5 와 같다
+OUT="$(_fb_out)"
+assert_contains "$OUT" "changelog.d/2026-11-25-a.txt 링크 대상 없음: nope.md" "조각 본문의 깨진 링크는 조각 이름으로 보고된다"
+_fb_body '[조각 기준](../ok.md)'
+assert_fails node "$GUARD" "$TMP" --strict
+assert_contains "$(_fb_out)" "링크 대상 없음: ../ok.md" "조각 디렉터리 기준으로만 맞는 링크는 틀리다(루트 기준으로 푼다)"
+_fb_body '[앵커](ok.md#없는-제목)'
+assert_fails node "$GUARD" "$TMP" --strict
+assert_contains "$(_fb_out)" "changelog.d/2026-11-25-a.txt 앵커 대상 없음: ok.md#없는-제목" "조각 본문의 없는 앵커"
+_fb_body '[blob](https://github.com/xzawed/KeyCloakSDK/blob/main/nope.md)'
+assert_fails node "$GUARD" "$TMP" --strict
+assert_contains "$(_fb_out)" "changelog.d/2026-11-25-a.txt 절대 self-link 의 대상이 없다" "조각 본문의 없는 self-blob"
+_fb_body 'git show 0000000deadbeef:ok.md'
+assert_fails node "$GUARD" "$TMP" --strict
+assert_contains "$(_fb_out)" "changelog.d/2026-11-25-a.txt:1 아카이브 참조가 해석되지 않는다" "조각 본문의 해석 안 되는 git show 참조"
+# 같은 조건은 한 곳에서만 — 문법이 깨진 조각은 이 스캔이 건너뛴다(그 실패는 8d 의 조각 검사 몫이다).
+printf 'langs: go\nsection: Fix\n---\n[없음](nope.md)\n' > "$TMP/changelog.d/2026-11-25-bad.txt"
+_fb_body '링크 없는 조각'
+assert_not_contains "$(_fb_out)" "2026-11-25-bad.txt 링크 대상 없음" "문법이 깨진 조각의 본문은 이 스캔이 읽지 않는다"
+rm -rf "$TMP" && mkdir -p "$TMP"
+
 assert_report

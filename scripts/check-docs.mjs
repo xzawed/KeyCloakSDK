@@ -2137,8 +2137,30 @@ function checkBudgetCoverage() {
 }
 
 // ⚠️ 조각 검사(문법 · 시험 물결 · 75 % 경고)와 조각 디렉터리 이름은 라이브러리가 갖는다 — CLI `check` 와 같은 함수다(사본을 두지 않는다).
-import { FRAGMENT_DIR } from './lib/changelog-fragments.mjs'
+import { FRAGMENT_DIR, readDeployLangs, readFragmentDir } from './lib/changelog-fragments.mjs'
 import { checkFragmentTree } from './lib/changelog-wave.mjs'
+
+// 검사 8d 의 조각 본문 스캔 — 링크(5) · 앵커(10) · self-blob(10b) · 아카이브 참조(10c). 조각은 `*.md` 가 아니라 위 문서 순회 밖이고, 본문은 release 가
+// 루트 CHANGELOG.md 의 날짜 절로 옮긴다 — 그래서 상대 링크는 **루트 CHANGELOG.md 기준**으로 푼다(보고 위치는 `changelog.d/<이름>`).
+// 파서는 라이브러리의 것이다 — 깨진 조각은 여기서 건너뛴다(그 실패는 8d 의 checkFragmentTree 가 낸다: 같은 조건을 두 곳에서 내지 않는다).
+function checkFragmentBodies() {
+  if (!existsSync(join(ROOT, FRAGMENT_DIR))) return
+  let fragments
+  try {
+    fragments = readFragmentDir(ROOT, readDeployLangs(ROOT)).fragments
+  } catch {
+    return // DEPLOY_LANGS 를 못 읽음 — 8d 가 같은 사유로 실패한다
+  }
+  const home = join(ROOT, ledger.ROOT_FILE)
+  for (const f of fragments) {
+    const rel = `${FRAGMENT_DIR}/${f.name}`
+    const lines = [f.body]
+    checkLinks(home, rel, lines)
+    checkAnchors(home, rel, lines)
+    checkSelfBlobTargets(home, rel, lines)
+    checkArchiveBlobRefs(rel, lines)
+  }
+}
 
 // 검사 8d — CHANGELOG 원장. 8c 가 원장을 예산에서 뺀 이유(「릴리스마다 올리면 고무도장」)는 옳았지만
 // 그 자리에 아무 상한도 없어서, 항목이 길어지자 한 달 만에 27 KB → 214 KB 가 됐다(2026-10-28).
@@ -2588,6 +2610,7 @@ checkCardinality()
 checkDocBudget()
 checkBudgetCoverage()
 checkLedger()
+checkFragmentBodies()
 checkDocsMap()
 
 // 검사 7 — fact/anchor 최저치(floor, --min-facts/--min-anchors로 opt-in). 앵커 주석 하나를

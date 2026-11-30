@@ -141,6 +141,18 @@ section: Fixed
 ---
 b${SP}
 " '본문의 앞뒤에 공백' "F3 본문 끝 공백"
+bad 2026-11-25-a.txt 'langs: go
+section: Fixed
+---
+앞 TODO(release-notes) 뒤
+' '손글 자리표시 `TODO(release-notes)`' "F3 본문의 손글 자리표시"
+# 대조군 — 비슷하지만 자리표시가 아닌 글은 받는다.
+fresh; frag 2026-11-25-a.txt 'langs: go
+section: Fixed
+---
+TODO(release-note) 와 release-notes 는 자리표시가 아니다
+'
+_out="$(chk)"; assert_contains "$_out" '__rc=0' "F3 대조군 — 자리표시 철자가 다른 본문은 받는다"
 fresh; mkdir -p "$TMP/changelog.d/sub"
 _out="$(chk)"; assert_rejects "$_out" 'changelog.d/sub' "F3 디렉터리"
 assert_contains "$_out" '조각은 파일이다' "F3 디렉터리 — 사유"
