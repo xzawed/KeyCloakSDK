@@ -2380,3 +2380,59 @@ TEST:scripts/test/test-changelog-ledger.sh
 OLD:  for (const b of root.unreleased)
 NEW:  if (!baseParsed) for (const b of root.unreleased) // PROBE-REC 8d-with-baseline
 SITE:// PROBE-REC 8d-with-baseline
+
+### frag-hand-mark-unchecked
+FILE:scripts/lib/changelog-fragments.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:  if (body.includes(HAND_MARK)) err(`본문에 손글 자리표시 \`${HAND_MARK}\` 가 있다 — 그 문구는 release 가 쓰는 자리표시다(조각에는 완성된 글만 둔다)`)
+NEW:  // PROBE-REC frag-hand-mark-unchecked
+SITE:// PROBE-REC frag-hand-mark-unchecked
+
+### frag-hand-mark-loose
+FILE:scripts/lib/changelog-fragments.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:  if (body.includes(HAND_MARK)) err(`본문에 손글 자리표시 \`${HAND_MARK}\` 가 있다 — 그 문구는 release 가 쓰는 자리표시다(조각에는 완성된 글만 둔다)`)
+NEW:  if (body.includes('TODO')) err(`본문에 손글 자리표시 \`${HAND_MARK}\` 가 있다 — 그 문구는 release 가 쓰는 자리표시다(조각에는 완성된 글만 둔다)`) // PROBE-REC frag-hand-mark-loose
+SITE:// PROBE-REC frag-hand-mark-loose
+
+### fragbody-loop-empty
+FILE:scripts/check-docs.mjs
+TEST:scripts/test/test-check-docs.sh
+OLD:  for (const f of fragments) {
+NEW:  for (const f of []) { // PROBE-REC fragbody-loop-empty
+SITE:// PROBE-REC fragbody-loop-empty
+
+### fragbody-home-fragment-dir
+FILE:scripts/check-docs.mjs
+TEST:scripts/test/test-check-docs.sh
+OLD:  const home = join(ROOT, ledger.ROOT_FILE)
+NEW:  const home = join(ROOT, FRAGMENT_DIR, ledger.ROOT_FILE) // PROBE-REC fragbody-home-fragment-dir
+SITE:// PROBE-REC fragbody-home-fragment-dir
+
+### fragbody-no-links
+FILE:scripts/check-docs.mjs
+TEST:scripts/test/test-check-docs.sh
+OLD:    checkLinks(home, rel, lines)
+NEW:    // PROBE-REC fragbody-no-links
+SITE:// PROBE-REC fragbody-no-links
+
+### fragbody-no-anchors
+FILE:scripts/check-docs.mjs
+TEST:scripts/test/test-check-docs.sh
+OLD:    checkAnchors(home, rel, lines)
+NEW:    // PROBE-REC fragbody-no-anchors
+SITE:// PROBE-REC fragbody-no-anchors
+
+### fragbody-no-self-blob
+FILE:scripts/check-docs.mjs
+TEST:scripts/test/test-check-docs.sh
+OLD:    checkSelfBlobTargets(home, rel, lines)
+NEW:    // PROBE-REC fragbody-no-self-blob
+SITE:// PROBE-REC fragbody-no-self-blob
+
+### fragbody-no-blob-refs
+FILE:scripts/check-docs.mjs
+TEST:scripts/test/test-check-docs.sh
+OLD:    checkArchiveBlobRefs(rel, lines)
+NEW:    // PROBE-REC fragbody-no-blob-refs
+SITE:// PROBE-REC fragbody-no-blob-refs

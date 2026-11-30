@@ -10,7 +10,7 @@
 // 표시명(`.NET` 등)만 여기 표가 갖고, 표가 `DEPLOY_LANGS` 와 집합이 다르면 읽기를 거부한다.
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { BULLET_MAX_BYTES, bytes } from './changelog-ledger.mjs'
+import { BULLET_MAX_BYTES, HAND_MARK, bytes } from './changelog-ledger.mjs'
 
 export const FRAGMENT_DIR = 'changelog.d'
 export const FRAGMENT_NAME_RE = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.txt$/
@@ -86,6 +86,8 @@ export function parseFragment(name, text, order) {
   if (bodyLines.length !== 1) err(bodyLines.length === 0 ? '본문이 없다' : `본문은 정확히 한 줄이다 — ${bodyLines.length}줄`)
   else if (body.trim() === '') err('본문이 비었다')
   else if (body !== body.trim()) err('본문의 앞뒤에 공백이 있다')
+  // 손글 자리표시는 release 가 쓰는 것이지 조각 본문이 아니다 — 풀리면 릴리스 절에 그대로 남아 8d 가 릴리스 PR 에서야 잡는다.
+  if (body.includes(HAND_MARK)) err(`본문에 손글 자리표시 \`${HAND_MARK}\` 가 있다 — 그 문구는 release 가 쓰는 자리표시다(조각에는 완성된 글만 둔다)`)
   if (errors.length) return { fragment: null, errors }
   const n = bytes(compileItem(langs, body, order) + '\n')
   if (n > BULLET_MAX_BYTES) {

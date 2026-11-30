@@ -253,7 +253,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 212건 (열림 46)
+## C. 품질 부채 — 212건 (열림 45)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -453,7 +453,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `release-step-skippable` **[M/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** doc-facts · 태그 자리의 `changelog.mjs published`
 - [x] `fragment-narrowing-unguarded` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** 착지 게이트의 `changelog.mjs dropped`
 - [x] `fragment-landed-after-cut` **[M/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** 태그 커밋의 `published <lang>=<판>`
-- [ ] `fragment-bodies-skip-8d-scans` **[L/S · 열림 2026-11-30 #1245]** 조각 본문은 풀리기 전까지 8d 스캔·링크 검사를 건너뛴다 · `scripts/check-docs.mjs:2280`
+- [x] `fragment-bodies-skip-8d-scans` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1253]** 자리표시는 parseFragment · 링크류는 `checkFragmentBodies`(루트 자리)
 - [ ] `exemption-reason-unvalidated` **[L/S · 열림 2026-11-30 #1252]** 면제 이유가 낱말 하나여도 센다(자리표시만 거른다) · `scripts/test/test-changelog-landing.sh:76`
 
 
