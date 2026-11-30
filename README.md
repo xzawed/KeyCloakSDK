@@ -1,5 +1,5 @@
-<!-- doc-budget: max-bytes=18508 -->
-<!-- 13044 → 18508 (2026-11-30, +5464B). 규약 (2) — 사람이 이 문서의 역할을 바꿨다: 「현재 ReadMe의 퀄리티를 최상으로 올리고 싶습니다.
+<!-- doc-budget: max-bytes=18419 -->
+<!-- 13044 → 18419 (2026-11-30, +5375B). 규약 (2) — 사람이 이 문서의 역할을 바꿨다: 「현재 ReadMe의 퀄리티를 최상으로 올리고 싶습니다.
      이미지와 표, 다이어그램을 적극활용해주시고 가독성과 가시성이 좋게 작성을 해주세요. 사용자에게 유용한 정보를 제공해주세요.」 ·
      「이번 PR에 한해 상한 인상 (권장)」. 산문을 표 · Mermaid 둘 · 히어로 SVG 로 재편했다(사실은 옮기고 새로 만들지 않았다). -->
 <!-- 12837 → 13044 (2026-11-17, +207B). 규약 (1) — 교환: Status 의 「nonce 를 생략하면 아홉 모두 id_token 검증을
@@ -40,7 +40,7 @@
 <h1 align="center"><img src="docs/assets/readme/hero.svg" alt="Keycloak SDK — get a token, validate it, call the Admin API, in Java, Python, Node, Go, C# / .NET, PHP, Rust, Ruby and Kotlin" width="100%"></h1>
 
 **One SDK shape for [Keycloak](https://www.keycloak.org/), in all nine languages.**<br>
-Issue a token, validate it safely, and drive the Admin REST API — with the same concepts, layers and flows whether the service in front of you is Java, Python, Node, Go, C#, PHP, Rust, Ruby or Kotlin.
+Issue a token, validate it safely and drive the Admin REST API — same concepts, layers and flows in every language above.
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Languages](https://img.shields.io/badge/languages-9-brightgreen)
@@ -53,9 +53,9 @@ Issue a token, validate it safely, and drive the Admin REST API — with the sam
 
 </div>
 
-**Who it's for:** teams running Keycloak behind services written in more than one language, who would rather not re-learn a client — and re-decide JWT validation — in every stack. *"Polyglot" here means **programming languages**, not natural-language localization (i18n).*
+**What it is:** a client library. The Keycloak server is a separate product — [step 2](#2-run-a-keycloak-server) starts a throwaway one. *"Polyglot" here means **programming languages**, not natural-language localization (i18n).*
 
-**What it is:** a client library. The Keycloak server is a separate product — [step 2](#2-run-a-keycloak-server) starts a throwaway one.
+**Who it's for:** teams running Keycloak behind services written in more than one language, who would rather not re-learn a client — and re-decide JWT validation — in every stack.
 
 > [!NOTE]
 > **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.5.2`, Ruby `1.4.1`, Go `1.2.5`, Java `1.2.4`, Rust `1.1.5`, Kotlin `1.0.9`, Python · .NET · Node `1.0.7`. **They do not move as a fleet**: a language gets a new number only when something consumer-visible changed in it, and every release is human-gated. What `1.0` guarantees is under [Status](#status).
@@ -189,7 +189,7 @@ sequenceDiagram
 
 The same three steps in the other eight languages, plus async variants, are in the **[getting-started guide](docs/guides/getting-started.md)**; each language's runnable example is linked in the table below.
 
-**Signing users in instead?** The authorization-code flow with PKCE is one of the [eight auth operations](#auth--the-same-eight-operations-in-all-nine) every language has; the getting-started guide shows its calls for [Node](docs/guides/getting-started.md#nodejs--typescript), [PHP](docs/guides/getting-started.md#php) and [Ruby](docs/guides/getting-started.md#ruby).
+**Signing users in instead?** The authorization-code flow with PKCE is one of the [eight auth operations](#auth--the-same-eight-operations-in-all-nine) every language has; the getting-started guide shows its calls for [Node](docs/guides/getting-started.md#nodejs--typescript), [PHP](docs/guides/getting-started.md#php) and [Ruby](docs/guides/getting-started.md#ruby). For the others, see your language's package README in the [Languages](#languages) table.
 
 ---
 
@@ -216,12 +216,10 @@ flowchart TB
     app["Your service"]
     subgraph sdk["Keycloak SDK"]
         client["KeycloakClient"]
-        auth["auth<br/>token flows · validate"]
-        admin["admin<br/>users · clients · realms · roles · groups"]
-        jwt["hardened JWT validator<br/>+ DoS-safe JWKS cache"]
-        tok["admin token source<br/>TokenProvider:<br/>Node, Rust, Ruby, .NET, Go<br/>owned by admin:<br/>Java, Kotlin, PHP, Python"]
+        auth["auth<br/>token flows · validate<br/>hardened JWT checks<br/>+ JWKS cache"]
+        admin["admin<br/>users · clients · realms<br/>roles · groups<br/>token: TokenProvider or<br/>admin-owned — see table"]
     end
-    subgraph wrapped["wrapped per-language libraries"]
+    subgraph wrapped["wrapped libraries"]
         oidc["OIDC / OAuth2 library"]
         lib["admin client<br/>(Ruby: Faraday)"]
     end
@@ -229,19 +227,18 @@ flowchart TB
     app --> client
     client -->|"built immediately"| auth
     client -.->|"built on first use<br/>(Rust: immediately)"| admin
-    auth --> jwt
+    auth -->|"JWKS"| kc
     auth --> oidc
-    admin --> tok
-    admin -->|"raw() hands it to you"| lib
-    jwt -->|"JWKS"| kc
-    tok -->|"client credentials"| kc
-    wrapped -->|"OIDC · Admin REST"| kc
+    oidc -->|"token flows"| kc
+    admin -->|"calls it · raw()<br/>hands it to you"| lib
+    lib -->|"Admin REST"| kc
+    admin -->|"client credentials"| kc
 ```
 
 | Piece | What it does |
 |---|---|
 | `KeycloakClient` | The entry point. Builds `auth` immediately and `admin` lazily on first use (Rust builds both up front); closing it releases only what was actually built |
-| `auth` | Wraps each ecosystem's OIDC/OAuth2 library for the token flows, and runs `validate` through the SDK's own hardened JWT checks and JWKS cache — not the library's defaults |
+| `auth` | Wraps each ecosystem's OIDC/OAuth2 library for the token flows, and runs `validate` through the SDK's own hardened JWT checks and DoS-safe JWKS cache — not the library's defaults |
 | `admin` | Five resources over the wrapped admin client; Ruby calls the Admin REST API directly over Faraday. It does not depend on `auth` |
 | Token source for `admin` | Node · Rust · Ruby · .NET · Go: a `TokenProvider` (cache · single-flight) is the only glue. Java · Kotlin · PHP · Python: the admin facade owns its token, so you cannot inject a token source |
 | `raw` | Returns the wrapped client for anything the facade doesn't cover — errors on that path are the lower library's own |
