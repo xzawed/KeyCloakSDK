@@ -6,12 +6,15 @@ SH="$DIR/../release-trigger.sh"
 
 out="$(sh "$SH" python 0.1.0)"
 assert_contains "$out" "git tag py-v0.1.0 && git push origin py-v0.1.0" "python 태그 명령"
+assert_contains "$out" "node scripts/changelog.mjs published python && git tag py-v0.1.0" "python 태그 줄은 changelog.mjs published python 이 앞선다"
 assert_contains "$out" "python/pyproject.toml" "python 버전범프 파일"
 assert_contains "$out" "python -m build" "python dry-run"
 assert_contains "$out" "pending-publisher" "python OIDC 주의(사전등록)"
 
 out="$(sh "$SH" go 0.1.0)"
 assert_contains "$out" "git tag go/v0.1.0 && git push origin go/v0.1.0" "go 태그 명령(go/ 접두)"
+# Go 는 사람이 이 줄을 그대로 친다 — 태그 앞에서 원장(게시 판의 날짜 절 · 그 언어의 대기 조각)을 묻는 명령이 `&&` 로 앞서야 한다.
+assert_contains "$out" "node scripts/changelog.mjs published go && git tag go/v0.1.0 && git push origin go/v0.1.0" "go 태그 줄은 changelog.mjs published go 가 앞선다"
 assert_contains "$out" "버전 파일 수정 불필요" "go 자동버전 안내"
 
 out="$(sh "$SH" java 2.0.0)"

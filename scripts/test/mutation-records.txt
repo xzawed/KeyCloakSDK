@@ -39,6 +39,11 @@ WHY:migrate 를 픽스처 생성기로만 부른다(옛 꼴 루트 → 포인터
 TEST:test-changelog-landing.sh
 JUDGE:changelog.mjs
 WHY:covered · dropped 의 출력만 읽는다 — changelog.mjs 의 판정은 test-changelog-fragments.sh 가 종료 코드로 단언한다
+
+### exclude-trigger-changelog-cli
+TEST:test-release-trigger.sh
+JUDGE:changelog.mjs
+WHY:인쇄되는 태그 줄의 글자(`node scripts/changelog.mjs published <lang> && git tag …`)를 대조할 뿐 실행하지 않는다 — published 의 판정은 test-changelog-fragments.sh P 절 · test-dispatch-release.sh 가 종료 코드로 단언한다
 ### capab-php-unanchored
 FILE:scripts/check-admin-capability.mjs
 TEST:scripts/test/test-admin-capability.sh

@@ -39,7 +39,7 @@ extract() { # <마커명> → stdout: 블록 본문
   ' "$WF"
 }
 
-for m in dispatch-refguard dispatch-manifest dispatch-tagguard; do
+for m in dispatch-refguard dispatch-manifest dispatch-tagguard dispatch-fragments; do
   extract "$m" > "$TMP/$m.sh"
   # 블록이 사라지거나 마커 이름이 바뀌면 여기서 멈춘다 — 빈 블록은 "sh가 아무것도 안 하고
   # 0으로 끝남"이라 아래 assert_ok를 전부 통과시킨다(공허한 통과).
@@ -184,5 +184,29 @@ printf '%s\n' \
 assert_eq "1" "$(dr_warnings "$TMP/tampered.yml")" "[양성대조] 심은 ::warning:: 을 dr_warnings 가 세지 못한다"
 assert_eq "1" "$(dr_echo_out "$TMP/tampered.yml")" "[양성대조] 심은 echo \"\$OUT\" 를 dr_echo_out 이 세지 못하거나 주석 줄까지 센다"
 assert_eq "2" "$(dr_publishes "$TMP/tampered.yml")" "[양성대조] 심은 게시 명령 둘(npm publish · gh release create)을 dr_publishes 가 세지 못한다"
+
+# ── (9) 원장 대조 — 태그 커밋에 그 릴리스의 날짜 절이 있고 그 언어의 대기 조각이 없는가 ─────────
+# 블록은 작업 디렉터리의 scripts/changelog.mjs 를 부른다 — 픽스처 뿌리에 그것과 lib 을 복사하고 deploy-facts.sh 는 stub 으로 둔다(판을
+# 하드코딩하지 않으려고 실제 df 값은 쓰지 않는다). 판정의 세부(보관본 · 괄호 없는 제목 · 판 꼴 밖)는 test-changelog-fragments.sh P 절이 본다.
+FX="$TMP/fx"
+mkdir -p "$FX/scripts/lib" "$FX/changelog.d"
+cp "$ROOT/scripts/changelog.mjs" "$FX/scripts/"
+cp "$ROOT"/scripts/lib/*.mjs "$FX/scripts/lib/"
+printf '%s\n' "DEPLOY_LANGS=\"$DEPLOY_LANGS\"" 'df_published_version() { case "$1" in python) echo "1.0.8" ;; *) echo "" ;; esac; }' > "$FX/scripts/lib/deploy-facts.sh"
+printf '# Changelog\n\n## [Unreleased]\n\n## [1.0.8] - 2026-12-01 (Python)\n\n- x\n' > "$FX/CHANGELOG.md"
+run_fragments() { ( cd "$FX" && LANG_="$1" sh "$TMP/dispatch-fragments.sh" ); }
+assert_ok run_fragments python
+printf 'langs: ruby\nsection: Fixed\n---\n남의 노트\n' > "$FX/changelog.d/2026-12-01-other.txt"
+assert_ok run_fragments python      # 남의 언어의 대기 조각은 막지 않는다
+printf 'langs: ruby python\nsection: Fixed\n---\n늦은 노트\n' > "$FX/changelog.d/2026-12-01-late.txt"
+assert_fails run_fragments python   # 절단 뒤 병합된 조각 — 태그에 실린 변경의 노트가 대기로 남는다
+rm "$FX/changelog.d/2026-12-01-late.txt"
+printf '# Changelog\n\n## [Unreleased]\n\n## [1.0.7] - 2026-11-01 (Python)\n\n- x\n' > "$FX/CHANGELOG.md"
+assert_fails run_fragments python   # df 는 1.0.8 인데 날짜 절이 없다 — 같은 커밋에서 release 를 안 돌렸다
+assert_fails run_fragments klingon  # 모르는 언어
+# 원장 대조는 App 토큰 발급(되돌릴 수 없는 태그의 앞 단계)보다 **앞**이다.
+fr_line="$(grep -n '# >>> dispatch-fragments' "$WF" | head -1 | cut -d: -f1)"
+mint_line="$(grep -n 'actions/create-github-app-token@' "$WF" | head -1 | cut -d: -f1)"
+assert_ok test "$fr_line" -lt "$mint_line"
 
 assert_report

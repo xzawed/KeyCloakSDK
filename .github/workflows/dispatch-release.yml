@@ -8,7 +8,7 @@ name: Dispatch Release
 # isRelease(/release\.ya?ml$/)에 매칭돼야 릴리스 워크플로용 강한 권한 규칙을 상속한다.
 # `release-dispatch.yml`로 두면 가장 특권적인 이 파일만 조용히 검사에서 빠진다.
 #
-# ⚠️ 이 파일의 검증 블록 셋은 마커(`# >>> dispatch-*` … `# <<< dispatch-*`)로 감싸져 있고
+# ⚠️ 이 파일의 검증 블록 넷은 마커(`# >>> dispatch-*` … `# <<< dispatch-*`)로 감싸져 있고
 # scripts/test/test-dispatch-release.sh가 **그 블록을 그대로 떼어내 실행**한다. 복사본을 두고
 # 테스트하면 워크플로만 고쳤을 때 조용히 통과한다(test-release-prerelease.sh가 세운 관용).
 # 마커를 지우거나 이름을 바꾸면 그 테스트가 빨개진다 — 그게 의도다.
@@ -212,6 +212,19 @@ jobs:
           fi
           echo "요청 $VERSION ↔ 매니페스트 $ACTUAL 일치"
           # <<< dispatch-manifest
+
+      # 태그를 자르는 이 커밋의 원장 — 게시 판(df_published_version)마다 날짜 절이 있고, 이 언어를 담은 대기 조각이 없는가.
+      # `release` 는 내보낸 언어를 모든 조각에서 빼므로 여기서 그 언어의 대기 조각은 **태그에 실린 변경의 노트가 대기로 남은 것**이다
+      # (절단 뒤 병합된 PR · 릴리스 PR 안에서 새로 쓴 조각). 룰셋이 비엄격(strict 아님)이라 릴리스 PR 의 CI 는 절단 뒤 병합을 못 본다 —
+      # 태그 커밋에서 묻는 것이 맞는 자리다. 판정은 changelog.mjs 하나다(Go 의 사람 경로는 release-trigger.sh 가 같은 명령을 찍는다).
+      - name: Assert the ledger has this release and no pending note for the language
+        if: steps.request.outputs.proceed == 'true'
+        env:
+          LANG_: ${{ steps.request.outputs.lang }}
+        run: |
+          # >>> dispatch-fragments
+          node scripts/changelog.mjs published "$LANG_"
+          # <<< dispatch-fragments
 
       # 태그 룰셋이 없으면 승인 없는 태그 생성을 막는 장치가 사라진 상태다. repo-config.mjs는
       # orphan 룰셋(파일 없이 라이브에만 있음/라이브에서 삭제됨)을 감지하지 못하고 CI에서

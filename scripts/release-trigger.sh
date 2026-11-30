@@ -78,7 +78,9 @@ case "$AUTH" in
   none) printf '   ℹ️ 무설정: 태그 push 시 Go 프록시가 자동 캐시\n' ;;
 esac
 
-printf '\n4) 태그 push (⚠️ 사람이 직접 실행 — 이 스크립트는 실행하지 않음)\n   git tag %s && git push origin %s\n' "$TAG" "$TAG"
+# ⚠️ 태그 줄 앞의 `changelog.mjs published` 는 이 커밋의 원장을 묻는다 — 게시 판마다 날짜 절이 있고 이 언어의 대기 조각이 없는가.
+# dispatch-release.yml 이 태그 전에 같은 명령을 돈다. Go 는 사람이 이 줄을 그대로 치므로 Go 의 태그 커밋에서 그것을 묻는 자리는 이 줄뿐이다.
+printf '\n4) 태그 push (⚠️ 사람이 직접 실행 — 이 스크립트는 실행하지 않음)\n   node scripts/changelog.mjs published %s && git tag %s && git push origin %s\n' "$LANG_" "$TAG" "$TAG"
 
 printf '\n5) 배포 확인\n   GitHub Actions에서 %s 워크플로 성공 확인' "$LANG_"
 [ "$AUTH" = maven-gpg ] && printf ' → Central Portal 콘솔에서 수동 Publish'
