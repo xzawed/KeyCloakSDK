@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=127703 max-raw-bytes=138841 -->
-<!-- max-bytes 127692 → 127703 · max-raw-bytes 138581 → 138841: 묶음 마감 — 조각 전환 PR 3 · 새 항목 일곱 · 진입점 한 줄. 긴 닫힌 줄 다섯을 de007a50 포인터로(되살릴 조건 · 재판정 명령은 남김). -->
+<!-- doc-budget: max-bytes=127968 max-raw-bytes=138730 -->
+<!-- max-bytes 127692 → 127968 · max-raw-bytes 138581 → 138730: 묶음 마감 — 조각 전환 PR 3 · 새 항목 일곱 · 진입점 한 줄. 긴 닫힌 줄 열을 de007a50 포인터로 · 포인터 없이 줄인 일곱(되살릴 조건 · 재판정 명령은 남김). 옛 앵커 이력 둘(#1061 · #1064)은 git log 로 보냈다. -->
 
 <!-- max-bytes 128332 → 127877 · max-raw-bytes 138946 → 138766: 묶음 마감 — 닫힘 넷(#1177 · #1178 · #1180 · #1181) · 진행 하나(#1179) · 새 항목 셋. 긴 닫힌 줄 여섯을 06cb32e9 포인터로(되살릴 조건 · 재판정 명령은 남김). -->
 <!-- max-bytes 128598 → 128332 · max-raw-bytes 139266 → 138946: 묶음 마감 — 닫힘 셋(#1165–#1167) · 진행 하나(#1168) · 새 항목 둘. 긴 닫힌 줄 넷을 de07b19c 포인터로(교훈은 남김). -->
@@ -40,9 +40,6 @@
      그대로인데 블록 주석이 633 → 60,409B 로 늘었다. 이제 주석도 센다(검사 8f). 열린 항목의 긴 착수 메모와 경위는
      PR 본문으로 보내고 포인터만 남긴다.
      인상 기록 — (mm) #945 · (nn) #946 · node #953 · rust #955(그 재는 명령 줄은 #980 이 항목을 닫으며 지웠다) · #995 — 은 git 으로 보냈다. -->
-<!-- max-raw-bytes 159445 → 157980: 3xx 부류 마감(#1064) — 닫힌 항목의 착수 주석(1,816B)이 나가고 후보 셋을 더했으며, 닫힌 줄
-     python-aio-security-test-asymmetry 의 서사는 그 줄의 git 포인터가 가리킨다. 검사 8e 가 이 인하를 강제했다. -->
-<!-- max-raw-bytes 160106 → 159445: 닫힌 dotnet-allocation 항목의 착수 주석이 항목과 함께 나갔다(#1061). 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 145117 → 143454 · max-raw-bytes 161348 → 160106: dotnet-multi-target 마감(#1055) — 닫힌 줄 셋(lenient-parsing ·
      php-var-dump · go-consumer-floor)의 서사를 `git show aaedad01:docs/superpowers/plans/remaining-work.md` 로 보내고(다른 집: 축 1c ·
      SECURITY.md · go.md) 그 자리에 후보 셋과 닫힌 한 줄을 넣었다. 검사 8e 가 이 인하를 강제했다. -->
@@ -103,7 +100,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-11-27 · #1217–#1222 반영)
+### 다음 세션 진입점 (2026-11-30 · #1243–#1245 반영)
 
 **지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR 은 없다. 래퍼 9.8 은 #682·#788.
 
@@ -290,7 +287,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `dotnet-oauth-error-reason-phrase` **[L/S · 신규 2026-11-21 · 진행 2026-11-27 #1237 — 상태 속성 추가 · 문구 제거는 다음 major]** 코드가 없을 때 .NET 만 `OAuthError` 에 사유 문구(「Service Unavailable」 · 「HTTP 520」 · 「Unauthorized」)를 싣고 XML 문서가 그것을 약속한다 — 여덟은 비운다 · `KeycloakAuthException.StatusCode` 를 더했고(`AuthStatusCodeTests`) 대체값은 Deprecated · 다음 major 에 빼며 그 문구를 고정한 시험(`OAuthErrorCodeEchoTests` · `OAuthErrorCodeGrammarTests` · `TokenResponseClassTests`)을 고친다 · `dotnet/src/Xzawed.Keycloak.Sdk/KeycloakException.cs:22`
 - [x] `auth-error-message-misnames` **[L/S · 신규 2026-11-21 · 닫힘 2026-11-23 #1205]** rust `introspect` 의 문구 셋이 introspection 을 대고, ruby 그랜트의 `error` 없는 오류 응답은 「no OAuth error code」 · 부류 재스캔 아홉 · 변이 2/2 CAUGHT
 - [x] `token-success-status-range-divergent` **[L/S · 신규 2026-11-21 · 닫힘 2026-11-23 #1207]** 아홉 언어 네 레인의 성공은 200 하나 — 201–299 는 그 레인의 오류 길(introspection 은 SDK 의 규칙 — RFC 7662 §2.2 는 상태를 정하지 않는다) · 재판정: 레인 카나리아 `status200`
-- [x] `token-response-residual-divergence` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1214]** 200 의 `error` 가 null · `""` 가 아니면(문자열이 아니어도) 400 처럼 실패(여덟의 술어) · 200 아닌 2xx 는 400 과 코드까지 같다 · 중복 `error` 는 고정 안 함(RFC 8259 §4) · 재판정: 에코 시험 A · C 칸
+- [x] `token-response-residual-divergence` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1214]** 200 의 `error` 가 null · `""` 가 아니면(문자열이 아니어도) 400 처럼 실패 · 재판정: 에코 시험 A · C 칸 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 290행
 - [ ] `token-response-duplicate-error-differential` **[L/S · 신규 2026-11-25]** 200 + `{"error":"invalid_grant","error":"","access_token":"t"}` — 마지막 값 파서(python · node · go · rust · .NET · php · JVM auth)는 토큰을 쓰고 JVM admin(첫 값) · ruby(중복 거부)는 실패 · Keycloak 이 안 보내는 꼴 · 에코 시험 B5 칸 · `.claude/rules/security.md`
 - [ ] `oauth-error-invalid-utf8-400-divergent` **[L/S · 신규 2026-11-25]** 400 + 잘못된 UTF-8 `error_description` — java · kotlin · node · .NET · go 는 `invalid_grant` 를 싣고 python · php · ruby · rust 는 안 싣는다(모든 레인 · #1214 측정 C2) · `.claude/rules/security.md`
 - [x] `node-body-code-member-transport` **[L/S · 닫힘 2026-11-21 #1192]** 재현됐다 — 본문(`ResponseBodyError.cause`)의 `code` · `name` 멤버가 invalid_grant 를 `KeycloakTransportError` 로 만들었다 — 분류기는 `Error` 인 cause 만 읽고 따른다
@@ -298,14 +295,14 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `ruby-provider-parsing-error-admin-status` **[L/S · 닫힘 2026-11-21 #1197]** `BearerAuth` 가 공급자의 `Faraday::ParsingError` 만 `TransportError` 로 — 다른 공급자 오류는 그대로
 - [ ] `admin-create-no-id-shape-divergent` **[L/S · 신규 2026-11-21 · 유예 2026-11-23 — 다음 메이저 · 목표 = 오류]** create 의 「id 없음」 모양이 갈린다 — Node · .NET · Kotlin · Python 은 오류(계급도 갈린다 — python 은 상태 없는 `KeycloakTransportError`), Java · Go · Rust · Ruby 는 null · `""` · `None` · nil · 어느 쪽으로 맞춰도 MAJOR 다(Java · Go · Rust 의 API 문서가 그 값을 약속하고 나머지는 null 아닌 반환형 — 셋의 문서는 #1204) · 목표는 상태를 실은 오류(PM · Grok 일치) · 되살릴 조건: Java · Go · Rust · Ruby 의 다음 메이저 · `java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/CreatedIds.java`
 - [ ] `oauth-error-echo-projection` **[L/S · 신규 2026-11-20 · 판정 필요]** 소문자로 바꾸며 `[a-z_]` 밖 글자(JWT `.` · PKCE `-._~` · 숫자)를 지우는 되울림은 비연속이라 겹침이 못 본다 — 두 쪽을 `[a-z]` 로 깎아 대조하면 짧은 코드까지 잃는다(#1180 Grok) · `.claude/rules/security.md`
-- [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — node 여섯 표면의 3xx · 5xx · php admin 자기 토큰의 3xx 가 코드를 비웠다 · 「at any status」 유지 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
+- [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 298행 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
 - [ ] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 미측정]** node 의 200 아닌 2xx 길에 `application/json` 검사가 없다(`error` 문자열 규칙은 oauth4webapi 를 따른다) — 코드 읽기뿐 · `node/src/token-response-cap.ts`
 - [x] `rust-lowlevel-ctor-redirect-policy` **[L/S · 신규 2026-11-25 · 닫힘 2026-11-27 #1221 · 길 A]** `reqwest::Client::new()` 를 받은 저수준 생성자 넷이 따랐고 다른 오리진 307 · 308 은 본문을 다시 보냈다 — rustdoc 이 「받은 정책 그대로 · `Policy::none()` 으로 지으라」 · 길 B `rust-lowlevel-ctor-builder` · 서사: #1221 본문
 - [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
 - [x] `consumer-http-client-redirect-unmeasured` **[L/M · 신규 2026-11-27 · 닫힘 2026-11-27 #1239 · 길 A]** 기본 클라이언트를 받은 쪽이 다른 오리진 307 · 308 의 본문 재전송을 따랐다 — 문서 · README 가 「받은 정책 그대로 · 끄고 지으라」 · 재측정: `wip/n3-measure` fcee613b · 길 B `consumer-http-client-redirect-enforce` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 302행
 - [ ] `consumer-http-client-redirect-enforce` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** 위 항목의 길 B — .NET 두 생성자 · PHP `AuthClient` · admin 리소스가 받은 클라이언트의 리다이렉트를 SDK 가 막는다 · .NET `RequestUri` 는 A→B→A 를 못 본다(DETECT 줄) · 안 잰 자리: Guzzle 밖 PSR-18 둘 · php admin 넷 · php README:86 의 「timeouts are always applied」도 받은 클라이언트엔 거짓(코드 읽기) · 공개 API · semver 판정이다 · `php/src/AuthClient.php:53`
 - [x] `admin-create-relative-location` **[L/M · 닫힘 2026-11-21 #1185 · 아홉 언어]** 요청 URL 에 대해 푼 Location 의 마지막 조각(앞 조각 = 컬렉션) · roles · realms 는 그대로 · kotlin 1.0.9 생성자는 실서버 IT 가 돈다
-- [x] `admin-created-id-non-ascii-location` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1239]** 비 ASCII Location id 의 해석이 언어마다 갈린다(언어별 값은 서사) · 재측정: `wip/n3-measure` fcee613b · 후속 `admin-created-id-encoding-divergent` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 305행
+- [x] `admin-created-id-non-ascii-location` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1239]** 비 ASCII Location id 의 해석이 언어마다 갈린다 · 재측정: `wip/n3-measure` fcee613b · 후속 `admin-created-id-encoding-divergent` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 305행
 - [ ] `admin-created-id-encoding-divergent` **[L/S · 신규 2026-11-27]** 위 id 가 SDK 마다 갈리고 .NET 은 두 바이트열이 한 id 다 · php 의 users(쟀다) · groups · roles(시그니처) create 는 void 라 rust `created_id` 주석의 「아홉 SDK 가 같다」와 `admin-create-relative-location` 의 「아홉 언어」가 php 에 거짓이다 · `rust/src/admin.rs:101`
 - [x] `lenient-parsing-yields-false-success` **[M/M · 닫힘 2026-09-12 · 부류 다섯]** rust·python·ruby·php·dotnet 이 비었거나 문자열이 아닌 `access_token` 으로 TokenSet 을 만들었다 — 불변식(그런 응답은 TokenSet 이 아니다)을 `test-security-defaults.sh` 축 1c 가 집행한다 · 서사: `git show aaedad01:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [ ] `nimbus-type-on-public-surface` **[L/M]** JWSAlgorithm이 두 JVM SDK의 공개 팩토리 시그니처에 올라 있다 — §4 은닉 위반 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/JwtValidator.java:27-28`
@@ -349,7 +346,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `rust-mixed-family-algorithms-reject-all` **[M/S · 닫힘 2026-11-11 #1016]** 핀을 키 계열로 거른 부분집합만 넘긴다(까닭은 `rust/src/jwt.rs` 의 그 주석)
 - [x] `hs-refusal-rests-on-libraries` **[L/S · 신규 2026-11-10 · 닫힘 2026-11-12 · #1030]** 핀 다음 · 키 조회 전에 HS* 거부 — 여덟(php 는 #1013) · 판정 · 칸은 #1030
 - [x] `response-read-deadline-divergent` **[M/S · 신규 2026-10-09 · 판정 2026-10-29 · 닫힘 2026-11-09 #992]** 응답 전체를 설정한 타임아웃 안에 — 아홉 다 · 옮긴 주석은 #992 본문 · `.claude/rules/security.md`
-- [x] `response-framing-unbounded` **[M/M · 신규 2026-10-05 · 닫힘 2026-11-04]** 아홉이 응답 틀을 묶인 메모리로 읽는다 — node 는 전제 거짓 — 1 GiB 청크 확장에도 최대 RSS 88 MB(기준 53, 함정 (mm)) · 상류 보고 안 함
+- [x] `response-framing-unbounded` **[M/M · 신규 2026-10-05 · 닫힘 2026-11-04]** 아홉이 응답 틀을 묶인 메모리로 읽는다 — ruby #760 · go #742 · JVM #756·#761 · python #893 · php ext-curl. node 는 전제 거짓 — 1 GiB 청크 확장에도 최대 RSS 88 MB(기준 53, 함정 (mm)) · 상류 보고 안 함
 - [x] `ruby-framing-hook-breaks-on-net-protocol-0-4` **[H/S · 닫힘 2026-10-22 #797 · 미게시]** 훅이 `limit:` 를 원판(0.3.0+)의 뜻으로 받는다 · 레인 CI 의 `latest-runtime-deps` 가 소비자 시야를 잰다 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 350행 · `ruby/lib/keycloak_sdk/http.rb`
 - [x] `ruby-boundary-non-faraday-exception-leak` **[H/S · 닫힘 2026-10-22 #798 · 게시본 1.3.0 포함]** introspect · logout · admin 경계도 SDK 밖 예외를 `TransportError` + `RedactedCause` 로 감싼다 · `ruby/lib/keycloak_sdk/auth_client.rb` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `ruby-admin-error-status-lost-on-bad-json` **[M/S · 신규 2026-10-22 · 닫힘 2026-10-23 #810]** admin 의 오류 상태가 JSON 이라면서 JSON 아닌 본문에서도 상태 클래스를 지킨다 — json 미들웨어의 해석 실패를 응답 상태로 되짚는다
@@ -446,8 +443,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `kotlin-tail-call-return-line-flips` **[M/M · 닫힘 2026-11-21 #1194]** 리더가 kotlin 꼬리 호출의 닫는 줄(마지막 `areturn` 하나 · 데이터의 명령 하나)을 재지 않는다 — 장부 27 → 15 함수 · 통합 분모 −12
 - [x] `ci-maven-default-key-frozen-before-split` **[L/S · 닫힘 2026-11-21 #1191]** release-bundle 이 cache-hit 인데 제 플러그인이 없으면 실패한다
 - [x] `sonar-gradle-cache-reaches-release` **[L/S · 닫힘 2026-11-21 #1183]** 흘렀다(같은 추출 항목을 복원) — coverage 잡의 setup-gradle 은 읽기만
-- [x] `coverage-ignore-markers-unguarded` **[L/S · 신규 2026-11-25 · 닫힘 2026-11-27 #1219]** `unit` · `unit-report` 가 추적 출하 소스의 표지마다 FAIL(go 는 표지 장치가 없다) · 가드 `scripts/integration-coverage.mjs` 의 `UNIT_MARKS`· 사람 판정 2026-11-27 — 실제 트리 0 칸은 required `doc-facts` 안(「required 에서 막는다」) · `?` · `<…>` 별칭도 낸다(「내는 쪽 유지」) · 잔여 `coverage-marker-scan-stop-residuals` · 서사: #1219 본문
-- [x] `coverage-marker-scan-stop-residuals` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1238]** 표지 스캔의 가리기가 멈춘 뒤(컴파일되지 않는 입력뿐) `Generated` 를 담은 이름을 전부 낸다 · 가드 `scripts/integration-coverage.mjs` 의 `javaRawTail` · `kotlinRawTail`· 서사: #1238 본문
+- [x] `coverage-ignore-markers-unguarded` **[L/S · 신규 2026-11-25 · 닫힘 2026-11-27 #1219]** `unit` · `unit-report` 가 추적 출하 소스의 표지마다 FAIL(go 는 표지 장치가 없다) · 가드 `scripts/integration-coverage.mjs` 의 `UNIT_MARKS` · 사람 판정 2026-11-27(실제 트리 0 칸은 required `doc-facts` 안 · 별칭도 낸다) · 잔여 `coverage-marker-scan-stop-residuals` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 446행
+- [x] `coverage-marker-scan-stop-residuals` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1238]** 표지 스캔의 가리기가 멈춘 뒤(컴파일되지 않는 입력뿐) `Generated` 를 담은 이름을 전부 낸다 · 가드 `scripts/integration-coverage.mjs` 의 `javaRawTail` · `kotlinRawTail` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 447행
 - [ ] `unit-marker-scan-kotlin-default-java-dir` **[L/S · 신규 2026-11-27 · 미측정]** 표지 스캔의 kotlin 자리는 `kotlin/src/main/kotlin` 뿐 — KGP 의 기본 `kotlin/src/main/java` 는 안 읽는다 · 오늘 그 폴더의 추적 파일 0 · Gradle 이 그 폴더를 컴파일하는지는 안 쟀다 · `scripts/integration-coverage.mjs`
 - [ ] `coverage-boundary-deep-template-overflow` **[L/S · 신규 2026-11-27]** 조인 가드의 재귀 lexer 가 깊이 겹친 kotlin 문자열 템플릿에서 스택이 넘친다(#1219 회차 3 구현 보고) — 표지 스캔의 lexer 는 묶였다(`K_DEEP` 100 · fail-closed) · `scripts/coverage-boundary.mjs`
 - [ ] `landing-gate-drops-published-data` **[L/S · 열림 2026-11-30 #1245]** 확장자 제외가 게시 디렉터리의 데이터 파일도 뺀다 · `scripts/test/test-changelog-landing.sh:40`
@@ -488,7 +485,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H4-runsh-network-divergence` **[L/S · 닫힘 2026-09-15]** verify.sh 가 배운 것을 run.sh 는 못 받았다 — compose 네트워크명을 아직 리터럴로 박는다 · `harness/run.sh:6`
 - [ ] `harness-app-ports-on-all-interfaces` **[L/S · 신규 2026-10-27]** verify 하네스 앱 아홉이 호스트 포트를 모든 인터페이스에 연다(`"${HARNESS_PORT_PHP:-8095}:8090"` 꼴) — 하네스가 도는 동안 같은 LAN 에서 닿고, php 앱은 `php -S 0.0.0.0` 이다. `127.0.0.1:` 로 묶을지(PHP2Shell 검토의 Grok 독립 레그 제안) · `harness/docker-compose.yml:109`
 - [x] `harness-nightly-upstream-transients` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1210]** 빌드 자리 16 곳이 `build_with_retry`(`harness/lib/build-retry.sh` — 횟수 · 간격 · 기록은 머리 주석) · 짧은 장애만 덮는다 — 잡 내내 거절은 아래 항목
-- [x] `harness-central-refuses-runner` **[L/S · 신규 2026-11-25 · 닫힘 2026-11-27 #1220]** 예약 실패가 상류 거절이면 실패한 잡만 새 러너에서 한 번 — `.github/workflows/harness-rerun.yml` · 병합 뒤 실측(attempt 2 성공): `git show 7a2a91db:docs/superpowers/plans/remaining-work.md` 의 이 줄 · 서사: #1220 본문
+- [x] `harness-central-refuses-runner` **[L/S · 신규 2026-11-25 · 닫힘 2026-11-27 #1220]** 예약 실패가 상류 거절이면 실패한 잡만 새 러너에서 한 번 — `.github/workflows/harness-rerun.yml` · 병합 뒤 실측(attempt 2 성공): `git show 7a2a91db:docs/superpowers/plans/remaining-work.md` 의 이 줄 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 481행(판정기 · 꼬리표 경로)
 - [ ] `install-harness-fixed-host-ports` **[M/M · 신규 2026-09-16 · 부류 재스캔]** install 하네스가 호스트 포트 **아홉**을 박아, 그중 하나라도 쥔 PC 에서는 파이프라인이 기동조차 못 한다 · `harness/install/compose.install.yml:15`
   - **실측(2026-09-16)**: 퍼블리시 9개 — keycloak `8080:8080`·`9000:9000` · verdaccio `4873` · pypiserver `18892` · bagetter `18180` · mvn-repo `18080` · mvn-repo-kotlin `18081` · gemserver `18808` · satis-web `18099`. 이 PC 에서 **8080 은 실제로 다른 프로젝트가 쥐고 있다**(`sillok-api-1` → `127.0.0.1:8080->8080/tcp`) — verify 하네스가 같은 이유로 막혔고 그것이 PR #506 이 닫은 자리다.
   - ⚠️ **compose 만 바꾸면 안 된다 — 리터럴이 두 곳이다.** `install-verify.sh` 의 `wait_healthy` 가 `http://localhost:18180/...` 류를 **5곳**에서 직접 적는다. verify 하네스는 `docker compose port` 로 읽고 있어 compose 한 곳만 고치면 됐지만(그래서 #506 이 쌌다), 여기는 **두 소스가 함께 움직여야** 한다.
@@ -499,7 +496,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
   - ⚠️ **재판정 2026-09-15 — 절반이 거짓이다(실측).** **「ruby 프레임워크가 틀렸다」는 거짓**이다: `harness/README.md:16` 이 `| ruby | Sinatra 4 (Puma) |`, 40행이 `Sinatra 4, served by Puma` 이고, `harness/apps/ruby/Gemfile` 이 `sinatra "~> 4.0"`·`puma ">= 8.0.2"` 다 — **일치한다**. 독립 레그가 먼저 짚었고 실측이 확인했다. ⚠️ **내 세션 메모리도 같은 오류(「Rack/Puma」)를 들고 있었고 함께 고쳤다.**
   - ⚠️ **「install/ 64파일이 지도에 없다」는 그 형태로는 반증 불가다** — README 의 Layout 은 **디렉터리 개요**이지 파일 목록이 아니다(`install/` 은 한 노드로 접혀 자체 README·`compose.install.yml`·`install-verify.sh`·`publish/`·`consume/`·`registries/` 만 가리킨다). 「빠진 N 개」는 그 구조에서 셀 수 없다 — **주장을 다시 쓰거나**(예: 「개요가 가리키는 노드와 실제 하위 디렉터리 집합이 어긋난다」) 닫아야 한다.
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
-- [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언 · `harness/install/consume/dotnet10.Dockerfile`
+- [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
 ## D. 원장 밖 — 100건 (열림 30)
 
@@ -581,13 +578,13 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `readme-quickstarts-ungated` **[M/M · 닫힘 2026-11-15 #1099]** 다섯 언어 예제를 타입검사 · 정적분석 · 컴파일에(ruby 는 가짜 서버 실행) · `ruby/spec/unit/examples_quickstart_spec.rb`
 - [x] `examples-never-run-against-keycloak` **[L/M · 신규·닫힘 2026-11-15 #1102]** 설치 하네스가 README 예제 일곱을 실서버에 대고 돌린다 · `harness/install/consume/`
 - [x] `integration-ledger-blind-to-harness-runs` **[L/S · 신규 2026-11-15 · 닫힘 2026-11-16 #1104]** 장부가 `harness:install` 소유를 받는다 — 트리에서 확인한 연결만(조건은 `scripts/integration-coverage.mjs` 의 「하네스 소유」 절)
-- [x] `python-310-deep-json-unraisable-flake` **[L/S · 신규·닫힘 2026-11-16 #1122]** 3.10 레인의 unraisable→ 그 세 자리를 `collector_paused()` 로 감쌌다 · 재판정: 순환 쓰레기 + gen0 문턱으로 수집을 파스 깊이 d 에 겨눠 센다(3.10 은 994 · 995, 멈춤 · 3.13 은 0)
+- [x] `python-310-deep-json-unraisable-flake` **[L/S · 신규·닫힘 2026-11-16 #1122]** 3.10 레인의 unraisable → 그 세 자리를 `collector_paused()` 로 감쌌다 · 재판정: 순환 쓰레기 + gen0 문턱으로 수집을 파스 깊이 d 에 겨눠 센다(3.10 은 994 · 995, 멈춤 · 3.13 은 0)
 
 ### 1.0 이후 운영 — 21
 
 - [x] `audit-2026-09-22-doc-code` **[H/L · 재판정 닫힘 2026-11-18]** 열린 44 건의 목록이 저장소에 없어 다시 셀 수 없다 — 적힌 예 넷은 재측정(남은 것 `php-ruby-read-timeout-default-diverges`) · 서사: `git show 503c541f:docs/superpowers/plans/remaining-work.md` 의 이 항목
 - [x] `critic-2026-09-22-round2` **[H/L · 신규 2026-09-22 · 닫힘 2026-10-27]** 24 생존 중 21 닫힘(#529–#538) · 2 반증 · 남은 1 건은 `korean-api-docs-in-published-packages` 로 분리 — 열린 것이 없다
-- [x] `korean-api-docs-in-published-packages` **[M/H · 신규 2026-09-22 · 닫힘 2026-10-30 · #890–#913]** 그려지는 문서와 런타임 문구가 아홉 다 영문이다 — 레인마다 산출물 한글 0 가드(`check-rendered-docs-hangul.mjs` · python·php 는 단위 시험)
+- [x] `korean-api-docs-in-published-packages` **[M/H · 신규 2026-09-22 · 닫힘 2026-10-30 · #890–#898 · #908 · #911 · #912 · #913]** 그려지는 문서와 런타임 문구가 아홉 다 영문이다 — 레인마다 산출물 한글 0 가드(`check-rendered-docs-hangul.mjs` · python·php 는 단위 시험)
 - [x] `remaining-work-split-to-archive-tag` **[H/M · 신규 2026-09-22 · 닫힘 2026-10-28]** #526 이 실행했다 · 「닫힘 = 0」은 「소유 줄 == 닫힘 수」로(`test-remaining-work-shape.sh` 머리 주석) · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `changelog-unreleased-never-written` **[M/S · 신규 2026-09-22 · 닫힘 2026-10-27]** 착지 장치 `scripts/test/test-changelog-landing.sh` 가 섰고 `[Unreleased]` 가 착지마다 자란다 — 150 건은 역채우지 않았다
 - [x] `jwks-empty-keyset-node` **[M/M · 닫힘 2026-09-24]** 이미 배선된 `[customFetch]` 래퍼가 jose 가 파싱할 응답을 본다 — 던지면 옛 캐시가 남는다 · `jwt-jwks.test.ts` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
