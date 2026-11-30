@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // CHANGELOG 조각 도구 — `changelog.d/` 의 조각을 검사하고(check) 모아 보이고(preview) 릴리스 날짜 절로 옮긴다(release).
-// 옛 꼴 `[Unreleased]` 를 조각으로 바꾸는 것은 migrate. 그 범위가 더한 언어는 covered.
+// 옛 꼴 `[Unreleased]` 를 조각으로 바꾸는 것은 migrate. 그 범위가 더한 언어는 covered, 잃은 언어는 dropped.
+// 게시 판마다 날짜 절이 있는가(태그 자리에서는 그 언어의 대기 조각이 없는가)는 published.
 //
 // 사용: node scripts/changelog.mjs check [--root=<디렉터리>]
 //       node scripts/changelog.mjs preview [<lang>] [--date=YYYY-MM-DD] [--root=<디렉터리>]
@@ -8,6 +9,8 @@
 //       node scripts/changelog.mjs migrate [--root=<디렉터리>] [--date=YYYY-MM-DD]
 //       node scripts/changelog.mjs release [--root=<디렉터리>] [--date=YYYY-MM-DD] <lang>=<판> …
 //       node scripts/changelog.mjs covered [--root=<디렉터리>] --base=<rev>
+//       node scripts/changelog.mjs dropped [--root=<디렉터리>] --base=<rev>
+//       node scripts/changelog.mjs published [<lang>] [--root=<디렉터리>]
 //
 // 종료 코드: 0 성공 · 1 거부(트리 상태 · 검사 실패 — 쓰기 전) 또는 쓰다 던진 예외(release 는 ok 줄이 없으면 일부가 남았을 수 있다 — git 으로 되돌린다) · 2 사용법.
 // ⚠️ 인자 규칙은 changelog-rotate.mjs 를 따른다 — 하위명령마다 받는 `--<이름>=<값>` · 불리언 플래그 `--<이름>` 과 위치 인자 수가
@@ -131,6 +134,8 @@ function crossCheck(items, fragments, order) {
 // ---- release: 판 꼴 · 이미 나간 (언어, 판) ----
 // 판은 `<주>.<부>.<수>` 에 `-<꼬리>` 하나까지 — 제목의 대괄호 · 괄호를 깨는 글자와 공통 절의 대괄호 글 `물결` 을 받지 않는다.
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$/
+// 원장 글 → 그 `## ` 제목들(줄 끝을 LF 로 맞춰 읽는다).
+const headingsOf = (text) => parseLedgerFile(text.replace(/\r\n/g, '\n')).order.map((b) => b.heading)
 // 보관본(changelog/<YYYY-MM>.md)마다 [그 경로, 그 `## ` 제목들] — 디렉터리가 없으면 보관본도 없다.
 function volumeHeadings(root) {
   const dir = join(root, VOLUME_DIR)
@@ -139,7 +144,12 @@ function volumeHeadings(root) {
     .filter((e) => e.isFile() && VOLUME_RE.test(`${VOLUME_DIR}/${e.name}`))
     .map((e) => e.name)
     .sort()
-    .map((n) => [`${VOLUME_DIR}/${n}`, parseLedgerFile(readFileSync(join(dir, n), 'utf8').replace(/\r\n/g, '\n')).order.map((b) => b.heading)])
+    .map((n) => [`${VOLUME_DIR}/${n}`, headingsOf(readFileSync(join(dir, n), 'utf8'))])
+}
+// 작업 트리의 원장 — [[경로, 제목들], …] · 루트(없으면 뺀다) 먼저, 보관본은 이름순. shippedPairs 가 받는 꼴이다.
+const treeLedger = (root) => {
+  const file = join(root, ROOT_FILE)
+  return [...(existsSync(file) ? [[ROOT_FILE, headingsOf(readFileSync(file, 'utf8'))]] : []), ...volumeHeadings(root)]
 }
 // 이미 나간 (언어, 판) — 꼴이 `## [<판>] - <YYYY-MM-DD> (<표시명 · …>)` 인 제목의 괄호 안 표시명마다 하나(표시명이 아닌 조각은
 // 건너뛴다 — 제목의 꼴은 8d 의 몫이다). `[물결]` 절의 괄호 안은 `<표시명> <판>` 이라 표시명이 아니다 — 따로 거르는 줄을 두지 않는다
@@ -164,6 +174,52 @@ function shippedPairs(files) {
     }
   }
   return pairs
+}
+
+// ---- covered · dropped: 기준 리비전 ----
+// ⚠️ 기준은 먼저 sha 로 풀고(옵션처럼 생긴 값은 `--end-of-options` 가 막는다) 그 sha 로만 읽는다. 못 풀면 거부(rc 1).
+function baseRevision(root, rev) {
+  const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 })
+  let sha
+  try {
+    sha = git('rev-parse', '--verify', '--quiet', '--end-of-options', `${rev}^{commit}`).trim()
+  } catch {
+    reject([`changelog: 기준 리비전을 읽지 못했다 — ${rev}`])
+  }
+  return { git, sha, at: sha.slice(0, 12) }
+}
+// 기준의 조각 — 작업 트리와 같은 문법으로 읽고 깨졌으면 거부(rc 1)다.
+function baseFragments({ git, sha, at }, order) {
+  const base = []
+  const errors = []
+  try {
+    for (const path of git('ls-tree', '-r', '-z', '--name-only', sha, '--', FRAGMENT_DIR).split('\0').filter(Boolean)) {
+      const name = path.slice(`${FRAGMENT_DIR}/`.length)
+      // 하위 경로(`sub/x.txt`)는 이름 꼴(FRAGMENT_NAME_RE)이 거부한다 — 따로 거르는 줄을 두지 않는다(같은 조건 둘은 변이를 공허하게 한다).
+      const r = parseFragment(name, git('show', `${sha}:${path}`), order)
+      errors.push(...r.errors.map((m) => `${m} (기준 ${at})`))
+      if (r.fragment) base.push(r.fragment)
+    }
+  } catch {
+    reject([`changelog: 기준 ${at} 의 ${FRAGMENT_DIR}/ 를 읽지 못했다`])
+  }
+  if (errors.length) reject(errors)
+  return base
+}
+// 기준의 원장 — treeLedger 와 같은 꼴(루트가 없으면 뺀다). 못 읽으면 거부(rc 1).
+function baseLedger({ git, sha, at }) {
+  try {
+    const paths = git('ls-tree', '-r', '-z', '--name-only', sha, '--', ROOT_FILE, VOLUME_DIR).split('\0').filter(Boolean)
+    return [...paths.filter((p) => p === ROOT_FILE), ...paths.filter((p) => VOLUME_RE.test(p)).sort()].map((p) => [p, headingsOf(git('show', `${sha}:${p}`))])
+  } catch {
+    reject([`changelog: 기준 ${at} 의 원장(${ROOT_FILE} · ${VOLUME_DIR}/)을 읽지 못했다`])
+  }
+}
+// 조각 f 의 짝이 가진 langs — others 에서 같은 이름의 조각 → 없으면 본문이 같은 조각들의 합집합(이름만 바꾼 조각은 같은 노트다) → 없으면 ∅.
+// covered 는 작업 조각의 짝을 기준에서, dropped 는 기준 조각의 짝을 작업 트리에서 찾는다 — 같은 규칙의 두 방향이다.
+function counterpartLangs(f, others) {
+  const same = others.find((o) => o.name === f.name)
+  return new Set(same ? same.langs : others.filter((o) => o.body === f.body).flatMap((o) => o.langs))
 }
 
 // 루트 `[Unreleased]` 가 고정 문단인가(§5.2) — CHANGELOG.md 가 없으면 볼 것이 없다(오류 아님). 오류 줄들을 돌려준다.
@@ -337,8 +393,7 @@ const COMMANDS = {
     },
   },
   // 범위가 조각으로 **얻은** 언어 — 한 줄(DEPLOY_LANGS 순 · 공백 구분 · 없으면 빈 줄). 착지 게이트가 「이 범위가 그 언어의 노트를 더했는가」를 묻는 자리다.
-  // 조각마다 기준 langs = 같은 경로의 기준 조각 → 없으면 본문이 같은 기준 조각들의 합집합(이름만 바꾼 조각은 새 노트가 아니다) → 없으면 ∅.
-  // ⚠️ 기준은 먼저 sha 로 풀고(옵션처럼 생긴 값은 `--end-of-options` 가 막는다) 그 sha 로만 읽는다. 기준의 조각도 같은 문법으로 읽고 깨졌으면 거부(rc 1)다.
+  // 작업 조각마다 기준 langs = 기준에서 찾은 짝(counterpartLangs — 이름만 바꾼 조각은 새 노트가 아니다).
   covered: {
     usage: 'covered [--root=<디렉터리>] --base=<rev>',
     args: [0, 0],
@@ -346,37 +401,82 @@ const COMMANDS = {
     flags: [],
     run({ root, values }) {
       if (values.base === undefined) usage('--base= 가 필요하다')
-      const git = (...a) => execFileSync('git', ['-C', root, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 28 })
-      let sha
-      try {
-        sha = git('rev-parse', '--verify', '--quiet', '--end-of-options', `${values.base}^{commit}`).trim()
-      } catch {
-        reject([`changelog: 기준 리비전을 읽지 못했다 — ${values.base}`])
-      }
+      const rev = baseRevision(root, values.base)
       const order = deployLangs(root)
       const work = pendingFragments(root, order)
-      const at = sha.slice(0, 12)
-      const base = []
-      const errors = []
-      try {
-        for (const path of git('ls-tree', '-r', '-z', '--name-only', sha, '--', FRAGMENT_DIR).split('\0').filter(Boolean)) {
-          const name = path.slice(`${FRAGMENT_DIR}/`.length)
-          // 하위 경로(`sub/x.txt`)는 이름 꼴(FRAGMENT_NAME_RE)이 거부한다 — 따로 거르는 줄을 두지 않는다(같은 조건 둘은 변이를 공허하게 한다).
-          const r = parseFragment(name, git('show', `${sha}:${path}`), order)
-          errors.push(...r.errors.map((m) => `${m} (기준 ${at})`))
-          if (r.fragment) base.push(r.fragment)
-        }
-      } catch {
-        reject([`changelog: 기준 ${at} 의 ${FRAGMENT_DIR}/ 를 읽지 못했다`])
-      }
-      if (errors.length) reject(errors)
+      const base = baseFragments(rev, order)
       const gained = new Set()
       for (const f of work) {
-        const same = base.find((b) => b.name === f.name)
-        const had = new Set(same ? same.langs : base.filter((b) => b.body === f.body).flatMap((b) => b.langs))
+        const had = counterpartLangs(f, base)
         for (const l of f.langs) if (!had.has(l)) gained.add(l)
       }
       console.log(order.filter((l) => gained.has(l)).join(' '))
+    },
+  },
+  // 범위가 기준의 조각에서 **잃은** 언어 — 한 줄(DEPLOY_LANGS 순 · 공백 구분 · 없으면 빈 줄). covered 의 반대 방향이다: 기준 조각마다
+  // 그 langs 에서 작업 트리의 짝(counterpartLangs)이 덮는 언어를 빼고, 범위 안에서 날짜 절을 얻은 언어(기준 대 작업 트리의 shippedPairs 에
+  // 새로 생긴 (언어, 판))도 뺀다 — release 가 내보낸 언어를 조각에서 빼는 것은 잃은 것이 아니다. 착지 게이트가 이 줄이 비지 않으면
+  // `[changelog-drop: <이유>]` 를 묻는다. 기준을 못 읽거나 기준 · 작업 트리의 조각이 깨졌으면 거부(rc 1)다.
+  dropped: {
+    usage: 'dropped [--root=<디렉터리>] --base=<rev>',
+    args: [0, 0],
+    values: ['base'],
+    flags: [],
+    run({ root, values }) {
+      if (values.base === undefined) usage('--base= 가 필요하다')
+      const rev = baseRevision(root, values.base)
+      const order = deployLangs(root)
+      const work = pendingFragments(root, order)
+      const base = baseFragments(rev, order)
+      const before = shippedPairs(baseLedger(rev))
+      const released = new Set([...shippedPairs(treeLedger(root)).keys()].filter((k) => !before.has(k)).map((k) => k.slice(0, k.indexOf(' '))))
+      const lost = new Set()
+      for (const b of base) {
+        const kept = counterpartLangs(b, work)
+        for (const l of b.langs) if (!kept.has(l)) lost.add(l)
+      }
+      console.log(order.filter((l) => lost.has(l) && !released.has(l)).join(' '))
+    },
+  },
+  // 게시 판마다 날짜 절 — df_published_version(scripts/lib/deploy-facts.sh)의 (언어, 판)이 루트 · 보관본의 날짜 절 제목에 있다(shippedPairs).
+  // DEPLOY §4 1단계가 같은 커밋에서 둘을 옮긴다 — 판만 옮기고 release 를 안 돌린 커밋을 doc-facts 가 거부한다(rc 1). 판은 셸 함수로 읽는다
+  // (check-registry-truth.mjs 와 같은 길 — 파일을 정규식으로 긁지 않는다). 빈 값(미게시)은 건너뛰고, VERSION_RE 밖의 판(파이썬 `rc` 꼴 등 —
+  // release 가 받지 않는 꼴)은 ⚠️ 줄만 찍는다 — 레지스트리 표기 하나로 릴리스가 잠기지 않게.
+  // <lang> 을 주면 그 언어만 보고, 그 언어를 담은 대기 조각도 거부한다 — release 는 내보낸 언어를 모든 조각에서 빼므로 태그 커밋에서
+  // 그 언어의 대기 조각은 태그에 실린 변경의 노트가 대기로 남은 것이다(절단 뒤 병합 · 릴리스 PR 안에서 새로 쓴 조각). 태그 자리 둘
+  // (dispatch-release.yml · release-trigger.sh 가 찍는 태그 줄)이 이 꼴로 부른다.
+  published: {
+    usage: 'published [<lang>] [--root=<디렉터리>]',
+    args: [0, 1],
+    values: [],
+    flags: [],
+    run({ root, args: [lang] }) {
+      const order = deployLangs(root)
+      if (lang !== undefined && !order.includes(lang)) usage(`모르는 언어 — ${lang} (DEPLOY_LANGS: ${order.join(' ')})`)
+      const versions = []
+      for (const l of lang === undefined ? order : [lang]) {
+        try {
+          versions.push([l, execFileSync('sh', ['-c', '. scripts/lib/deploy-facts.sh && df_published_version "$1"', 'sh', l], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()])
+        } catch (e) {
+          reject([`changelog: df_published_version 을 읽지 못했다(${l} · scripts/lib/deploy-facts.sh) — ${String(e.stderr || e.message).trim()}`])
+        }
+      }
+      if (!existsSync(join(root, ROOT_FILE))) reject([`changelog: ${ROOT_FILE} 가 없다 — ${join(root, ROOT_FILE)}`])
+      const shipped = shippedPairs(treeLedger(root))
+      const ok = []
+      const warnings = []
+      const errors = []
+      for (const [l, ver] of versions) {
+        if (ver === '') continue
+        if (!VERSION_RE.test(ver)) warnings.push(`⚠️  ${l}: df_published_version ${ver} 은 release 의 판 꼴 밖이다 — 날짜 절 대조를 건너뛴다`)
+        else if (shipped.has(pairKey(l, ver))) ok.push(`${l} ${ver}`)
+        else errors.push(`changelog: ${DISPLAY[l]} ${ver} 의 날짜 절이 없다 — df_published_version 은 ${l} ${ver} 인데 ${ROOT_FILE} · ${VOLUME_DIR}/ 의 날짜 절 제목에 없다. 판을 옮긴 커밋에서 \`node scripts/changelog.mjs release ${l}=${ver}\` 를 돌린다(DEPLOY.md §4 1단계)`)
+      }
+      const late = lang === undefined ? [] : pendingFragments(root, order).filter((f) => f.langs.includes(lang))
+      for (const f of late) errors.push(`changelog: ${FRAGMENT_DIR}/${f.name} 가 대기 중이다(langs 에 ${lang}) — 태그에 실린 변경의 노트가 대기로 남는다(절단 뒤 병합 · 릴리스 PR 안에서 새로 쓴 조각). 노트를 ${DISPLAY[lang]} 의 날짜 절로 옮기고 조각의 langs 에서 그 언어를 뺀 뒤에 태그한다`)
+      if (errors.length) reject([...warnings, ...errors])
+      console.log(`ok   published: 날짜 절이 있는 게시 판 ${ok.length}개${ok.length ? ` (${ok.join(' · ')})` : ''}${lang === undefined ? '' : ` · ${lang} 의 대기 조각 0개`}`)
+      for (const w of warnings) console.log(w)
     },
   },
 }

@@ -15,6 +15,9 @@
 # 수정·테스트 지원처럼 소비자 행동이 안 바뀌는 소스 변경을 위한 자리이고, 그 판정이 git
 # 이력에 남아 다음 릴리스에서 되읽힌다.
 #
+# ⚠️ 반대 방향도 묻는다 — 기준의 조각을 지우거나 langs 를 줄인 범위는 `changelog.mjs dropped` 가 잃은 언어를 댄다(같은 범위에서
+# 그 언어의 날짜 절을 얻은 릴리스는 뺀다). 면제는 `[changelog-drop: <이유>]` 이고, 이 판정은 게시 소스 변경 여부와 무관하게 돈다.
+#
 # ⚠️ 매니페스트(`pom.xml`·`package.json`·`Cargo.toml`…)는 **일부러 조준 밖**이다. dependabot 이
 # 그 PR 을 여는데 그것은 CHANGELOG 를 쓸 수 없어, 넣으면 이 게이트가 꺼지는 쪽으로 끝난다.
 # 의존성의 SSOT 는 매니페스트이고 문서와의 드리프트는 `check-docs.mjs` 가 이미 본다.
@@ -63,10 +66,22 @@ _missing() {
   done
 }
 
-# 커밋 메시지들(stdin) → `[no-changelog: <이유>]` 면제 수. **이유가 빈칸이 아닌 것만** 센다.
+# <표지 이름> + 커밋 메시지들(stdin) → `[<표지 이름>: <이유>]` 면제 수. **이유가 빈칸이 아닌 것만** 센다.
+# 표지는 둘이다 — `no-changelog`(조각 없는 게시 소스 변경) · `changelog-drop`(기준의 조각을 지우거나 langs 를 줄인 범위).
 _exemptions() {
-  sed -n 's/.*\[no-changelog:[[:space:]]*\([^]]*\)\].*/\1/p' \
+  sed -n "s/.*\[$1:[[:space:]]*\([^]]*\)\].*/\1/p" \
     | grep -c '[^[:space:]]' || true
+}
+
+# <dropped 의 종료 코드> <dropped 의 출력(잃은 언어)> <`changelog-drop` 면제 수> → 판정 한 낱말(+ 잃은 언어):
+# `error <종료 코드>` · `ok` · `exempt` · `fail <잃은 언어>`. ⚠️ 실패한 dropped 는 빈 출력이어도 · 면제가 있어도 `error` 다
+# (못 잰 것을 「아무것도 안 잃었다」로 읽지 않는다).
+_drop_verdict() {
+  if [ "$1" -ne 0 ]; then printf 'error %s\n' "$1"
+  elif [ -z "$2" ]; then printf 'ok\n'
+  elif [ "$3" -gt 0 ]; then printf 'exempt\n'
+  else printf 'fail %s\n' "$2"
+  fi
 }
 
 # ── 음성 대조 — 판정기가 실제로 가르는가 ──────────────────────────────────────────
@@ -116,10 +131,24 @@ assert_eq "go" "$(_missing "go" "gox")" \
   "[착지게이트] 낱말 단위 비교 — go 는 gox 로 덮이지 않는다"
 
 # 면제 판정 — 이유가 빈 표지는 면제가 아니다. 살아 있는 검사는 빈 이유를 한 번도 본 적이 없다(실측 2026-11-14 SILENT).
-assert_eq "1" "$(printf '%s\n' 'fix(go): 주석 [no-changelog: 주석만 고쳤다]' | _exemptions)" \
+assert_eq "1" "$(printf '%s\n' 'fix(go): 주석 [no-changelog: 주석만 고쳤다]' | _exemptions no-changelog)" \
   "[착지게이트] 이유가 있는 면제 표지 하나를 세야 한다"
-assert_eq "0" "$(printf '%s\n' 'fix: a [no-changelog: ]' 'fix: b [no-changelog:]' 'fix: c [no-changelog:    ]' 'fix: d' | _exemptions)" \
+assert_eq "0" "$(printf '%s\n' 'fix: a [no-changelog: ]' 'fix: b [no-changelog:]' 'fix: c [no-changelog:    ]' 'fix: d' | _exemptions no-changelog)" \
   "[착지게이트] 이유가 빈 면제 표지를 세면 안 된다 — 빈 이유로 게이트가 꺼진다"
+# 표지 둘은 서로를 면제하지 않는다 — `no-changelog` 는 조각 삭제를, `changelog-drop` 은 조각 없는 소스 변경을 덮지 않는다.
+assert_eq "1" "$(printf '%s\n' 'chore: 중복 조각을 합쳤다 [changelog-drop: 같은 노트 둘]' | _exemptions changelog-drop)" \
+  "[착지게이트] 이유가 있는 changelog-drop 표지 하나를 세야 한다"
+assert_eq "0" "$(printf '%s\n' 'fix: a [changelog-drop: ]' 'fix: b [changelog-drop:]' 'fix: c [no-changelog: 주석]' | _exemptions changelog-drop)" \
+  "[착지게이트] 빈 이유의 changelog-drop · 다른 표지(no-changelog)를 조각 삭제의 면제로 세면 안 된다"
+assert_eq "0" "$(printf '%s\n' 'chore: x [changelog-drop: 합쳤다]' | _exemptions no-changelog)" \
+  "[착지게이트] changelog-drop 표지를 no-changelog 면제로 세면 안 된다"
+
+# 잃은 조각 판정 — 실패한 dropped 는 빈 출력이어도 · 면제가 있어도 error 다. 잃은 언어는 면제가 없으면 fail 이다.
+assert_eq "ok" "$(_drop_verdict 0 '' 0)" "[착지게이트] 잃은 언어가 없으면 ok"
+assert_eq "fail go php" "$(_drop_verdict 0 'go php' 0)" "[착지게이트] 잃은 언어가 있고 면제가 없으면 fail — 그 언어를 댄다"
+assert_eq "exempt" "$(_drop_verdict 0 'go' 1)" "[착지게이트] 잃은 언어가 있어도 이유 있는 changelog-drop 면제가 있으면 exempt"
+assert_eq "error 1" "$(_drop_verdict 1 '' 0)" "[착지게이트] 실패한 dropped 의 빈 출력을 「잃은 것 없음」으로 읽으면 안 된다"
+assert_eq "error 1" "$(_drop_verdict 1 '' 1)" "[착지게이트] 면제 표지가 실패한 dropped 를 덮으면 안 된다"
 
 # ── 공허 방지 — 글롭이 **언어마다** 실제로 무언가를 잡는가 ──────────────────────────
 # ⚠️ 숫자 하한(「N 개 이상」)을 두지 않는다. 파일이 정당하게 줄면 그 수를 다시 맞춰야 하고,
@@ -164,7 +193,7 @@ else
     printf '[착지게이트] 이 범위는 게시 라이브러리 소스를 건드리지 않았다 — 대상 아님\n'
   else
     # 면제: `[no-changelog: <이유>]` 에서 **이유가 비어 있지 않은 것**만 센다(위 _exemptions).
-    _exempt="$(cd "$ROOT" && git log --format='%B' "$_base..$_head" | _exemptions)"
+    _exempt="$(cd "$ROOT" && git log --format='%B' "$_base..$_head" | _exemptions no-changelog)"
     if [ "$_exempt" -gt 0 ]; then
       printf '[착지게이트] `[no-changelog: …]` 면제 %s 건 — 게시 소스 %s 개 변경을 통과시킨다\n' \
         "$_exempt" "$(printf '%s\n' "$_ship" | grep -c .)"
@@ -183,6 +212,23 @@ else
         "[착지게이트] 게시 소스를 고쳤는데 그 언어의 조각이 없다 — 빠진 언어: $(printf '%s' "$_gap" | tr '\n' ' '). changelog.d/<YYYY-MM-DD>-<슬러그>.txt 에 한 건 적거나(쓰는 법: CONTRIBUTING.md), 소비자 행동이 안 바뀐다면 커밋에 '[no-changelog: <이유>]' 를 남겨라(이유에 ']' 불가). 대상: $(printf '%s\n' "$_ship" | tr '\n' ' ') 릴리스 범프 PR(ruby/lib/keycloak_sdk/version.rb 의 판 상수)은 노트를 새로 쓰지 말고 '[no-changelog: release]' 를 단다."
     fi
   fi
+
+  # ⚠️ 잃은 조각 — 기준의 조각을 지우거나 langs 를 줄인 범위(같은 범위에서 그 언어의 날짜 절을 얻은 릴리스는 뺀다 — dropped).
+  # 게시 소스 변경 여부와 **무관하게** 돈다: 노트를 잃는 PR 은 대개 소스를 건드리지 않는다. 판정은 위 _drop_verdict 하나다.
+  _d=0
+  _derr="$(mktemp)"
+  _dropped="$(node "$DIR/../changelog.mjs" dropped --root="$ROOT" --base="$_base" 2>"$_derr")" || _d=$?
+  _dwhy="$(tr '\n' ' ' < "$_derr")"
+  rm -f "$_derr"
+  _dex="$(cd "$ROOT" && git log --format='%B' "$_base..$_head" | _exemptions changelog-drop)"
+  _dv="$(_drop_verdict "$_d" "$_dropped" "$_dex")"
+  case "$_dv" in
+    ok) printf '[착지게이트] 기준의 조각에서 잃은 언어가 없다\n' ;;
+    exempt) printf '[착지게이트] `[changelog-drop: …]` 면제 %s 건 — 잃은 언어 %s 를 통과시킨다\n' "$_dex" "$_dropped" ;;
+    error*) assert_eq "ok" "$_dv" "[착지게이트] changelog.mjs dropped 가 실패했다 — $_dwhy" ;;
+    *) assert_eq "ok" "$_dv" \
+         "[착지게이트] 기준의 조각을 지우거나 langs 를 줄였는데 이 범위에 그 언어의 날짜 절(release)이 없다 — 잃은 언어: $_dropped. 노트를 되살리거나, 의도한 삭제 · 축소(중복 합치기 등)라면 커밋에 '[changelog-drop: <이유>]' 를 남겨라(이유에 ']' 불가)." ;;
+  esac
 fi
 
 assert_report

@@ -38,8 +38,7 @@ WHY:migrate 를 픽스처 생성기로만 부른다(옛 꼴 루트 → 포인터
 ### exclude-landing-changelog-cli
 TEST:test-changelog-landing.sh
 JUDGE:changelog.mjs
-WHY:covered 의 출력만 읽는다 — changelog.mjs 의 판정은 test-changelog-fragments.sh 가 종료 코드로 단언한다
-
+WHY:covered · dropped 의 출력만 읽는다 — changelog.mjs 의 판정은 test-changelog-fragments.sh 가 종료 코드로 단언한다
 ### capab-php-unanchored
 FILE:scripts/check-admin-capability.mjs
 TEST:scripts/test/test-admin-capability.sh
@@ -751,6 +750,20 @@ TEST:scripts/test/test-changelog-landing.sh
 OLD:    /\.(csproj|gemspec)$/ { next }
 NEW:    /\.(csproj|props|targets|toml|gemspec|xml|json|kts)$/ { next }
 SITE:props|targets|toml|gemspec|xml|json|kts
+
+### CL7
+FILE:scripts/test/test-changelog-landing.sh
+TEST:scripts/test/test-changelog-landing.sh
+OLD:  elif [ "$3" -gt 0 ]; then printf 'exempt\n'
+NEW:  elif [ "$3" -ge 0 ]; then printf 'exempt\n' # PROBE-REC cl7
+SITE:# PROBE-REC cl7
+
+### CL8
+FILE:scripts/test/test-changelog-landing.sh
+TEST:scripts/test/test-changelog-landing.sh
+OLD:  if [ "$1" -ne 0 ]; then printf 'error %s\n' "$1"
+NEW:  if false; then printf 'error %s\n' "$1" # PROBE-REC cl8
+SITE:# PROBE-REC cl8
 
 ### RW3
 FILE:scripts/test/test-remaining-work-shape.sh
@@ -2239,8 +2252,8 @@ SITE:// PROBE-REC cf3
 ### CF4
 FILE:scripts/changelog.mjs
 TEST:scripts/test/test-changelog-fragments.sh
-OLD:        const had = new Set(same ? same.langs : base.filter((b) => b.body === f.body).flatMap((b) => b.langs))
-NEW:        const had = new Set(same ? same.langs : base.filter((b) => false).flatMap((b) => b.langs)) // PROBE-REC cf4
+OLD:  return new Set(same ? same.langs : others.filter((o) => o.body === f.body).flatMap((o) => o.langs))
+NEW:  return new Set(same ? same.langs : others.filter((o) => false).flatMap((o) => o.langs)) // PROBE-REC cf4
 SITE:// PROBE-REC cf4
 
 ### CF5
@@ -2256,6 +2269,34 @@ TEST:scripts/test/test-changelog-fragments.sh
 OLD:      if (n > BULLET_MAX_BYTES) E(3, `${at(b.heading)} — 항목 ${n}B > ${BULLET_MAX_BYTES}B ${cut(item.trim())}`)
 NEW:      if (n < 0) E(3, `${at(b.heading)} — 항목 ${n}B > ${BULLET_MAX_BYTES}B ${cut(item.trim())}`) // PROBE-REC cf6
 SITE:// PROBE-REC cf6
+
+### CF7
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:        else if (shipped.has(pairKey(l, ver))) ok.push(`${l} ${ver}`)
+NEW:        else if ([...shipped.keys()].some((k) => k.endsWith(` ${ver}`))) ok.push(`${l} ${ver}`) // PROBE-REC cf7
+SITE:// PROBE-REC cf7
+
+### CF8
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      const late = lang === undefined ? [] : pendingFragments(root, order).filter((f) => f.langs.includes(lang))
+NEW:      const late = lang === undefined ? [] : pendingFragments(root, order).filter((f) => false) // PROBE-REC cf8
+SITE:// PROBE-REC cf8
+
+### CF9
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      console.log(order.filter((l) => lost.has(l) && !released.has(l)).join(' '))
+NEW:      console.log(order.filter((l) => lost.has(l)).join(' ')) // PROBE-REC cf9
+SITE:// PROBE-REC cf9
+
+### CF10
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      const released = new Set([...shippedPairs(treeLedger(root)).keys()].filter((k) => !before.has(k)).map((k) => k.slice(0, k.indexOf(' '))))
+NEW:      const released = new Set([...shippedPairs(treeLedger(root)).keys()].filter((k) => true).map((k) => k.slice(0, k.indexOf(' ')))) // PROBE-REC cfx10
+SITE:// PROBE-REC cfx10
 
 ### ledger-8d-pointer
 FILE:scripts/check-docs.mjs
