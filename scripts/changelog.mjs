@@ -489,8 +489,12 @@ const COMMANDS = {
       const warnings = []
       const errors = []
       const dfBehind = lang !== undefined && versions[0][1] !== tagVer
+      const spelled = VERSION_RE.test(tagVer ?? '')
+      // 태그 판의 날짜 절이 아직 없고 release 꼴이면 — 고친 릴리스 커밋의 `release` 가 그 판의 절을 쓰고 대기 조각을 가져간다.
+      // 날짜 절이 이미 있으면 release 는 「이미 있는 판」 으로 거부하므로 df 만 옮기면 되고, 그때 남은 조각은 정말 늦은 것이다(재검토 Minor).
+      const releaseTakes = dfBehind && spelled && !shipped.has(pairKey(lang, tagVer))
       if (dfBehind)
-        errors.push(`changelog: 태그는 ${lang} ${tagVer} 인데 df_published_version ${lang} 은 「${versions[0][1]}」다 — 릴리스 커밋에서 df_published_version 을 그 판으로 옮기고 \`node scripts/changelog.mjs release\` 를 돌린다(DEPLOY.md §4 1단계)`)
+        errors.push(`changelog: 태그는 ${lang} ${tagVer} 인데 df_published_version ${lang} 은 「${versions[0][1]}」다 — ${releaseTakes ? `릴리스 커밋에서 df_published_version 을 그 판으로 옮기고 \`node scripts/changelog.mjs release ${lang}=${tagVer}\` 를 돌린다` : `릴리스 커밋에서 df_published_version 을 그 판으로 옮긴다`}(DEPLOY.md §4 1단계)`)
       for (const [l, ver] of versions) {
         if (ver === '') continue
         if (!VERSION_RE.test(ver)) warnings.push(`⚠️  ${l}: df_published_version ${ver} 은 release 의 판 꼴 밖이다 — 날짜 절 대조를 건너뛴다`)
@@ -498,12 +502,11 @@ const COMMANDS = {
         else errors.push(`changelog: ${DISPLAY[l]} ${ver} 의 날짜 절이 없다 — df_published_version 은 ${l} ${ver} 인데 ${ROOT_FILE} · ${VOLUME_DIR}/ 의 날짜 절 제목에 없다. 판을 옮긴 커밋에서 \`node scripts/changelog.mjs release ${l}=${ver}\` 를 돌린다(DEPLOY.md §4 1단계)`)
       }
       const late = lang === undefined ? [] : pendingFragments(root, order).filter((f) => f.langs.includes(lang))
-      const spelled = VERSION_RE.test(tagVer ?? '')
-      // df 가 태그 판과 다르면 릴리스 커밋(1단계)을 건너뛴 것이다 — 그 커밋의 `release` 가 대기 조각을 가져가므로 늦은 조각의 복구 길
-      // (날짜 절로 옮기기 · changelog-drop · 재실행)을 대지 않는다(그 판의 날짜 절이 아직 없다 — 리뷰 재검토 N2). 조각 수만 알린다.
-      if (dfBehind && late.length)
+      // 1단계를 통째로 건너뛰었으면(위 releaseTakes) 그 커밋의 `release` 가 대기 조각을 가져가므로 늦은 조각의 복구 길(날짜 절로 옮기기 ·
+      // changelog-drop · 재실행)을 대지 않고 조각 수만 알린다(재검토 N2). 날짜 절이 이미 있거나 판이 release 꼴 밖이면 아래 길 그대로다.
+      if (releaseTakes && late.length)
         warnings.push(`⚠️  ${lang} 을 담은 대기 조각 ${late.length}개 — 릴리스 커밋의 \`release ${lang}=${tagVer}\` 가 가져간다(위 df_published_version 불일치를 먼저 고친다)`)
-      for (const f of dfBehind ? [] : late) {
+      for (const f of releaseTakes ? [] : late) {
         if (spelled)
           errors.push(`changelog: ${FRAGMENT_DIR}/${f.name} 가 대기 중이다(langs 에 ${lang}) — 태그에 실린 변경의 노트가 대기로 남는다(절단 뒤 병합 · 릴리스 PR 안에서 새로 쓴 조각). 복구: 노트를 ${DISPLAY[lang]} ${tagVer} 날짜 절로 옮기고 조각의 langs 에서 ${lang} 을 빼는 PR 을 머지한다 — 착지 게이트의 dropped 가 그 축소를 짚으므로 커밋에 \`[changelog-drop: <이유>]\` 를 단다. 그 PR 은 .github/release-request.json 을 건드리지 않으니 머지 뒤 workflow_dispatch(lang=${lang}, version=${tagVer})를 다시 돌린다(main 머리에 태그한다 — Go 는 태그 줄을 다시 친다)`)
         else warnings.push(`⚠️  ${FRAGMENT_DIR}/${f.name}: langs 에 ${lang} — ${lang} ${tagVer} 는 release 의 판 꼴 밖이라 이 태그로는 노트를 날짜 절로 옮길 수 없다. 그 노트는 release 꼴 판의 다음 릴리스까지 대기로 남는다`)

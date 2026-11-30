@@ -1077,6 +1077,33 @@ assert_contains "$_out" '대기 조각 1개' "P7b 대기 조각 수를 알린다
 assert_contains "$_out" 'release go=1.2.6' "P7b 그 조각을 가져갈 release 를 댄다"
 assert_not_contains "$_out" 'changelog-drop' "P7b 늦은 조각의 복구 길(changelog-drop)을 대지 않는다"
 assert_not_contains "$_out" 'workflow_dispatch' "P7b 재실행 길을 대지 않는다"
+# P7c 태그 판(1.2.6)의 날짜 절은 이미 있는데 df 만 안 옮겼다 — release 는 「이미 있는 판」 으로 거부하니 고칠 것은 df 뿐이고, 남은
+# 조각은 정말 늦은 것이다(늦은 조각의 복구 길을 낸다). 「release go=1.2.6 가 가져간다」 는 틀린 안내다(재검토 Minor).
+proot '## [1.2.6] - 2026-11-30 (Go)' '## [1.2.5] - 2026-11-01 (Go)'
+_out="$(pub go=1.2.6)"
+assert_rejects "$_out" 'df_published_version 을 그 판으로 옮긴다' "P7c 날짜 절이 있으면 df 만 옮기라고 한다"
+assert_not_contains "$_out" 'release go=1.2.6' "P7c release 를 돌리라고 하지 않는다(이미 있는 판)"
+assert_contains "$_out" '[changelog-drop: <이유>]' "P7c 남은 조각은 늦은 조각의 복구 길로 간다"
+proot '## [1.2.5] - 2026-11-01 (Go)'
+# P7d 태그 판이 release 꼴 밖(python 2.0.0rc1)이고 df 가 다르다 — release 가 그 철자를 받지 않으니 「가져간다」 를 대지 않고,
+# df 만 옮기라고 하며 대기 조각은 판 꼴 밖의 ⚠️ 로 남는다.
+pfacts python=2.0.0rc0; proot
+frag 2026-11-29-py.txt 'langs: python
+section: Fixed
+---
+파이썬 노트
+'
+_out="$(pub python=2.0.0rc1)"
+assert_rejects "$_out" 'df_published_version 을 그 판으로 옮긴다' "P7d df 불일치로 거부한다"
+assert_not_contains "$_out" 'release python=2.0.0rc1' "P7d release 꼴 밖의 철자로 release 를 대지 않는다"
+assert_contains "$_out" '다음 릴리스까지 대기로 남는다' "P7d 대기 조각은 판 꼴 밖의 ⚠️ 다"
+# 아래 P8 이 쓰는 P7 의 상태(go 1.2.5 · 그 날짜 절 · 늦은 조각)를 되살린다 — pfacts 는 픽스처를 비운다.
+pfacts go=1.2.5; proot '## [1.2.5] - 2026-11-01 (Go)'
+frag 2026-11-29-late.txt 'langs: ruby go
+section: Fixed
+---
+늦은 노트
+'
 # P8 대조군 — 남의 조각(ruby 만)은 go=1.2.5 를 막지 않고, 인자가 없으면 대기 조각은 묻지 않는다.
 _out="$(pub)"; assert_contains "$_out" '__rc=0' "P8 인자 없이 — 대기 조각은 묻지 않는다"
 frag 2026-11-29-late.txt 'langs: ruby

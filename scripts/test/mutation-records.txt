@@ -2342,9 +2342,16 @@ SITE:// PROBE-REC cfx14
 ### CF15
 FILE:scripts/changelog.mjs
 TEST:scripts/test/test-changelog-fragments.sh
-OLD:      for (const f of dfBehind ? [] : late) {
+OLD:      for (const f of releaseTakes ? [] : late) {
 NEW:      for (const f of late) { // PROBE-REC cfx15
 SITE:// PROBE-REC cfx15
+
+### CF16
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      const releaseTakes = dfBehind && spelled && !shipped.has(pairKey(lang, tagVer))
+NEW:      const releaseTakes = dfBehind // PROBE-REC cfx16
+SITE:// PROBE-REC cfx16
 
 ### ledger-8d-pointer
 FILE:scripts/check-docs.mjs
