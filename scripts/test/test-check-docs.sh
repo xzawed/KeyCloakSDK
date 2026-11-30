@@ -2069,10 +2069,12 @@ assert_fails node "$GUARD" "$TMP" --strict
 assert_contains "$(_fb_out)" "changelog.d/2026-11-25-a.txt:4 아카이브 참조가 해석되지 않는다" "조각 본문의 해석 안 되는 git show 참조(본문은 파일의 4 번째 줄)"
 # 같은 조건은 한 곳에서만 — 문법이 깨진 조각은 이 스캔이 건너뛴다(그 실패는 8d 의 조각 검사 몫이다).
 printf 'langs: go\nsection: Fix\n---\n[없음](nope.md)\n' > "$TMP/changelog.d/2026-11-25-bad.txt"
-_fb_body '링크 없는 조각'
+# 같은 실행의 정상 조각은 깨진 링크로 짚혀야 한다 — 스캔이 조용히 죽어서 「깨진 조각을 안 읽었다」 가 통과하지 않게(이 픽스처에는
+# `[Unreleased]` 원장이 없어 8d 는 돌지 않는다 — 깨진 조각의 문법 실패는 test-changelog-ledger.sh 의 8d 사례가 본다).
+_fb_body '[없음](nope.md)'
 assert_fails node "$GUARD" "$TMP" --strict
 OUT="$(_fb_out)"
-assert_contains "$OUT" "2026-11-25-bad.txt" "문법이 깨진 조각은 8d 의 조각 검사가 짚는다(스캔이 조용히 죽어 통과하지 않는다)"
+assert_contains "$OUT" "changelog.d/2026-11-25-a.txt 링크 대상 없음: nope.md" "깨진 조각이 있어도 정상 조각의 본문은 스캔된다"
 assert_not_contains "$OUT" "2026-11-25-bad.txt 링크 대상 없음" "문법이 깨진 조각의 본문은 이 스캔이 읽지 않는다"
 rm -rf "$TMP" && mkdir -p "$TMP"
 
