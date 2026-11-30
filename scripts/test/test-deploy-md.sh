@@ -311,4 +311,53 @@ fi
 # 게시/미게시 **개수**의 소유자는 `DF_PUBLISHED`이고 `release-readiness.sh`가 출력한다.
 # 위 `assert_not_contains` 둘은 남는다 — 그쪽은 "말하지 않기로 한 것을 말하지 않는가"라서
 # 정책과 같은 방향이다.
+
+# ---- §4 1단계의 복구 명령은 **실행해서** 본다 ----
+# ⚠️ 옛 명령 `git checkout -- CHANGELOG.md changelog.d/` 는 `changelog.d/` 에 추적 파일이 하나도 없으면(릴리스가
+# 조각을 전부 지운 뒤) `pathspec … did not match` 로 실패하고 CHANGELOG.md 도 되살리지 못한다. 산문 대조가 아니라
+# 문서의 명령을 **글자 그대로 뽑아** 일회용 저장소에서 돌린다 — 문구가 바뀌어 뽑지 못하면 FAIL 이다.
+_dm_restore="$(tr -d '\r' < "$DOC" | sed -n 's/.*No `ok` line printed → `\([^`]*\)` and rerun.*/\1/p')"
+assert_eq "1" "$(tr -d '\r' < "$DOC" | grep -c 'No `ok` line printed → `' || true)" \
+  "[배포 문서] §4 1단계의 복구 문장이 정확히 하나여야 한다 — 둘이면 뽑은 명령이 이어 붙는다"
+assert_contains "$_dm_restore" "git checkout" \
+  "[배포 문서] §4 1단계의 복구 명령(No \`ok\` line printed → \`…\`)을 DEPLOY.md 에서 못 뽑았다 — 문구가 바뀌었다"
+_DM_TMP="$(mktemp -d)"
+trap 'rm -rf "$_DM_TMP"' EXIT
+# 바깥 git 환경(훅이 넘긴 GIT_DIR · 전역 서명 · 훅 경로)이 일회용 저장소로 새지 않게 한다.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+_dm_git() { git -C "$_DM_REPO" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+_dm_repo() { # <이름> — core.autocrlf 를 끈 일회용 저장소, 루트 CHANGELOG.md 하나를 커밋한다
+  _DM_REPO="$_DM_TMP/$1"; git init -q -b main "$_DM_REPO" >/dev/null 2>&1
+  git -C "$_DM_REPO" config core.autocrlf false
+  printf '# Changelog\n\n## [Unreleased]\n' > "$_DM_REPO/CHANGELOG.md"
+  _dm_git add CHANGELOG.md
+}
+_dm_state() { printf '%s' "$(cat "$_DM_REPO/CHANGELOG.md")"; }
+
+# 픽스처 1 — 추적 조각 0(릴리스가 조각을 전부 지웠다). 루트는 깨진 상태.
+_dm_repo none; _dm_git commit -q -m base; _dm_orig="$(_dm_state)"
+printf 'BROKEN\n' > "$_DM_REPO/CHANGELOG.md"
+_dm_rc=0; ( cd "$_DM_REPO" && sh -c "$_dm_restore" ) >/dev/null 2>&1 || _dm_rc=$?
+assert_eq "0" "$_dm_rc" "[배포 문서] 복구 명령이 추적 조각 0 에서 실패했다(종료 $_dm_rc)"
+assert_eq "$_dm_orig" "$(_dm_state)" "[배포 문서] 복구 명령이 추적 조각 0 에서 CHANGELOG.md 를 되살리지 못했다"
+assert_eq "" "$(_dm_git status --porcelain)" "[배포 문서] 복구 뒤 작업 트리가 깨끗해야 한다(추적 조각 0)"
+# 대조군 — 옛 명령은 같은 픽스처에서 실패하고 루트를 깨진 채 둔다(이 시험이 그 결함을 보는가).
+printf 'BROKEN\n' > "$_DM_REPO/CHANGELOG.md"
+_dm_rc=0; ( cd "$_DM_REPO" && sh -c 'git checkout -- CHANGELOG.md changelog.d/' ) >/dev/null 2>&1 || _dm_rc=$?
+assert_eq "yes" "$([ "$_dm_rc" -ne 0 ] && echo yes || echo no)" "[음성대조] 옛 복구 명령이 추적 조각 0 에서 성공한다 — 픽스처가 결함을 재현하지 않는다"
+assert_eq "BROKEN" "$(_dm_state)" "[음성대조] 옛 복구 명령이 실패하면서 CHANGELOG.md 를 건드렸다 — 픽스처가 결함을 재현하지 않는다"
+
+# 픽스처 2 — 추적 조각 둘, 릴리스가 하나를 지우고 하나를 고친다. 루트도 깨진 상태.
+_dm_repo some
+mkdir -p "$_DM_REPO/changelog.d"
+printf 'a\n' > "$_DM_REPO/changelog.d/a.txt"; printf 'b\n' > "$_DM_REPO/changelog.d/b.txt"
+_dm_git add changelog.d; _dm_git commit -q -m base; _dm_orig="$(_dm_state)"
+rm "$_DM_REPO/changelog.d/a.txt"; printf 'edited\n' > "$_DM_REPO/changelog.d/b.txt"; printf 'BROKEN\n' > "$_DM_REPO/CHANGELOG.md"
+_dm_rc=0; ( cd "$_DM_REPO" && sh -c "$_dm_restore" ) >/dev/null 2>&1 || _dm_rc=$?
+assert_eq "0" "$_dm_rc" "[배포 문서] 복구 명령이 추적 조각이 있는 저장소에서 실패했다(종료 $_dm_rc)"
+assert_eq "$_dm_orig" "$(_dm_state)" "[배포 문서] 복구 명령이 CHANGELOG.md 를 되살리지 못했다(추적 조각 있음)"
+assert_eq "a b" "$(cd "$_DM_REPO/changelog.d" && echo *.txt | sed 's/\.txt//g')" "[배포 문서] 복구 명령이 지워진 조각을 되살리지 못했다"
+assert_eq "b" "$(cat "$_DM_REPO/changelog.d/b.txt")" "[배포 문서] 복구 명령이 고쳐진 조각을 되돌리지 못했다"
+assert_eq "" "$(_dm_git status --porcelain)" "[배포 문서] 복구 뒤 작업 트리가 깨끗해야 한다(추적 조각 있음)"
+
 assert_report

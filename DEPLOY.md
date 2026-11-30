@@ -1,5 +1,6 @@
 # Deployment Guide (DEPLOY)
-<!-- doc-budget: max-bytes=74295 -->
+<!-- doc-budget: max-bytes=74310 -->
+<!-- 74295 → 74310 (2026-11-30): 래칫 조건 (1) — §4 1단계의 복구 명령을 교환했다(+15B). 옛 `git checkout -- CHANGELOG.md changelog.d/` 는 추적 조각이 0 이면 pathspec 오류로 실패하고 루트도 못 되살리는 거짓이었다. 새 명령은 `test-deploy-md.sh` 가 문서에서 글자 그대로 뽑아 일회용 저장소에서 실행한다. -->
 <!-- 74002 → 74295 (2026-11-29): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다 — §4 1단계의 마지막 문장을 `changelog.mjs release` 절차로 바꿨다(+293B). -->
 <!-- 73940 → 74002 (2026-11-14): 래칫 조건 (1) — §9 PHP 게시 확인의 눈 확인 둘(미러 태그 · Packagist 페이지)을
      `check-php-mirror.sh <X.Y.Z>` 로 바꾸고 그 출력을 읽는 법(`ℹ️` 는 exit 0 이다)을 적었다. 같은 변경이 거짓 넷을
@@ -367,7 +368,7 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
 ## §4. Release Procedure Summary
 
 0. **Decide the version** — for a language's *first* release, make it a release candidate (§7), not `0.1.0`. After 1.0 the number is SemVer against the **published** API surface, which is what step 9's baselines measure: *removed* is **major**, additions-only is **minor**, nothing visible is **patch**. ⚠️ **Two of the seven gated lanes see less, so there the call is human**: node's api-extractor diff reads only lines that *disappeared*, so a **new required field** on an input interface passes as additive though it breaks callers; ruby's `yard diff` looks for deletions (`^D `) alone, so a changed signature is invisible.
-1. **Version bump** (if the language is subject to manual bump — see the §1 table) — commit. The tag↔version guard will reject a mismatch, so this must land before the tag. The same commit runs `node scripts/changelog.mjs release <lang>=<ver> …` once per wave: it writes the dated sections right under `[Unreleased]` (a common wave section first when versions differ) and removes the shipped languages from `changelog.d/`. Replace each `TODO(release-notes)` paragraph with the wave intro and per-language lines (`check-docs` fails while one remains). No `ok` line printed → `git checkout -- CHANGELOG.md changelog.d/` and rerun.
+1. **Version bump** (if the language is subject to manual bump — see the §1 table) — commit. The tag↔version guard will reject a mismatch, so this must land before the tag. The same commit runs `node scripts/changelog.mjs release <lang>=<ver> …` once per wave: it writes the dated sections right under `[Unreleased]` (a common wave section first when versions differ) and removes the shipped languages from `changelog.d/`. Replace each `TODO(release-notes)` paragraph with the wave intro and per-language lines (`check-docs` fails while one remains). No `ok` line printed → `git checkout -- CHANGELOG.md $(git ls-files changelog.d)` and rerun.
 
    ⚠️ **The same commit must also move that language's README banner and its `df_published_version`.** Each `<lang>/README.md` ships inside the package and *becomes the registry landing page*, and its banner states a **version** — so **every** release moves it, not only a newly added language. Fixing it afterwards costs a new version, because registries pin the README per version. `test-publication-claims.sh` asserts banner ↔ `df_published_version` for all nine, so the SSOT moves in this same commit. Two things to correct:
    - the banner — state the version being released (for an RC, that it *is* published);

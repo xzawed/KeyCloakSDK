@@ -167,9 +167,9 @@ _before="$(cat "$TMP/CHANGELOG.md" "$TMP/changelog/"*.md | cksum)"
 _o="$(node "$ROT" --root="$TMP" 2>&1 || true)"; assert_contains "$_o" "보관본 형식이 아니다" "깨진 보관본을 지목한다"
 assert_eq "$_before" "$(cat "$TMP/CHANGELOG.md" "$TMP/changelog/"*.md | cksum)" "멈출 때 원장을 한 바이트도 쓰지 않는다"
 
-# C4 --eager — 상한 안이어도 최신 날짜 하나만 남기고 옮긴다. 여러 PR 이 [Unreleased] 를 함께 키우기 전에
-# 회전만 하는 PR 을 먼저 내려고 둔다(상한을 넘긴 PR 이 회전까지 실으면 그 위로 rebase 한 PR 의 새 글머리가
-# 충돌 없이 이웃 절로 들어간다 — 등록부 함정 (ff)). 픽스처는 상한 한참 아래라 기본 회전이면 무동작이다.
+# C4 --eager — 상한 안이어도 최신 날짜 하나만 남기고 옮긴다. 회전을 릴리스 PR 에서 떼어
+# 먼저 내려고 둔다(릴리스 PR 의 원장 diff 가 새 절뿐이게 — 상한을 넘긴 릴리스 PR 은 기본 회전으로
+# 충분하다). 픽스처는 상한 한참 아래라 기본 회전이면 무동작이다.
 eager_fix() {
   fresh
   { sec 1.0.4 2026-11-03 10; sec 1.0.3 2026-11-03 10; sec 1.0.2 2026-10-31 10; sec 1.0.1 2026-09-10 10; } | root_file

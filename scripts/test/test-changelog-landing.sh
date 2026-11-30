@@ -32,12 +32,14 @@ ROOT="${CL_ROOT:-$DIR/../..}"
 # `dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj`. dependabot 의 #457 이 정확히
 # 그것만 고쳤고, 경로 규칙만 봤다면 이 게이트가 **dependabot PR 마다** 울렸을 것이다(그리고
 # dependabot 은 CHANGELOG 를 쓸 수 없으므로 게이트가 꺼지는 쪽으로 끝난다).
+# ⚠️ 제외는 확장자가 아니라 **매니페스트 이름**이다 — `*.json`·`*.xml`·`*.toml` 을 통째로 빼면 게시
+# 디렉터리 안의 데이터 파일(리소스 JSON·XML)이 조용히 조준 밖이 된다(그 파일 변경은 행동 변화다).
 # `.gitkeep` 같은 마커도 뺀다. `py.typed` 는 **안 뺀다** — 그것이 사라지면 소비자의 타입 검사가
 # 꺼진다(행동 변화다).
 _shipped() {
   awk '
-    /\.(csproj|props|targets|toml|gemspec|xml|json|kts)$/ { next }
-    /(^|\/)(go\.mod|go\.sum|\.gitkeep)$/                  { next }
+    /\.(csproj|gemspec)$/ { next }
+    /(^|\/)(Directory\.Build\.(props|targets)|Directory\.Packages\.props|pom\.xml|package(-lock)?\.json|Cargo\.(toml|lock)|composer\.(json|lock)|pyproject\.toml|(build|settings)\.gradle\.kts|Gemfile(\.lock)?|go\.(mod|sum)|\.gitkeep)$/ { next }
     /^java\/[^/]+\/src\/main\//    { print; next }
     /^python\/src\/keycloak_sdk\// { print; next }
     /^node\/src\//                 { print; next }
@@ -87,6 +89,16 @@ assert_eq "0" "$(printf '%s\n' 'go/jwt_test.go' | _shipped | grep -c . || true)"
 # 매니페스트라 경로 규칙만으로는 잡힌다. 여기서 안 빼면 dependabot PR 마다 게이트가 운다.
 assert_eq "0" "$(printf '%s\n' 'dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj' | _shipped | grep -c . || true)" \
   "[착지게이트] 게시 디렉터리 안의 매니페스트(.csproj)가 잡히면 dependabot PR 이 전부 빨개진다"
+
+# 양성 대조 — 게시 디렉터리 안의 **데이터 파일**은 매니페스트가 아니다(확장자로 빼면 조용히 빠진다).
+_DATA="$(printf '%s\n' 'java/keycloak-sdk-core/src/main/resources/META-INF/x.json' \
+  'kotlin/src/main/resources/x.xml' 'node/src/schema.json' 'rust/src/data.toml')"
+assert_eq "4" "$(printf '%s\n' "$_DATA" | _shipped | grep -c . || true)" \
+  "[착지게이트] 게시 디렉터리 안의 데이터 파일(json·xml·toml)이 조준 밖으로 빠졌다 — 확장자로 빼면 이 파일들의 변경이 조각 없이 착지한다"
+# 음성 대조 — 매니페스트는 이름으로 뺀다(`.csproj`·`.gemspec` 는 확장자, 나머지는 파일 이름).
+assert_eq "0" "$(printf '%s\n' 'dotnet/src/X/Directory.Build.props' 'ruby/lib/x.gemspec' 'node/src/package.json' \
+  'rust/src/Cargo.toml' 'dotnet/src/Directory.Packages.props' | _shipped | grep -c . || true)" \
+  "[착지게이트] 이름으로 지정한 매니페스트(Directory.Build.props·gemspec·package.json·Cargo.toml)가 게시 소스로 잡힌다"
 
 assert_eq "go
 ruby
