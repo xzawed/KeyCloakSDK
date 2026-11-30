@@ -745,6 +745,13 @@ OLD:    case " $2 " in *" $_l "*) ;; *) printf '%s\n' "$_l" ;; esac
 NEW:    case " $2 " in *) ;; *) printf '%s\n' "$_l" ;; esac
 SITE:case " $2 " in *) ;;
 
+### CL6
+FILE:scripts/test/test-changelog-landing.sh
+TEST:scripts/test/test-changelog-landing.sh
+OLD:    /\.(csproj|gemspec)$/ { next }
+NEW:    /\.(csproj|props|targets|toml|gemspec|xml|json|kts)$/ { next }
+SITE:props|targets|toml|gemspec|xml|json|kts
+
 ### RW3
 FILE:scripts/test/test-remaining-work-shape.sh
 TEST:scripts/test/test-remaining-work-shape.sh
