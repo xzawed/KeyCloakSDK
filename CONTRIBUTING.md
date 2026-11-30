@@ -156,9 +156,9 @@ assertions **non-vacuous** (sign the fixtures for real) so an accidental pass is
 - [ ] Docs updated where the *behaviour* changed. Do **not** hand-copy versions or test counts
       into prose — the build files and CI output are the source of truth, and
       `node scripts/check-docs.mjs .` enforces the anchored subset
-- [ ] Library source changed → a note in `changelog.d/<YYYY-MM-DD>-<slug>.txt` (`langs:` · `section:` ·
-      `---` · one line); `node scripts/changelog.mjs check` validates it, `doc-facts` fails when a changed
-      language has none (exempt: `[no-changelog: <reason>]` in a commit message)
+- [ ] Library source changed → add `changelog.d/<YYYY-MM-DD>-<slug>.txt` (`langs: go ruby` ·
+      `section: Fixed` · `---` · one line); `node scripts/changelog.mjs check` validates it; CI fails
+      per changed language without one (exempt: `[no-changelog: <reason>]` in a commit message)
 - [ ] (Governance tasks) the verdict — and its revival condition, if rejected — is in the commit message
 
 ---

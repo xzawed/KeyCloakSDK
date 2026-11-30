@@ -168,7 +168,7 @@ else
       _langs_changed="$(printf '%s\n' "$_ship" | _langs)"
       _gap="$(_missing "$_langs_changed" "$_covered")"
       assert_eq "" "$_gap" \
-        "[착지게이트] 게시 소스를 고쳤는데 그 언어의 조각이 없다 — 빠진 언어: $(printf '%s' "$_gap" | tr '\n' ' '). changelog.d/<YYYY-MM-DD>-<슬러그>.txt 에 한 건 적거나(쓰는 법: CONTRIBUTING.md), 소비자 행동이 안 바뀐다면 커밋에 '[no-changelog: <이유>]' 를 남겨라(이유에 ']' 불가). 대상: $(printf '%s\n' "$_ship" | tr '\n' ' ')"
+        "[착지게이트] 게시 소스를 고쳤는데 그 언어의 조각이 없다 — 빠진 언어: $(printf '%s' "$_gap" | tr '\n' ' '). changelog.d/<YYYY-MM-DD>-<슬러그>.txt 에 한 건 적거나(쓰는 법: CONTRIBUTING.md), 소비자 행동이 안 바뀐다면 커밋에 '[no-changelog: <이유>]' 를 남겨라(이유에 ']' 불가). 대상: $(printf '%s\n' "$_ship" | tr '\n' ' ') 릴리스 범프 PR(ruby/lib/keycloak_sdk/version.rb 의 판 상수)은 노트를 새로 쓰지 말고 '[no-changelog: release]' 를 단다."
     fi
   fi
 fi
