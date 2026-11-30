@@ -317,11 +317,15 @@ fi
 # 조각을 전부 지운 뒤) `pathspec … did not match` 로 실패하고 CHANGELOG.md 도 되살리지 못한다. 산문 대조가 아니라
 # 문서의 명령을 **글자 그대로 뽑아** 일회용 저장소에서 돌린다 — 문구가 바뀌어 뽑지 못하면 FAIL 이다.
 _dm_restore="$(tr -d '\r' < "$DOC" | sed -n 's/.*No `ok` line printed → `\([^`]*\)` and rerun.*/\1/p')"
+assert_eq "1" "$(tr -d '\r' < "$DOC" | grep -c 'No `ok` line printed → `' || true)" \
+  "[배포 문서] §4 1단계의 복구 문장이 정확히 하나여야 한다 — 둘이면 뽑은 명령이 이어 붙는다"
 assert_contains "$_dm_restore" "git checkout" \
   "[배포 문서] §4 1단계의 복구 명령(No \`ok\` line printed → \`…\`)을 DEPLOY.md 에서 못 뽑았다 — 문구가 바뀌었다"
 _DM_TMP="$(mktemp -d)"
 trap 'rm -rf "$_DM_TMP"' EXIT
-_dm_git() { git -C "$_DM_REPO" -c user.name=t -c user.email=t@example.invalid "$@"; }
+# 바깥 git 환경(훅이 넘긴 GIT_DIR · 전역 서명 · 훅 경로)이 일회용 저장소로 새지 않게 한다.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+_dm_git() { git -C "$_DM_REPO" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 _dm_repo() { # <이름> — core.autocrlf 를 끈 일회용 저장소, 루트 CHANGELOG.md 하나를 커밋한다
   _DM_REPO="$_DM_TMP/$1"; git init -q -b main "$_DM_REPO" >/dev/null 2>&1
   git -C "$_DM_REPO" config core.autocrlf false

@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=128012 max-raw-bytes=138950 -->
-<!-- max-bytes 127968 → 128012 · max-raw-bytes 138730 → 138950: (ff) 한 구절(+44B) — A4 가 닫힘 줄을 줄이면 내린다. -->
+<!-- doc-budget: max-bytes=128028 max-raw-bytes=138950 -->
+<!-- max-bytes 127968 → 128028 · max-raw-bytes 138730 → 138950: (ff) 한 구절(+60B) — A4 가 닫힘 줄을 줄이면 내린다. -->
 <!-- max-bytes 127692 → 127968 · max-raw-bytes 138581 → 138730: 묶음 마감 — 조각 전환 PR 3 · 새 항목 일곱 · 진입점 한 줄. 긴 닫힌 줄 열을 de007a50 포인터로 · 포인터 없이 줄인 여덟(되살릴 조건 · 재판정 명령은 남김). 옛 앵커 이력 둘(#1061 · #1064)은 git log 로 보냈다. -->
 
 <!-- max-bytes 128332 → 127877 · max-raw-bytes 138946 → 138766: 묶음 마감 — 닫힘 넷(#1177 · #1178 · #1180 · #1181) · 진행 하나(#1179) · 새 항목 셋. 긴 닫힌 줄 여섯을 06cb32e9 포인터로(되살릴 조건 · 재판정 명령은 남김). -->
@@ -147,7 +147,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - (cc) **PHP `vendor/` 를 정션으로 걸면 Composer 오토로더가 원 트리의 `src` 를 읽는다** — 파스 오류를 넣은 워크트리가 「OK (21 tests)」를 냈다(2026-10-09). 변이·프로브 워크트리에는 `vendor/` 를 복사한다. node_modules 정션은 의존성만 풀어 안전하다(실측).
 - (dd) **워크트리끼리(probe.sh 포함) `CARGO_TARGET_DIR` 을 같이 쓰면 소스가 더 오래된 쪽이 남이 지은 라이브러리를 돈다**(#768 · #844). 돌리기 전에 `.rs` 를 touch 하고 `-v` 에 `--crate-name keycloak_sdk` 의 lib 호출이 있는지 본다 — 「Compiling」 줄은 증거가 아니다.
 - (ee) **스쿼시는 `git merge-base HEAD origin/main` 위에서** — `origin/main` 위에서 하면 그 사이 main 의 변경을 되돌린다(#774, 307 줄 삭제로 발견).
-- (ff) **CHANGELOG 절을 옮긴 main 위로 rebase 하면 새 글머리가 충돌 없이 이웃 절로 들어간다** — #813 의 Ruby 항목이 Go `[1.2.3]` 안에 착지했다. 소속 절을 다시 본다(조각 전환 뒤 원장에 쓰는 글머리는 release 의 새 절뿐).
+- (ff) **CHANGELOG 절을 옮긴 main 위로 rebase 하면 새 글머리가 충돌 없이 이웃 절로 들어간다** — #813 의 Ruby 항목이 Go `[1.2.3]` 안에 착지했다. rebase 뒤 소속 절을 다시 본다(조각 전환 뒤 남은 자리는 release 의 새 절 · 나간 절 고침).
 - (gg) **Git Bash 의 UTF-8 로캘에서 `grep '🚀'` 는 0 줄이다** — `test-publication-claims.sh` 의 매트릭스 10 건이 거짓 실패한다. `LANG= LC_ALL= dash scripts/test/test-publication-claims.sh` 는 241/0.
 - (hh) **에이전트는 주 작업트리를 읽는다** — 미커밋 WIP(Java 17→25)가 감사 발견 둘을 거짓 반증으로 만들었다(2026-09-22). 발견은 `git show origin/main:<path>` 로 되재고 시작한다(Git Bash 는 (y)).
 - (ii) **게이트 결과는 마지막 편집 뒤의 것이어야 한다** — 「초록을 봤다」와 「지금 초록이다」는 다르다. 규칙 파일을 고친 뒤 `check-docs` 를, ruby 생성자를 더한 뒤 rubocop 을 안 돌려 CI 가 빨개졌고, 미커밋 압축 위에서 변이를 돌려 수정을 잃었다.
