@@ -43,7 +43,8 @@ WHY:covered · dropped 의 출력만 읽는다 — changelog.mjs 의 판정은 t
 ### exclude-trigger-changelog-cli
 TEST:test-release-trigger.sh
 JUDGE:changelog.mjs
-WHY:인쇄되는 태그 줄의 글자(`node scripts/changelog.mjs published <lang> && git tag …`)를 대조할 뿐 실행하지 않는다 — published 의 판정은 test-changelog-fragments.sh P 절 · test-dispatch-release.sh 가 종료 코드로 단언한다
+WHY:인쇄되는 태그 줄의 글자(`node scripts/changelog.mjs published <lang>=<판> && git tag …`)와 DEPLOY 5단계 인용의 꼴을 대조할 뿐 실행하지 않는다 — published 의 판정은 test-changelog-fragments.sh P 절 · test-dispatch-release.sh 가 종료 코드로 단언한다
+
 ### capab-php-unanchored
 FILE:scripts/check-admin-capability.mjs
 TEST:scripts/test/test-admin-capability.sh
@@ -769,6 +770,13 @@ TEST:scripts/test/test-changelog-landing.sh
 OLD:  if [ "$1" -ne 0 ]; then printf 'error %s\n' "$1"
 NEW:  if false; then printf 'error %s\n' "$1" # PROBE-REC cl8
 SITE:# PROBE-REC cl8
+
+### CL9
+FILE:scripts/test/test-changelog-landing.sh
+TEST:scripts/test/test-changelog-landing.sh
+OLD:    | grep -v -e '^[[:space:]]*<[^>]*>[[:space:]]*$' -e '^[[:space:]]*…[[:space:]]*$' -e '^[[:space:]]*\.\.\.[[:space:]]*$' \
+NEW:    | grep -v -e '^PROBE-REC-cl9$' \
+SITE:PROBE-REC-cl9
 
 ### RW3
 FILE:scripts/test/test-remaining-work-shape.sh
@@ -2257,8 +2265,8 @@ SITE:// PROBE-REC cf3
 ### CF4
 FILE:scripts/changelog.mjs
 TEST:scripts/test/test-changelog-fragments.sh
-OLD:  return new Set(same ? same.langs : others.filter((o) => o.body === f.body).flatMap((o) => o.langs))
-NEW:  return new Set(same ? same.langs : others.filter((o) => false).flatMap((o) => o.langs)) // PROBE-REC cf4
+OLD:  const kin = union || !same ? others.filter((o) => o.body === f.body) : []
+NEW:  const kin = union || !same ? others.filter((o) => false) : [] // PROBE-REC cf4
 SITE:// PROBE-REC cf4
 
 ### CF5
@@ -2299,9 +2307,37 @@ SITE:// PROBE-REC cf9
 ### CF10
 FILE:scripts/changelog.mjs
 TEST:scripts/test/test-changelog-fragments.sh
-OLD:      const released = new Set([...shippedPairs(treeLedger(root)).keys()].filter((k) => !before.has(k)).map((k) => k.slice(0, k.indexOf(' '))))
-NEW:      const released = new Set([...shippedPairs(treeLedger(root)).keys()].filter((k) => true).map((k) => k.slice(0, k.indexOf(' ')))) // PROBE-REC cfx10
+OLD:      const released = new Set([...shippedPairs(treeLedger(root), true).keys()].filter((k) => !before.has(k)).map((k) => k.slice(0, k.indexOf(' '))))
+NEW:      const released = new Set([...shippedPairs(treeLedger(root), true).keys()].filter((k) => true).map((k) => k.slice(0, k.indexOf(' ')))) // PROBE-REC cfx10
 SITE:// PROBE-REC cfx10
+
+### CF11
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:        const kept = counterpartLangs(b, work, true)
+NEW:        const kept = counterpartLangs(b, work) // PROBE-REC cfx11
+SITE:// PROBE-REC cfx11
+
+### CF12
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      if (!m && taggedOnly) continue
+NEW:      if (false) continue // PROBE-REC cfx12
+SITE:// PROBE-REC cfx12
+
+### CF13
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      if (lang !== undefined && versions[0][1] !== tagVer)
+NEW:      if (false) // PROBE-REC cfx13
+SITE:// PROBE-REC cfx13
+
+### CF14
+FILE:scripts/changelog.mjs
+TEST:scripts/test/test-changelog-fragments.sh
+OLD:      const spelled = VERSION_RE.test(tagVer ?? '')
+NEW:      const spelled = true // PROBE-REC cfx14
+SITE:// PROBE-REC cfx14
 
 ### ledger-8d-pointer
 FILE:scripts/check-docs.mjs

@@ -157,13 +157,16 @@ const treeLedger = (root) => {
 // 1.0.0 · 0.1.1 · 0.2.1 · 0.2.0 · 0.1.0 · 2026-09 의 1.0.1)은 어느 언어가 나갔는지 모르므로 **모든 언어**의 그 판으로 센다 —
 // 모르면 거부하는 쪽이다. 현재 판(deploy-facts.sh:163-165, 가장 낮은 것 1.0.7)은 모두 그 위라 앞으로 가는 릴리스는 막히지 않는다.
 // `[Unreleased]` 는 날짜가 없어 밖이다. files = [[경로, 제목들], …] — 루트 먼저, 보관본은 이름순. → Map(pairKey → 처음 나온 { heading, where }).
+// taggedOnly 면 표시명 괄호가 있는 제목만 센다 — dropped 가 「범위 안에서 날짜 절을 얻은 언어」를 셀 때다(괄호 없는 제목 하나가 모든 언어의
+// 잃은 조각을 가리면 안 된다).
 const pairKey = (lang, ver) => `${lang} ${ver}`
-function shippedPairs(files) {
+function shippedPairs(files, taggedOnly = false) {
   const token = new Map(Object.entries(DISPLAY).map(([tok, name]) => [name, tok]))
   const pairs = new Map()
   for (const [where, headings] of files) {
     for (const heading of headings) {
       const m = HEADING_RE.exec(heading) // m[1] = 대괄호 판 · m[3] = 괄호 안 표시명들
+      if (!m && taggedOnly) continue
       const untagged = m ? null : datedReleaseVersion(heading) // 날짜 제목인데 표시명 괄호 꼴이 아니다 → 모든 언어
       const ver = m ? m[1] : untagged
       if (ver === null) continue
@@ -216,10 +219,12 @@ function baseLedger({ git, sha, at }) {
   }
 }
 // 조각 f 의 짝이 가진 langs — others 에서 같은 이름의 조각 → 없으면 본문이 같은 조각들의 합집합(이름만 바꾼 조각은 같은 노트다) → 없으면 ∅.
-// covered 는 작업 조각의 짝을 기준에서, dropped 는 기준 조각의 짝을 작업 트리에서 찾는다 — 같은 규칙의 두 방향이다.
-function counterpartLangs(f, others) {
+// covered 는 작업 조각의 짝을 기준에서 찾는다(같은 이름이 있으면 그것만 — V1c). dropped 는 기준 조각의 짝을 작업 트리에서 찾고 union 으로
+// 같은 이름 ∪ 같은 본문을 센다 — 한 조각을 같은 본문의 둘로 쪼갠 것(a(python go) → a(python) + b(go))은 잃은 것이 아니다.
+function counterpartLangs(f, others, union = false) {
   const same = others.find((o) => o.name === f.name)
-  return new Set(same ? same.langs : others.filter((o) => o.body === f.body).flatMap((o) => o.langs))
+  const kin = union || !same ? others.filter((o) => o.body === f.body) : []
+  return new Set([...(same ? same.langs : []), ...kin.flatMap((o) => o.langs)])
 }
 
 // 루트 `[Unreleased]` 가 고정 문단인가(§5.2) — CHANGELOG.md 가 없으면 볼 것이 없다(오류 아님). 오류 줄들을 돌려준다.
@@ -414,9 +419,15 @@ const COMMANDS = {
     },
   },
   // 범위가 기준의 조각에서 **잃은** 언어 — 한 줄(DEPLOY_LANGS 순 · 공백 구분 · 없으면 빈 줄). covered 의 반대 방향이다: 기준 조각마다
-  // 그 langs 에서 작업 트리의 짝(counterpartLangs)이 덮는 언어를 빼고, 범위 안에서 날짜 절을 얻은 언어(기준 대 작업 트리의 shippedPairs 에
-  // 새로 생긴 (언어, 판))도 뺀다 — release 가 내보낸 언어를 조각에서 빼는 것은 잃은 것이 아니다. 착지 게이트가 이 줄이 비지 않으면
-  // `[changelog-drop: <이유>]` 를 묻는다. 기준을 못 읽거나 기준 · 작업 트리의 조각이 깨졌으면 거부(rc 1)다.
+  // 그 langs 에서 작업 트리의 짝(counterpartLangs — 같은 이름 ∪ 같은 본문)이 덮는 언어를 빼고, 범위 안에서 날짜 절을 얻은 언어(기준 대
+  // 작업 트리의 shippedPairs 에 새로 생긴 (언어, 판) — 작업 트리 쪽은 표시명 괄호가 있는 제목만)도 뺀다 — release 가 내보낸 언어를 조각에서
+  // 빼는 것은 잃은 것이 아니다. 착지 게이트가 이 줄이 비지 않으면 `changelog-drop` 면제를 묻는다. 기준을 못 읽거나 기준 · 작업 트리의
+  // 조각이 깨졌으면 거부(rc 1)다.
+  // ⚠️ 알려진 한계 셋(문서 바이트를 쓰지 않으려고 여기 둔다):
+  //   (1) 언어 L 의 날짜 절을 얻은 범위는 L 의 모든 잃음을 덮는다 — L 을 내보내는 릴리스 PR 이 L 의 조각을 노트 없이 지워도 묻지 않는다.
+  //   (2) 같은 이름의 조각은 본문을 통째로 다시 써도 같은 노트로 본다(본문 교체는 잃음이 아니다).
+  //   (3) 조각 문법 · DEPLOY_LANGS 가 바뀌어 기준의 조각을 지금 문법으로 못 읽으면 rc 1 이라 게이트가 막힌다 — 문법 변경과 조각 변경을
+  //       PR 로 나눈다(문법 PR 이 먼저 착지하면 다음 PR 의 기준은 새 문법이다).
   dropped: {
     usage: 'dropped [--root=<디렉터리>] --base=<rev>',
     args: [0, 0],
@@ -429,10 +440,10 @@ const COMMANDS = {
       const work = pendingFragments(root, order)
       const base = baseFragments(rev, order)
       const before = shippedPairs(baseLedger(rev))
-      const released = new Set([...shippedPairs(treeLedger(root)).keys()].filter((k) => !before.has(k)).map((k) => k.slice(0, k.indexOf(' '))))
+      const released = new Set([...shippedPairs(treeLedger(root), true).keys()].filter((k) => !before.has(k)).map((k) => k.slice(0, k.indexOf(' '))))
       const lost = new Set()
       for (const b of base) {
-        const kept = counterpartLangs(b, work)
+        const kept = counterpartLangs(b, work, true)
         for (const l of b.langs) if (!kept.has(l)) lost.add(l)
       }
       console.log(order.filter((l) => lost.has(l) && !released.has(l)).join(' '))
@@ -442,15 +453,26 @@ const COMMANDS = {
   // DEPLOY §4 1단계가 같은 커밋에서 둘을 옮긴다 — 판만 옮기고 release 를 안 돌린 커밋을 doc-facts 가 거부한다(rc 1). 판은 셸 함수로 읽는다
   // (check-registry-truth.mjs 와 같은 길 — 파일을 정규식으로 긁지 않는다). 빈 값(미게시)은 건너뛰고, VERSION_RE 밖의 판(파이썬 `rc` 꼴 등 —
   // release 가 받지 않는 꼴)은 ⚠️ 줄만 찍는다 — 레지스트리 표기 하나로 릴리스가 잠기지 않게.
-  // <lang> 을 주면 그 언어만 보고, 그 언어를 담은 대기 조각도 거부한다 — release 는 내보낸 언어를 모든 조각에서 빼므로 태그 커밋에서
-  // 그 언어의 대기 조각은 태그에 실린 변경의 노트가 대기로 남은 것이다(절단 뒤 병합 · 릴리스 PR 안에서 새로 쓴 조각). 태그 자리 둘
-  // (dispatch-release.yml · release-trigger.sh 가 찍는 태그 줄)이 이 꼴로 부른다.
+  // 태그 자리 둘(dispatch-release.yml · release-trigger.sh 가 찍는 태그 줄)은 `<lang>=<판>`(레지스트리 표기 그대로)으로 부른다 — 그 언어만
+  // 보고, (a) df_published_version 이 그 판과 글자 그대로 같고 (b) 그 언어를 담은 대기 조각이 없어야 한다. release 는 내보낸 언어를 모든
+  // 조각에서 빼므로 태그 커밋에서 그 언어의 대기 조각은 태그에 실린 변경의 노트가 대기로 남은 것이다(절단 뒤 병합 · 릴리스 PR 안에서 새로
+  // 쓴 조각). 판이 release 꼴 밖이면 그 태그로는 노트를 날짜 절로 옮길 수 없으니 (b) 도 ⚠️ 로 낮춘다(잠그지 않는다).
+  // 맨 `<lang>`(판 없이)은 받지 않는다 — 태그 판을 묻지 않는 약한 꼴이 태그 자리에 남지 않게.
   published: {
-    usage: 'published [<lang>] [--root=<디렉터리>]',
+    usage: 'published [<lang>=<판>] [--root=<디렉터리>]',
     args: [0, 1],
     values: [],
     flags: [],
-    run({ root, args: [lang] }) {
+    run({ root, args: [want] }) {
+      // 인자 — `<lang>=<판>` 꼴(rc 2) → DEPLOY_LANGS(못 읽으면 rc 1) → 모르는 언어(rc 2). 판은 레지스트리 표기라 VERSION_RE 로 거르지 않는다.
+      let lang
+      let tagVer
+      if (want !== undefined) {
+        const i = want.indexOf('=')
+        if (i <= 0 || i === want.length - 1) usage(`published 의 인자는 \`<lang>=<판>\` 꼴이다(태그 자리) — ${want}`)
+        lang = want.slice(0, i)
+        tagVer = want.slice(i + 1)
+      }
       const order = deployLangs(root)
       if (lang !== undefined && !order.includes(lang)) usage(`모르는 언어 — ${lang} (DEPLOY_LANGS: ${order.join(' ')})`)
       const versions = []
@@ -466,6 +488,8 @@ const COMMANDS = {
       const ok = []
       const warnings = []
       const errors = []
+      if (lang !== undefined && versions[0][1] !== tagVer)
+        errors.push(`changelog: 태그는 ${lang} ${tagVer} 인데 df_published_version ${lang} 은 「${versions[0][1]}」다 — 릴리스 커밋에서 df_published_version 을 그 판으로 옮기고 \`node scripts/changelog.mjs release\` 를 돌린다(DEPLOY.md §4 1단계)`)
       for (const [l, ver] of versions) {
         if (ver === '') continue
         if (!VERSION_RE.test(ver)) warnings.push(`⚠️  ${l}: df_published_version ${ver} 은 release 의 판 꼴 밖이다 — 날짜 절 대조를 건너뛴다`)
@@ -473,9 +497,14 @@ const COMMANDS = {
         else errors.push(`changelog: ${DISPLAY[l]} ${ver} 의 날짜 절이 없다 — df_published_version 은 ${l} ${ver} 인데 ${ROOT_FILE} · ${VOLUME_DIR}/ 의 날짜 절 제목에 없다. 판을 옮긴 커밋에서 \`node scripts/changelog.mjs release ${l}=${ver}\` 를 돌린다(DEPLOY.md §4 1단계)`)
       }
       const late = lang === undefined ? [] : pendingFragments(root, order).filter((f) => f.langs.includes(lang))
-      for (const f of late) errors.push(`changelog: ${FRAGMENT_DIR}/${f.name} 가 대기 중이다(langs 에 ${lang}) — 태그에 실린 변경의 노트가 대기로 남는다(절단 뒤 병합 · 릴리스 PR 안에서 새로 쓴 조각). 노트를 ${DISPLAY[lang]} 의 날짜 절로 옮기고 조각의 langs 에서 그 언어를 뺀 뒤에 태그한다`)
+      const spelled = VERSION_RE.test(tagVer ?? '')
+      for (const f of late) {
+        if (spelled)
+          errors.push(`changelog: ${FRAGMENT_DIR}/${f.name} 가 대기 중이다(langs 에 ${lang}) — 태그에 실린 변경의 노트가 대기로 남는다(절단 뒤 병합 · 릴리스 PR 안에서 새로 쓴 조각). 복구: 노트를 ${DISPLAY[lang]} ${tagVer} 날짜 절로 옮기고 조각의 langs 에서 ${lang} 을 빼는 PR 을 머지한다 — 착지 게이트의 dropped 가 그 축소를 짚으므로 커밋에 \`[changelog-drop: <이유>]\` 를 단다. 그 PR 은 .github/release-request.json 을 건드리지 않으니 머지 뒤 workflow_dispatch(lang=${lang}, version=${tagVer})를 다시 돌린다(main 머리에 태그한다 — Go 는 태그 줄을 다시 친다)`)
+        else warnings.push(`⚠️  ${FRAGMENT_DIR}/${f.name}: langs 에 ${lang} — ${lang} ${tagVer} 는 release 의 판 꼴 밖이라 이 태그로는 노트를 날짜 절로 옮길 수 없다. 그 노트는 release 꼴 판의 다음 릴리스까지 대기로 남는다`)
+      }
       if (errors.length) reject([...warnings, ...errors])
-      console.log(`ok   published: 날짜 절이 있는 게시 판 ${ok.length}개${ok.length ? ` (${ok.join(' · ')})` : ''}${lang === undefined ? '' : ` · ${lang} 의 대기 조각 0개`}`)
+      console.log(`ok   published: 날짜 절이 있는 게시 판 ${ok.length}개${ok.length ? ` (${ok.join(' · ')})` : ''}${lang === undefined ? '' : ` · 태그 ${lang} ${tagVer} = df_published_version · 막는 대기 조각 0개`}`)
       for (const w of warnings) console.log(w)
     },
   },

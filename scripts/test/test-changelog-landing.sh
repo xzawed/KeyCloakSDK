@@ -68,8 +68,12 @@ _missing() {
 
 # <표지 이름> + 커밋 메시지들(stdin) → `[<표지 이름>: <이유>]` 면제 수. **이유가 빈칸이 아닌 것만** 센다.
 # 표지는 둘이다 — `no-changelog`(조각 없는 게시 소스 변경) · `changelog-drop`(기준의 조각을 지우거나 langs 를 줄인 범위).
+# ⚠️ 자리표시 이유(`<…>` 하나 · `…` · `...` — 앞뒤 공백 허용)는 빈칸으로 본다. 표지 꼴을 **인용한** 커밋 본문이 범위를 면제한다(실측:
+# 옛 판정이 자리표시를 면제로 센 main 의 커밋 — #528 4dfb3e1a `<이유>` · #725 46833a02 `…` · #1092 2ccd576b `<이유>`. #528 은 같은 본문의
+# `[no-changelog: 이유]` 때문에 새 판정도 1 이다). 게이트는 PR 범위만 읽으므로 이력은 그대로다.
 _exemptions() {
   sed -n "s/.*\[$1:[[:space:]]*\([^]]*\)\].*/\1/p" \
+    | grep -v -e '^[[:space:]]*<[^>]*>[[:space:]]*$' -e '^[[:space:]]*…[[:space:]]*$' -e '^[[:space:]]*\.\.\.[[:space:]]*$' \
     | grep -c '[^[:space:]]' || true
 }
 
@@ -142,6 +146,13 @@ assert_eq "0" "$(printf '%s\n' 'fix: a [changelog-drop: ]' 'fix: b [changelog-dr
   "[착지게이트] 빈 이유의 changelog-drop · 다른 표지(no-changelog)를 조각 삭제의 면제로 세면 안 된다"
 assert_eq "0" "$(printf '%s\n' 'chore: x [changelog-drop: 합쳤다]' | _exemptions no-changelog)" \
   "[착지게이트] changelog-drop 표지를 no-changelog 면제로 세면 안 된다"
+# 자리표시 이유 — 표지 꼴을 인용한 본문(`[<표지>: <이유>]` 등)은 면제가 아니다. 두 표지 모두.
+for _mk in no-changelog changelog-drop; do
+  assert_eq "0" "$(printf '%s\n' "a [$_mk: <이유>]" "b [$_mk: <reason>]" "c [$_mk: …]" "d [$_mk: ...]" "e [$_mk:  <이유>  ]" | _exemptions "$_mk")" \
+    "[착지게이트] 자리표시 이유(<이유> · <reason> · … · ...)를 $_mk 면제로 세면 안 된다"
+  assert_eq "1" "$(printf '%s\n' "a [$_mk: <이유>]" "b [$_mk: 중복 노트를 합쳤다 <#12>]" | _exemptions "$_mk")" \
+    "[착지게이트] 자리표시 옆의 진짜 이유는 $_mk 면제로 센다"
+done
 
 # 잃은 조각 판정 — 실패한 dropped 는 빈 출력이어도 · 면제가 있어도 error 다. 잃은 언어는 면제가 없으면 fail 이다.
 assert_eq "ok" "$(_drop_verdict 0 '' 0)" "[착지게이트] 잃은 언어가 없으면 ok"

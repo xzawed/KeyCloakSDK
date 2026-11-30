@@ -990,7 +990,7 @@ _out="$(cov)"
 assert_rejects "$_out" 'changelog.d/sub/2026-11-20-n.txt' "V5 기준의 하위 경로(이름 꼴이 거부한다)"
 assert_contains "$_out" "$(printf '%s' "$VBASE" | cut -c1-12)" "V5 하위 경로 — 기준 sha"
 
-# ---- P. published — 게시 판(df_published_version)마다 날짜 절 · <lang> 이면 그 언어의 대기 조각 없음 ----
+# ---- P. published — 게시 판(df_published_version)마다 날짜 절 · <lang>=<판>(태그 자리)이면 df = 그 판 · 그 언어의 대기 조각 없음 ----
 # 뿌리의 deploy-facts.sh 는 DEPLOY_LANGS 에 df_published_version 을 더한 stub 이다 — 인자 `<lang>=<판>` 밖의 언어는 빈 값(미게시)이다.
 pfacts() { # <lang>=<판> …
   fresh
@@ -1019,8 +1019,16 @@ _out="$(pub)"
 assert_rejects "$_out" 'Go 1.2.6' "P2 go 의 날짜 절이 없다"
 assert_contains "$_out" 'release go=1.2.6' "P2 고치는 명령(release)을 댄다"
 assert_not_contains "$_out" 'Python 1.0.7' "P2 날짜 절이 있는 python 은 짚지 않는다"
-_out="$(pub go)"; assert_rejects "$_out" 'Go 1.2.6' "P2 <lang> 도 그 언어의 날짜 절을 본다"
-_out="$(pub python)"; assert_contains "$_out" '__rc=0' "P2 <lang> 은 그 언어만 본다 — python 은 있다"
+_out="$(pub go=1.2.6)"; assert_rejects "$_out" 'Go 1.2.6' "P2 <lang>=<판> 도 그 언어의 날짜 절을 본다"
+_out="$(pub python=1.0.7)"; assert_contains "$_out" '__rc=0' "P2 <lang>=<판> 은 그 언어만 본다 — python 은 있다"
+# P2b 태그 판 ≠ df_published_version — df 를 안 옮긴 릴리스 커밋(날짜 절은 둘 다 있어도) → rc 1 · 같으면 rc 0.
+pfacts go=1.2.5
+proot '## [1.2.6] - 2026-11-30 (Go)' '## [1.2.5] - 2026-11-01 (Go)'
+_out="$(pub go=1.2.6)"
+assert_rejects "$_out" 'df_published_version go 은 「1.2.5」' "P2b df 가 태그 판보다 뒤다"
+assert_contains "$_out" 'DEPLOY.md §4 1단계' "P2b 고치는 자리(DEPLOY §4 1단계)를 댄다"
+_out="$(pub go=1.2.5)"; assert_contains "$_out" '__rc=0' "P2b df = 태그 판 · 날짜 절 있음 · 대기 조각 없음 — rc 0"
+assert_contains "$_out" '태그 go 1.2.5 = df_published_version' "P2b ok 줄이 태그 판을 댄다"
 # P3 표시명 괄호가 없는 날짜 제목은 모든 언어의 그 판이다(옛 원장 여섯).
 pfacts go=1.0.0 ruby=1.0.0; proot '## [1.0.0] - 2026-08-30'
 _out="$(pub)"; assert_contains "$_out" '__rc=0' "P3 괄호 없는 날짜 제목은 모든 언어"
@@ -1038,35 +1046,51 @@ _out="$(pub)"
 assert_contains "$_out" '__rc=0' "P6 판 꼴 밖은 실패가 아니다"
 assert_contains "$_out" '⚠️  python' "P6 python 의 ⚠️ 줄"
 assert_contains "$_out" '⚠️  ruby' "P6 ruby 의 ⚠️ 줄"
-# P7 <lang> + 그 언어를 담은 대기 조각 → rc 1 · 조각 이름(태그에 실린 변경의 노트가 대기로 남는다).
+# P6b 태그 판이 release 꼴 밖(python 2.0.0rc1)이면 그 언어의 대기 조각도 ⚠️ 다 — 이 태그로는 노트를 날짜 절로 옮길 수 없다(잠그지 않는다).
+pfacts python=2.0.0rc1; proot
+frag 2026-11-29-pending.txt 'langs: python
+section: Fixed
+---
+대기 노트
+'
+_out="$(pub python=2.0.0rc1)"
+assert_contains "$_out" '__rc=0' "P6b 판 꼴 밖의 태그 — 대기 조각이 있어도 rc 0"
+assert_contains "$_out" '⚠️  changelog.d/2026-11-29-pending.txt' "P6b 대기 조각의 ⚠️ 줄"
+assert_contains "$_out" '다음 릴리스까지 대기로 남는다' "P6b 그 노트가 대기로 남는다고 알린다"
+# P7 <lang>=<판> + 그 언어를 담은 대기 조각 → rc 1 · 조각 이름 · 복구 길(changelog-drop 면제 · workflow_dispatch 재실행).
 pfacts go=1.2.5; proot '## [1.2.5] - 2026-11-01 (Go)'
 frag 2026-11-29-late.txt 'langs: ruby go
 section: Fixed
 ---
 늦은 노트
 '
-_before="$(snap)"; _out="$(pub go)"
+_before="$(snap)"; _out="$(pub go=1.2.5)"
 assert_rejects "$_out" 'changelog.d/2026-11-29-late.txt' "P7 그 언어의 대기 조각"
+assert_contains "$_out" '[changelog-drop: <이유>]' "P7 복구 PR 의 면제 표지를 댄다"
+assert_contains "$_out" 'workflow_dispatch(lang=go, version=1.2.5)' "P7 재실행 길을 댄다"
 assert_eq "$_before" "$(snap)" "P7 아무것도 안 쓴다"
-# P8 대조군 — 남의 조각(ruby 만)은 <lang> go 를 막지 않고, <lang> 이 없으면 대기 조각은 묻지 않는다.
-_out="$(pub)"; assert_contains "$_out" '__rc=0' "P8 <lang> 없이 — 대기 조각은 묻지 않는다"
+# P8 대조군 — 남의 조각(ruby 만)은 go=1.2.5 를 막지 않고, 인자가 없으면 대기 조각은 묻지 않는다.
+_out="$(pub)"; assert_contains "$_out" '__rc=0' "P8 인자 없이 — 대기 조각은 묻지 않는다"
 frag 2026-11-29-late.txt 'langs: ruby
 section: Fixed
 ---
 늦은 노트
 '
-_out="$(pub go)"; assert_contains "$_out" '__rc=0' "P8 남의 조각은 막지 않는다"
+_out="$(pub go=1.2.5)"; assert_contains "$_out" '__rc=0' "P8 남의 조각은 막지 않는다"
 # P9 deploy-facts 를 못 읽는다 — df_published_version 이 없는 stub · deploy-facts.sh 자체가 없다 → rc 1.
 fresh; proot
 _out="$(pub)"; assert_rejects "$_out" 'df_published_version' "P9 df_published_version 이 없다"
 rm -f "$TMP/scripts/lib/deploy-facts.sh"
-_out="$(pub go)"; assert_rejects "$_out" 'deploy-facts.sh' "P9 deploy-facts.sh 가 없다"
+_out="$(pub go=1.2.5)"; assert_rejects "$_out" 'deploy-facts.sh' "P9 deploy-facts.sh 가 없다"
 # P10 루트 CHANGELOG.md 가 없다 → rc 1.
 pfacts go=1.2.5; _out="$(pub)"; assert_rejects "$_out" 'CHANGELOG.md' "P10 루트가 없다"
-# P11 사용법 — 모르는 언어 · 위치 인자 둘 · 모르는 인자 → rc 2.
+# P11 사용법 — 판 없는 맨 <lang>(태그 판을 묻지 않는 약한 꼴) · 빈 쪽 · 모르는 언어 · 위치 인자 둘 · 모르는 인자 → rc 2.
 pfacts go=1.2.5; proot '## [1.2.5] - 2026-11-01 (Go)'
-_out="$(pub swift)"; assert_contains "$_out" '__rc=2' "P11 모르는 언어 — rc 2"; assert_contains "$_out" '모르는 언어 — swift' "P11 모르는 언어 — 사유"
-_out="$(pub go php)"; assert_contains "$_out" '__rc=2' "P11 위치 인자 둘 — rc 2"
+_out="$(pub go)"; assert_contains "$_out" '__rc=2' "P11 맨 <lang> — rc 2"; assert_contains "$_out" '`<lang>=<판>` 꼴' "P11 맨 <lang> — 사유"
+_out="$(pub go=)"; assert_contains "$_out" '__rc=2' "P11 빈 판 — rc 2"
+_out="$(pub =1.2.5)"; assert_contains "$_out" '__rc=2' "P11 빈 언어 — rc 2"
+_out="$(pub swift=1.0.0)"; assert_contains "$_out" '__rc=2' "P11 모르는 언어 — rc 2"; assert_contains "$_out" '모르는 언어 — swift' "P11 모르는 언어 — 사유"
+_out="$(pub go=1.2.5 php=1.5.2)"; assert_contains "$_out" '__rc=2' "P11 위치 인자 둘 — rc 2"
 _out="$(pub --base=x)"; assert_contains "$_out" '__rc=2' "P11 모르는 인자 — rc 2"
 
 # ---- D. dropped — 범위가 기준의 조각에서 **잃은** 언어(같은 범위에서 날짜 절을 얻은 언어는 뺀다) ----
@@ -1087,6 +1111,9 @@ vfix; vf 2026-11-20-x.txt 'python go' 'X'; vbase; rm "$TMP/changelog.d/2026-11-2
 assert_eq "$(drp)" "go${LF}__rc=0" "D3 옮기며 줄인 언어"
 vfix; vf 2026-11-20-a.txt go 'A'; vbase; vf 2026-11-20-a.txt go 'A 다시 씀'
 assert_eq "$(drp)" "${LF}__rc=0" "D3 같은 이름은 본문이 바뀌어도 덮는다"
+# D3b 같은 본문으로 쪼갬 — a(python go) → a(python) + b(go). 짝은 같은 이름 ∪ 같은 본문이라 잃은 것이 없다(같은 이름만 보면 go 를 잃는다).
+vfix; vf 2026-11-20-a.txt 'python go' 'X'; vbase; vf 2026-11-20-a.txt python 'X'; vf 2026-11-26-b.txt go 'X'
+assert_eq "$(drp)" "${LF}__rc=0" "D3b 같은 본문의 둘로 쪼갠 조각"
 # D4 범위 안의 릴리스 — 날짜 절을 얻은 언어(python 1.0.7)는 잃은 것이 아니다. 대조군 둘: 새 날짜 절이 없다 · 다른 언어(Go)의 날짜 절이다.
 vfix; printf '# Changelog\n\n## [Unreleased]\n\n## [1.0.6] - 2026-11-01 (Python)\n\n- x\n' > "$CL"
 vf 2026-11-20-a.txt 'python go' 'A'; vbase; vf 2026-11-20-a.txt go 'A'
@@ -1099,6 +1126,10 @@ assert_eq "$(drp)" "${LF}__rc=0" "D4 범위 안에서 python 1.0.7 날짜 절을
 printf '# Changelog\n\n## [Unreleased]\n\n## [1.0.6] - 2026-11-01 (Python)\n\n- x\n' > "$CL"
 mkdir -p "$TMP/changelog"; printf '# Changelog — 2026-11\n\n보관본.\n\n## [1.0.7] - 2026-11-30 (Python · Go)\n\n- x\n' > "$TMP/changelog/2026-11.md"
 assert_eq "$(drp)" "${LF}__rc=0" "D4b 보관본에서 얻은 날짜 절"
+# D4c 표시명 괄호가 없는 날짜 제목을 얻어도 릴리스로 세지 않는다 — 그 제목 하나가 모든 언어의 잃음을 가리면 안 된다.
+rm -rf "${TMP:?}/changelog"
+printf '# Changelog\n\n## [Unreleased]\n\n## [1.0.7] - 2026-11-30\n\n- x\n\n## [1.0.6] - 2026-11-01 (Python)\n\n- x\n' > "$CL"
+assert_eq "$(drp)" "python${LF}__rc=0" "D4c 괄호 없는 날짜 제목은 범위 안의 릴리스가 아니다"
 # D5 기준을 못 읽는다 → rc 1 · 깨진 기준 조각 → rc 1.
 vfix; vf 2026-11-20-a.txt python 'A'; vbase
 _out="$(run dropped --root="$TMP" --base=nope)"; assert_rejects "$_out" '기준 리비전을 읽지 못했다 — nope' "D5 없는 리비전"
