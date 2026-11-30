@@ -116,7 +116,7 @@
 - [x] 설계 승인(사용자, 2026-11-24)
 - [x] 계획(WBS) — §8, 사용자 확인
 - [x] PR 1 도구 — 과제 1–7
-- [ ] PR 2 전환 — 과제 8–11
+- [x] PR 2 전환 — 과제 8–11
 - [ ] PR 3 마감 — 과제 12
 
 ## 8. 구현 계획
@@ -177,7 +177,7 @@
  [x]   8   이관(PR 2 시작)                       구현 · PM · Grok  이관 대조 차이 0 · 저장소 check-docs green
  [x]   9   8d 전환                               구현          test-changelog-ledger.sh green
  [x]  10   착지 게이트(언어 단위)                구현          test-changelog-landing.sh green
- [ ]  11   문서 · PR 2                           구현 · PM · Grok  doc-facts green · 병합
+ [x]  11   문서 · PR 2                           구현 · PM · Grok  doc-facts green · 병합
  [ ]  12   마감(PR 3)                            PM            지도 행 · 이 문서 내림 · 등록부
 ```
 
@@ -403,7 +403,7 @@ TODO(release-notes) 이 절의 판 종류 · 공개 API 변경 수 · 같은 번
   - `repo-hygiene.yml:380-385` 주석을 새 판정으로.
 - [x] **11.2 예산** — check-docs 가 찍는 값대로 맞춘다. 커지는 문서(DEPLOY · CONTRIBUTING)는 +300 B 안에서 앵커 주석에 `옛값 → 새값 (날짜): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다`, 넘치면 교환으로 줄인다. 등록부는 8f(raw)도.
 - [x] **11.3 부류 재스캔** — `git grep -n "Unreleased\|_unreleased_lines\|test-changelog-landing"` 의 남은 언급이 전부 참인지(남는 것: 원장 파서 · 8d · 회전기 · 자가시험 · 이력).
-- [ ] **11.4** 로컬 doc-facts 전부(과제 7.4 의 목록) rc 0 · `mutation-sweep.mjs --list` 의 새 쌍이 넷(PR 1 의 둘 + 과제 9 · 10 의 제외 둘)뿐 → Grok 적대 레그(PR 2 diff — 이관 · 8d · 게이트) → PM 재현 판정 → §7 「PR 2」 체크 → push → PR → CI green → 병합.
+- [x] **11.4** 로컬 doc-facts 전부(과제 7.4 의 목록) rc 0 · `mutation-sweep.mjs --list` 의 새 쌍이 넷(PR 1 의 둘 + 과제 9 · 10 의 제외 둘)뿐 → Grok 적대 레그(PR 2 diff — 이관 · 8d · 게이트) → PM 재현 판정 → §7 「PR 2」 체크 → push → PR → CI green → 병합.
 
 #### 과제 12 — 마감(PR 3)
 
