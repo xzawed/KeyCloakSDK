@@ -443,11 +443,13 @@ RSpec.describe KeycloakSdk::JwtValidator do
       it "RSA 공개키(#{name})를 HMAC 비밀로 쓴 토큰은 거부된다" do
         secret = rsa.public_key.public_send(encoding)
         # 직접 조립한다 — ruby-jwt 3.3.2 의 `JWT.encode` 는 공개키 PEM 을 HMAC 비밀로 받지 않아 위조 토큰을 만들기 전에
-        # 죽었다(야간 #1249). 그것은 서명하는 쪽의 거부라 검증하는 SDK 의 거부를 대신하지 않는다.
+        # 죽었다(야간 #1249). 그것은 서명하는 쪽의 거부라 검증하는 SDK 의 거부를 대신하지 않는다. 사유까지 본다 — 손으로
+        # 조립한 토큰이 깨져도 같은 예외 클래스로 통과하기 때문이다.
         input = [{ "kid" => kid, "alg" => "HS256" }, base_claims("sub" => "attacker")]
                 .map { |part| b64url(part.to_json) }.join(".")
         forged = "#{input}.#{b64url(OpenSSL::HMAC.digest('SHA256', secret, input))}"
-        expect { hs_validator.validate(forged) }.to raise_error(KeycloakSdk::TokenValidationError)
+        expect { hs_validator.validate(forged) }
+          .to raise_error(KeycloakSdk::TokenValidationError, /algorithm not allowed: HS256 \(a JWKS holds public keys/)
       end
     end
   end
