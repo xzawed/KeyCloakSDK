@@ -12,9 +12,9 @@
 
 ## Admin capability matrix
 
-The nine SDKs are isomorphic in **layering and flow**, not in method-for-method coverage. The admin facade wraps a different underlying library in each language, and those libraries do not expose the same surface. This table tells you what you can call directly, what you get back, and — where a convenience method is absent — what to call instead.
+The nine SDKs are isomorphic in **layering and flow**, not in method-for-method coverage. The admin facade wraps a different underlying library in each language, and those libraries do not expose the same surface. This table tells you what you can call directly and what you get back.
 
-Every SDK also exposes a `raw` escape hatch that returns the underlying client. Reaching for it is normal and expected for the blank cells below. **One caveat that applies everywhere:** the `raw` path bypasses the SDK's error translation, so lower-library exception types surface there. The "no lower-library types leak" guarantee covers the facade path only.
+Every SDK also exposes a `raw` escape hatch that returns the underlying client. Reaching for it is normal and expected for anything the table does not list. **One caveat that applies everywhere:** the `raw` path bypasses the SDK's error translation, so lower-library exception types surface there. The "no lower-library types leak" guarantee covers the facade path only.
 
 ### Direct coverage
 
@@ -53,9 +53,9 @@ Three things worth knowing about these operations:
 
 This is a deliberate, documented decision: re-wrapping stable Keycloak representation types in SDK-owned DTOs was judged not worth the cost.
 
-### Filling the gaps
+### The escape hatch
 
-| Language | Escape hatch | Example — the `realms.update` gap |
+| Language | Escape hatch | `realms.update` — facade vs. hatch |
 |---|---|---|
 | Java | `raw()` → `org.keycloak.admin.client.Keycloak` | no gaps; the facade's `realms().update(currentName, rep)` wraps exactly this call |
 | Kotlin | `raw()` → `org.keycloak.admin.client.Keycloak` | no gaps; the facade's `realms().update(currentName, rep)` wraps exactly this call |
@@ -82,5 +82,5 @@ These are real and worth knowing before you port code between languages.
 - **PHP uses `import`, not `create`, for clients and realms** (users, roles, and groups still use `create`). Both require the id/realm pre-set on the object you pass in.
 - **Rust's admin facade is flat** — `create_user`, `get_client`, `delete_group` directly on the client, with no `users`/`clients`/… sub-objects. And **`get_realm()` takes no argument**: it returns the configured realm, while `delete_realm(name)` is name-addressed.
 - **Pagination is spelled differently.** Java, Kotlin, and Go take positional `(first, max)` with no defaults; Python, Node, and .NET default them; Ruby takes free-form keyword params; PHP takes a `Criteria` object. Kotlin also requires a non-null `username` for `search`, so "list all users" is not expressible there the way it is in Node, Python, or .NET.
-- **`realms.create` exists everywhere but is master-realm-only at runtime.** A realm-scoped service account gets 403 regardless of its roles.
+- **Creating a realm (`realms.create`; PHP's `realms.import`) works everywhere but is master-realm-only at runtime.** A realm-scoped service account gets 403 regardless of its roles.
 - **Java's `Optional` and Python's `| None` on `get` are never actually empty.** Both raise a not-found error instead. Kotlin deliberately returns the value directly rather than copying the Java idiom.

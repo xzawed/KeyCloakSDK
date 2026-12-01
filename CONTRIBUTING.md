@@ -1,5 +1,8 @@
 # Contribution Guide (CONTRIBUTING)
-<!-- doc-budget: max-bytes=16351 -->
+<!-- doc-budget: max-bytes=16366 -->
+<!-- 16351 → 16366 (2026-12-01, +15B · check-docs 가 잰 적재): 규약 (1) — 교환: §1 게이트 표의 거짓 세 칸(등록부
+     contributing-gate-table) — Go 린트에 빠진 staticcheck · gosec(go-ci.yml 의 차단 단계), PHP 커버리지 드라이버
+     Xdebug → pcov(php-ci.yml `coverage: pcov`), Java 린트의 enforcer → —(버전 · 수렴 검사일 뿐 · rejected.md 「java 린트 0」). -->
 <!-- 16247 → 16351 (2026-11-30, +104B · check-docs 가 잰 적재): 래칫 조건 (1) — §3 체크리스트에 착지 게이트(doc-facts · required)가 새로 묻는 면제 `[changelog-drop: <reason>]` 항목 하나(그 판정은 게시 소스와 무관하게 모든 PR 에서 돌아 「Library source changed →」 항목 밖에 둔다). 같은 변경이 거짓 하나를 지웠다 — §1 의 「Those and three more」는 `.claude/rules/ci.md` 「Invariants CI enforces」 의 항목 8 개(awk 로 센 수)와 어긋났고, 재는 수를 문서에 박지 않으려고 「the rest」로 바꿨다. -->
 <!-- 15950 → 16247 (2026-11-29): 사용자 결정(2026-11-24)으로 이 문서가 조각 안내를 맡는다 — §3 체크리스트에 `changelog.d/` 항목 하나(+297B). -->
 <!-- 15940 → 15950 (2026-09-06, +10B). 규약 (1) — `--min-count-anchors=4` 를 붙였다.
@@ -54,12 +57,12 @@ file per language, opening with the entry command, the single-test invocation an
 
 | Language | Compile | Unit | Coverage gate | Lint / format | Types | Integration (Docker) |
 |---|:--:|:--:|:--:|:--:|:--:|:--:|
-| Java | ✓ | ✓ | JaCoCo `jacoco:check` | enforcer | — | failsafe `*IT` |
+| Java | ✓ | ✓ | JaCoCo `jacoco:check` | — | — | failsafe `*IT` |
 | Python | — | ✓ | `fail_under` | ruff (incl. bandit) | mypy strict | `pytest -m integration` |
 | Node | tsc | ✓ | vitest thresholds | eslint + prettier | `npm run typecheck` | `npm run test:it` |
-| Go | ✓ | ✓ | `go tool cover` | `go vet` + `gofmt` | ✓ (compiler) | `-tags=integration` |
+| Go | ✓ | ✓ | `go tool cover` | `gofmt` + `go vet` + staticcheck + gosec | ✓ (compiler) | `-tags=integration` |
 | C#/.NET | ✓ | ✓ | coverlet **collector** → `scripts/check-coverage.mjs` | `dotnet format` | ✓ (compiler) | `Category=Integration` |
-| PHP | — | ✓ | clover + Xdebug | php-cs-fixer | PHPStan level max | `--testsuite integration` |
+| PHP | — | ✓ | clover + pcov | php-cs-fixer | PHPStan level max | `--testsuite integration` |
 | Rust | ✓ | ✓ | `cargo llvm-cov` | `cargo fmt` + clippy `-D warnings` | ✓ (compiler) | `--test integration_test -- --ignored` |
 | Ruby | — | ✓ | SimpleCov `minimum_coverage` | rubocop | — | `RUN_INTEGRATION=1 … --tag integration` |
 | Kotlin | ✓ | ✓ | Kover `koverVerify` | ktlint | ✓ (compiler) | `cd kotlin && ./gradlew integrationTest` |

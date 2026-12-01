@@ -58,7 +58,7 @@ cd rust && cargo test --test integration_test -- --ignored    # integration E2E.
 - ⚠️ **The committed `Cargo.lock` does not reach the consumer** — cargo ignores the lockfile of a dependency crate. What the lock pins is CI, local and `--locked` builds; what actually protects downstream is the range choice above. Raise a major or a minor version **by hand**, refreshing the lock and re-checking the gotchas below.
 - ⚠️ **The `keycloak` crate and `openidconnect` have to agree on the reqwest major** — `keycloak` needs the `reqwest12` feature declared explicitly (`default-features=false`) for them to share the same `reqwest::Client`. Mismatched, it fails to compile.
 - The dev-dependency `testcontainers` is pre-1.0, so breaking changes arrive in minors — always run the integration tests when bumping it.
-- RUSTSEC-2023-0071 (the rsa Marvin Attack) does not apply — `rsa` is used only to generate test keys as a dev-dependency, and the runtime only verifies signatures.
+- `cargo audit`'s `--ignore`s, each with its reason and removal condition, are owned by the `audit` job comment in `rust-ci.yml` — do not restate them here.
 
 ## Re-exports (§4(b))
 

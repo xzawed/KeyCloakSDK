@@ -100,16 +100,16 @@ else
   log "검증 대상 버전: 언어별 매니페스트 파생 · go/php/java는 기본값 ${PKG_VER} (언어: ${LANGS[*]})"
 fi
 
-# not_implemented <lang> — 아직 publish/consume이 없는 언어의 공통 스텁 신호.
+# not_implemented <lang> — run_lang_<lang> 이 없는 언어(아래 run_lang 의 `*)` 가지)의 공통 스텁 신호.
 # artifactBuilt 이하 전부 false + error로 명시해 INSTALL-MATRIX.md에서 "미구현"이 실패와
 # 혼동되지 않게 한다(사유 열에 이유가 남는다).
 not_implemented() {
   local lang="$1"
-  log "[$lang] TODO: publish/consume이 아직 구현되지 않았다(해당 언어 태스크 대기 중) — not implemented로 기록"
+  log "[$lang] run_lang_${lang} 이 없다(오탈자이거나 아직 더하지 않은 언어) — not implemented로 기록"
   emit_signal "$lang" \
     "artifactBuilt=false" "published=false" "installed=false" "quickstartOk=false" "appBoot=false" \
     'conformance={"passed":0,"failed":0}' 'security={"defended":0,"total":0}' \
-    "error=not implemented (language task pending)"
+    "error=not implemented (no run_lang_${lang} — unknown language)"
 }
 
 # ---------------------------------------------------------------------------------------

@@ -5,7 +5,10 @@ paths:
   - "harness/install/consume/node*"
   - ".github/workflows/node-*.yml"
 ---
-<!-- doc-budget: max-bytes=7119 -->
+<!-- doc-budget: max-bytes=6550 -->
+<!-- 7119 → 6550 (2026-12-01, −569B). **인하** — 등록부 node-rules-history-prose: 사후분석 산문 둘(「17 type errors passed
+     CI」 · admin-client 핀의 26.7.0 왕복)을 지우고 왕복은 행동 규칙 한 문장만 남겼다. 다시 잴 한계(13 × TS6059 · ~4.5 min ·
+     45 seconds)는 그대로다. -->
 <!-- 7023 → 7119 (2026-11-21, +96B). 규약 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 「바꾼 파일만 LF 로 바꿔
      다시 잰다」를 따라 LF 사본을 `node/` 밖에 두면 prettier 가 그 파일을 무시해(`--file-info` → ignored) `--check` 가 아무것도
      안 재고 통과했다(#1185 — CI 가 그 두 파일을 잡았다). 교환이다 — 그 오도하는 문장을 `node/` 안 stdin 명령으로 바꿨다. -->
@@ -54,14 +57,13 @@ cd node && npm run build       # tsc → dist/
 - The package `@xzawed/keycloak-sdk` is ESM-only (`"type":"module"`) and ships `.d.ts`.
 - ⚠️ **The public type surface is the emitted `dist/**/*.d.ts`, not the source.** Writing `import type` does not keep a foreign type out of it — a `public` constructor parameter puts the type in the declaration and the import comes with it. That is how jose's `JWTVerifyGetKey` and `KcAdminClient` ended up in the published API. Hide a seam with `private` (tsc drops the parameters) or `@internal` (`stripInternal` drops the whole member). The guard is `scripts/check-node-public-surface.mjs`, which runs after `npm run build` in CI and **fails when `dist` is absent** so it cannot pass on zero files.
 - ⚠️ **Type-check with `tsconfig.typecheck.json`, not `tsconfig.json`** — that is what `npm run typecheck` runs, and it is the only config that covers `test/` and the README's `examples/`. The build config emits (`rootDir: src`, `outDir: dist`), so adding `test` to *its* `include` is not the fix: it produces 13 × `TS6059 File is not under rootDir`.
-  - **The blind spot was real, not hypothetical.** While tests went unchecked, vitest ran them through esbuild, which strips types without checking them, so **17 type errors passed CI**: 12 × `new JwtValidator(...)` after that constructor became `private`, and 5 × `new TokenSet(...)` missing the 4th argument `expiresAt`. Nothing was wrong at runtime — which is exactly why nothing caught it.
   - **A test that needs a seam gets an `@internal` factory, not a public one.** `JwtValidator.forKeySource(keys, opts)` exists so tests can inject a local JWKS; `stripInternal` removes it from the emitted `.d.ts`, so `forJwksUri` stays the only construction path a consumer can see. Verified after the change: `dist/jwt.d.ts` contains neither `forKeySource` nor `from 'jose'`.
 
 ## admin
 
 - ⚠️ **To re-authenticate on expiry, wire the SDK provider in with `registerTokenProvider` — do not call `kc.auth()`.** The admin-client's built-in TokenManager only attempts a refresh_token grant on expiry and has no client_credentials re-auth fallback, so delegating to it makes every admin call a permanent 500 once the first token expires (~4.5 min). **Of all nine languages, node is the only one carrying this weakness** (the JVM ones have a re-auth fallback; go, dotnet, rust and ruby have their own caching provider; python and php re-authenticate inside the underlying library). To reproduce: lower the realm's `accessTokenLifespan`, make an admin call, wait 45 seconds, call again.
 - ⚠️ **Resource methods send their own requests (`src/admin/http.ts`) — do not route them back through `kc.<resource>.<method>()`**, which reads every non-2xx body whole and the 2xx body of every write. After an admin-client bump run `npx vitest run test/unit/admin-response-body.test.ts`: it diffs each call's wire and result against the old delegation on `raw()`, which still reads error bodies whole.
-- **The admin-client pin in `package.json` is a product of its history.** A `decodeToken(undefined).split()` crash regression in 26.7.0 pushed it down to `~26.6.4`; then the integration tests demonstrated that the wiring above cuts that path off at the root, and it moved forward again. **Look at the wiring before reverting to a narrower pin.**
+- **Look at the wiring above before narrowing the admin-client pin in `package.json`** — it already cuts off the token-decode crash path a narrower pin would guard against.
 - ⚠️ **The `findOne` family returns `null` on a 404** (the declared type says `undefined`) — treat both `null` and `undefined` as absence. Checking `=== undefined` alone lets a lookup-after-delete leak through as a bug.
 
 ## auth · JWT
