@@ -2436,3 +2436,31 @@ TEST:scripts/test/test-check-docs.sh
 OLD:    checkArchiveBlobRefs(rel, lines)
 NEW:    // PROBE-REC fragbody-no-blob-refs
 SITE:// PROBE-REC fragbody-no-blob-refs
+
+### hrl-last-node-dropped
+FILE:scripts/test/test-harness-readme-layout.sh
+TEST:scripts/test/test-harness-readme-layout.sh
+OLD:    | sed -n -e 's/^├─ \([^ ]*\).*/\1/p' -e 's/^└─ \([^ ]*\).*/\1/p' | sed 's:/$::' | LC_ALL=C sort -u
+NEW:    | sed -n -e 's/^├─ \([^ ]*\).*/\1/p' -e 's/^└─ NEVER\([^ ]*\).*/\1/p' | sed 's:/$::' | LC_ALL=C sort -u
+SITE:NEVER\(
+
+### hrl-readme-not-excluded
+FILE:scripts/test/test-harness-readme-layout.sh
+TEST:scripts/test/test-harness-readme-layout.sh
+OLD:hrl_tops() { sed -n 's:^harness/\([^/]*\).*:\1:p' | grep -vx 'README.md' | LC_ALL=C sort -u || true; }
+NEW:hrl_tops() { sed -n 's:^harness/\([^/]*\).*:\1:p' | grep -vx 'NEVER-README.md' | LC_ALL=C sort -u || true; }
+SITE:NEVER-README.md
+
+### hrl-only-in-silent
+FILE:scripts/test/test-harness-readme-layout.sh
+TEST:scripts/test/test-harness-readme-layout.sh
+OLD:    printf '%s\n' "$2" | grep -qxF -- "$_x" || printf '%s ' "$_x"
+NEW:    printf '%s\n' "$2" | grep -qxF -- "$_x" || : NEVER
+SITE:|| : NEVER
+
+### hrl-later-blocks-read
+FILE:scripts/test/test-harness-readme-layout.sh
+TEST:scripts/test/test-harness-readme-layout.sh
+OLD:       s && /^```/ { if (b) exit; b = 1; next }
+NEW:       s && /^```/ { if (b) next; b = 1; next }
+SITE:if (b) next

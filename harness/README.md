@@ -1,4 +1,7 @@
-<!-- doc-budget: max-bytes=13256 -->
+<!-- doc-budget: max-bytes=13435 -->
+<!-- 13256 → 13435 (2026-12-01, +179B). 규약 (1) — 증가분이 기계 검증을 사 온다: Layout 에 빠진 최상위 `lib/`(#1210)를
+     더하고 `scripts/test/test-harness-readme-layout.sh` 가 최상위 노드 집합을 트리와 대조한다(등록부 H7-harness-readme-vs-tree).
+     install/ 줄의 하위 목록도 실제 디렉터리(lib/ · quickstart/ · report/)로 채웠다. -->
 # Virtual-User Test Harness
 
 A **virtual-user load / regression testing + comprehensive verification & scoring harness** for the polyglot Keycloak SDK (Go/C#/Node/Python/Java/PHP/Rust/Ruby/Kotlin — 9 languages). It brings up a real Keycloak 26.6 (`it-realm` — the same realm as the per-language integration tests) via Docker Compose, and exposes sample apps written with each language's SDK to the same spec (all 9 languages complete, [`contract/CONTRACT.md`](contract/CONTRACT.md) v2) over a common HTTP contract, verifying along two axes: (1) a k6-based driver measures and compares isomorphic load scenarios (legacy `run.sh`), and (2) it runs contract conformance, security-hardening probes, and each SDK's own suite (unit + coverage + lint) per language and aggregates them into a 4-dimensional score (`verify.sh` → `report/SCORECARD.md` — see the "Verification & Scoring" section below).
@@ -54,10 +57,13 @@ harness/
 │  ├─ score.mjs           # 4-dimensional weighted scoring → SCORECARD.md
 │  ├─ aggregate.mjs       # (for the legacy run.sh) k6 results → RESULTS.md
 │  └─ signals/            # conformance/security/suite signal JSON (generated, not committed)
+├─ lib/
+│  └─ build-retry.sh      # Docker build retry, sourced by every script that builds (never run directly)
 ├─ run.sh                 # legacy: k6 performance comparison only (one command) → report/RESULTS.md
 ├─ verify.sh              # comprehensive pipeline: KC→apps→conformance+security+k6→suites→score → report/SCORECARD.md
 └─ install/               # the Install-&-Operate harness — its own README, compose.install.yml,
-                          # install-verify.sh, publish/, consume/, registries/ (committed; see below)
+                          # install-verify.sh, lib/, publish/, consume/, quickstart/, registries/, report/
+                          # (committed; see below)
 ```
 
 ## Usage (legacy — k6 performance comparison only)

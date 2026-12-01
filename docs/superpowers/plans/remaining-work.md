@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=128112 max-raw-bytes=139134 -->
+<!-- doc-budget: max-bytes=126610 max-raw-bytes=137869 -->
+<!-- max-bytes 128112 → 126610 · max-raw-bytes 139134 → 137869: #1256 — 빠른 묶음 일곱 닫음(재판정 둘) · 닫힌 줄의 하위 서사 넷(H7 둘 · node 둘)이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 128040 → 128112 · max-raw-bytes 138916 → 139134: #1252 — 닫힘 셋 · 새 항목 하나(exemption-reason-unvalidated). -->
 <!-- max-bytes 127968 → 128040 · max-raw-bytes 138730 → 138916: #1247 — 닫힘 셋 · (ff) 한 구절. -->
 <!-- max-bytes 127692 → 127968 · max-raw-bytes 138581 → 138730: 묶음 마감 — 조각 전환 PR 3 · 새 항목 일곱 · 진입점 한 줄. 긴 닫힌 줄 열을 de007a50 포인터로 · 포인터 없이 줄인 여덟(되살릴 조건 · 재판정 명령은 남김). 옛 앵커 이력 둘(#1061 · #1064)은 git log 로 보냈다. -->
@@ -188,7 +189,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `python-raw-upload-certificate-bearer-in-url` **[M/S · 닫힘 2026-11-18 #1145]** URL 에 실릴 bearer 는 보내지 않는다
 - [ ] `auto-bump-manifest-crosscheck-skip` **[L/M]** [weak·보류] auto 범프 4개 언어의 매니페스트 대조 스킵 — 기각 근거가 유효하다(잔여는 버전 역행뿐) · `.github/workflows/dispatch-release.yml:194`
 
-## B. 재검증 대상 — 52건 (열림 1)
+## B. 재검증 대상 — 52건 (열림 0)
 
 3렌즈 통과, 원장은 개별 재실행을 하지 않았다. 이번 인벤토리에서 전량 파일 확인 — 기각 권고 0건.
 
@@ -201,9 +202,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `jvm-cold-cache-unmeasured` **[M/S · 신규 2026-09-05 · 닫힘 2026-09-06 #417]** java·kotlin 의 콜드 캐시 + IdP 장애 동작이 한 번도 측정되지 않았다 · `JwtValidator.java`
 - [x] `dependabot-ignore-kinds-uncounted` **[M/S · 신규·닫힘 2026-09-05]** 「올려선 안 되는 핀 N 종류」가 두 곳에 손으로 적혀 이틀 만에 두 번 어긋났다(ci.md 셋 · CLAUDE.md 넷 · 실측 `ignore` 8건) · `.github/dependabot.yml`
 - [x] `php-readiness-no-api-claim` **[M/S · 신규·닫힘 2026-09-05]** `.claude/rules/php.md` 가 「미러·Packagist 는 API 로 확인할 수 없다」고 적었으나 스크립트는 둘 다 조회한다 · 서사: `git show d5b9c2ce:docs/superpowers/plans/remaining-work.md` 의 이 줄
-- [ ] `node-rules-history-prose` **[S/S · 신규 2026-09-05]** `.claude/rules/node.md` 에 「무엇이 일어났는가」형 사후분석 산문 약 800B(예산 6,255B 의 13%)가 행동 지침을 밀어내고 있다 · `.claude/rules/node.md:26,32,38`
-  - 삭제 대상: `17 type errors passed CI: 12 × … 5 × …`(이미 고쳐진 과거 계수) · `is a product of its history` 로 시작하는 `26.7.0 → ~26.6.4 → ~26.7.0` 왕복 서술(마지막 행동 규칙 한 문장만 남긴다) · `it had four entries while this line listed three`(해소된 드리프트 기록).
-  - ⚠️ **보존 대상과 섞지 말 것** — `13 × TS6059`(include 에 test 를 넣으면 무슨 일이 나는가)와 `~4.5 min / wait 45 seconds`(재현 절차)는 이력이 아니라 **다음 세션이 다시 잴 한계**다. 지우면 손실이다.
+- [x] `node-rules-history-prose` **[S/S · 신규 2026-09-05 · 닫힘 2026-12-01 #1256]** 산문 둘 삭제(셋째는 이미 없었다) · 다시 잴 한계 셋은 남김 · 앵커 인하 7119 → 6550
 - [x] `doc-audit-2026-09-05-confirmed-six` **[M/M · 신규·닫힘 2026-09-05]** 고정 스냅샷 문서감사가 확정한 6건 — 전부 「가드받는 SSOT 의 사본이 갈렸다」 부류다 · `.claude/rules/`
 - [x] `harness-gradle-version-copies-unguarded` **[M/S · 신규·닫힘 2026-09-05]** 하네스의 gradle 버전 사본이 어느 가드도 안 읽고, **그중 하나는 이미 낡았다** · `harness/install/install-verify.sh:906`
 - [x] `rulefile-matrix-vs-workflow-unguarded` **[M/M · 신규·닫힘 2026-09-05]** 규칙 파일이 적는 CI 매트릭스를 워크플로의 `strategy.matrix` 와 대조하는 기계가 없다 · `.claude/rules/{java,ruby}.md`
@@ -253,7 +252,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 212건 (열림 45)
+## C. 품질 부채 — 212건 (열림 40)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -467,13 +466,13 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `deploy-readiness-verdict` **[M/S · 닫힘 2026-11-14 #1081]** §5 거짓 셋을 스크립트대로 — 판정은 test-release-readiness 가 고정
 - [x] `governance-dead-actor` **[M/M · 닫힘 2026-11-16 #1120]** G5 를 성질로(다른 제공자의 모델 — 지금 Grok, 못 쓰면 바꾸고 PR 에 적는다) · 기각 레지스트리는 CLAUDE.md 가 가리킨다 · 재판정: `git grep -i -w -l codex -- docs/governance docs/guides CLAUDE.md` 0(main 은 2)
 - [x] `readme-mirror-contract` **[M/S · 닫힘 2026-11-14 #1082]** nonce 생략(node 는 교환 실패) · 은닉 예외 넷 — test-readme-contract 가 lib.rs 재노출 · node 시험과 대조
-- [ ] `hand-counted-enumerations` **[L/S]** 설정 파일을 손으로 센 열거 넷이 실제와 어긋나고, 그중 하나는 내부 문서끼리 모순이다 · `.claude/rules/ci.md:82`
+- [x] `hand-counted-enumerations` **[L/S · 재판정으로 닫힘 2026-12-01 #1256]** 넷 모두 이미 고쳐졌다 — paths 둘(test-selftest-hygiene 7b) · KCSDK 표(test-doctor 9절) · dependabot 종류(check-docs `kind=ignores`) · compatibility 의 락 열거는 문장째 없다
 - [ ] `doc-rule-self-violation` **[L/M]** 문서가 선언한 세 규약을 그 문서 자신이 어긴다 — 선언은 있고 계측기가 없다 · `CLAUDE.md:333`
-- [ ] `contributing-gate-table` **[L/S]** '머지 전 통과할 게이트' 표의 세 칸이 실제 CI 잡과 다르다 · `CONTRIBUTING.md:47`
+- [x] `contributing-gate-table` **[L/S · 닫힘 2026-12-01 #1256]** Go staticcheck · gosec · PHP pcov · Java 린트 「—」 — 산문 대조의 남은 부류는 `stale-comments-nobody-collates`
 - [ ] `crossdoc-line-citations` **[L/M]** 문서가 다른 문서를 줄 번호로 인용하는데 그 인용을 보는 검사가 없다 · `docs/governance/process.md:46`
 - [ ] `new-language-deliverables` **[L/M]** 10번째 언어 체크리스트가 필수 게이트·등록을 빠뜨렸고, 그 구멍이 .NET에 이미 결과로 남았다 · `docs/guides/add-a-language-playbook.md:69`
-- [ ] `admin-capability-vestigial` **[L/S]** 25/25가 된 표를 감싼 산문이 빈 칸 시절 문장으로 남았고 두 항목이 서로 모순한다 · `docs/reference/admin-capability.md:16`
-- [ ] `roadmap-vestigial` **[L/S]** 로드맵이 출처 없는 CVE를 확정 사실로 적고, 후보가 0행인 표에 '후보 전용 caveat'를 건다 · `docs/roadmap/language-support.md:11`
+- [x] `admin-capability-vestigial` **[L/S · 닫힘 2026-12-01 #1256]** 빈 칸 틀 → 「표가 다루지 않는 것」 · realms 생성은 PHP `import`(RealmsResource.php:50) — 기계 대조는 U 열뿐(`check-admin-capability.mjs`)
+- [x] `roadmap-vestigial` **[L/S · 재판정으로 닫힘 2026-12-01 #1256]** #421(dfda6244)이 이미 고쳤다 — `CVE-` 0 · 24 행 「Every row … is a shipped language」
 - [x] `restore-pathspec-error` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** `git checkout -- CHANGELOG.md $(git ls-files changelog.d)` — `test-deploy-md.sh` 가 문서에서 뽑아 실행(옛 명령은 음성 대조)
 - [x] `rotate-eager-rationale-stale` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** 회전을 릴리스 PR 과 따로 낼 때로 · 동작 불변
 
@@ -495,13 +494,11 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
   - ⚠️ **로컬 실측 비용이 크다** — `install-verify.sh` 는 9종 레지스트리 + 9언어 Docker 파이프라인이라 한 번 도는 데 길다(야간 `install-all` 타임아웃이 90분). 그래서 이 세션은 **재지 않고 등록만** 한다. 착수하는 세션은 8080 을 비우거나 그 변수를 먼저 만든다.
 - [ ] `H5-install-version-class-drift` **[L/M]** install 하네스의 「버전을 무엇이 정하는가」 분류가 코드·산문·SSOT 셋에서 갈렸다 — dotnet 이 정반대 · `harness/install/lib/verify-lib.sh:56`
 - [x] `H6-kotlin-consume-pin-audits-old-artifact` **[L/S · 닫힘 2026-11-15 #1101]** consume 앱 핀을 SDK 버전에 묶었다(`check-versions`)
-- [ ] `H7-harness-readme-vs-tree` **[L/S]** harness/README.md 가 실제 트리와 갈렸다 — install/ 64파일이 지도에 없고 ruby 프레임워크가 틀렸다 · `harness/README.md:16`
-  - ⚠️ **재판정 2026-09-15 — 절반이 거짓이다(실측).** **「ruby 프레임워크가 틀렸다」는 거짓**이다: `harness/README.md:16` 이 `| ruby | Sinatra 4 (Puma) |`, 40행이 `Sinatra 4, served by Puma` 이고, `harness/apps/ruby/Gemfile` 이 `sinatra "~> 4.0"`·`puma ">= 8.0.2"` 다 — **일치한다**. 독립 레그가 먼저 짚었고 실측이 확인했다. ⚠️ **내 세션 메모리도 같은 오류(「Rack/Puma」)를 들고 있었고 함께 고쳤다.**
-  - ⚠️ **「install/ 64파일이 지도에 없다」는 그 형태로는 반증 불가다** — README 의 Layout 은 **디렉터리 개요**이지 파일 목록이 아니다(`install/` 은 한 노드로 접혀 자체 README·`compose.install.yml`·`install-verify.sh`·`publish/`·`consume/`·`registries/` 만 가리킨다). 「빠진 N 개」는 그 구조에서 셀 수 없다 — **주장을 다시 쓰거나**(예: 「개요가 가리키는 노드와 실제 하위 디렉터리 집합이 어긋난다」) 닫아야 한다.
+- [x] `H7-harness-readme-vs-tree` **[L/S · 닫힘 2026-12-01 #1256]** 다시 쓴 주장(최상위 노드 ≠ 트리)이 참 — `lib/`(#1210) · 가드 `test-harness-readme-layout.sh` · ruby 절반은 2026-09-15 재판정으로 거짓
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 100건 (열림 30)
+## D. 원장 밖 — 100건 (열림 29)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -522,7 +519,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 - [x] `harness-suites-untested-here-marker` **[M/M · 닫힘 2026-11-16 #1113]** 마커는 거짓이었다 — run-suite.sh · score.mjs 가 unit>0 정수를 요구하고, 아홉 파서를 러너 요약 고정 출력으로 PR 마다 잰다
 - [x] `release-yml-unpaid-measurement` **[M/S · 닫힘 2026-11-14 #1072]** v1.1.0 · v1.2.4 로그에 사후 마커 — 빚은 갚았고, 블록은 「마지막으로 잰 핀과 다르면 다음 태그에서 잰다」로
-- [ ] `install-verify-not-implemented-wording` **[L/S]** install-verify.sh의 유일한 TODO — not_implemented가 원인을 「언어 태스크 대기 중」으로 오귀속한다 · `harness/install/install-verify.sh:100`
+- [x] `install-verify-not-implemented-wording` **[L/S · 닫힘 2026-12-01 #1256]** 원인을 `run_lang` 의 `*)`(모르는 언어)로 · 문구 소비자 0(`git grep`)
 
 ### 로드맵·기능 갭 — 16
 
