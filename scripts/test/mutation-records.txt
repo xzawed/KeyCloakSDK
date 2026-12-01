@@ -2489,13 +2489,27 @@ SITE:kotlin)/.*/src/main/
 ### jki-hits-silent
 FILE:scripts/test/test-jackson-invariant.sh
 TEST:scripts/test/test-jackson-invariant.sh
-OLD:    if grep -qE "$JKI_FORBIDDEN" "$1/$_f"; then printf '%s\n' "$_f"; fi
-NEW:    if grep -qE "$JKI_FORBIDDEN" "$1/$_f"; then : NEVER; fi
-SITE:then : NEVER; fi
+OLD:    case "$_rc" in 0) printf '%s\n' "$_f" ;; 1) ;; *) printf 'UNREADABLE:%s\n' "$_f" ;; esac
+NEW:    case "$_rc" in 0) : NEVER ;; 1) ;; *) printf 'UNREADABLE:%s\n' "$_f" ;; esac
+SITE:0) : NEVER ;;
+
+### jki-unreadable-silent
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:    case "$_rc" in 0) printf '%s\n' "$_f" ;; 1) ;; *) printf 'UNREADABLE:%s\n' "$_f" ;; esac
+NEW:    case "$_rc" in 0) printf '%s\n' "$_f" ;; 1) ;; *) : NEVER ;; esac
+SITE:*) : NEVER ;;
 
 ### jki-floor-zero
 FILE:scripts/test/test-jackson-invariant.sh
-TEST:scripts/test/test-selftest-hygiene.sh
+TEST:scripts/test/test-jackson-invariant.sh
 OLD:JKI_MIN=47
 NEW:JKI_MIN=0 # PROBE-REC
 SITE:JKI_MIN=0 # PROBE-REC
+
+### jki-floor-neutered
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:jki_floor_ok() { [ "$1" -ge "$JKI_MIN" ]; }
+NEW:jki_floor_ok() { [ "$1" -ge 0 ]; } # PROBE-REC
+SITE:-ge 0 ]; } # PROBE-REC
