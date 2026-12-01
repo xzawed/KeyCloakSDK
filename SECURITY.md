@@ -154,9 +154,9 @@ vulnerabilities found".
 
 Four documented scope exceptions:
 
-- Rust ignores `RUSTSEC-2023-0071`. It concerns the `rsa` crate, which is a
-  dev-dependency used only to generate test keys; the shipped SDK only verifies
-  signatures with public keys, so there is no reachable path.
+- Rust ignores `RUSTSEC-2023-0071` (`rsa` 0.9 Marvin timing): it leaks
+  through private-key operations, and the SDK only verifies signatures
+  with public keys. It goes once 0.9 leaves the tree (`cargo tree -i rsa`).
 - Rust ignores `RUSTSEC-2026-0387` (`crypto-bigint` 0.5 timing, via `p256`/`p384`):
   the SDK only verifies signatures with public keys — no signing, key
   generation or ECDH — so no secret integer reaches it. It goes once a patched

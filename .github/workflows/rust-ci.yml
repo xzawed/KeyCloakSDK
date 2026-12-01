@@ -111,9 +111,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       # ⚠️ ref 가 곧 설치대상이다 — 올리는 법은 아래 cargo-semver-checks 자리 주석 참조.
       - uses: taiki-e/install-action@3e67821ec5b3a2f80d412686dab9e9d496ea6a23 # cargo-audit
-      # RUSTSEC-2023-0071(rsa "Marvin" 타이밍 사이드채널)은 dev-dependency rsa(테스트 키 생성
-      # 전용)에 대한 것으로, 런타임(jsonwebtoken 공개키 서명검증만)에 영향 경로가 없다 —
-      # 문서화된 예외로 무시한다(게차 참조).
+      # RUSTSEC-2023-0071(rsa "Marvin" — 개인키 연산의 타이밍 사이드채널, 고친 판 >= 0.10.0)은 rsa 0.9 가 jsonwebtoken ·
+      # openidconnect 경유로 **런타임 트리에 있지만**(`cargo tree -e normal -i rsa`) 출하 코드는 공개키 서명검증만 한다 —
+      # 개인키 연산(서명 · 복호)은 #[cfg(test)] 안뿐이라 새는 비밀이 없다. ⚠️ 되살릴 조건(무시를 지운다): `cargo tree -i rsa`
+      # 에 0.9 가 없어질 때, 또는 출하 코드가 RSA 개인키로 서명 · 복호할 때(private_key_jwt 포함) — 그 PR 에서 지운다.
       # RUSTSEC-2026-0387(crypto-bigint 0.5 의 「상수 시간」 연산이 비밀에 따라 갈라진다)도 같은 이유다 —
       # elliptic-curve 0.13 → p256·p384 → jsonwebtoken·openidconnect 로 들어오고, 출하 코드는 ES256·ES384
       # 를 공개키 **검증**에만 쓴다(서명·키 생성·ECDH 없음 — encode·EncodingKey 는 #[cfg(test)] 안뿐)
