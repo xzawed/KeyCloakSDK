@@ -54,15 +54,13 @@ assert_eq "ok" "$([ -f "$README" ] && printf 'ok' || printf 'missing')" \
 _nodes="$(hrl_nodes "$README")"
 _tops="$(git -C "$ROOT" ls-files harness | hrl_tops)"
 
-# 공허 하한 — 추출이 깨지면 「둘 다 비어서 같다」로 초록이 된다. ⚠️ **세어서 박는다**: 실측 13(2026-12-01 —
-# apps conformance contract docker-compose.yml driver install keycloak lib report run.sh security suites verify.sh).
+# 공허 하한 — 두 추출이 함께 깨지면 「둘 다 비어서 같다」로 초록이 된다. 한쪽만 비면 아래 두 대조 중 하나가 운다
+# (그래서 하한은 트리 쪽 하나다 — 노드 쪽에 또 걸면 누락 대조와 같은 조건을 두 번 본다). ⚠️ **세어서 박는다**: 실측 13
+# (2026-12-01 — apps conformance contract docker-compose.yml driver install keycloak lib report run.sh security suites verify.sh).
 HRL_MIN=13
 _n_tops="$(printf '%s\n' "$_tops" | grep -c . || true)"
-_n_nodes="$(printf '%s\n' "$_nodes" | grep -c . || true)"
 assert_eq "ok" "$(ok_if "$([ "$_n_tops" -ge "$HRL_MIN" ]; echo $?)" "$_n_tops")" \
   "[하네스 README] 추적된 최상위 항목이 하한 ${HRL_MIN} 보다 적다 — ls-files 추출이 깨졌나?"
-assert_eq "ok" "$(ok_if "$([ "$_n_nodes" -ge "$HRL_MIN" ]; echo $?)" "$_n_nodes")" \
-  "[하네스 README] 구조도 최상위 노드가 하한 ${HRL_MIN} 보다 적다 — Layout 추출이 깨졌나?"
 
 assert_eq "" "$(hrl_only_in "$_tops" "$_nodes")" \
   "[하네스 README] harness/ 최상위 항목인데 harness/README.md 의 Layout 에 노드가 없다 — 노드를 더한다"
