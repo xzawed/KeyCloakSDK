@@ -472,9 +472,9 @@ _mxall="$(node -e '
 assert_ok test "$_mxall" -ge 8
 assert_eq "" "$_mx" "매트릭스가 있는데 fail-fast: false 가 없는 워크플로가 생겼다 — 최신 레그가 깨지면 소비자 하한 레그가 취소되고 그날 하한 검증이 사라진다"
 
-# ---- 규칙 9: `repo-hygiene.yml` 의 인라인 스윕은 **공허 하한**을 가져야 한다 ----
+# ---- 규칙 9: 상수 하한을 박은 스윕(`repo-hygiene.yml` 인라인 · Jackson 시험)은 **유효한 공허 하한**을 가져야 한다 ----
 # 이 저장소의 스크립트 가드는 전부 하한을 갖는다(`--min-facts`·`--min-uses`·`--min-escalations`·
-# `--min-classes`…). 그런데 워크플로에 **인라인으로 적힌** 스윕 둘은 그 관용 밖에 있어서, 선택이
+# `--min-classes`…). 그런데 인자 없이 **상수 하한을 박은** 스윕 둘(워크플로 인라인 하나 · 셸 시험 하나)은 그 관용 밖이라, 선택이
 # 0건이 되면 「위반 없음」을 찍고 통과한다 — 목록이 비었는지와 위반이 없는지가 구분되지 않는다.
 #
 # ⚠️ 그중 하나는 `shell-exec-bits`, 즉 `main` 의 required 체크 **둘 중 하나**다(룰셋 `PRIMARY`,
@@ -487,7 +487,7 @@ assert_eq "" "$_mx" "매트릭스가 있는데 fail-fast: false 가 없는 워�
 # ⚠️ **「하한이 있는가」만 보면 안 된다 — 초판이 그랬고 변이가 그것을 잡아냈다**(실측 2026-09-08):
 # `-lt 44` 를 `-lt 0` 으로 바꿔 하한을 **무력화**해도 마커 주석은 그대로라 통과했다. 그래서
 # 값을 뽑아 **살아 있는 코퍼스와 대조**한다 — 0 이면 공허하고, 오늘 값보다 크면 CI 가 늘 빨갛다.
-# 값 자체(왜 44/47 인지)는 그 스텝의 주석이 소유하고, 여기서는 **범위**만 판정한다.
+# 값 자체(왜 44/47 인지)는 그 스텝 · 그 파일의 주석이 소유하고, 여기서는 **범위**만 판정한다.
 if [ -f "$HYGIENE" ]; then
   # (B) required 스윕 — 추적되는 실행 스크립트 수.
   _b_floor="$(grep -oE '"\$N_EXEC" -lt [0-9]+' "$HYGIENE" | grep -oE '[0-9]+$' | head -1)"
@@ -498,9 +498,10 @@ if [ -f "$HYGIENE" ]; then
     _A_FAIL=$((_A_FAIL + 1))
     printf 'FAIL shell-exec-bits 의 공허 하한이 유효하지 않다(하한=%s · 오늘 코퍼스=%s) — 0 이면 스윕이 0건을 훑고도 통과하고, 오늘보다 크면 required 가 늘 빨갛다\n' "${_b_floor:-없음}" "$_b_now" >&2
   fi
-  # (A) Jackson 스윕 — 훑는 JVM 메인 소스 수.
-  _a_floor="$(grep -oE '"\$\{N_SRC:-0\}" -lt [0-9]+' "$HYGIENE" | grep -oE '[0-9]+$' | head -1)"
-  _a_now="$(cd "$ROOT" && { find java -path '*/src/main/*' -name '*.java'; find kotlin -path '*/src/main/*' -name '*.kt'; } | wc -l | tr -d ' ')"
+  # (A) Jackson 스윕 — 훑는 JVM 메인 소스 수. 별도 잡의 인라인 스텝이던 것이 `doc-facts` 의 `test-jackson-invariant.sh` 로
+  # 접혔고(#1257) 하한은 그 파일의 `JKI_MIN` 이다 — 그 파일은 「코퍼스 ≥ 하한」만 단언하므로 하한 0(공허)은 여기서만 본다.
+  _a_floor="$(grep -oE '^JKI_MIN=[0-9]+' "$DIR/test-jackson-invariant.sh" | grep -oE '[0-9]+$' | head -1)"
+  _a_now="$(cd "$ROOT" && git ls-files -- java kotlin | grep -cE '^(java|kotlin)/(.*/)?src/main/.*\.(java|kt)$' || true)"
   if [ -n "$_a_floor" ] && [ "$_a_floor" -gt 0 ] && [ "$_a_floor" -le "$_a_now" ]; then
     _A_PASS=$((_A_PASS + 1))
   else

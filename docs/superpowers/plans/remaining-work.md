@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=126610 max-raw-bytes=137869 -->
+<!-- doc-budget: max-bytes=126226 max-raw-bytes=137698 -->
+<!-- max-bytes 126610 → 126226 · max-raw-bytes 137869 → 137698: #1257 — security-invariant-not-required 닫힘 · 닫힌 줄의 하위 서사 둘이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 128112 → 126610 · max-raw-bytes 139134 → 137869: #1256 — 빠른 묶음 일곱 닫음(재판정 둘) · 닫힌 줄의 하위 서사 넷(H7 둘 · node 둘)이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 128040 → 128112 · max-raw-bytes 138916 → 139134: #1252 — 닫힘 셋 · 새 항목 하나(exemption-reason-unvalidated). -->
 <!-- max-bytes 127968 → 128040 · max-raw-bytes 138730 → 138916: #1247 — 닫힘 셋 · (ff) 한 구절. -->
@@ -498,7 +499,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 100건 (열림 29)
+## D. 원장 밖 — 100건 (열림 28)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -546,9 +547,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 - [x] `go-consumer-floor-1-26-decision` **[M/S · 신규 2026-09-11 · 판정 2026-09-21]** 소비자 하한 1.26(#511) — 하한은 `.claude/rules/go.md` · `getting-started.md` 앵커가 소유 · 서사: `git show aaedad01:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `dependabot-updater-failure-blind` **[M/M · 닫힘 2026-11-14 #1084]** dependabot-health 가 매일 대상별 마지막 실행을 본다(빨강 → nightly-alert)
-- [ ] `security-invariant-not-required` **[M/S · 절반 닫힘 2026-09-09]** Jackson 보안 불변식 잡이 required 밖이다 — **0건 스윕을 삼키던 절반은 #443 이 닫았다**(`-lt 47` 하한) · `.github/workflows/repo-hygiene.yml:277`
-  - ⚠️ 인용 줄번호가 `:219` → `:277` 로 드리프트했다(재판정 2026-09-09). required 컨텍스트는 여전히 정확히 둘이다.
-  - ⚠️ **required 이름을 늘리는 것이 답이 아니다** — `bypass_actors: []` 에서 생성되지 않는 체크 하나가 `main` 을 잠근다. 이 잡을 **`doc-facts` 안으로 접는** 쪽이 PR 크기다.
+- [x] `security-invariant-not-required` **[M/S · 닫힘 2026-12-01 #1257 — 앞 절반 #443]** 잡을 지우고 `doc-facts` 안의 `test-jackson-invariant.sh`(픽스처 음성 대조 · 하한 47) — required 이름은 늘리지 않았다
 - [x] `post-publish-version-verify` **[M/M · 닫힘 2026-09-24]** `registry-truth-check` 와 한 도구로 닫았다 — `node scripts/check-registry-truth.mjs --lang=<lang>` 이 LIVE/PENDING 을 답한다(DEPLOY §4 step 8)
 - [x] `ci-lane-trigger-branch-filter` **[L/S · 닫힘 2026-11-04 · 중복이었다]** `push-trigger-branches-asymmetry` 와 같은 것(지목줄도 같다) · 서사: `git show 2f9466a7:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `orphan-active-workflows` **[L/S · 닫힘 2026-10-28]** 파일 없는 둘을 껐다 — `repo-config.mjs check` 가 워크플로 상태를 대조한다
