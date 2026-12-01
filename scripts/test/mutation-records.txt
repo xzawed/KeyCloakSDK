@@ -2464,3 +2464,31 @@ TEST:scripts/test/test-harness-readme-layout.sh
 OLD:       s && /^```/ { if (b) exit; b = 1; next }
 NEW:       s && /^```/ { if (b) next; b = 1; next }
 SITE:if (b) next
+
+### jki-pattern-dropped
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|ContextResolver<'
+NEW:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|NEVER-ContextResolver<'
+SITE:NEVER-ContextResolver<
+
+### jki-upstream-provider-flagged
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|ContextResolver<'
+NEW:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|ContextResolver<|JacksonProvider'
+SITE:ContextResolver<|JacksonProvider'
+
+### jki-kotlin-midpath
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:jki_sources() { grep -E '^(java|kotlin)/(.*/)?src/main/.*\.(java|kt)$' || true; }
+NEW:jki_sources() { grep -E '^(java|kotlin)/.*/src/main/.*\.(java|kt)$' || true; }
+SITE:kotlin)/.*/src/main/
+
+### jki-hits-silent
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:    if grep -qE "$JKI_FORBIDDEN" "$1/$_f"; then printf '%s\n' "$_f"; fi
+NEW:    if grep -qE "$JKI_FORBIDDEN" "$1/$_f"; then : NEVER; fi
+SITE:then : NEVER; fi
