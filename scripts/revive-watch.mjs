@@ -34,13 +34,13 @@ export function rowNames(text) {
 }
 
 const read = (root, p) => readFileSync(join(root, p), 'utf8')
-// `gh run …` 는 -R 로 저장소를 받고, `gh api` 는 받지 않는다(실측: unknown shorthand flag 'R') — api 는 경로에 저장소를 쓴다.
-const repoOf = () => process.env.GITHUB_REPOSITORY || '{owner}/{repo}'
+// 탐침은 `gh run … --json` 만 쓴다 — -R 로 저장소를 받고 JSON 을 낸다. ⚠️ `gh api` 탐침을 들이면 -R 을 빼야 한다
+// (실측: unknown shorthand flag 'R' — api 는 경로에 저장소를 쓴다. 그 분기는 SonarCloud 탐침과 함께 #1259 에서 나갔다).
 function gh(args) {
   const repo = process.env.GITHUB_REPOSITORY
-  const r = spawnSync('gh', repo && args[0] !== 'api' ? [...args, '-R', repo] : args, { encoding: 'utf8', maxBuffer: 16 << 20 })
+  const r = spawnSync('gh', repo ? [...args, '-R', repo] : args, { encoding: 'utf8', maxBuffer: 16 << 20 })
   if (r.error || r.status !== 0) throw new Unavailable(`gh ${args.slice(0, 2).join(' ')} 실패: ${(r.stderr || String(r.error)).trim().split('\n')[0]}`)
-  return args.includes('--log-failed') ? r.stdout : JSON.parse(r.stdout || '[]')
+  return JSON.parse(r.stdout || '[]')
 }
 export class Unavailable extends Error {}
 const since = (iso) => (r) => (r.createdAt ?? '') >= iso
@@ -54,13 +54,6 @@ export const PROBES = {
       // 배열이 아니면 못 잰다 — `undefined > 0` 처럼 조용히 「안 옴」이 되지 않게(Grok 레그).
       if (!Array.isArray(b)) throw new Unavailable('main.json 의 bypass_actors 가 배열이 아니다')
       return { revive: b.length > 0, detail: `main.json bypass_actors ${b.length} 개` }
-    },
-  },
-  'java 린트·정적분석 게이트': {
-    kind: 'tree',
-    run(root) {
-      const n = read(root, 'sonar-project.properties').split(/\r?\n/).filter((l) => /^\s*sonar\.java\.binaries\s*[=:]/.test(l)).length
-      return { revive: n === 0, detail: `sonar.java.binaries= 줄 ${n} 개` }
     },
   },
   'examples 모듈에 `<skipPublishing>`': {
@@ -81,19 +74,6 @@ export const PROBES = {
       if (v === undefined) throw new Unavailable('dotnet/Directory.Build.props 에 <TargetFrameworks> 가 없다')
       const set = v.split(';').map((s) => s.trim()).filter(Boolean).sort().join(';') // 공백 · 순서는 대상 집합이 아니다
       return { revive: set !== 'net10.0;net8.0', detail: `TargetFrameworks ${v}` }
-    },
-  },
-  '`SONAR_TOKEN` 을 Dependabot 시크릿에 복제': {
-    // 판정 2026-10-29 — 그 부류는 「Dependabot 커밋의 main 스캔이 **토큰 없이** 돈다」다. 토큰이 비면 스캐너가
-    // `Not authorized or project not found` 로 실패한다(sonarcloud.yml scan 잡 주석). 다른 실패는 세지 않는다 — 2026-11-16
-    // 재측: 판정 뒤 main 실패 넷 중 Dependabot 커밋 둘은 SonarCloud 서버의 「CE Task finished abnormally」와 스캐너의
-    // Protobuf UTF-8 오류였다(같은 서버 오류가 사람 커밋에도 났다).
-    kind: 'gh',
-    run() {
-      const runs = gh(['run', 'list', '--workflow', 'sonarcloud.yml', '--branch', 'main', '--status', 'failure', '--limit', '50', '--json', 'databaseId,headSha,createdAt']).filter(since('2026-10-29'))
-      const bot = runs.filter((r) => gh(['api', `repos/${repoOf()}/commits/${r.headSha}`, '--jq', '{login: .author.login}']).login === 'dependabot[bot]')
-      const noToken = bot.filter((r) => /Not authorized or project not found/.test(gh(['run', 'view', String(r.databaseId), '--log-failed'])))
-      return { revive: noToken.length > 0, detail: `판정 뒤 main 실패 스캔 ${runs.length} · Dependabot 커밋 ${bot.length} · 그중 토큰 없음 ${noToken.length}` }
     },
   },
   'Rust `stable` 레그의 clippy 고정': {
@@ -143,7 +123,6 @@ export const MANUAL = {
   '게차 그룹화': '스펙 개정이라는 사람의 행위가 조건이다',
   'CLAUDE.md 생성물화': 'doc-guard 원천을 옮기는 설계 변경이 조건이다',
   '정식/RC 축 `claim_at` 신설': '런북이 무엇을 서술해야 하는가는 사람의 판정이다',
-  'SonarCloud `sonar.tests` 설정': '실험(sonar.tests 를 넣은 스캔)이 있어야 판정 명령(check-sonar-index.mjs)에 뜻이 생긴다',
   'GitHub Release를 아홉 언어로 대칭화': '저장소 밖 소비자 도구의 행동이 조건이다',
   'KGP 2.4.20': '판 올림 실험(KGP 를 올려 CodeQL 잡 로그를 본다)이 조건이다',
   '전 워크플로 `persist-credentials: false` 강제': '사람의 정책 결정이 조건이다 — 쓰기 토큰 + 체크아웃은 check-ci-permissions 규칙 1b 가 이미 집행한다',

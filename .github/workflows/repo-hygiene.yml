@@ -148,7 +148,7 @@ jobs:
         run: sh scripts/test/test-check-coverage.sh
 
       - name: 커버리지 omit 조인 가드 자가테스트(SSOT ↔ 사본 · 픽스처만)
-        # 아홉 언어가 단위 게이트에서 빼는 「네트워크 경계」 목록이 Sonar·하네스·규칙 문서로 손으로
+        # 아홉 언어가 단위 게이트에서 빼는 「네트워크 경계」 목록이 (당시) Sonar·하네스·규칙 문서로 손으로
         # 복사돼 있었고 대조가 0 건이라 세 사본이 이미 갈라져 있었다(등록부 `coverage-omit-no-ssot`).
         # 이 자가테스트는 커밋된 픽스처만 읽는다 — 실제 트리 대조는 아래 `coverage-boundary` 잡이다.
         run: sh scripts/test/test-coverage-boundary.sh
@@ -507,10 +507,6 @@ jobs:
 
       - name: CI 권한 가드 자가테스트(잡 권한 누락·워크플로 레벨 블록을 잡는지 + 오탐 없는지)
         run: sh scripts/test/test-check-ci-permissions.sh
-      - name: SonarCloud scan 입력 배치 자가테스트(산출물을 데이터로만 받는지 — 블록을 그대로 떼어내 돌린다)
-        # 규칙 12 는 scan 잡의 **모양**만 본다. 산출물의 **값**(개행 든 jar 이름 → $GITHUB_ENV 주입 같은 것)은 이 시험이
-        # 배치 블록을 sonarcloud.yml 에서 마커로 떼어내 실제로 돌려 본다. 개행 이름·심볼릭 링크 사례는 리눅스에서만 선다.
-        run: sh scripts/test/test-sonar-scan-inputs.sh
       - name: CI 권한 대조
         # 릴리스 워크플로의 잡이 `permissions:`를 빠뜨리면 그 토큰은 워크플로가 아니라
         # **저장소 기본 권한**(Settings → Actions)을 물려받는다 — 이 저장소의 어떤 파일에도
@@ -527,13 +523,14 @@ jobs:
         # **발견해서** 검사하므로 상승이 스캐너에 안 보이면 0건을 검사하고 초록을 낸다 — 실측:
         # 플로우 매핑 표기 하나로 인벤토리의 상승 수가 6 → 5 로 줄어드는데도 통과했다. 그 표기는
         # 이제 fail-closed 로 막히고, 이 하한이 「줄어드는 것」 자체를 막는다.
-        # `--min-pr-secret-jobs=1` 은 규칙 11·12(PR 에서 시크릿을 쥐는 잡 — 지금은 sonarcloud 의 scan 하나)의 하한이다.
+        # 규칙 11·12(PR 에서 시크릿을 쥐는 잡)는 하한이 없다 — SonarCloud 퇴역(2026-12-01)으로 그런 잡이 0 이고,
+        # 0 인 것은 자가테스트가 실제 트리에 대고 고정한다(다시 들이는 PR 이 그 단언을 고친다 — 리뷰 신호).
         # `--min-uses=204` 는 2026-10-23 실측(sonarcloud 를 두 잡으로 나누며 +3 — 그 전 실측 201 인데 하한은 187 에 남아 있었다).
         # `--min-secret-expansions=15` 는 규칙 13(배포 시크릿을 명령줄에 싣지 않는다)이 가른 확장 수의 하한이다(2026-11-16 실측 15).
-        run: node scripts/check-ci-permissions.mjs . --min-release=10 --min-publish=9 --min-uses=204 --min-escalations=6 --min-write-checkout=5 --min-pr-secret-jobs=1 --min-secret-expansions=15
+        run: node scripts/check-ci-permissions.mjs . --min-release=10 --min-publish=9 --min-uses=204 --min-escalations=6 --min-write-checkout=5 --min-secret-expansions=15
 
   coverage-boundary:
-    # 커버리지 omit SSOT ↔ 사본(Sonar · 하네스 · 규칙 문서) 대조 — **실제 트리**. 가드 자신의
+    # 커버리지 omit SSOT ↔ 사본(하네스 · 규칙 문서) 대조 — **실제 트리**. 가드 자신의
     # 자가테스트는 doc-facts 잡에서 픽스처로 돈다.
     # ⚠️ **비-required 다, 그리고 그렇게 두는 것이 의도다.** 파서가 아홉 언어의 설정 문법을 읽으므로
     # 첫 도입의 오탐 하나가 required 에 있으면 모든 PR 이 멈춘다(PRIMARY 는 `bypass_actors: []`).
@@ -636,9 +633,6 @@ jobs:
       - name: 변이 스윕 자가테스트(약한 시험을 SILENT 로 · 낡은 제외 · 깨진 레코드를 계획부터 거부하는지)
         # 레코드의 정적 유효성(OLD 줄 · SITE)이 여기서 PR 마다 돈다. 실제 변이는 주간 mutation-sweep.yml 이 돌린다.
         run: sh scripts/test/test-mutation-sweep.sh
-      - name: SonarCloud 색인 수 계측기 자가테스트(무너진 스캔 · 못 읽음을 초록으로 넘기지 않는지)
-        # 네트워크 없이 판정 함수와 진입점(저장한 로그 --log)을 먹인다. 실제 대조는 `sonarcloud.yml` 의 index-count 잡이 돈다.
-        run: sh scripts/test/test-check-sonar-index.sh
 
   php-mirror:
     # ⚠️ **비-required다, 그리고 그렇게 두는 것이 의도다.** 이 잡은 GitHub·Packagist 라는

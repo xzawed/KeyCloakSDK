@@ -740,7 +740,11 @@ assert_contains "$out" "규칙 13 이 조용히 비었을 수 있다" "확장 �
 # 픽스처에서만 도는 가드는 실제 트리와 어긋난 채로 초록불을 유지할 수 있다.
 assert_ok node "$GUARD" "$DIR/../.."
 # 실측 하한과 함께 돌려도 통과해야 한다(CI 가 넘기는 값과 같은 모양).
-assert_ok node "$GUARD" "$DIR/../.." --min-escalations=6 --min-pr-secret-jobs=1
+assert_ok node "$GUARD" "$DIR/../.." --min-escalations=6
+# PR 에서 시크릿을 쥐는 잡은 실제 트리에 0 이다(SonarCloud 퇴역 2026-12-01) — 규칙 11·12 에 하한이 없는 대신
+# 이 0 을 고정한다. 그런 잡을 다시 들이는 PR 은 이 단언을 고쳐야 한다(리뷰 신호).
+_real="$(node "$GUARD" "$DIR/../.." 2>&1 || true)"
+assert_contains "$_real" "PR 시크릿 잡 0개" "실제 트리의 PR 시크릿 잡이 0 이 아니다 — 들였다면 이 단언과 repo-hygiene 의 하한을 함께 고친다"
 
 # ── 무인자 실행 — 기본 루트는 가드 자리(`scripts/` 의 부모)이고, 그 경로에 공백이 있어도 된다 ──
 # 등록부 default-root-percent-encoding: `new URL('..', import.meta.url).pathname` 은 `%20` 을 풀지 않아

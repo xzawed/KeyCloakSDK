@@ -170,8 +170,8 @@
                  단위로 못 재서 빼는 것이 아니다(실측 2026-09-27: 단위만으로 AuthClient 97.3 % · AdminClient 100 %). -->
             <exclude>**/AuthClient.class</exclude>
             <exclude>**/AdminClient.class</exclude>
-            <!-- 같은 파일의 익명 클래스(엔진 훅 ClientHttpEngineBuilder43 의 createEngine)도 — 파일이 통째로 빠져야 Sonar 의
-                 파일 사본(java/**/AdminClient.java)과 같은 집합이다(coverage-boundary). 훅의 동작은 AdminResponseFramingTest 가 잰다. -->
+            <!-- 같은 파일의 익명 클래스(엔진 훅 ClientHttpEngineBuilder43 의 createEngine)도 — 파일이 통째로 빠져야 파일 단위
+                 전개와 같은 집합이다(coverage-boundary 는 부분 제외를 FAIL 로 본다). 훅의 동작은 AdminResponseFramingTest 가 잰다. -->
             <exclude>**/AdminClient$*.class</exclude>
           </excludes>
         </configuration>

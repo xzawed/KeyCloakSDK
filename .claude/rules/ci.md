@@ -5,7 +5,8 @@ paths:
   - "harness/**"
   - "DEPLOY.md"
 ---
-<!-- doc-budget: max-bytes=10253 -->
+<!-- doc-budget: max-bytes=9945 -->
+<!-- 10253 → 9945 (2026-12-01, #1259): SonarCloud 퇴역 — 커버리지 게이트 불릿이 나가고 Dependabot 불릿이 「지금 PR 시크릿 잡 0」으로 바뀌었다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- 9985 → 10253 (2026-10-27): 래칫 조건 (1) — 증가분이 그 주장을 **다시 재는 명령**을 사 온다
      (`gh run view … --log | grep 'Release Count'`). Central Portal 의 월간 게시 상한은 계정 상태라
      로컬 게이트가 못 보고, 그 수를 말해 주는 곳은 업로드 로그 한 줄뿐이다. 담은 넷이 전부 수행
@@ -62,13 +63,12 @@ The definitions are `.github/rulesets/*.json` (the committed JSON is the SSOT); 
 
 ## Dependabot
 
-- ⚠️ **A Dependabot-triggered run has no Actions secrets** — `SONAR_TOKEN` is empty and SonarCloud is guaranteed to fail (not a signal about the code). ⚠️ **Skip by PR author, not just actor**: a human commit or "Update branch" on a Dependabot PR makes the actor human; `check-ci-permissions.mjs` rule 11 evaluates each secret-holding PR job's `if:` per scenario. ⚠️ **The token job runs no package code** (rule 12): `scan` only takes the secretless `coverage` job's artifact.
+- ⚠️ **A Dependabot-triggered run has no Actions secrets** — a PR job that needs one fails there (not a signal about the code). Today no PR job holds a secret (SonarCloud was retired 2026-12-01; `test-check-ci-permissions.sh` pins the 0). If one comes back: ⚠️ **skip by PR author, not just actor** — a human commit or "Update branch" on a Dependabot PR makes the actor human; `check-ci-permissions.mjs` rule 11 evaluates each secret-holding PR job's `if:` per scenario — and ⚠️ **the token job runs no package code** (rule 12): it only takes a secretless job's artifact.
 - ⚠️ **A bump the constraint forbids makes dependabot *error*, not skip** — leaving one pin out of the `ignore` list in `.github/dependabot.yml` reddens that ecosystem's whole job every week, and the failure never reaches a PR run — `dependabot-health.yml` checks each target's last run daily, and nightly-alert turns its red into an issue. Which pins are held, why, the condition to release each, and the `gh api …/branches/<branch> --jq .commit.sha` needed to bump a branch-ref action are **owned by that file's `ignore` comments** — do not restate them here (the count lived in two places and drifted twice in two days; the root `CLAUDE.md` paragraph is now machine-checked against the file, this one is not).
 
 ## Local ↔ CI divergence
 
 - The formatters flag an entire Windows CRLF working tree (Go `gofmt` · Node `prettier` · PHP `cs-fixer`) — normalise the changed files to LF and check again.
-- ⚠️ **Do not dismiss a red SonarCloud coverage gate as "kover only".** Eight languages generate coverage and `sonar-project.properties` wires report paths for all but C#, so "0% Coverage on New Code" is a signal about **that language's report**, not expected noise. Non-blocking, which makes it easy to wave through — read it first.
 
 ## Harness
 
@@ -88,5 +88,5 @@ Enforced by a guard and written down nowhere else. One line each; the named guar
 - ⚠️ **Every self-test file must call `assert_report` as its last line.** That call is the *only* place the failure count becomes an exit code (`scripts/test/assert.sh`) — omit it and a file whose assertions all fail still exits 0, which reads as a passing guard.
 - ⚠️ **A job that runs `govulncheck` must pin `check-latest: true` on `setup-go`.** Without it the job can resolve a cached toolchain and scan against a stale vulnerability database — a green scan that proves nothing. `scripts/check-ci-permissions.mjs` requires the literal.
 - ⚠️ **`check-ci-permissions.mjs` takes a `--min-release=<n>` floor.** A guard that selects its targets by glob goes vacuous the moment the glob stops matching; the floor makes that failure loud instead. The number lives in `repo-hygiene.yml`, not here.
-- ⚠️ **A guard under `scripts/` must be exercised by `repo-hygiene.yml`** — directly or via a self-test it runs. Among `pull_request` workflows, only `repo-hygiene.yml` and `sonarcloud.yml` have no workflow-level `paths:` filter — ⚠️ count it with a YAML parser, not a regex (`on:` here uses inline flow maps). So a lane-only guard creates **no check** on the PR editing it. `test-selftest-hygiene.sh` rule 5 owns it and asserts that premise first.
+- ⚠️ **A guard under `scripts/` must be exercised by `repo-hygiene.yml`** — directly or via a self-test it runs. Among `pull_request` workflows, only `repo-hygiene.yml` has no workflow-level `paths:` filter — ⚠️ count it with a YAML parser, not a regex (`on:` here uses inline flow maps). So a lane-only guard creates **no check** on the PR editing it. `test-selftest-hygiene.sh` rule 5 owns it and asserts that premise first.
 - ⚠️ **Release workflows carry `# >>> prerelease-classify` / `# <<< prerelease-classify` marker blocks.** `scripts/test/test-release-prerelease.sh` finds the classification logic by those markers, not by line position — delete or rename them and the prerelease/stable classification stops being checked.
