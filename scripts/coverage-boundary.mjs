@@ -20,7 +20,7 @@
 //
 // ⚠️ 실패는 스킵이 아니다. SSOT 가 0 파일로 펼쳐지거나, 자리 파일이 없거나, 이 가드가 모르는 설정
 // 형태를 만나면 FAIL(exit 2). 사본이 갈렸으면 DRIFT(exit 1). 둘 다 없을 때만 exit 0.
-// ⚠️ 주석은 사본이 아니다 — XML·properties·TOML·셸·YAML 모두 주석을 걷어낸 뒤 찾는다. YAML 은
+// ⚠️ 주석은 사본이 아니다 — XML·TOML·셸·YAML 모두 주석을 걷어낸 뒤 찾는다. YAML 은
 // `run:` 스크립트 안만 본다(그 밖의 문자열은 실행되지 않는다).
 //
 // 사용: node scripts/coverage-boundary.mjs list  [ROOT] [--lang <id>] [--json]

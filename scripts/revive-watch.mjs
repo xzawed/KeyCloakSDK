@@ -34,12 +34,13 @@ export function rowNames(text) {
 }
 
 const read = (root, p) => readFileSync(join(root, p), 'utf8')
-// `gh run …` 는 -R 로 저장소를 받고, `gh api` 는 받지 않는다(실측: unknown shorthand flag 'R') — api 는 경로에 저장소를 쓴다.
+// 탐침은 `gh run … --json` 만 쓴다 — -R 로 저장소를 받고 JSON 을 낸다. ⚠️ `gh api` 탐침을 들이면 -R 을 빼야 한다
+// (실측: unknown shorthand flag 'R' — api 는 경로에 저장소를 쓴다. 그 분기는 SonarCloud 탐침과 함께 #1259 에서 나갔다).
 function gh(args) {
   const repo = process.env.GITHUB_REPOSITORY
-  const r = spawnSync('gh', repo && args[0] !== 'api' ? [...args, '-R', repo] : args, { encoding: 'utf8', maxBuffer: 16 << 20 })
+  const r = spawnSync('gh', repo ? [...args, '-R', repo] : args, { encoding: 'utf8', maxBuffer: 16 << 20 })
   if (r.error || r.status !== 0) throw new Unavailable(`gh ${args.slice(0, 2).join(' ')} 실패: ${(r.stderr || String(r.error)).trim().split('\n')[0]}`)
-  return args.includes('--log-failed') ? r.stdout : JSON.parse(r.stdout || '[]')
+  return JSON.parse(r.stdout || '[]')
 }
 export class Unavailable extends Error {}
 const since = (iso) => (r) => (r.createdAt ?? '') >= iso

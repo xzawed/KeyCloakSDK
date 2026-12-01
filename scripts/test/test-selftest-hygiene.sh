@@ -383,7 +383,7 @@ assert_eq "repo-hygiene.yml" "$_prnp" \
 # 그 문장이 없으면 이름이 비어 어긋난다 — 조용히 통과하지 않는다.
 for _doc in "$CIRULES" "$ROOT/CONTRIBUTING.md"; do
   _named="$(sed -n 's/^.*Among `pull_request` workflows//p' "$_doc" 2>/dev/null | head -n 1 \
-    | grep -oE '`[A-Za-z0-9._-]+\.ya?ml`' | tr -d '`' | sort -u | tr '\n' ' ' | sed 's/ $//' || true)"
+    | grep -oE '`[A-Za-z0-9._-]+\.ya?ml`' | tr -d '`' | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//' || true)"
   assert_eq "$_prnp" "$_named" \
     "$(basename "$_doc") 의 「Among pull_request workflows …」 문장이 대는 워크플로가 트리의 집합과 다르다"
 done
