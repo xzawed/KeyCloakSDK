@@ -42,7 +42,6 @@ on:
       - ruby-ci
       - rust-ci
       - security-audit
-      - sonarcloud
     types: [completed]
 permissions:
   contents: read

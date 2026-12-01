@@ -131,7 +131,8 @@ jobs:
   #
   # OWASP dependency-check를 쓰지 않는 이유: NVD API 키 없이는 초기 CVE 데이터 수집이 NVD
   # 레이트리밋(무키 = 30초당 5요청)에 걸려 수십 분이 걸리거나 503으로 죽는다. 이 저장소에는
-  # Actions 시크릿이 하나도 없으므로(sonarcloud.yml 주석 참조) 그 잡은 "환경 때문에 늘 빨간 잡"이
+  # NVD 키를 Actions 시크릿으로 두지 않고, Dependabot 실행에는 시크릿이 아예 없으므로(.claude/rules/ci.md
+  # Dependabot 절) 그 잡은 "환경 때문에 늘 빨간 잡"이
   # 되어 신호가 아니라 잡음이 된다. 대신 키가 필요 없는 OSV.dev(OpenSSF) 배치 질의로 **해석된
   # 런타임 트리 전체**를 대조한다 — cargo audit·npm audit·composer audit과 같은 하드 게이트다.
   dependency-audit:

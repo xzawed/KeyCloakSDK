@@ -56,27 +56,6 @@ assert_contains "$OUT" '"python/src/keycloak_sdk/aio/auth.py"' "[json] 텍스트
 assert_contains "$OUT" '"site": "python/pyproject.toml:9"' "[json] SSOT 자리를 함께 낸다"
 assert_contains "$OUT" '"findings": []' "[json] 건강한 트리는 findings 가 비었다"
 
-# ── 드리프트 1: Sonar 글롭이 게이트가 재는 파일을 삼킨다(php `Admin/**` 의 원형) ───────────
-fresh
-sed -i 's|php/src/Admin/AdminClient.php|php/src/Admin/**|' "$T/sonar-project.properties"
-run check "$T"
-assert_eq 1 "$RC" "Sonar 가 더 많이 빼면 DRIFT(exit 1)"
-assert_contains "$OUT" "DRIFT sonar-project.properties:12 [php] vs SSOT php/phpunit.xml:10 — extra: php/src/Admin/ErrorTranslation.php" "빠진 파일을 이름으로 댄다"
-
-# ── 드리프트 2: 게이트는 재는데 Sonar 가 빼는 손 목록 항목(node transport 의 원형) ─────────
-fresh
-sed -i 's|node/src/index.ts,|node/src/index.ts,node/src/transport.ts,|' "$T/sonar-project.properties"
-run check "$T"
-assert_eq 1 "$RC" "사본만 빼는 파일은 DRIFT"
-assert_contains "$OUT" "[node] vs SSOT node/vitest.config.ts:12 — extra: node/src/transport.ts" "node extra"
-
-# ── 드리프트 3: SSOT 가 빼는데 Sonar 가 안 빼면 missing ──────────────────────────────────
-fresh
-sed -i 's|rust/src/client.rs,||' "$T/sonar-project.properties"
-run check "$T"
-assert_eq 1 "$RC" "사본이 덜 빼도 DRIFT"
-assert_contains "$OUT" "[rust] vs SSOT .github/workflows/rust-ci.yml:8 — missing: rust/src/client.rs" "rust missing"
-
 # ── 드리프트 4: 하네스 정규식이 앵커를 잃는다(rust.sh 의 원형) — 집합 차이까지 댄다 ─────
 fresh
 sed -i 's#"(^|\[\\\\\\\\/\])(auth|admin|client)\\.rs\\\$"#"(auth|admin|client)\\.rs"#' "$T/harness/suites/rust.sh"
@@ -115,37 +94,41 @@ assert_eq 1 "$RC" "등록 안 된 사본은 DRIFT"
 assert_contains "$OUT" "DRIFT .github/workflows/other.yml:8 [rust] unregistered copy" "새 사본 자리를 댄다"
 
 # ── 게이트가 **통째로** 안 재는 파일도 omit 이다(Grok 레그가 찾은 SILENT 셋) ─────────────
+# 사본이 없는 언어라 전개(`list`)로 본다 — `list --json` 이 통합 리포트(`integration-coverage.mjs`)의 입력이다.
+# 각 경우 먼저 「변이 전에는 그 파일이 전개에 없다」를 보고(대조군), 변이 뒤 이름이 나타나는지 본다.
 # jacoco.skip 모듈 — 모집단에서 빼 버리면 모듈 하나를 skip 해도 아무도 안 본다.
 fresh
+run list "$T" --lang java
+assert_not_contains "$OUT" "java/mod-auth/src/main/java/p/auth/Pkce.java" "(대조군) skip 전에는 Pkce.java 가 재는 쪽이다"
 sed -i 's#<artifactId>mod-auth</artifactId>#<artifactId>mod-auth</artifactId><properties><jacoco.skip>true</jacoco.skip></properties>#' "$T/java/mod-auth/pom.xml"
-run check "$T"
-assert_eq 1 "$RC" "jacoco.skip 모듈의 파일을 Sonar 가 안 빼면 DRIFT"
-assert_contains "$OUT" "[java] vs SSOT java/pom.xml:14 — missing: java/mod-auth/src/main/java/p/auth/Pkce.java" "skip 모듈 전부가 omit"
-# 비색인 대조군 — examples 는 sonar.exclusions 로 색인되지 않으므로 skip 이어도 사본이 뺄 필요가 없다.
-fresh
-sed -i 's#^sonar.exclusions=\*\*/examples/\*\*,#sonar.exclusions=#' "$T/sonar-project.properties"
-run check "$T"
-assert_eq 1 "$RC" "색인되는 skip 모듈 파일은 Sonar 가 빼야 한다"
-assert_contains "$OUT" "missing: java/mod-examples/src/main/java/p/examples/Demo.java" "색인되면 드리프트"
+run list "$T" --lang java
+assert_eq 0 "$RC" "jacoco.skip 모듈도 전개된다 — 출력: $OUT"
+assert_contains "$OUT" "java/mod-auth/src/main/java/p/auth/Pkce.java  (jacoco.skip)" "skip 모듈 전부가 이유와 함께 omit"
 # vitest coverage.include 밖 — include 를 좁히면 빠진 파일은 게이트 밖이다.
 fresh
+run list "$T" --lang node
+assert_not_contains "$OUT" "node/src/transport.ts" "(대조군) include 를 좁히기 전에는 transport.ts 가 재는 쪽이다"
 sed -i "s#include: \['src/\*\*/\*.ts'\],#include: ['src/index.ts', 'src/auth.ts', 'src/config.ts', 'src/admin/*.ts'],#" "$T/node/vitest.config.ts"
 assert_contains "$(cat "$T/node/vitest.config.ts")" "'src/admin/*.ts'" "(변이가 착지했는지 먼저 본다)"
-run check "$T"
-assert_eq 1 "$RC" "include 를 좁혔는데 Sonar 가 안 따라오면 DRIFT"
-assert_contains "$OUT" "[node] vs SSOT node/vitest.config.ts:12 — missing: node/src/transport.ts" "include 밖 파일을 댄다"
+run list "$T" --lang node
+assert_eq 0 "$RC" "include 를 좁혀도 전개된다 — 출력: $OUT"
+assert_contains "$OUT" "node/src/transport.ts" "include 밖 파일이 omit 에 든다"
 # phpunit <include> 밖 — 같은 판정.
 fresh
+run list "$T" --lang php
+assert_not_contains "$OUT" "php/src/Config.php" "(대조군) include 를 좁히기 전에는 Config.php 가 재는 쪽이다"
 sed -i 's#<include><directory>src</directory></include>#<include><directory>src/Admin</directory><file>src/AuthClient.php</file></include>#' "$T/php/phpunit.xml"
-run check "$T"
-assert_eq 1 "$RC" "phpunit include 를 좁혔는데 Sonar 가 안 따라오면 DRIFT"
-assert_contains "$OUT" "[php] vs SSOT php/phpunit.xml:10 — missing: php/src/Config.php" "php include 밖"
+run list "$T" --lang php
+assert_eq 0 "$RC" "phpunit include 를 좁혀도 전개된다 — 출력: $OUT"
+assert_contains "$OUT" "php/src/Config.php" "php include 밖 파일이 omit 에 든다"
 # SimpleCov 모듈 메서드 호출 — 블록 밖 `SimpleCov.add_filter` 도 같은 필터다.
 fresh
+run list "$T" --lang ruby
+assert_not_contains "$OUT" "ruby/lib/sdk/config.rb" "(대조군) 필터 전에는 config.rb 가 재는 쪽이다"
 printf 'SimpleCov.add_filter("lib/sdk/config.rb")\n' >> "$T/ruby/spec/spec_helper.rb"
-run check "$T"
-assert_eq 1 "$RC" "SimpleCov.add_filter 로 늘린 omit 을 Sonar 가 모르면 DRIFT"
-assert_contains "$OUT" "[ruby] vs SSOT ruby/spec/spec_helper.rb:7 — missing: ruby/lib/sdk/config.rb" "모듈 메서드 필터를 읽는다"
+run list "$T" --lang ruby
+assert_eq 0 "$RC" "add_filter 를 더해도 전개된다 — 출력: $OUT"
+assert_contains "$OUT" "ruby/lib/sdk/config.rb" "모듈 메서드 필터를 읽는다"
 
 # ── 정규식 사본의 모양 — 긴 옵션 · 종류별 등록 · 전개 ────────────────────────────────────
 fresh
@@ -159,10 +142,11 @@ printf '  grep -v "/(auth)\\.go:" /tmp/cover.out\n' >> "$T/harness/suites/go.sh"
 run check "$T"
 assert_eq 2 "$RC" "-E 없는 반전 grep 은 문법이 달라 FAIL"
 fresh
-sed -i 's#^      - uses: SonarSource#      - run: grep -vE "/(nope)\\.go:" cover.out > x\n      - uses: SonarSource#' "$T/.github/workflows/sonarcloud.yml"
+printf '      - run: grep -vE "/(nope)\\.go:" cover.out > x\n' >> "$T/.github/workflows/rust-ci.yml"
+assert_contains "$(cat "$T/.github/workflows/rust-ci.yml")" '(nope)' "(변이가 착지했는지 먼저 본다)"
 run check "$T"
 assert_eq 1 "$RC" "llvm-cov 사본 자리라도 grep 사본은 등록 밖이다"
-assert_contains "$OUT" "DRIFT .github/workflows/sonarcloud.yml:12 [go] unregistered copy" "종류별 등록"
+assert_contains "$OUT" "DRIFT .github/workflows/rust-ci.yml:9 [go] unregistered copy" "종류별 등록"
 fresh
 sed -i 's#"(^|\[\\\\\\\\/\])(auth|admin|client)\\.rs\\\$"#"$COV_IGNORE"#' "$T/harness/suites/rust.sh"
 assert_contains "$(cat "$T/harness/suites/rust.sh")" '"$COV_IGNORE"' "(변이가 착지했는지 먼저 본다)"
@@ -170,32 +154,11 @@ run check "$T"
 assert_eq 2 "$RC" "셸 전개가 낀 값은 FAIL"
 assert_contains "$OUT" "FAIL harness/suites/rust.sh:5 [rust]" "전개 자리를 댄다"
 
-# ── 파생 규칙: dotnet 은 Sonar 리포트가 없으므로 Sonar 가 **전부** 빼야 한다 ──────────────
-fresh
-sed -i 's#dotnet/src/\*\*,##' "$T/sonar-project.properties"
-run check "$T"
-assert_eq 1 "$RC" "리포트 없는 언어를 Sonar 가 안 빼면 DRIFT"
-assert_contains "$OUT" "[dotnet] vs derived rule (no dotnet coverage report in sonar-project.properties → all 4 files) — missing:" "파생 규칙으로 판정한다(면제 목록이 아니다)"
-# 리포트 경로가 생기면 기대값이 SSOT 로 바뀐다 — 이제는 전부 빼는 것이 드리프트다.
-fresh
-printf 'sonar.cs.opencover.reportsPaths=x\nsonar.cs.vscoveragexml.reportPaths=dotnet/coverage.xml\n' >> "$T/sonar-project.properties"
-run check "$T"
-assert_eq 1 "$RC" "C# 리포트가 생긴 뒤 dotnet/src/** 는 DRIFT"
-assert_contains "$OUT" "[dotnet] vs SSOT dotnet/coverlet.runsettings:9 — extra:" "기대값이 coverlet SSOT 로 바뀐다"
-# 선두 `./` 도 같은 리포트 경로다.
-fresh
-printf 'sonar.cs.opencover.reportsPaths=./dotnet/coverage.opencover.xml\n' >> "$T/sonar-project.properties"
-run check "$T"
-assert_eq 1 "$RC" "./dotnet/… 리포트 경로도 파생 규칙을 뒤집는다"
-assert_contains "$OUT" "[dotnet] vs SSOT dotnet/coverlet.runsettings:9 — extra:" "./ 정규화"
-
-# ── 오탐 방지: 주석·테스트 파일·모양 안내는 사본이 아니다 ────────────────────────────────
+# ── 오탐 방지: 주석은 사본이 아니다 ────────────────────────────────────────────────────────
 fresh
 printf '# cargo llvm-cov --ignore-filename-regex %s\n' "'nope'" >> "$T/harness/suites/other.sh"
-printf 'sonar.coverage.exclusions.note=unused\n' >> "$T/sonar-project.properties"
-sed -i 's|go/\*\*/\*_test.go|go/**/*_test.go,go/config_test.go|' "$T/sonar-project.properties"
 run check "$T"
-assert_eq 0 "$RC" "셸 주석 속 명령 · 테스트 파일만 건드리는 Sonar 항목은 드리프트가 아니다 — 출력: $OUT"
+assert_eq 0 "$RC" "셸 주석 속 명령은 드리프트가 아니다 — 출력: $OUT"
 
 # ── 실패(FAIL, exit 2): 못 읽는 것을 통과로 넘기지 않는다 ────────────────────────────────
 # SSOT 가 0 파일로 펼쳐진다.
@@ -233,16 +196,11 @@ sed -i 's#Runnable r = () -> {};#Runnable r = new Runnable() { public void run()
 run check "$T"
 assert_eq 2 "$RC" "java 익명 클래스 → 부분 제외 FAIL"
 assert_contains "$OUT" 'AuthClient$1.class' "남는 클래스 파일을 댄다"
-# 이 가드가 파일로 못 펴는 설정 형태는 FAIL 이다(스프레드 · 프로파일 · properties 밖 Sonar 제외).
+# 이 가드가 파일로 못 펴는 설정 형태는 FAIL 이다(스프레드 · 프로파일).
 fresh
 sed -i "s#'src/admin/users.ts'\]#'src/admin/users.ts', ...extra]#" "$T/node/vitest.config.ts"
 run check "$T"
 assert_eq 2 "$RC" "vitest exclude 스프레드는 FAIL"
-fresh
-sed -i 's#args: -Dsonar.qualitygate.wait=true#args: -Dsonar.coverage.exclusions=go/** -Dsonar.qualitygate.wait=true#' "$T/.github/workflows/sonarcloud.yml"
-run check "$T"
-assert_eq 2 "$RC" "Sonar 제외를 워크플로에서 덮어쓰면 FAIL"
-assert_contains "$OUT" "FAIL .github/workflows/sonarcloud.yml:14" "덮어쓰는 자리를 댄다"
 fresh
 sed -i 's#^  skip %r{lib/sdk/admin/}#  skip { |src| src.filename.include?("admin") }#' "$T/ruby/spec/spec_helper.rb"
 run check "$T"

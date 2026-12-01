@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // coverage-boundary.mjs — 커버리지 omit(「네트워크 경계」) 목록의 SSOT ↔ 사본 조인 가드.
 //
-// 왜: 아홉 언어가 단위 커버리지 게이트에서 경계 파일을 빼고, 그 목록이 SonarCloud · 하네스 ·
+// 왜: 아홉 언어가 단위 커버리지 게이트에서 경계 파일을 빼고, 그 목록이 (당시) SonarCloud · 하네스 ·
 // 규칙 문서로 **손으로 복사**돼 있었다. 대조하는 가드가 0 건이라 사본이 이미 갈라져 있었다
-// (등록부 `coverage-omit-no-ssot`). 이 파일이 그 조인이다.
+// (등록부 `coverage-omit-no-ssot`). 이 파일이 그 조인이다. SonarCloud 사본은 퇴역(2026-12-01)과 함께 나갔다.
 //
 // 모델 — 무엇을 무엇과 비교하는가:
 //  · SSOT 는 언어당 하나, **그 자리를 고치면 게이트가 재는 것이 바뀌는** 설정이다(아래 `SSOT`).
@@ -15,9 +15,8 @@
 //    잇는다. 한 파일의 클래스가 **일부만** 빠지면 그 파일은 파일 글롭으로 표현할 수 없다 → FAIL.
 //  · 같은 문법의 정규식 사본(go `grep -vE` · rust `--ignore-filename-regex`)은 셸·마크다운 인용을
 //    벗긴 뒤 **문자 그대로** 비교한다(같은 집합이어도 패턴이 다르면 다음 파일에서 갈린다).
-//  · dotnet 은 Sonar 가 C# 커버리지를 먹지 않는다. 면제를 손으로 적지 않고 **규칙을 파생**한다 —
-//    `sonar-project.properties` 에 그 언어의 리포트 경로가 없으면, Sonar 사본은 그 언어의 **전부**여야
-//    한다(리포트 없는 파일은 0% 로 분모에 든다). 리포트 경로가 생기면 기대값이 SSOT 로 바뀐다.
+//  · 일곱 언어(java · kotlin · python · node · dotnet · php · ruby)는 지금 사본이 없다 — 그 언어의 몫은
+//    SSOT 전개 자체의 FAIL(0 파일 · 부분 제외 · 모르는 손잡이)과 `list --json` 소비자다.
 //
 // ⚠️ 실패는 스킵이 아니다. SSOT 가 0 파일로 펼쳐지거나, 자리 파일이 없거나, 이 가드가 모르는 설정
 // 형태를 만나면 FAIL(exit 2). 사본이 갈렸으면 DRIFT(exit 1). 둘 다 없을 때만 exit 0.
@@ -95,8 +94,8 @@ const sortU = (xs) => [...new Set(xs)].sort()
 
 // ── 매칭 의미론 ────────────────────────────────────────────────────────────────────────────
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
-// Ant 계열 글롭(Sonar · JaCoCo · vitest/picomatch 공통 부분집합): `**/` · `**` · `*` · `?`.
-// 중괄호 대안(`{a,b}`)은 picomatch 만 안다 — Sonar 에서는 글자 그대로다.
+// Ant 계열 글롭(JaCoCo · vitest/picomatch 공통 부분집합): `**/` · `**` · `*` · `?`.
+// 중괄호 대안(`{a,b}`)은 picomatch 만 안다 — JaCoCo 에서는 글자 그대로다.
 function antRegex(glob, { braces = false } = {}) {
   let re = ''
   let i = 0
@@ -727,24 +726,6 @@ function matchClose(toks, i) {
   }
   return -1
 }
-// Java .properties — `#`/`!` 주석, 역슬래시 줄 이음, `key=value`/`key: value`/`key value`.
-function parseProperties(text, site) {
-  const props = new Map()
-  const L = text.split('\n')
-  for (let i = 0; i < L.length; i++) {
-    if (/^\s*[#!]/.test(L[i]) || !L[i].trim()) continue
-    const start = i + 1
-    let s = L[i].replace(/^\s+/, '')
-    while (/(?:^|[^\\])(?:\\\\)*\\$/.test(s) && i + 1 < L.length) s = s.slice(0, -1) + L[++i].replace(/^\s+/, '')
-    const m = s.match(/^((?:\\.|[^=:\s\\])+)\s*[=:\s]?\s*(.*)$/)
-    if (!m) continue
-    const key = m[1].replace(/\\(.)/g, '$1')
-    if (props.has(key)) throw new Fatal(`${site}:${start}`, null, `\`${key}\` 가 두 번 정의됐다(나중 것이 이긴다) — 어느 쪽이 진짜인지 모호하다`)
-    props.set(key, { value: m[2].replace(/\\(.)/g, '$1'), line: start })
-  }
-  return props
-}
-
 // ── 언어별 SSOT ─────────────────────────────────────────────────────────────────────────────
 // 각 항목: dir · universe(제품 소스, 테스트 제외 — 그 게이트가 재는 범위) · ssot() → { site, label,
 // entries[{pattern,line}], set, partial[{file,detail}], dead[pattern] }.
@@ -754,8 +735,8 @@ const SSOT = {
     universe: () => FILES.filter((f) => /^java\/([^/]+)\/src\/main\/java\/.+\.java$/.test(f)),
     ssot(U) {
       // `<jacoco.skip>true</jacoco.skip>` 인 모듈은 게이트가 **통째로** 안 잰다(예: examples) — 그 모듈의
-      // 파일 전부가 omit 이다. 모집단에서 빼 버리면 모듈 하나를 skip 해도 Sonar 사본을 아무도 안 본다
-      // (Grok 레그 실측: 그 변이가 SILENT 였다).
+      // 파일 전부가 omit 이다. 모집단에서 빼 버리면 모듈 하나를 skip 해도 `list --json` 소비자가 그 파일을
+      // 모른다(Grok 레그 실측: 당시 Sonar 사본 대조에서 그 변이가 SILENT 였다).
       const skipped = new Set(
         FILES.filter((f) => /^java\/[^/]+\/pom\.xml$/.test(f))
           .filter((f) => /<jacoco\.skip>\s*true\s*<\/jacoco\.skip>/.test(blankXmlComments(read(f, 'java'))))
@@ -1163,7 +1144,7 @@ function tomlStrings(text, section, key) {
 
 // SSOT 결과 조립 — 파일 단위(패턴이 파일을 직접 가리킨다).
 // `forced` 는 패턴과 무관하게 게이트가 통째로 안 재는 파일(파일 → 이유)이다 — jacoco.skip 모듈 ·
-// vitest/phpunit `include` 밖. 그것도 omit 이므로 Sonar 사본이 따라와야 한다.
+// vitest/phpunit `include` 밖. 그것도 omit 이므로 전개(`list`)에 든다.
 const siteOf = (site, entries) => (site.includes(':') || !entries.length ? site : `${site}:${entries[0].line}`)
 function fileSsot({ lang, site, label, entries, U, isOmitted, literal = null, res = null, subject = null, forced = new Map() }) {
   site = siteOf(site, entries)
@@ -1200,9 +1181,8 @@ function classify({ lang, site, label, entries, U, classesOf, isExcluded, res, f
 // 같은 문법의 정규식 사본. 여기에 없는 실행 자리에서 같은 명령이 나오면 「등록 안 된 사본」이다.
 const REGEX_COPIES = {
   go: { kind: 'grepcover', files: ['harness/suites/go.sh', '.claude/rules/go.md'] },
-  rust: { kind: 'llvmcov', files: ['.github/workflows/sonarcloud.yml', 'harness/suites/rust.sh', '.claude/rules/rust.md'] },
+  rust: { kind: 'llvmcov', files: ['harness/suites/rust.sh', '.claude/rules/rust.md'] },
 }
-const SONAR = 'sonar-project.properties'
 // kotlin.md 는 목록을 전사하지 않고 패턴 하나를 **예로** 든다 — 그 예가 SSOT 에 실제로 있는지만 본다.
 const MENTIONS = { kotlin: ['.claude/rules/kotlin.md'] }
 
@@ -1263,45 +1243,7 @@ const setDiff = (actual, expected) => ({
 const fmtDiff = ({ extra, missing }) =>
   [extra.length ? `extra: ${extra.join(', ')}` : '', missing.length ? `missing: ${missing.join(', ')}` : ''].filter(Boolean).join(' | ')
 
-// (1) Sonar — sonar.coverage.exclusions 의 효과를 언어별 제품 소스 위에서 펼쳐 SSOT 와 비교.
-guard(() => {
-  const text = read(SONAR, null)
-  const props = parseProperties(text, SONAR)
-  for (const k of ['sonar.inclusions', 'sonar.coverage.inclusions', 'sonar.sources'])
-    if (props.has(k)) throw new Fatal(`${SONAR}:${props.get(k).line}`, null, `\`${k}\` 가 있다 — 이 가드는 기본 소스 집합 위에서만 펼친다`)
-  const cov = props.get('sonar.coverage.exclusions')
-  if (!cov) throw new Fatal(SONAR, null, 'sonar.coverage.exclusions 가 없다')
-  const globs = (v) => v.split(',').map((s) => s.trim()).filter(Boolean).map((g) => antRegex(g))
-  const covRe = globs(cov.value)
-  const idxRe = globs(props.get('sonar.exclusions')?.value ?? '')
-  // 리포트 경로는 baseDir 상대다 — `./dotnet/…` 도 dotnet 이다(Grok 레그 실측: 선두 `./` 가 파생을 비껴갔다).
-  const withReport = new Set()
-  for (const [k, { value }] of props)
-    if (/reportsPaths?$|reportPaths?$/i.test(k))
-      for (const p of value.split(',').map((s) => s.trim().replace(/^(\.\/)+/, '')))
-        for (const id of LANG_IDS) if (p.startsWith(SSOT[id].dir + '/')) withReport.add(id)
-  const site = `${SONAR}:${cov.line}`
-  for (const id of LANG_IDS) {
-    if (!U[id]) continue
-    const indexed = U[id].filter((f) => !idxRe.some((r) => r.test(f)))
-    const actual = new Set(indexed.filter((f) => covRe.some((r) => r.test(f))))
-    let expected
-    let against
-    if (withReport.has(id)) {
-      if (!S[id]) continue // SSOT 가 FAIL — 이미 보고됐다
-      expected = new Set(indexed.filter((f) => S[id].set.has(f)))
-      against = `SSOT ${S[id].site}`
-    } else {
-      // 파생 규칙: 리포트를 안 먹이는 언어는 Sonar 가 전부 빼야 0% 희석이 없다.
-      expected = new Set(indexed)
-      against = `derived rule (no ${id} coverage report in ${SONAR} → all ${indexed.length} files)`
-    }
-    const d = setDiff(actual, expected)
-    if (d.extra.length || d.missing.length) drift(site, id, `vs ${against} — ${fmtDiff(d)}`)
-  }
-})
-
-// (2) 같은 문법의 정규식 사본 — 인용을 벗긴 값을 문자 그대로.
+// (1) 같은 문법의 정규식 사본 — 인용을 벗긴 값을 문자 그대로.
 for (const [id, { kind, files }] of Object.entries(REGEX_COPIES)) {
   const s = S[id]
   if (!s) continue
@@ -1326,7 +1268,7 @@ for (const [id, { kind, files }] of Object.entries(REGEX_COPIES)) {
     })
 }
 
-// (3) 언급 — kotlin.md 가 예로 드는 Kover 패턴이 SSOT 에 실제로 있는가.
+// (2) 언급 — kotlin.md 가 예로 드는 Kover 패턴이 SSOT 에 실제로 있는가.
 for (const [id, files] of Object.entries(MENTIONS)) {
   const s = S[id]
   if (!s) continue
@@ -1341,10 +1283,9 @@ for (const [id, files] of Object.entries(MENTIONS)) {
     })
 }
 
-// (4) 등록 안 된 사본 — 워크플로 run 스크립트와 하네스 셸에서 같은 명령이 새로 나타났는가.
-//     그리고 Sonar 제외를 properties 밖(`-Dsonar.coverage.exclusions=…`)에서 덮어쓰는가.
+// (3) 등록 안 된 사본 — 워크플로 run 스크립트와 하네스 셸에서 같은 명령이 새로 나타났는가.
 //     등록은 **종류별**이다 — 한 종류의 사본 자리라고 다른 종류의 새 사본까지 면제하면 안 된다
-//     (Grok 레그 실측: sonarcloud.yml 에 넣은 `grep -vE … cover.out` 이 SILENT 였다).
+//     (Grok 레그 실측: llvm-cov 사본 자리에 넣은 `grep -vE … cover.out` 이 SILENT 였다).
 guard(() => {
   const registered = {
     grepcover: new Set(['.github/workflows/go-ci.yml', ...REGEX_COPIES.go.files]),
@@ -1353,15 +1294,6 @@ guard(() => {
   const sweep = FILES.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f) || /^harness\/.+\.sh$/.test(f))
   if (sweep.length < 5) throw new Fatal('.github/workflows/', null, `훑을 실행 자리를 ${sweep.length} 개만 찾았다 — 스윕이 깨졌다`)
   for (const f of sweep) {
-    if (/\.ya?ml$/.test(f)) {
-      read(f, null)
-        .split('\n')
-        .forEach((l, i) => {
-          const code = l.replace(/(^|\s)#.*$/, '')
-          if (/sonar\.(coverage\.)?(exclusions|inclusions)/.test(code))
-            findings.push({ kind: 'FAIL', site: `${f}:${i + 1}`, lang: null, msg: 'Sonar 제외를 sonar-project.properties 밖에서 정의한다 — 이 가드는 properties 만 읽는다' })
-        })
-    }
     for (const kind of Object.keys(KIND)) {
       if (registered[kind].has(f)) continue
       for (const h of guard(() => findRegexes(f, null, kind)) ?? [])

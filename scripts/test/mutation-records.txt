@@ -216,13 +216,6 @@ OLD:  process.exit(1)
 NEW:  process.exit(0) // PROBE-REC
 SITE:process.exit(0) // PROBE-REC
 
-### sonar-index-verdict-exit
-FILE:scripts/check-sonar-index.mjs
-TEST:scripts/test/test-check-sonar-index.sh
-OLD:  process.exit(d.code)
-NEW:  process.exit(0) // PROBE-REC
-SITE:process.exit(0) // PROBE-REC
-
 # ── 게시 바이트 오라클 --attest — 고정값 · 봉인 경계 · 공허 · 실행 불가 · 저장소 미상(published-bytes-have-no-oracle, 2026-11-15)
 
 ### jvm-attest-signer-per-lane
@@ -1664,13 +1657,6 @@ OLD:  return { revive: langs.length > 9, detail: `트리 언어 ${langs.length} 
 NEW:  return { revive: langs.length > 10, detail: `트리 언어 ${langs.length} 개(판정 당시 9)` } // PROBE-REC
 SITE:langs.length > 10
 
-### revive-java-binaries
-FILE:scripts/revive-watch.mjs
-TEST:scripts/test/test-revive-watch.sh
-OLD:      return { revive: n === 0, detail: `sonar.java.binaries= 줄 ${n} 개` }
-NEW:      return { revive: n === -1, detail: `sonar.java.binaries= 줄 ${n} 개` } // PROBE-REC
-SITE:n === -1
-
 ### revive-partition-unclassified
 FILE:scripts/revive-watch.mjs
 TEST:scripts/test/test-revive-watch.sh
@@ -1691,13 +1677,6 @@ TEST:scripts/test/test-revive-watch.sh
 OLD:      return { revive: branches.length >= 2, detail: `판정 뒤 실패 ${runs.length} · stable 레그만 ${only.length}(브랜치 ${branches.length}${branches.length ? `: ${branches.join(' · ')}` : ''})` }
 NEW:      return { revive: branches.length >= 1, detail: `판정 뒤 실패 ${runs.length} · stable 레그만 ${only.length}(브랜치 ${branches.length}${branches.length ? `: ${branches.join(' · ')}` : ''})` } // PROBE-REC
 SITE:branches.length >= 1
-
-### revive-sonar-no-token
-FILE:scripts/revive-watch.mjs
-TEST:scripts/test/test-revive-watch.sh
-OLD:      return { revive: noToken.length > 0, detail: `판정 뒤 main 실패 스캔 ${runs.length} · Dependabot 커밋 ${bot.length} · 그중 토큰 없음 ${noToken.length}` }
-NEW:      return { revive: bot.length > 0, detail: `판정 뒤 main 실패 스캔 ${runs.length} · Dependabot 커밋 ${bot.length} · 그중 토큰 없음 ${noToken.length}` } // PROBE-REC
-SITE:revive: bot.length > 0
 
 ### exclude-pr-legs-versions
 TEST:test-harness-pr-legs.sh

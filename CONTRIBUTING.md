@@ -194,7 +194,7 @@ Required checks also block direct pushes, not just merges — `git push origin m
 
 ### ⚠️ Why the language CI jobs are *not* required
 
-Among `pull_request` workflows only `repo-hygiene.yml` and `sonarcloud.yml` run without a
+Among `pull_request` workflows only `repo-hygiene.yml` runs without a
 workflow-level `paths:` filter (`test-selftest-hygiene.sh` 7b pins it). All nine
 language CI workflows are path-filtered, and a path-filtered workflow **never creates a check run at
 all** for a PR that misses its paths — GitHub's docs are explicit: *"checks associated with that
@@ -202,11 +202,12 @@ workflow will remain in a 'Pending' state. A pull request that requires those ch
 will be blocked from merging."* With `bypass_actors: []` nobody could clear it.
 
 Not theoretical: a merged docs-only PR produced six check runs (`doc-facts` ×2, `shell-exec-bits` ×2,
-`SonarCloud` ×2) and **zero** language CI checks. Requiring any language job would have deadlocked it.
+and two from the since-retired SonarCloud workflow) and **zero** language CI checks. Requiring any
+language job would have deadlocked it.
 
 Note the contrast that decides the rule: a job skipped by a **job-level `if:`** does create a check
-run, reports `skipped`, and counts as success (this is why `SonarCloud` is mechanically safe to
-require). A workflow skipped by a **workflow-level `paths:`** filter creates nothing.
+run, reports `skipped`, and counts as success. A workflow skipped by a **workflow-level `paths:`**
+filter creates nothing.
 
 **So this protection gates repository hygiene, not code correctness.** A PR that breaks a language's
 unit tests still shows a red check and can still be merged. Treat section 1's gates as binding by

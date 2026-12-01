@@ -81,7 +81,7 @@ jobs:
       - uses: taiki-e/install-action@face1f3efc4b60bb08e253dcbd8306cbc8487e68 # cargo-llvm-cov
       # 네트워크 경계(auth.rs/admin.rs/client.rs)는 통합테스트로 검증 → 커버리지 게이트에서 제외.
       # ⚠️ 정규식은 **전체 경로**에 맞춰진다 — 양끝을 고정하지 않으면 미래의 oauth.rs·superadmin.rs 가
-      # 조용히 게이트 밖으로 빠진다. [\\/] 는 로컬 Windows 경로용(sonarcloud.yml · rust.md 와 같은 값).
+      # 조용히 게이트 밖으로 빠진다. [\\/] 는 로컬 Windows 경로용(harness rust.sh · rust.md 와 같은 값 — coverage-boundary 가 대조).
       - run: cargo llvm-cov --ignore-filename-regex '(^|[\\/])(auth|admin|client)\.rs$' --fail-under-lines 90
 
   # 단위 미도달 장부 — 위 coverage 잡의 게이트가 경계 정규식으로 빼는 경계 파일(auth · admin · client)을 단위 스위트(그 잡과 같은 `cargo
@@ -146,8 +146,8 @@ jobs:
     # ⚠️ **`taiki-e/install-action` 은 ref 가 곧 설치대상이다** — 옆 주석의 `# <도구>` 가 태그
     # 이름이고 SHA 는 그 태그의 커밋이다. dependabot 이 못 올리므로 사람이 올린다:
     #   gh api repos/taiki-e/install-action/git/ref/tags/<도구> --jq .object.sha
-    # 이 저장소의 자리 여덟 — rust-ci(cargo-llvm-cov ×3 · cargo-audit · cargo-semver-checks) ·
-    # security-audit ×2(cargo-audit) · sonarcloud(cargo-llvm-cov). 같은 도구는 같은 SHA 를 쓴다.
+    # 이 저장소의 자리 일곱 — rust-ci(cargo-llvm-cov ×3 · cargo-audit · cargo-semver-checks) ·
+    # security-audit ×2(cargo-audit). 같은 도구는 같은 SHA 를 쓴다.
     # ⚠️ **핀 노후를 「보안 스캐너 노후」로 읽지 말 것** — 설치되는 cargo-audit 은 crates.io 최신을
     # 받고 advisory-db 는 매 실행 fetch 한다. 이 핀이 고정하는 것은 **설치 액션**이지 DB 가 아니다.
     steps:

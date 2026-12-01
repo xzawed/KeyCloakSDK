@@ -20,8 +20,9 @@ _rc=0
 _o="$(node "$RW" --partition "$ROOT" 2>&1)" || _rc=$?
 assert_eq "0" "$_rc" "[되살림] 진짜 레지스트리의 분할이 어긋났다: $_o"
 _n="$(printf '%s\n' "$_o" | sed -n 's/^기각 행 \([0-9]*\) .*/\1/p')"
-# 공허 하한 — 표 파서가 깨져 행이 줄면 분할이 「대상이 없어서」 통과한다. ⚠️ 세어서 박는다: 실측 25(2026-11-16).
-assert_eq "ok" "$(ok_if "$([ "${_n:-0}" -ge 25 ] && echo 0 || echo 1)" "${_n:-0}")" "[되살림] 기각 행이 25 미만이다(${_n:-?}) — 표 파서가 깨졌나?"
+# 공허 하한 — 표 파서가 깨져 행이 줄면 분할이 「대상이 없어서」 통과한다. ⚠️ 세어서 박는다: 실측 22(2026-12-01 —
+# 25 에서 SonarCloud 퇴역으로 셋이 나갔다: `sonar.tests` · SONAR_TOKEN 복제는 전제 소멸, java 린트 게이트는 등록부로 되살림).
+assert_eq "ok" "$(ok_if "$([ "${_n:-0}" -ge 22 ] && echo 0 || echo 1)" "${_n:-0}")" "[되살림] 기각 행이 22 미만이다(${_n:-?}) — 표 파서가 깨졌나?"
 _rc=0
 _o="$(node "$RW" --tree "$ROOT" 2>&1)" || _rc=$?
 assert_eq "0" "$_rc" "[되살림] 진짜 트리에서 트리 탐침이 되살릴 조건을 말한다 — 그 행을 재판정하라: $_o"
@@ -31,7 +32,7 @@ F="$TMP/f"
 fresh() {
   rm -rf "$F"
   mkdir -p "$F"
-  for p in docs/governance/rejected.md .github/rulesets/main.json sonar-project.properties java/pom.xml dotnet/Directory.Build.props; do
+  for p in docs/governance/rejected.md .github/rulesets/main.json java/pom.xml dotnet/Directory.Build.props; do
     mkdir -p "$F/$(dirname "$p")"
     cp "$ROOT/$p" "$F/$p"
   done
@@ -57,8 +58,6 @@ assert_eq "0" "$_rc" "[되살림] 손대지 않은 픽스처가 되살릴 조건
 
 fresh; sed 's/"bypass_actors": *\[\]/"bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]/' "$ROOT/.github/rulesets/main.json" > "$F/.github/rulesets/main.json"
 flip bypass '`repo-config`를 required 체크로'
-fresh; grep -v '^sonar\.java\.binaries=' "$ROOT/sonar-project.properties" > "$F/sonar-project.properties"
-flip java-binaries 'java 린트·정적분석 게이트'
 # examples 뒤에 모듈 하나 — examples 가 더는 마지막이 아니다.
 fresh; awk '/<\/modules>/ && !done { print "    <module>keycloak-sdk-extra</module>"; done = 1 } { print }' "$ROOT/java/pom.xml" > "$F/java/pom.xml"
 flip modules-order 'examples 모듈에 `<skipPublishing>`'
@@ -73,8 +72,6 @@ same() { # name
   _so="$(node "$RW" --tree "$F" 2>&1)" || _src=$?
   assert_eq "0" "$_src" "[되살림·트리] $1 — 같은 사실의 다른 표기를 되살릴 조건으로 센다: $_so"
 }
-fresh; sed 's/^sonar\.java\.binaries=/sonar.java.binaries = /' "$ROOT/sonar-project.properties" > "$F/sonar-project.properties"
-same binaries-spaced
 fresh; sed 's#<TargetFrameworks>[^<]*</TargetFrameworks>#<TargetFrameworks> net10.0; net8.0 </TargetFrameworks>#' "$ROOT/dotnet/Directory.Build.props" > "$F/dotnet/Directory.Build.props"
 same frameworks-reordered
 # 배열이 아니면 못 잰다 — 조용히 「안 옴」이 되지 않는다(--require-all 이면 exit 2).
@@ -107,15 +104,10 @@ printf '%s\n' 'tests/unit/test_cfg.py:3: error: Unexpected keyword argument "rea
 cat > "$TMP/gh.mjs" <<'EOF'
 const a = process.argv.slice(2)
 const env = (k) => process.env[k] ?? ''
-const has = (s) => a.includes(s)
 const wf = a[a.indexOf('--workflow') + 1]
 if (a[0] === 'run' && a[1] === 'list') {
-  const key = { 'sonarcloud.yml': 'FAKE_SONAR', 'rust-ci.yml': 'FAKE_RUST', 'dispatch-release.yml': 'FAKE_DISPATCH' }[wf]
+  const key = { 'rust-ci.yml': 'FAKE_RUST', 'dispatch-release.yml': 'FAKE_DISPATCH' }[wf]
   process.stdout.write(env(key) || '[]')
-} else if (a[0] === 'api') {
-  process.stdout.write(JSON.stringify({ login: /\/commits\/bot/.test(a[1]) ? 'dependabot[bot]' : 'someone' }))
-} else if (a[0] === 'run' && a[1] === 'view' && has('--log-failed')) {
-  process.stdout.write(a[2] === '9001' ? 'ERROR Not authorized or project not found\n' : 'ERROR CE Task finished abnormally\n')
 } else if (a[0] === 'run' && a[1] === 'view' && ['7', '8'].includes(a[2])) {
   // dispatch-release — 7 은 대기 중 취소(스텝 없음), 8 은 도는 중 사람이 취소(스텝 있음)
   process.stdout.write(JSON.stringify({ jobs: [{ name: 'dispatch', conclusion: 'cancelled', steps: a[2] === '8' ? [{ name: 'Set up job' }] : [] }] }))
@@ -164,8 +156,5 @@ FAKE_RUST='[{"databaseId":1,"createdAt":"2026-12-01T00:00:00Z","headBranch":"a"}
   FAKE_STABLE_ONLY='1,2' ghflip stable-only-two-branches 'Rust `stable` 레그의 clippy 고정'
 FAKE_RUST='[{"databaseId":1,"createdAt":"2026-12-01T00:00:00Z","headBranch":"a"},{"databaseId":2,"createdAt":"2026-12-02T00:00:00Z","headBranch":"a"}]' \
   FAKE_STABLE_ONLY='1,2' ghok stable-only-one-branch
-FAKE_SONAR='[{"databaseId":9001,"headSha":"bot1","createdAt":"2026-12-01T00:00:00Z"}]' ghflip sonar-no-token '`SONAR_TOKEN` 을 Dependabot 시크릿에 복제'
-FAKE_SONAR='[{"databaseId":9002,"headSha":"bot2","createdAt":"2026-12-01T00:00:00Z"},{"databaseId":9001,"headSha":"man1","createdAt":"2026-12-01T00:00:00Z"}]' \
-  ghok sonar-other-failure
 
 assert_report

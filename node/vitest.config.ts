@@ -28,7 +28,7 @@ export default defineConfig({
       // ⚠️ 글롭이 아니라 **손 목록**인 것은 의도다 — 새 파일은 목록에 없어 **측정되는** 쪽으로
       // 빠진다(글롭이면 조용히 제외된다). 측정이 시끄럽고 제외가 조용하니 이 방향이 옳다.
       exclude: ['src/index.ts', 'src/auth.ts'],
-      // text: 로컬 콘솔 요약, lcov: SonarCloud(sonar.javascript.lcov.reportPaths=node/coverage/lcov.info)
+      // text: 로컬 콘솔 요약, lcov: 기계 판독용 리포트(원래 SonarCloud 입력 — 2026-12-01 퇴역)
       reporter: ['text', 'lcov'],
       thresholds: { lines: 90, branches: 85, functions: 90, statements: 90 },
     },

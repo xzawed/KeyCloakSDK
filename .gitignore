@@ -46,8 +46,7 @@ build/
 *.egg-info/
 .coverage
 # ⚠️ `pytest --cov-report=xml`의 산출물. `.coverage`(SQLite 중간파일)와 **다른 파일**이라 위 줄이
-# 막지 못한다. 무시하지 않으면 SonarCloud가 이것을 XML **소스**로 색인해 blame 없는 파일로
-# 경고한다(실측: 커버리지 리포트 8개 중 이것만 미무시였고, 이것만 경고가 났다).
+# 막지 못한다.
 coverage.xml
 htmlcov/
 .ruff_cache/
@@ -63,7 +62,7 @@ coverage/
 # 순간 그 파일이 추적돼 커밋에 섞였다(실측). coverlet 형식에서 이미 같은 일을 겪었다 — 한
 # 이름만 막으면 나머지가 샌다. `cover.*`로 부류째 막는다.
 cover.*
-# rust — `cargo llvm-cov --lcov`가 SonarCloud에 먹일 리포트를 여기에 쓴다(CI가 매 실행마다 생성).
+# rust — `cargo llvm-cov --lcov`의 리포트.
 lcov.info
 
 # ── Gradle / Kotlin (빌드 스크래치) ───────────────────────────
