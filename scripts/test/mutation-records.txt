@@ -2464,3 +2464,52 @@ TEST:scripts/test/test-harness-readme-layout.sh
 OLD:       s && /^```/ { if (b) exit; b = 1; next }
 NEW:       s && /^```/ { if (b) next; b = 1; next }
 SITE:if (b) next
+
+### jki-pattern-dropped
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|ContextResolver<'
+NEW:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|NEVER-ContextResolver<'
+SITE:NEVER-ContextResolver<
+
+### jki-upstream-provider-flagged
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|ContextResolver<'
+NEW:JKI_FORBIDDEN='activateDefaultTyping|enableDefaultTyping|@JsonTypeInfo|ContextResolver<|JacksonProvider'
+SITE:ContextResolver<|JacksonProvider'
+
+### jki-kotlin-midpath
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:jki_sources() { grep -E '^(java|kotlin)/(.*/)?src/main/.*\.(java|kt)$' || true; }
+NEW:jki_sources() { grep -E '^(java|kotlin)/.*/src/main/.*\.(java|kt)$' || true; }
+SITE:kotlin)/.*/src/main/
+
+### jki-hits-silent
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:    case "$_rc" in 0) printf '%s\n' "$_f" ;; 1) ;; *) printf 'UNREADABLE:%s\n' "$_f" ;; esac
+NEW:    case "$_rc" in 0) : NEVER ;; 1) ;; *) printf 'UNREADABLE:%s\n' "$_f" ;; esac
+SITE:0) : NEVER ;;
+
+### jki-unreadable-silent
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:    case "$_rc" in 0) printf '%s\n' "$_f" ;; 1) ;; *) printf 'UNREADABLE:%s\n' "$_f" ;; esac
+NEW:    case "$_rc" in 0) printf '%s\n' "$_f" ;; 1) ;; *) : NEVER ;; esac
+SITE:*) : NEVER ;;
+
+### jki-floor-zero
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:JKI_MIN=47
+NEW:JKI_MIN=0 # PROBE-REC
+SITE:JKI_MIN=0 # PROBE-REC
+
+### jki-floor-neutered
+FILE:scripts/test/test-jackson-invariant.sh
+TEST:scripts/test/test-jackson-invariant.sh
+OLD:jki_floor_ok() { [ "$1" -ge "$JKI_MIN" ]; }
+NEW:jki_floor_ok() { [ "$1" -ge 0 ]; } # PROBE-REC
+SITE:-ge 0 ]; } # PROBE-REC
