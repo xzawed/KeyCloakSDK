@@ -41,6 +41,10 @@ RSpec.describe KeycloakSdk::JwtValidator do
       "iat" => now, "typ" => "Bearer" }.merge(over.transform_keys(&:to_s))
   end
 
+  def b64url(str)
+    [str].pack("m0").tr("+/", "-_").delete("=")
+  end
+
   before { stub_jwks }
 
   it "accepts a valid RS256 token and maps claims" do
@@ -438,8 +442,14 @@ RSpec.describe KeycloakSdk::JwtValidator do
     { "SPKI PEM" => :to_pem, "SPKI DER" => :to_der }.each do |name, encoding|
       it "RSA 공개키(#{name})를 HMAC 비밀로 쓴 토큰은 거부된다" do
         secret = rsa.public_key.public_send(encoding)
-        forged = JWT.encode(base_claims("sub" => "attacker"), secret, "HS256", { kid: kid })
-        expect { hs_validator.validate(forged) }.to raise_error(KeycloakSdk::TokenValidationError)
+        # 직접 조립한다 — ruby-jwt 3.3.2 의 `JWT.encode` 는 공개키 PEM 을 HMAC 비밀로 받지 않아 위조 토큰을 만들기 전에
+        # 죽었다(야간 #1249). 그것은 서명하는 쪽의 거부라 검증하는 SDK 의 거부를 대신하지 않는다. 사유까지 본다 — 손으로
+        # 조립한 토큰이 깨져도 같은 예외 클래스로 통과하기 때문이다.
+        input = [{ "kid" => kid, "alg" => "HS256" }, base_claims("sub" => "attacker")]
+                .map { |part| b64url(part.to_json) }.join(".")
+        forged = "#{input}.#{b64url(OpenSSL::HMAC.digest('SHA256', secret, input))}"
+        expect { hs_validator.validate(forged) }
+          .to raise_error(KeycloakSdk::TokenValidationError, /algorithm not allowed: HS256 \(a JWKS holds public keys/)
       end
     end
   end
@@ -454,10 +464,6 @@ RSpec.describe KeycloakSdk::JwtValidator do
     let(:hs_config) do
       KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: audience,
                               clock_skew: 30, signature_algorithms: %w[RS256 HS256 HS384 HS512])
-    end
-
-    def b64url(str)
-      [str].pack("m0").tr("+/", "-_").delete("=")
     end
 
     # 그 alg 로 HMAC 서명한 위조 토큰 — 헤더 alg 를 적힌 그대로 두려고 직접 조립한다(ruby-jwt 는 정규 이름으로 고친다).

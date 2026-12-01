@@ -1,4 +1,7 @@
-<!-- doc-budget: max-bytes=11301 -->
+<!-- doc-budget: max-bytes=11565 -->
+<!-- 11301 → 11565 (2026-12-01, +264B). 규약 (1) — 교환: 「Three documented scope exceptions」가 cargo audit 의 세 번째
+     Rust 예외(RUSTSEC-2026-0620)로 거짓이 되어 「Four」로 바꾸고, 새 항목에 다시 재는 명령
+     (`cargo tree -i curve25519-dalek@4.1.3`)을 둔다 — 그 명령이 비면 예외를 지운다. -->
 <!-- 11282 → 11301 (2026-11-17, +19B). 규약 (1) — 교환: 「nonce 를 생략하면 아홉 모두 id_token 검증을 건너뛴다」가
      거짓이다. Node 는 nonce 를 실은 id_token 의 교환을 거부한다. -->
 <!-- 11211 → 11282 (2026-10-29, +71B). 규약 (1) — 교환: 「eight languages refetch only on an unresolved key id」 가 JWKS
@@ -149,7 +152,7 @@ Both OSV jobs are **fail-closed** — an empty coordinate list, or a response wh
 length does not match the query, fails the job instead of reporting "no
 vulnerabilities found".
 
-Three documented scope exceptions:
+Four documented scope exceptions:
 
 - Rust ignores `RUSTSEC-2023-0071`. It concerns the `rsa` crate, which is a
   dev-dependency used only to generate test keys; the shipped SDK only verifies
@@ -158,6 +161,10 @@ Three documented scope exceptions:
   the SDK only verifies signatures with public keys — no signing, key
   generation or ECDH — so no secret integer reaches it. It goes once a patched
   release is in the tree (`cargo tree -i crypto-bigint`).
+- Rust ignores `RUSTSEC-2026-0620` (`curve25519-dalek` 4.1.3, via `jsonwebtoken`):
+  its AVX-512 backend needs a nightly build on an AVX-512 CPU, and the SDK only
+  verifies signatures. It goes once 4.1.3 leaves the tree
+  (`cargo tree -i curve25519-dalek@4.1.3`).
 - .NET audits the shipped SDK project only, so test-only dependencies (for
   example WireMock's transitive tree) are deliberately out of scope.
 

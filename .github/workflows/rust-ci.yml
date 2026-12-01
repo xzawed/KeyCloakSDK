@@ -121,7 +121,14 @@ jobs:
       # semver 안에서 올릴 수 없다. ⚠️ 되살릴 조건(무시를 지운다): 이 무시 없이 `cargo audit` 가 통과할 때
       # (고친 판이 트리에 들어옴 — `cargo tree -i crypto-bigint`), 또는 출하 코드가 서명(private_key_jwt·
       # DPoP 포함)·키 생성·ECDH 를 하게 될 때 — 그 변경과 같은 PR 에서 지운다.
-      - run: cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387
+      # RUSTSEC-2026-0620(curve25519-dalek AVX-512 백엔드의 스칼라 곱 오류)은 4.1.3 만 남는다 — jsonwebtoken 11 →
+      # ed25519-dalek 2 경유이고, 고친 판(>= 5.1.0)은 jsonwebtoken 12 가 있어야 한다(재노출한 `Jwk` 가 바뀌는 메이저).
+      # 5.x 경로(openidconnect → ed25519-dalek 3)는 락을 5.1.0 으로 올렸다. 권고 원문: 4.1.3 의 AVX-512 백엔드는 nightly
+      # 로 빌드하고 CPU 가 avx512ifma·avx512vl 일 때만 골라지고(stable 빌드는 serial·AVX2), ed25519-dalek 에서의 최악은
+      # 공격자가 고른 공개키 아래의 정상 서명이 무효로 보이는 것이다. 출하 코드는 JWKS 공개키로 EdDSA 를 **검증**만 한다
+      # → 최악도 거부 쪽이다. ⚠️ 이 무시는 ID 단위라 5.x 가 5.1.0 아래로 돌아가도 가린다. ⚠️ 되살릴 조건(무시를 지운다):
+      # `cargo tree -i curve25519-dalek@4.1.3` 이 비게 될 때(jsonwebtoken 12 로 옮김) — 그 PR 에서 지운다.
+      - run: cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
 
   semver:
     name: cargo-semver-checks (공개 API 파괴적 변경)
