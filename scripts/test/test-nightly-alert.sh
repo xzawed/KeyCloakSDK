@@ -125,13 +125,14 @@ EXPECTED="$(printf '%s\n%s\n' "$SCHED" "$PUSHED" | grep . | sort -u)"
 WATCHED="$(_alert_names "$ALERT")"
 
 # 공허 하한 — 추출이 깨지면 「대상이 없어서」 두 집합이 모두 비고 조용히 초록이 된다.
-# ⚠️ 세어서 박는다: schedule 실측 11(2026-09-21) · main push 실측 13(2026-11-14). 늘리면 함께 올린다.
+# ⚠️ 세어서 박는다: schedule 실측 11(2026-09-21) · main push 실측 12(2026-12-01 — 13 에서 sonarcloud 퇴역으로 하나).
+# 늘리면 함께 올린다.
 NA_MIN=11
 _n="$(printf '%s\n' "$SCHED" | grep -c . || true)"
 _enough=1; [ "$_n" -ge "$NA_MIN" ] && _enough=0
 assert_eq "ok" "$(ok_if "$_enough" "$_n")" \
   "[야간알림] schedule 워크플로를 ${NA_MIN}개 미만 찾았다($_n) — 추출이 깨졌나?"
-NA_PUSH_MIN=13
+NA_PUSH_MIN=12
 _p="$(printf '%s\n' "$PUSHED" | grep -c . || true)"
 _enough=1; [ "$_p" -ge "$NA_PUSH_MIN" ] && _enough=0
 assert_eq "ok" "$(ok_if "$_enough" "$_p")" \
