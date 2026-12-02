@@ -2,7 +2,8 @@
 <!-- doc-budget: max-bytes=11976 -->
 <!-- 11689 → 11976 (2026-12-02, #1263, +287B — 규약 (1)). 거짓 문장 둘을 고쳤다(둘 다 main 에 있었다).
      (가) 게차 그룹화 행의 「태그 라우팅이 이미 있고」 — 그 태그는 CLAUDE.md 게차 스텁 줄의 `(Java)` 꼴이었고(#192 원장),
-     #228 이 스텁을 rules 로 옮겨 0 이 됐다: `git show 8332bea6^:CLAUDE.md | grep -cE '^\s*- .*\*\*\((Java|Python|…)\)'` 77 → 0.
+     #228 이 스텁을 지워 0 이 됐다(rules 에 같은 내용이 이미 있었다 — CLAUDE.md 만 바뀌었다):
+     `git show 8332bea6^:CLAUDE.md | grep -cE '^\s*- .*\*\*\((Java|Python|Node|Go|C#|\.NET|PHP|Rust|Ruby|Kotlin)\)'` 77 → 0.
      revive-watch SUBSTITUTES 의 첫 판이 이것을 `paths:` 프론트매터로 잘못 읽었다(독립 재리뷰 지목).
      (나) 원격 태그 대조 행의 「첫 스텝의 태그↔매니페스트 가드가 다시 본다」는
      아홉 레인 중 다섯에만 참이었다(java · dotnet · php 는 릴리스 워크플로 머리 주석이 「그 가드가 없다」고 적고, go 는
