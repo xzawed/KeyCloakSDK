@@ -26,7 +26,7 @@ jobs:
   # (`setup-java-<OS>-<arch>-maven-<pom 해시>`)에는 잡 이름이 없어 이 파일의 다섯 잡 · release.yml · security-audit.yml 이 한 키를
   # 나눴고, 키는 불변이라 먼저 저장한 잡의 ~/.m2 로 굳었다 — 나머지 잡은 제 플러그인(unit-unreached 의 maven-clean-plugin ·
   # release-bundle 의 versions-maven-plugin …)을 매번 Central 에서 받다 「Could not find artifact」로 빨갰다(#1168 · #1175,
-  # 재실행 통과). 넷은 actions/cache 의 `ci-maven-<잡>-` 키다 — 이 파일 · pom · 통합 스크립트가 바뀌면 새 키, restore-keys 가
+  # 재실행 통과). release-bundle 말고는 전부 actions/cache 의 `ci-maven-<잡>-` 키다 — 이 파일 · pom · 통합 스크립트가 바뀌면 새 키, restore-keys 가
   # 직전 것을 잇는다. build 의 JDK 셋은 한 키를 나눈다(같은 골). ⚠️ release-bundle 만 setup-java 기본 키를 그대로 쓴다 —
   # release.yml 의 태그 실행이 main 의 그 키를 복원하고(v1.2.4 실측: 두 잡 cache hit), 그 잡과 골(versions:set · -Prelease
   # deploy)이 같은 것이 이 잡이다. 기본 키를 쓰는 잡을 더하지 말 것. ⚠️ 키는 불변이라 주인을 바꿔도 이미 있는 항목은 옛 주인의
@@ -96,27 +96,34 @@ jobs:
           key: ci-maven-${{ github.job }}-${{ runner.os }}-${{ hashFiles('java/**/pom.xml', '.github/workflows/ci.yml', 'scripts/integration-coverage.mjs') }}
           restore-keys: ci-maven-${{ github.job }}-${{ runner.os }}-
       - name: Error Prone — main · test 컴파일(ERROR 등급이면 실패)
-        run: mvn -B -f java/pom.xml -Perrorprone test-compile
+        run: mvn -B -f java/pom.xml -Perrorprone clean test-compile
       # ⚠️ 양성 대조 — Maven 3.9 는 없는 `-P` 를 경고(「could not be activated because it does not exist」)만 하고 rc=0 이다.
       # 프로필 id 가 바뀌거나 빠지면 위 단계는 아무것도 재지 않고 초록이다. 그래서 같은 프로필이 **무는지**를 매번 본다 — 이
       # 코드가 현실적으로 낡는 꼴 하나(마스킹 결과를 버린 `replace` — AuthClient 의 마스킹 루프에서 재대입이 빠지면 시크릿이
-      # 그대로 나간다)를 core 에 심고, 빌드가 그 검사 이름으로 실패해야 통과다. 심은 파일은 이 잡의 체크아웃에만 있다.
-      - name: 양성 대조 — 같은 프로필이 심은 결함을 막는가
+      # 그대로 나간다)를 core 의 main · test 에 하나씩 심고, 빌드가 **그 파일 이름과** 검사 이름으로 실패해야 통과다. 둘을 따로
+      # 돌리는 것은 main 이 실패하면 test 컴파일까지 가지 않기 때문이다 — test 쪽만 꺼진 배선(예: test 경로 제외)도 여기서 빨갛다.
+      # `clean` 은 「Nothing to compile」 로 아무것도 재지 않는 것을 막는다(java/pom.xml 프로필 주석). 심은 파일은 이 잡의 체크아웃에만 있다.
+      - name: 양성 대조 — 같은 프로필이 main · test 에 심은 결함을 막는가
         run: |
-          f=java/keycloak-sdk-core/src/main/java/io/github/xzawed/keycloak/core/ErrorProneCanary.java
-          printf '%s\n' 'package io.github.xzawed.keycloak.core;' 'final class ErrorProneCanary {' \
-            '  static String mask(String out, String secret) {' '    out.replace(secret, "***");' '    return out;' '  }' '}' > "$f"
-          log="$RUNNER_TEMP/errorprone-canary.log"
-          if mvn -B -f java/pom.xml -Perrorprone -pl keycloak-sdk-core compile > "$log" 2>&1; then
-            echo "::error::-Perrorprone 이 심은 결함(ReturnValueIgnored)을 통과시켰다 — 프로필 id · 플러그인 배선을 보라(java/pom.xml)"
-            exit 1
-          fi
-          if ! grep -q '\[ReturnValueIgnored\]' "$log"; then
-            echo "::error::빌드는 실패했지만 Error Prone 의 판정이 아니다 — 로그 끝:"
-            tail -n 40 "$log"
-            exit 1
-          fi
-          echo "OK: -Perrorprone 이 심은 결함을 [ReturnValueIgnored] 로 막았다"
+          canary() {  # $1 = main | test · $2 = 심을 클래스 이름
+            f="java/keycloak-sdk-core/src/$1/java/io/github/xzawed/keycloak/core/$2.java"
+            printf '%s\n' 'package io.github.xzawed.keycloak.core;' "final class $2 {" \
+              '  static String mask(String out, String secret) {' '    out.replace(secret, "***");' '    return out;' '  }' '}' > "$f"
+            log="$RUNNER_TEMP/errorprone-canary-$1.log"
+            if mvn -B -f java/pom.xml -Perrorprone -pl keycloak-sdk-core clean test-compile > "$log" 2>&1; then
+              echo "::error::-Perrorprone 이 src/$1 에 심은 결함(ReturnValueIgnored)을 통과시켰다 — 프로필 id · 플러그인 배선 · 제외 경로를 보라(java/pom.xml)"
+              exit 1
+            fi
+            if ! grep -qE "$2\.java:\[[0-9]+,[0-9]+\] \[ReturnValueIgnored\]" "$log"; then
+              echo "::error::src/$1 빌드는 실패했지만 심은 파일에 대한 Error Prone 판정이 아니다 — 로그 끝:"
+              tail -n 40 "$log"
+              exit 1
+            fi
+            rm "$f"
+            echo "OK: -Perrorprone 이 src/$1 에 심은 결함을 [ReturnValueIgnored] 로 막았다"
+          }
+          canary main ErrorProneMainCanary
+          canary test ErrorProneTestCanary
 
   integration:
     name: Integration tests (Testcontainers, 실제 Keycloak)
