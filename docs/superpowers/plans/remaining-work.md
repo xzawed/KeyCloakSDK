@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=126226 max-raw-bytes=137698 -->
+<!-- doc-budget: max-bytes=125813 max-raw-bytes=137698 -->
+<!-- max-bytes 126226 → 125813: #1260 — java-lint-gate-revived 닫힘(사람 판정 「둔다」 · Error Prone) — 그 줄이 짧아졌다. 검사 8e 가 이 인하를 강제했다. max-raw-bytes 는 그대로(이 주석까지 세어 여유 300B 안). -->
 <!-- max-bytes 126610 → 126226 · max-raw-bytes 137869 → 137698: #1257 — security-invariant-not-required 닫힘 · 닫힌 줄의 하위 서사 둘이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 128112 → 126610 · max-raw-bytes 139134 → 137869: #1256 — 빠른 묶음 일곱 닫음(재판정 둘) · 닫힌 줄의 하위 서사 넷(H7 둘 · node 둘)이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 128040 → 128112 · max-raw-bytes 138916 → 139134: #1252 — 닫힘 셋 · 새 항목 하나(exemption-reason-unvalidated). -->
@@ -499,7 +500,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 101건 (열림 28)
+## D. 원장 밖 — 101건 (열림 27)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -510,7 +511,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `sonar-tests-revive-instrument` **[M/M · 닫힘 2026-11-14 #1089]** 계측기째 퇴역(#1259)
 - [ ] `dependabot-ignore-joins` **[M/M]** 조건부 `ignore` 셋의 해제 조건이 다른 파일의 사실에 묶여 있는데 조인이 없다 — kotlin 하나만 기계가 본다 · `.github/dependabot.yml:79`
 - [ ] `gate-substitutes-unasserted` **[M/L]** 기계 게이트가 없는 자리마다 「대신 이것이 본다」가 적혀 있는데, 그 대체물의 존재는 아무도 검사하지 않는다 · 실례(2026-12-01): 대체물 SonarCloud 가 퇴역하자 java 의 「대신」이 비었다 → `java-lint-gate-revived`
-- [ ] `java-lint-gate-revived` **[M/M · 되살림 2026-12-01 #1259 — 사람 판정 대기]** 기각 「java 린트·정적분석 게이트」(사람 판정 2026-09-02: 두지 않는다)의 되살릴 조건이 왔다 — 근거이던 SonarCloud(`sonar.java.binaries`)가 퇴역해 아홉 중 java 만 린트·정적분석 CI 게이트가 0 이다(CodeQL 보안 스캔은 남는다). 대가는 그 행 그대로 — spotless 전면 리포맷 또는 errorprone 초기 억제 목록 · 옛 행: `git show 2f864949:docs/governance/rejected.md` 82행
+- [x] `java-lint-gate-revived` **[M/M · 닫힘 2026-12-02 #1260 — 사람 판정 「둔다」]** Error Prone `-Perrorprone`(JDK 21+) · ci.yml `static-analysis`(ERROR 등급 · 양성 대조) — 옛 대가 「초기 억제 목록」은 실측 0 이었다
 - [x] `sonar-suppression-premises` **[M/M · 닫힘 2026-12-01 #1259 — 전제 소멸]** SonarCloud 퇴역으로 억제 셋이 설정 파일째 나갔다
 - [x] `vitest-v4-migration` **[L/M · 닫힘 2026-09-10 #450]** vitest 3에 묶인 유일한 이유가 테스트 두 파일의 `vi.mock` 클래스 팩토리 셋이었다 · `node/test/unit/client.test.ts:1`
 - [ ] `tenth-language-deferrals` **[L/S]** 「10번째 언어가 들어올 때」가 여러 유예의 공통 트리거인데, 그때 무엇을 함께 해야 하는지가 한 곳에 없다 · `docs/guides/add-a-language-playbook.md:105`

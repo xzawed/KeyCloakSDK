@@ -50,6 +50,7 @@ PATH="${KCSDK_TOOLS:-$HOME/tools}/apache-maven-3.9.9/bin:$PATH" mvn -f java/pom.
 ```
 
 - Full build and verification: `mvn -f java/pom.xml verify` (includes the coverage gate 90/85 and the integration tests; needs Docker)
+- Static analysis: `mvn -f java/pom.xml -Perrorprone clean test-compile` (JDK 21+; fails on ERROR checks; CI `static-analysis`)
 - Unit only: `mvn -f java/pom.xml test -DskipITs=true` · a single test: `-pl <module> -am -Dtest=<Class>#<method> -Dsurefire.failIfNoSpecifiedTests=false` (⚠️ **both extra flags are load-bearing** — `-pl` alone takes sibling `1.0.0-SNAPSHOT`s from `~/.m2` (absent: fails · **stale**: used silently), and `-am` alone dies on "no tests matching pattern" in the modules it pulled in)
 - Checking the release artifacts locally: `mvn -f java/pom.xml -Prelease -DskipTests -DskipITs=true -Dgpg.skip=true package`
 - The real release goes `v*` tag → `release.yml` (human approval gate).
@@ -60,7 +61,7 @@ PATH="${KCSDK_TOOLS:-$HOME/tools}/apache-maven-3.9.9/bin:$PATH" mvn -f java/pom.
 
 ## Gotchas
 
-- ⚠️ **Stringifying a `char[]` secret unconditionally is a bare NPE on a public/PKCE client.** `getClientSecret()` is null on a public client, and `AuthClient.clientAuth()` passed it straight into `new String(...)`, an undiagnosable NPE. Only client-credentials and introspect throw `KeycloakConfigException` (Keycloak refuses those too); **refresh and logout send `client_id` — Keycloak allows them** (pinned by `AuthFlowIT`). **Every point that stringifies a `char[]` secret must be preceded by a null guard.**
+- ⚠️ **Stringifying a `char[]` secret unconditionally is a bare NPE on a public/PKCE client.** `getClientSecret()` is null on a public client. Only client-credentials and introspect throw `KeycloakConfigException` (Keycloak refuses those too); **refresh and logout send `client_id` — Keycloak allows them** (pinned by `AuthFlowIT`). **Every point that stringifies a `char[]` secret must be preceded by a null guard.**
 - ⚠️ **admin-client and the Keycloak server are independent version tracks** — there is no admin-client numbered like the server line. `representation` fields can disagree with the server, so verify any field you depend on against a real server. The pin's SSOT is `java/pom.xml`; the root `CLAUDE.md` table is the `doc-guard`-checked copy. Kotlin reuses the same coordinate.
 - ⚠️ **admin timeouts and resource cleanup.** `AdminClient` has to inject connect/read timeouts through `KeycloakBuilder.resteasyClient(...)` to stop an unbounded wait (not injecting = thread-exhaustion DoS). `KeycloakClient.close()` closes **admin only, and only if it was created** — `AuthClient` is not `AutoCloseable` (not closing admin = FD and connection-pool leak).
 - ⚠️ **But injecting `resteasyClient(...)` bypasses the admin-client's `JacksonProvider` registration entirely.** That loses `NON_NULL` (null fields not sent) together with `FAIL_ON_UNKNOWN_PROPERTIES=false`, which breaks version skew in both directions — client ahead gives a 400 *Unrecognized field*, server ahead breaks deserialization. `buildTimeoutClient` registers `JacksonProvider` and `StreamMessageBodyReader` itself. **Keep `ClientBuilder.newBuilder()`** — switching to `createClientBuilder()` silently drops the connection pool from 50 to 10.

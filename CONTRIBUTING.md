@@ -57,7 +57,7 @@ file per language, opening with the entry command, the single-test invocation an
 
 | Language | Compile | Unit | Coverage gate | Lint / format | Types | Integration (Docker) |
 |---|:--:|:--:|:--:|:--:|:--:|:--:|
-| Java | ✓ | ✓ | JaCoCo `jacoco:check` | — | — | failsafe `*IT` |
+| Java | ✓ | ✓ | JaCoCo `jacoco:check` | Error Prone (`-Perrorprone`) | — | failsafe `*IT` |
 | Python | — | ✓ | `fail_under` | ruff (incl. bandit) | mypy strict | `pytest -m integration` |
 | Node | tsc | ✓ | vitest thresholds | eslint + prettier | `npm run typecheck` | `npm run test:it` |
 | Go | ✓ | ✓ | `go tool cover` | `gofmt` + `go vet` + staticcheck + gosec | ✓ (compiler) | `-tags=integration` |

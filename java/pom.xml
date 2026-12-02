@@ -77,6 +77,8 @@
     <japicmp.skip>false</japicmp.skip>
     <!-- ⚠️ **직전 정식 릴리스**를 적는다(RC 가 아니다). 릴리스마다 함께 올린다. -->
     <japicmp.baseline>1.2.4</japicmp.baseline>
+    <!-- 정적분석 게이트(아래 errorprone 프로필) — 판을 올리면 새 ERROR 검사가 그 PR 의 static-analysis 잡을 빨갛게 할 수 있다(그 자리가 맞다). -->
+    <errorprone.version>2.53.0</errorprone.version>
   </properties>
 
   <dependencyManagement>
@@ -255,6 +257,52 @@
        실제 배포(mvn ... deploy)는 태그 드리븐 릴리스 CI(.github/workflows/release.yml, WBS 7.2)에서만
        수행하며 GPG 서명·Central Portal 토큰 시크릿이 필요하다(사람 승인 게이트). -->
   <profiles>
+    <!-- 정적분석 게이트(Error Prone) — `mvn -f java/pom.xml -Perrorprone clean test-compile`. CI 는 ci.yml 의 static-analysis 잡이다.
+         ERROR 등급 검사만 빌드를 깬다(main · test 소스 둘 다 — WARNING 은 로그에만 남는다). 들일 때 ERROR 가 0 이라 억제 목록이 없다.
+         ⚠️ `clean` 을 빼지 말 것 — 이미 컴파일된 트리에서는 maven-compiler-plugin 이 「Nothing to compile」 로 javac 를 부르지 않아
+         Error Prone 이 돌지 않고, 심은 결함이 있어도 초록이다(실측: core 에 결함을 심고 기본 compile 뒤 -Perrorprone compile → rc=0 · clean 을 붙이면 rc=1).
+         ⚠️ **기본 빌드에 넣지 않는다** — Error Prone 은 JDK 21+ 에서만 돈다(2.53 은 21 바이트코드). 기본 빌드에는 JDK 17 레그와
+         release 가 있다(소비자 하한 17 은 그대로).
+         ⚠️ `-XDaddTypeAnnotationsToSymbol=true` 는 JDK 21 에서 필수다 — 없으면 플러그인 초기화가 InvalidCommandLineOptionException 으로 죽는다.
+         ⚠️ 이 id 를 바꾸거나 지우면 Maven 3.9 는 `-Perrorprone` 을 경고만 하고 통과시킨다(공허한 초록) — static-analysis 잡의
+         양성 대조가 그것을 빨갛게 하니 함께 고친다. -->
+    <profile>
+      <id>errorprone</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+              <fork>true</fork>
+              <compilerArgs>
+                <arg>-XDcompilePolicy=simple</arg>
+                <arg>-XDaddTypeAnnotationsToSymbol=true</arg>
+                <arg>--should-stop=ifError=FLOW</arg>
+                <arg>-Xplugin:ErrorProne</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.model=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED</arg>
+                <arg>-J--add-exports=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED</arg>
+                <arg>-J--add-opens=jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED</arg>
+                <arg>-J--add-opens=jdk.compiler/com.sun.tools.javac.comp=ALL-UNNAMED</arg>
+              </compilerArgs>
+              <annotationProcessorPaths>
+                <path>
+                  <groupId>com.google.errorprone</groupId>
+                  <artifactId>error_prone_core</artifactId>
+                  <version>${errorprone.version}</version>
+                </path>
+              </annotationProcessorPaths>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
     <profile>
       <id>release</id>
       <build>
