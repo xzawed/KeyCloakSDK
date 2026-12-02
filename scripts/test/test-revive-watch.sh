@@ -23,16 +23,27 @@ _n="$(printf '%s\n' "$_o" | sed -n 's/^기각 행 \([0-9]*\) .*/\1/p')"
 # 공허 하한 — 표 파서가 깨져 행이 줄면 분할이 「대상이 없어서」 통과한다. ⚠️ 세어서 박는다: 실측 22(2026-12-01 —
 # 25 에서 SonarCloud 퇴역으로 셋이 나갔다: `sonar.tests` · SONAR_TOKEN 복제는 전제 소멸, java 린트 게이트는 등록부로 되살림).
 assert_eq "ok" "$(ok_if "$([ "${_n:-0}" -ge 22 ] && echo 0 || echo 1)" "${_n:-0}")" "[되살림] 기각 행이 22 미만이다(${_n:-?}) — 표 파서가 깨졌나?"
+_s="$(printf '%s\n' "$_o" | sed -n 's/^기각 행 .* 대체물에 기대는 행 \([0-9]*\)$/\1/p')"
+# 대체물 단언의 공허 하한 — 분류가 전부 「기대지 않는다」로 미끄러지면 아래 뒤집기만 남고 진짜 트리는 아무것도 안 잰다.
+# ⚠️ 세어서 박는다: 실측 8(2026-12-02 — 22 행 중 「이미 다른 것이 본다」에 기대는 행).
+assert_eq "ok" "$(ok_if "$([ "${_s:-0}" -ge 8 ] && echo 0 || echo 1)" "${_s:-0}")" "[되살림] 대체물에 기대는 행이 8 미만이다(${_s:-?}) — 분류가 미끄러졌나?"
 _rc=0
 _o="$(node "$RW" --tree "$ROOT" 2>&1)" || _rc=$?
 assert_eq "0" "$_rc" "[되살림] 진짜 트리에서 트리 탐침이 되살릴 조건을 말한다 — 그 행을 재판정하라: $_o"
 
 # ── 픽스처 저장소 ─────────────────────────────────────────────────────────────────────────────────
 F="$TMP/f"
+# 대체물 단언이 가리키는 파일 전부 — 모듈에서 읽는다(손 목록이면 새 대체물이 「손대지 않은 픽스처」를 깬다).
+# ⚠️ 경로는 env 로 넘긴다 — argv[1] 로 넘기면 모듈의 main 가드(파일 이름 비교)가 참이 되어 본문이 돈다(실측).
+SUBFILES="$(RW_PATH="$RW" node --input-type=module -e '
+const { pathToFileURL } = await import("node:url")
+const { SUBSTITUTES } = await import(pathToFileURL(process.env.RW_PATH).href)
+console.log([...new Set(Object.values(SUBSTITUTES).filter(Array.isArray).flat().map((c) => c.file))].join("\n"))')"
 fresh() {
   rm -rf "$F"
   mkdir -p "$F"
-  for p in docs/governance/rejected.md .github/rulesets/main.json java/pom.xml dotnet/Directory.Build.props; do
+  # shellcheck disable=SC2086 # 줄마다 경로 하나 — 공백 없는 저장소 경로다
+  for p in docs/governance/rejected.md .github/rulesets/main.json java/pom.xml dotnet/Directory.Build.props $SUBFILES; do
     mkdir -p "$F/$(dirname "$p")"
     cp "$ROOT/$p" "$F/$p"
   done
@@ -74,6 +85,33 @@ same() { # name
 }
 fresh; sed 's#<TargetFrameworks>[^<]*</TargetFrameworks>#<TargetFrameworks> net10.0; net8.0 </TargetFrameworks>#' "$ROOT/dotnet/Directory.Build.props" > "$F/dotnet/Directory.Build.props"
 same frameworks-reordered
+
+# ── 대체물 — 기각 근거가 기대는 「이미 다른 것이 본다」가 사라지면 그 행의 이름으로 exit 1(gate-substitutes-unasserted) ──
+subflip() { # name expected-row [expected-what]
+  _brc=0
+  _bo="$(node "$RW" --tree "$F" 2>&1)" || _brc=$?
+  assert_eq "1" "$_brc" "[되살림·대체] $1 — 대체물이 사라졌는데 exit 1 이 아니다: $_bo"
+  assert_contains "$_bo" "기각 근거의 대체물이 사라졌다 — $2" "[되살림·대체] $1 — 그 행의 이름으로 말하지 않는다"
+  [ -z "${3:-}" ] || assert_contains "$_bo" "$3" "[되살림·대체] $1 — 무엇이 사라졌는지 말하지 않는다"
+}
+# 파일째 퇴역 — SonarCloud 가 실제로 온 꼴이다(#1259).
+fresh; rm "$F/.github/workflows/dependabot-health.yml"
+subflip file-gone '「천장 핀에는 `ignore` 도」 가드' '파일이 없다'
+fresh; sed 's/cargo clippy --locked/cargo clippy/' "$ROOT/.github/workflows/rust-ci.yml" > "$F/.github/workflows/rust-ci.yml"
+subflip clippy-unlocked 'Rust `stable` 레그의 clippy 고정'
+# 다섯 레인 중 하나만 잃어도 — 어느 레인인지 말한다.
+fresh; sed 's/verify it matches pyproject/check pyproject/' "$ROOT/.github/workflows/python-release.yml" > "$F/.github/workflows/python-release.yml"
+subflip one-release-lane '`release-readiness.sh` 의 원격 태그 대조' 'python 릴리스의 태그↔매니페스트 가드'
+fresh; grep -vF 'APP_ID: ${{ secrets.RELEASE_APP_ID }}' "$ROOT/.github/workflows/dispatch-release.yml" > "$F/.github/workflows/dispatch-release.yml"
+subflip env-sibling-gone '`with:` 시크릿에 빈값 검사' 'RELEASE_APP_ID 의 env 형제'
+# 주석 속 사본은 대체물이 아니다 — XML 주석 · YAML 주석 줄.
+fresh; sed 's#<excludeArtifact>keycloak-sdk-examples</excludeArtifact>#<!-- & -->#' "$ROOT/java/pom.xml" > "$F/java/pom.xml"
+subflip xml-commented 'examples 모듈에 `<skipPublishing>`' '주석 밖에서 못 찾았다'
+fresh; sed 's/^\( *\)- dependabot-health$/\1# - dependabot-health/' "$ROOT/.github/workflows/nightly-alert.yml" > "$F/.github/workflows/nightly-alert.yml"
+subflip yaml-commented '「천장 핀에는 `ignore` 도」 가드' '그 빨강을 이슈로 여는 감시 목록'
+# 줄 끝 주석은 걷어도 값은 남는다 — 같은 사실이다.
+fresh; sed 's/^\( *\)- dependabot-health$/\1- dependabot-health # 의존 잡 감시/' "$ROOT/.github/workflows/nightly-alert.yml" > "$F/.github/workflows/nightly-alert.yml"
+same yaml-trailing-comment
 # 배열이 아니면 못 잰다 — 조용히 「안 옴」이 되지 않는다(--require-all 이면 exit 2).
 fresh; sed 's/"bypass_actors": *\[\]/"bypass_actors": {}/' "$ROOT/.github/rulesets/main.json" > "$F/.github/rulesets/main.json"
 _rc=0
@@ -90,8 +128,10 @@ part() { # name expected-message
 }
 fresh; printf '%s\n' '| 새 기각 | 한 줄 | 조건 |' >> "$F/docs/governance/rejected.md"
 part new-row "분류 없는 행: 새 기각"
+assert_contains "$_po" "대체물 분류 없는 행: 새 기각" "[되살림·분할] new-row — 새 행에 대체물 분류를 요구하지 않는다"
 fresh; grep -v '^| KGP 2.4.20 |' "$ROOT/docs/governance/rejected.md" > "$F/docs/governance/rejected.md"
 part removed-row "표에 없는 분류(유령): KGP 2.4.20"
+assert_contains "$_po" "표에 없는 대체물 분류(유령): KGP 2.4.20" "[되살림·분할] removed-row — 대체물 분류의 유령을 말하지 않는다"
 fresh; grep -v '^| ' "$ROOT/docs/governance/rejected.md" > "$F/docs/governance/rejected.md"
 part zero-rows "기각 행을 0 개 읽었다"
 
