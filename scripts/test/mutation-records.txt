@@ -1678,6 +1678,69 @@ OLD:      return { revive: branches.length >= 2, detail: `판정 뒤 실패 ${ru
 NEW:      return { revive: branches.length >= 1, detail: `판정 뒤 실패 ${runs.length} · stable 레그만 ${only.length}(브랜치 ${branches.length}${branches.length ? `: ${branches.join(' · ')}` : ''})` } // PROBE-REC
 SITE:branches.length >= 1
 
+### revive-substitute-needle
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:    if (!c.re.test(uncommented(c.file, text))) gone.push({ ...c, why: '주석 밖에서 못 찾았다' })
+NEW:    if (false) gone.push({ ...c, why: '주석 밖에서 못 찾았다' }) // PROBE-REC
+SITE:if (false) gone.push
+
+### revive-substitute-file-gone
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:      gone.push({ ...c, why: '파일이 없다' })
+NEW:      void c // PROBE-REC
+SITE:void c // PROBE-REC
+
+### revive-substitute-yaml-comments
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:  if (/\.(ya?ml|sh)$/.test(path)) return text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#\s.*$/, '')).join('\n')
+NEW:  if (/\.(ya?ml|sh)$/.test(path)) return text // PROBE-REC
+SITE:return text // PROBE-REC
+
+### revive-substitute-xml-comments
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:  if (/\.(xml|props)$/.test(path)) return text.replace(/<!--[\s\S]*?-->/g, ' ')
+NEW:  if (/\.(xml|props)$/.test(path)) return text // PROBE-REC
+SITE:return text // PROBE-REC
+
+### revive-substitute-yaml-comment-lines
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:  if (/\.(ya?ml|sh)$/.test(path)) return text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#\s.*$/, '')).join('\n')
+NEW:  if (/\.(ya?ml|sh)$/.test(path)) return text.split(/\r?\n/).map((l) => l.replace(/\s+#\s.*$/, '')).join('\n') // PROBE-REC
+SITE:.map((l) => l.replace(/\s+#\s.*$/, '')).join('\n') // PROBE-REC
+
+### revive-substitute-partition
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:    if (s === undefined) out.push(`대체물이 분류되지 않은 행: ${n} — SUBSTITUTES 에 단언을 두거나 단언하지 않는 이유를 적는다`)
+NEW:    if (false) out.push(`대체물이 분류되지 않은 행: ${n} — SUBSTITUTES 에 단언을 두거나 단언하지 않는 이유를 적는다`) // PROBE-REC
+SITE:if (false) out.push(`대체물
+
+### revive-substitute-empty
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:    else if (Array.isArray(s) ? s.length === 0 : typeof s !== 'string' || !s.trim()) out.push(`대체물 분류가 비었다: ${n}`)
+NEW:    else if (false) out.push(`대체물 분류가 비었다: ${n}`) // PROBE-REC
+SITE:else if (false) out.push(`대체물 분류가
+
+### revive-substitute-unknown-ext
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:    else if (Array.isArray(s)) for (const c of s) if (uncommented(c.file, '') === null) out.push(`주석 규칙을 모르는 대체물 파일: ${c.file} (${n})`)
+NEW:    else if (Array.isArray(s)) for (const c of s) if (false) out.push(`주석 규칙을 모르는 대체물 파일: ${c.file} (${n})`) // PROBE-REC
+SITE:if (false) out.push(`주석 규칙을
+
+### revive-substitute-exit
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:  if (revived > 0 || lost > 0) process.exit(1)
+NEW:  if (revived > 0) process.exit(1) // PROBE-REC
+SITE:if (revived > 0) process.exit(1) // PROBE-REC
+
 ### exclude-pr-legs-versions
 TEST:test-harness-pr-legs.sh
 JUDGE:check-versions.mjs

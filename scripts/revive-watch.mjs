@@ -12,7 +12,8 @@
 //   --require-all  못 잰 탐침이 있으면 exit 2(주간 잡 — 조용히 건너뛰지 않는다)
 //   --mypy-output  mypy 를 돌리지 않고 저장해 둔 출력으로 판정한다(재판정 · 자가테스트)
 //   mypy 탐침은 REVIVE_PY(의존성이 깔린 python)가 있어야 돈다. gh 탐침은 GITHUB_REPOSITORY 가 있으면 그 저장소를 묻는다.
-//   exit 0 아무 조건도 안 왔다 · 1 되살릴 조건이 왔다(그 행을 재판정하라) · 2 못 읽음 · 분류 어긋남 · (--require-all) 못 잰 탐침
+//   exit 0 아무 조건도 안 왔다 · 1 되살릴 조건이 왔거나 기각 근거의 대체물이 사라졌다(그 행을 재판정하라 — SUBSTITUTES)
+//   · 2 못 읽음 · 분류 어긋남 · (--require-all) 못 잰 탐침
 import { spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -132,6 +133,88 @@ export const MANUAL = {
   '`with:` 시크릿에 빈값 검사': 'with: 입력과 잡 env 를 짝짓는 파서가 없다 — 새 자리는 그것을 더하는 PR 의 일이다',
 }
 
+// 기각 근거가 기대는 대체물 — 「이미 다른 것이 본다」(체크리스트 2)로 내린 기각은 그것이 사라지면 근거가 사라진다(등록부
+// gate-substitutes-unasserted). 실례: SonarCloud 퇴역(#1259)으로 java 린트 게이트 기각의 「대신」이 비었다 — 그때는 되살릴
+// 조건이 마침 Sonar 의 입력이라 탐침이 잡았을 뿐이다. 그래서 표의 **행마다** 둘 중 하나를 둔다 — 근거가 기대는 것을 트리에서
+// 찾는 단언 목록({ what, file, re }), 또는 **단언하지 않는 이유** 한 줄(문자열 — 기대는 것이 없거나, 한 자리로 특정되지 않는다).
+// 단언은 그 파일의 **주석을 걷은** 본문에서 찾는다(주석 속 사본이 대체물 행세를 하지 않게). 파일이 없거나 못 찾으면 그 행의
+// 근거가 사라졌다 — exit 1. ⚠️ 글자의 존재만 본다 — 지워지거나 개명된 대체물(퇴역이 실제로 온 꼴)을 보고, 약해진 것은 못 본다.
+const RELEASE_GUARD = /^\s*(?:-\s+)?name: Derive version from tag and verify it matches \S/m
+const HYGIENE = '.github/workflows/repo-hygiene.yml'
+export const SUBSTITUTES = {
+  '문서 내부 수치 자기일치': [
+    { what: '게시 개수 SSOT DF_PUBLISHED', file: 'scripts/lib/deploy-facts.sh', re: /^DF_PUBLISHED="/m },
+    { what: 'DF_PUBLISHED 로 게시 개수 문장을 대조하는 가드', file: 'scripts/test/test-publication-claims.sh', re: /\$DF_PUBLISHED\b/ },
+    { what: '그 가드를 PR 마다 돌리는 줄', file: HYGIENE, re: /^\s*(?:-\s+)?(?:run:\s*)?sh scripts\/test\/test-publication-claims\.sh\b/m },
+  ],
+  // 「매니페스트 파생은 doc-facts 를 자기대조로 만든다」 — 그 대조가 지금 돈다는 것이 근거의 반쪽이다.
+  'CLAUDE.md 생성물화': [{ what: '문서를 매니페스트와 대조하는 doc-facts(check-docs --min-facts)', file: HYGIENE, re: /node scripts\/check-docs\.mjs \. --strict\b.*--min-facts=[1-9]/ }],
+  // 「MAJOR 만 보는 게이트에 닿지 않는다」 · MANUAL 「MAJOR 면 그 레인이 빨갛다」 — 둘 다 이 게이트에 기댄다.
+  'php-semver V154 면제': [{ what: 'MAJOR 만 실패시키는 php API 게이트', file: '.github/workflows/php-ci.yml', re: /^\s*node scripts\/check-php-api-compat\.mjs\b/m }],
+  '`release-readiness.sh` 의 원격 태그 대조': ['kotlin', 'node', 'python', 'ruby', 'rust'].map((l) => ({
+    what: `${l} 릴리스의 태그↔매니페스트 가드`,
+    file: `.github/workflows/${l}-release.yml`,
+    re: RELEASE_GUARD,
+  })),
+  'Rust `stable` 레그의 clippy 고정': [{ what: '의존을 잡는 clippy --locked', file: '.github/workflows/rust-ci.yml', re: /\bcargo clippy --locked\b/ }],
+  '「천장 핀에는 `ignore` 도」 가드': [
+    { what: 'dependabot 잡의 빨강을 매일 보는 워크플로', file: '.github/workflows/dependabot-health.yml', re: /^name: dependabot-health\s*$/m },
+    { what: '그 빨강을 이슈로 여는 감시 목록', file: '.github/workflows/nightly-alert.yml', re: /^\s*- dependabot-health\s*$/m },
+  ],
+  '`global.json`으로 .NET SDK 밴드 고정': [{ what: '새 분석기를 막는 AnalysisLevel 8.0', file: 'dotnet/Directory.Build.props', re: /<AnalysisLevel>\s*8\.0\s*<\/AnalysisLevel>/ }],
+  'examples 모듈에 `<skipPublishing>`': [{ what: '번들에서 examples 를 빼는 excludeArtifacts', file: 'java/pom.xml', re: /<excludeArtifact>\s*keycloak-sdk-examples\s*<\/excludeArtifact>/ }],
+  '전 워크플로 `persist-credentials: false` 강제': [
+    { what: '쓰기 토큰 + 체크아웃을 집행하는 규칙 1b(하한과 함께)', file: HYGIENE, re: /check-ci-permissions\.mjs\b.*--min-write-checkout=[1-9]/ },
+  ],
+  // 규칙 8 이 보는 것은 잡 env 다 — 짝은 같은 **파일**까지만 본다(잡 단위 짝짓기는 위 MANUAL 의 이유 그대로 파서가 없다).
+  '`with:` 시크릿에 빈값 검사': [
+    { what: '그 env 를 보는 규칙 8 의 실행(check-ci-permissions)', file: HYGIENE, re: /node scripts\/check-ci-permissions\.mjs \./ },
+    ...[
+      ['release.yml', 'MAVEN_GPG_PRIVATE_KEY'],
+      ['dispatch-release.yml', 'RELEASE_APP_ID'],
+      ['dispatch-release.yml', 'RELEASE_APP_PRIVATE_KEY'],
+    ].map(([f, s]) => ({ what: `${s} 의 env 형제`, file: `.github/workflows/${f}`, re: new RegExp(`^\\s+[A-Z][A-Z0-9_]*: \\$\\{\\{ *secrets\\.${s} *\\}\\}`, 'm') })),
+  ],
+  '금칙 문구 린트': '근거는 정규식의 비수렴이다 — 기대는 가드가 없다',
+  '퀵스타트 「중복」 삭제': '근거의 「README 펜스를 겨누는 가드」를 행이 이름으로 대지 않아 한 자리로 특정되지 않는다',
+  'pre-1.0 문단 통합': '전제 소멸 — 기댈 대상이 없다',
+  // 「태그 라우팅」은 CLAUDE.md 게차 스텁 줄의 `(Java)` 꼴 태그다(#192 원장) — `paths:` 프론트매터가 아니다(독립 재리뷰 지목).
+  '게차 그룹화': '전제 소멸 — 태그 붙은 게차 스텁이 #228 에서 CLAUDE.md 를 떠났다(77 → 0 · 포인터 88 → 3). 묶을 대상도 기댈 라우팅도 없다',
+  'mypy를 `python/tests`로 확장': '근거는 실측한 잡음의 비율이다',
+  '정식/RC 축 `claim_at` 신설': '근거는 접두 매치로 그날 공허해지는 것이다',
+  '`DEPLOY.md` 3분할': '근거는 결합 실측(인바운드 인용 · 경로 고정)이다',
+  '릴리스 순차머지 가드': '근거는 시험할 수 없다는 것이다(대기 중 취소된 실행은 스텝이 0)',
+  'GitHub Release를 아홉 언어로 대칭화': '근거는 쓰기 권한 확대 대 서식뿐인 이득이다',
+  '`repo-config`를 required 체크로': '근거는 멈춘 required 를 아무도 못 푼다는 것이다(위 탐침이 잰다)',
+  'capability matrix **L열** 가드': '기대는 것(「단위 · E2E 가 같은 커밋에서 먼저 깬다」)이 아홉 레인의 시험 전체라 한 자리로 특정되지 않는다 — 조건은 열 번째 언어 탐침이 잰다',
+  'KGP 2.4.20': '근거는 외부 도구(CodeQL)의 지원 지연이다',
+}
+
+/** 주석을 걷은 본문 — 규칙을 모르는 확장자는 null(조용히 원문을 보지 않게 분할이 막는다). */
+export function uncommented(path, text) {
+  if (/\.(ya?ml|sh)$/.test(path)) return text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#\s.*$/, '')).join('\n')
+  // 공백으로 바꾼다(저장소 관례) — 빈 문자열이면 걷은 자리에서 `<!--` 가 다시 맞붙을 수 있다(CodeQL js/incomplete-multi-character-sanitization).
+  if (/\.(xml|props)$/.test(path)) return text.replace(/<!--[\s\S]*?-->/g, ' ')
+  return null
+}
+
+/** 사라진 대체물 — 단언마다 파일이 없거나 주석 밖에서 못 찾으면 { what, file, why }. */
+export function missingSubstitutes(root, checks) {
+  const gone = []
+  for (const c of checks) {
+    let text
+    try {
+      text = read(root, c.file)
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e
+      gone.push({ ...c, why: '파일이 없다' })
+      continue
+    }
+    if (!c.re.test(uncommented(c.file, text))) gone.push({ ...c, why: '주석 밖에서 못 찾았다' })
+  }
+  return gone
+}
+
 function tenthLanguage(root) {
   const langs = deriveLangs(root)
   return { revive: langs.length > 9, detail: `트리 언어 ${langs.length} 개(판정 당시 9)` }
@@ -169,8 +252,8 @@ function runMypy(root) {
   return r.stdout
 }
 
-/** 분류 어긋남 — 표에 있는데 분류 없음 · 둘 다 · 표에 없는 분류(유령). */
-export function partitionProblems(names) {
+/** 분류 어긋남 — 표에 있는데 분류 없음 · 둘 다 · 표에 없는 분류(유령). 대체물 분류도 같은 꼴로 본다(subs 는 자가테스트가 바꿔 넣는다). */
+export function partitionProblems(names, subs = SUBSTITUTES) {
   const out = []
   const known = new Set(names)
   for (const n of names) {
@@ -180,6 +263,14 @@ export function partitionProblems(names) {
   }
   for (const n of [...Object.keys(PROBES), ...Object.keys(MANUAL)]) if (!known.has(n)) out.push(`표에 없는 분류(유령): ${n}`)
   if (new Set(names).size !== names.length) out.push('표에 같은 이름의 행이 둘 이상이다')
+  // ⚠️ 문구가 위 분할의 문구를 부분 문자열로 품지 않게 한다 — 품으면 위 검사를 지운 변이가 이 문구로 통과한다(실측 SILENT).
+  for (const n of names) {
+    const s = subs[n]
+    if (s === undefined) out.push(`대체물이 분류되지 않은 행: ${n} — SUBSTITUTES 에 단언을 두거나 단언하지 않는 이유를 적는다`)
+    else if (Array.isArray(s) ? s.length === 0 : typeof s !== 'string' || !s.trim()) out.push(`대체물 분류가 비었다: ${n}`)
+    else if (Array.isArray(s)) for (const c of s) if (uncommented(c.file, '') === null) out.push(`주석 규칙을 모르는 대체물 파일: ${c.file} (${n})`)
+  }
+  for (const n of Object.keys(subs)) if (!known.has(n)) out.push(`표에 없는 대체물 분류(유령): ${n}`)
   return out
 }
 
@@ -217,9 +308,18 @@ function main() {
   const problems = partitionProblems(names)
   for (const p of problems) console.error(`::error::${p}`)
   const nProbe = names.filter((n) => n in PROBES).length
-  console.log(`기각 행 ${names.length} · 탐침 ${nProbe} · 수동 ${names.length - nProbe}`)
+  const nSub = names.filter((n) => Array.isArray(SUBSTITUTES[n])).length
+  console.log(`기각 행 ${names.length} · 탐침 ${nProbe} · 수동 ${names.length - nProbe} · 대체물에 기대는 행 ${nSub}`)
   if (problems.length > 0) process.exit(2)
   if (partitionOnly) return
+  // 대체물은 트리의 사실이라 --tree 에서도 잰다 — 지우는 PR 이 그 자리에서 빨갛다(repo-hygiene).
+  let lost = 0
+  for (const n of names.filter((x) => Array.isArray(SUBSTITUTES[x]))) {
+    const gone = missingSubstitutes(root, SUBSTITUTES[n])
+    if (gone.length > 0) lost++
+    console.log(`${gone.length ? '!! 대체물이 사라졌다' : 'ok'}  [대체] ${n} — ${gone.length ? gone.map((g) => `${g.what}(${g.file} · ${g.why})`).join(' · ') : `단언 ${SUBSTITUTES[n].length} 개 있음`}`)
+    for (const g of gone) console.error(`::error::기각 근거의 대체물이 사라졌다 — ${n}: ${g.what}(${g.file} · ${g.why}) (${REGISTRY} 의 그 행을 재판정하라)`)
+  }
   let revived = 0, unmeasured = 0
   for (const n of names.filter((x) => x in PROBES)) {
     const p = PROBES[n]
@@ -235,8 +335,8 @@ function main() {
       console.log(`못 잼  [${p.kind}] ${n} — ${e.message}`)
     }
   }
-  console.log(`되살릴 조건 ${revived} · 못 잰 탐침 ${unmeasured}`)
-  if (revived > 0) process.exit(1)
+  console.log(`되살릴 조건 ${revived} · 대체물을 잃은 행 ${lost} · 못 잰 탐침 ${unmeasured}`)
+  if (revived > 0 || lost > 0) process.exit(1)
   if (requireAll && unmeasured > 0) {
     console.error(`::error::못 잰 탐침 ${unmeasured} 개 — --require-all 이다(조용히 건너뛰지 않는다)`)
     process.exit(2)
