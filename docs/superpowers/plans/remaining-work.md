@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=125813 max-raw-bytes=137698 -->
+<!-- doc-budget: max-bytes=126071 max-raw-bytes=137989 -->
+<!-- max-bytes 125813 → 126071 · max-raw-bytes 137698 → 137989: #1261 — 새 항목 하나(glob-bundled-minimatch) · 닫힌 줄 하나(java-lint-gate-revived)를 줄였다. -->
 <!-- max-bytes 126226 → 125813: #1260 — java-lint-gate-revived 닫힘(사람 판정 「둔다」 · Error Prone) — 그 줄이 짧아졌다. 검사 8e 가 이 인하를 강제했다. max-raw-bytes 는 그대로(이 주석까지 세어 여유 300B 안). -->
 <!-- max-bytes 126610 → 126226 · max-raw-bytes 137869 → 137698: #1257 — security-invariant-not-required 닫힘 · 닫힌 줄의 하위 서사 둘이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 128112 → 126610 · max-raw-bytes 139134 → 137869: #1256 — 빠른 묶음 일곱 닫음(재판정 둘) · 닫힌 줄의 하위 서사 넷(H7 둘 · node 둘)이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
@@ -83,7 +84,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `378`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `379`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -500,20 +501,21 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 101건 (열림 27)
+## D. 원장 밖 — 102건 (열림 28)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
-### 유예·되살릴 조건 — 11
+### 유예·되살릴 조건 — 12
 
 - [x] `go-release-persist-credentials` **[M/S · 닫힘 2026-09-11 · 계수 정정]** `contents: write` 이면서 체크아웃하는 잡은 셋이었다 — `check-ci-permissions.mjs` 규칙 1b + 공허 하한 `--min-write-checkout` · 변이 3/3 CAUGHT · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 500행
 - [x] `revive-conditions-unmeasured` **[M/M · 닫힘 2026-11-16 #1116]** `revive-watch.mjs` — 기각 행마다 탐침(10) 또는 수동 사유(15), 분류 밖 행은 PR 이 빨갛고 주간이 `--require-all` 로 돈다
 - [x] `sonar-tests-revive-instrument` **[M/M · 닫힘 2026-11-14 #1089]** 계측기째 퇴역(#1259)
 - [ ] `dependabot-ignore-joins` **[M/M]** 조건부 `ignore` 셋의 해제 조건이 다른 파일의 사실에 묶여 있는데 조인이 없다 — kotlin 하나만 기계가 본다 · `.github/dependabot.yml:79`
 - [ ] `gate-substitutes-unasserted` **[M/L]** 기계 게이트가 없는 자리마다 「대신 이것이 본다」가 적혀 있는데, 그 대체물의 존재는 아무도 검사하지 않는다 · 실례(2026-12-01): 대체물 SonarCloud 가 퇴역하자 java 의 「대신」이 비었다 → `java-lint-gate-revived`
-- [x] `java-lint-gate-revived` **[M/M · 닫힘 2026-12-02 #1260 — 사람 판정 「둔다」]** Error Prone `-Perrorprone`(JDK 21+) · ci.yml `static-analysis`(ERROR 등급 · 양성 대조) — 옛 대가 「초기 억제 목록」은 실측 0 이었다
+- [x] `java-lint-gate-revived` **[M/M · 닫힘 2026-12-02 #1260 — 사람 판정 「둔다」]** Error Prone `-Perrorprone` · ci.yml `static-analysis`
 - [x] `sonar-suppression-premises` **[M/M · 닫힘 2026-12-01 #1259 — 전제 소멸]** SonarCloud 퇴역으로 억제 셋이 설정 파일째 나갔다
 - [x] `vitest-v4-migration` **[L/M · 닫힘 2026-09-10 #450]** vitest 3에 묶인 유일한 이유가 테스트 두 파일의 `vi.mock` 클래스 팩토리 셋이었다 · `node/test/unit/client.test.ts:1`
+- [ ] `glob-bundled-minimatch` **[L/S · 신규 2026-12-02 #1261]** glob 15.0.0 CJS 번들이 minimatch 11.0.5 를 내장 — 경보 #61(GHSA-c859) `escape()` 잔존(호출 0 · Dependabot 은 못 본다) · 되살릴 조건: scratch 에 최신 glob(`npm view glob version`)을 깔아 `require('glob').escape('!x').length === 3`(지금 2) · `node/package.json`
 - [ ] `tenth-language-deferrals` **[L/S]** 「10번째 언어가 들어올 때」가 여러 유예의 공통 트리거인데, 그때 무엇을 함께 해야 하는지가 한 곳에 없다 · `docs/guides/add-a-language-playbook.md:105`
 - [ ] `release-readiness-remote-tag-print` **[L/S]** 릴리스 준비도 도구가 로컬 클론의 태그만 보고 「태그 없음」을 답한다 — 되살릴 조건은 두 값을 나란히 인쇄하는 것 · `scripts/release-readiness.sh:93`
 - [ ] `dotnet-eol-dependency-lines` **[M/M · 신규 2026-11-13 · 판정 2026-11-13 유예 유지]** .NET 9 EOL(2026-11-10)로 `DI.Abstractions` 9.x 가 끝났다(9.0.23 마지막) — 10.x 는 net8.0 묶음이 있으나 올리면 net8 소비자의 전이 하한이 오른다(#57 · #1049 가 메이저를 무시로 닫음). admin `Keycloak.AuthServices.Sdk` 는 net8.0 을 싣는 마지막 판이 2.7.0 이다(2.8.0 부터 net10.0 전용 — NuGet 등록 `dependencyGroups`). 되살릴 조건: 9.x · 2.7.0 취약점이나 지원 종료 공지, 또는 net8.0 대상 제거 — 판정 2026-11-13 셋 다 아니다(GHSA `gh api '/advisories?ecosystem=nuget&affects=<패키지>'` 0 · dotnet-ci 전이 취약 감사 0 · 상류 릴리스 노트에 공지 없음 · 대상 `net8.0;net10.0`) · `dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj`
