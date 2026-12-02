@@ -140,7 +140,6 @@ export const MANUAL = {
 // 단언은 그 파일의 **주석을 걷은** 본문에서 찾는다(주석 속 사본이 대체물 행세를 하지 않게). 파일이 없거나 못 찾으면 그 행의
 // 근거가 사라졌다 — exit 1. ⚠️ 글자의 존재만 본다 — 지워지거나 개명된 대체물(퇴역이 실제로 온 꼴)을 보고, 약해진 것은 못 본다.
 const RELEASE_GUARD = /^\s*(?:-\s+)?name: Derive version from tag and verify it matches \S/m
-const RULE_LANGS = ['java', 'python', 'node', 'go', 'dotnet', 'php', 'rust', 'ruby', 'kotlin'] // 열 번째는 tenthLanguage 가 먼저 운다
 const HYGIENE = '.github/workflows/repo-hygiene.yml'
 export const SUBSTITUTES = {
   '문서 내부 수치 자기일치': [
@@ -148,8 +147,6 @@ export const SUBSTITUTES = {
     { what: 'DF_PUBLISHED 로 게시 개수 문장을 대조하는 가드', file: 'scripts/test/test-publication-claims.sh', re: /\$DF_PUBLISHED\b/ },
     { what: '그 가드를 PR 마다 돌리는 줄', file: HYGIENE, re: /^\s*(?:-\s+)?(?:run:\s*)?sh scripts\/test\/test-publication-claims\.sh\b/m },
   ],
-  // 「태그 라우팅이 이미 있다」 — rules 를 경로로 골라 적재하는 `paths:` 프론트매터(#230 의 CLAUDE.md 문맥).
-  '게차 그룹화': RULE_LANGS.map((l) => ({ what: `${l} rules 의 paths: 적재`, file: `.claude/rules/${l}.md`, re: /^---\r?\n(?:(?!---)[^\n]*\n)*?paths:/ })),
   // 「매니페스트 파생은 doc-facts 를 자기대조로 만든다」 — 그 대조가 지금 돈다는 것이 근거의 반쪽이다.
   'CLAUDE.md 생성물화': [{ what: '문서를 매니페스트와 대조하는 doc-facts(check-docs --min-facts)', file: HYGIENE, re: /node scripts\/check-docs\.mjs \. --strict\b.*--min-facts=[1-9]/ }],
   // 「MAJOR 만 보는 게이트에 닿지 않는다」 · MANUAL 「MAJOR 면 그 레인이 빨갛다」 — 둘 다 이 게이트에 기댄다.
@@ -181,6 +178,8 @@ export const SUBSTITUTES = {
   '금칙 문구 린트': '근거는 정규식의 비수렴이다 — 기대는 가드가 없다',
   '퀵스타트 「중복」 삭제': '근거의 「README 펜스를 겨누는 가드」를 행이 이름으로 대지 않아 한 자리로 특정되지 않는다',
   'pre-1.0 문단 통합': '전제 소멸 — 기댈 대상이 없다',
+  // 「태그 라우팅」은 CLAUDE.md 게차 스텁 줄의 `(Java)` 꼴 태그다(#192 원장) — `paths:` 프론트매터가 아니다(독립 재리뷰 지목).
+  '게차 그룹화': '전제 소멸 — 태그 붙은 게차 스텁이 #228 에서 CLAUDE.md 를 떠났다(77 → 0 · 포인터 88 → 3). 묶을 대상도 기댈 라우팅도 없다',
   'mypy를 `python/tests`로 확장': '근거는 실측한 잡음의 비율이다',
   '정식/RC 축 `claim_at` 신설': '근거는 접두 매치로 그날 공허해지는 것이다',
   '`DEPLOY.md` 3분할': '근거는 결합 실측(인바운드 인용 · 경로 고정)이다',
@@ -194,7 +193,8 @@ export const SUBSTITUTES = {
 /** 주석을 걷은 본문 — 규칙을 모르는 확장자는 null(조용히 원문을 보지 않게 분할이 막는다). */
 export function uncommented(path, text) {
   if (/\.(ya?ml|sh)$/.test(path)) return text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#\s.*$/, '')).join('\n')
-  if (/\.(xml|props|md)$/.test(path)) return text.replace(/<!--[\s\S]*?-->/g, '')
+  // 공백으로 바꾼다(저장소 관례) — 빈 문자열이면 걷은 자리에서 `<!--` 가 다시 맞붙을 수 있다(CodeQL js/incomplete-multi-character-sanitization).
+  if (/\.(xml|props)$/.test(path)) return text.replace(/<!--[\s\S]*?-->/g, ' ')
   return null
 }
 

@@ -1702,9 +1702,16 @@ SITE:return text // PROBE-REC
 ### revive-substitute-xml-comments
 FILE:scripts/revive-watch.mjs
 TEST:scripts/test/test-revive-watch.sh
-OLD:  if (/\.(xml|props|md)$/.test(path)) return text.replace(/<!--[\s\S]*?-->/g, '')
-NEW:  if (/\.(xml|props|md)$/.test(path)) return text // PROBE-REC
+OLD:  if (/\.(xml|props)$/.test(path)) return text.replace(/<!--[\s\S]*?-->/g, ' ')
+NEW:  if (/\.(xml|props)$/.test(path)) return text // PROBE-REC
 SITE:return text // PROBE-REC
+
+### revive-substitute-yaml-comment-lines
+FILE:scripts/revive-watch.mjs
+TEST:scripts/test/test-revive-watch.sh
+OLD:  if (/\.(ya?ml|sh)$/.test(path)) return text.split(/\r?\n/).filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s+#\s.*$/, '')).join('\n')
+NEW:  if (/\.(ya?ml|sh)$/.test(path)) return text.split(/\r?\n/).map((l) => l.replace(/\s+#\s.*$/, '')).join('\n') // PROBE-REC
+SITE:.map((l) => l.replace(/\s+#\s.*$/, '')).join('\n') // PROBE-REC
 
 ### revive-substitute-partition
 FILE:scripts/revive-watch.mjs

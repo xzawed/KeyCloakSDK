@@ -25,8 +25,8 @@ _n="$(printf '%s\n' "$_o" | sed -n 's/^기각 행 \([0-9]*\) .*/\1/p')"
 assert_eq "ok" "$(ok_if "$([ "${_n:-0}" -ge 22 ] && echo 0 || echo 1)" "${_n:-0}")" "[되살림] 기각 행이 22 미만이다(${_n:-?}) — 표 파서가 깨졌나?"
 _s="$(printf '%s\n' "$_o" | sed -n 's/^기각 행 .* 대체물에 기대는 행 \([0-9]*\)$/\1/p')"
 # 대체물 단언의 공허 하한 — 분류가 전부 「기대지 않는다」로 미끄러지면 아래 뒤집기만 남고 진짜 트리는 아무것도 안 잰다.
-# ⚠️ 세어서 박는다: 실측 11(2026-12-02 — 22 행 중 근거가 기대는 것을 트리에서 단언하는 행).
-assert_eq "ok" "$(ok_if "$([ "${_s:-0}" -ge 11 ] && echo 0 || echo 1)" "${_s:-0}")" "[되살림] 대체물에 기대는 행이 11 미만이다(${_s:-?}) — 분류가 미끄러졌나?"
+# ⚠️ 세어서 박는다: 실측 10(2026-12-02 — 22 행 중 근거가 기대는 것을 트리에서 단언하는 행).
+assert_eq "ok" "$(ok_if "$([ "${_s:-0}" -ge 10 ] && echo 0 || echo 1)" "${_s:-0}")" "[되살림] 대체물에 기대는 행이 10 미만이다(${_s:-?}) — 분류가 미끄러졌나?"
 _rc=0
 _o="$(node "$RW" --tree "$ROOT" 2>&1)" || _rc=$?
 assert_eq "0" "$_rc" "[되살림] 진짜 트리에서 트리 탐침이 되살릴 조건을 말한다 — 그 행을 재판정하라: $_o"
@@ -104,14 +104,13 @@ fresh; sed 's/verify it matches pyproject/check pyproject/' "$ROOT/.github/workf
 subflip one-release-lane '`release-readiness.sh` 의 원격 태그 대조' 'python 릴리스의 태그↔매니페스트 가드'
 fresh; grep -vF 'APP_ID: ${{ secrets.RELEASE_APP_ID }}' "$ROOT/.github/workflows/dispatch-release.yml" > "$F/.github/workflows/dispatch-release.yml"
 subflip env-sibling-gone '`with:` 시크릿에 빈값 검사' 'RELEASE_APP_ID 의 env 형제'
-# 주석 속 사본은 대체물이 아니다 — XML 주석 · YAML 주석 줄 · md 주석. ⚠️ 겨누는 단언은 줄 머리에 묶이지 않은 것이어야 한다 —
-# 묶인 정규식(`^\s*- dependabot-health`)은 주석 줄을 걷든 말든 못 맞혀 이 사례가 공허해진다(독립 리뷰 실측).
+# 주석 속 사본은 대체물이 아니다 — XML 주석 · YAML 주석 줄. ⚠️ 겨누는 단언은 줄 머리에 묶이지 않은 것이어야 하고(묶인 정규식은
+# 주석 줄을 걷든 말든 못 맞혀 공허하다), YAML 주석은 **0 열**이어야 한다 — 들여 쓴 주석 줄은 줄 끝 주석 걷기가 대신 걷어,
+# 주석 줄 걸러내기를 지운 변이가 살아남는다(독립 리뷰 두 차례 실측).
 fresh; sed 's#<excludeArtifact>keycloak-sdk-examples</excludeArtifact>#<!-- & -->#' "$ROOT/java/pom.xml" > "$F/java/pom.xml"
 subflip xml-commented 'examples 모듈에 `<skipPublishing>`' '주석 밖에서 못 찾았다'
-fresh; sed 's/^\( *\)- run: cargo clippy --locked/\1# - run: cargo clippy --locked/' "$ROOT/.github/workflows/rust-ci.yml" > "$F/.github/workflows/rust-ci.yml"
+fresh; sed 's/^ *- run: cargo clippy --locked/# - run: cargo clippy --locked/' "$ROOT/.github/workflows/rust-ci.yml" > "$F/.github/workflows/rust-ci.yml"
 subflip yaml-commented 'Rust `stable` 레그의 clippy 고정' '주석 밖에서 못 찾았다'
-fresh; { printf '<!--\n'; cat "$ROOT/.claude/rules/go.md"; printf '\n-->\n'; } > "$F/.claude/rules/go.md"
-subflip md-commented '게차 그룹화' 'go rules 의 paths: 적재'
 # 줄 끝 주석은 걷어도 값은 남는다 — 같은 사실이다.
 fresh; sed 's/^\( *\)- dependabot-health$/\1- dependabot-health # 의존 잡 감시/' "$ROOT/.github/workflows/nightly-alert.yml" > "$F/.github/workflows/nightly-alert.yml"
 same yaml-trailing-comment
