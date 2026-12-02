@@ -1,9 +1,12 @@
 # 기각 레지스트리
-<!-- doc-budget: max-bytes=11767 -->
-<!-- 11689 → 11767 (2026-12-02, #1263, +78B — 규약 (1)): 원격 태그 대조 행의 「첫 스텝의 태그↔매니페스트 가드가 다시 본다」는
+<!-- doc-budget: max-bytes=11939 -->
+<!-- 11689 → 11939 (2026-12-02, #1263, +250B — 규약 (1)): 원격 태그 대조 행의 「첫 스텝의 태그↔매니페스트 가드가 다시 본다」는
      아홉 레인 중 다섯에만 참이었다(java · dotnet · php 는 릴리스 워크플로 머리 주석이 「그 가드가 없다」고 적고, go 는
-     버전을 담은 매니페스트가 아예 없다 — go-release.yml 머리).
-     레인을 적어 고쳤고, 그 다섯은 이제 revive-watch 의 SUBSTITUTES 가 단언한다(등록부 gate-substitutes-unasserted). -->
+     버전을 담은 매니페스트가 아예 없다 — go-release.yml 머리). 레인을 적어 고쳤고 그 다섯은 이제 revive-watch 의
+     SUBSTITUTES 가 단언한다(등록부 gate-substitutes-unasserted). 그러면 넷의 「안전한 방향」이 근거를 잃으므로, 아홉 모두에
+     걸리는 실제 근거를 실측해 적었다 — 스크래치 bare 원격 + 태그 전 클론(git 2.56): 다른 커밋의 같은 이름 태그 push 는
+     `! [rejected] … (already exists)` rc=1, 같은 커밋은 `Everything up-to-date` rc=0(태그 이벤트 없음). -->
+
 <!-- 14105 → 11689 (2026-12-01, #1259): SonarCloud 퇴역 — 행 셋이 나갔다. `sonar.tests` · `SONAR_TOKEN` 복제는 전제 소멸,
      java 린트 게이트는 되살릴 조건(`sonar.java.binaries` 0)이 와서 등록부 `java-lint-gate-revived`(사람 판정 대기)로.
      옛 행: `git show 2f864949:docs/governance/rejected.md`. 검사 8e 가 이 인하를 강제했다. -->
@@ -87,7 +90,7 @@
 | capability matrix **L열** 가드 | 6개 PR·L셀 9개가 뒤집히는 동안 **실제 드리프트 0건** — 가드였다면 한 번도 안 울렸다. 225셀이 전부 ✅가 되어 "추가하고 표를 잊는" 모드는 구조적으로 사라졌고, 남은 removal은 단위·E2E가 같은 커밋에서 먼저 깬다. 체크리스트 ⑤도 걸린다: users.L은 `search`/`list`(Ruby)/`search`(PHP)로 **수렴하지 않는다**(내 최초 측정이 틀렸고 Grok이 반박, 소스로 확인) | **10번째 언어 행이 매트릭스에 추가될 때** — 손으로 25셀을 쓰는 그 순간이 유일한 실제 위험이다. 지금 로드맵의 확장 후보 표에는 대기 행이 0개다(첫 stable 릴리스 축은 아홉 게시로 닫혔다) |
 | KGP 2.4.20 | CodeQL 추출기가 못 읽어(`KotlinVersionTooRecentError … below 2.4.20`) `Analyze (java-kotlin)` 이 상시 빨강이 된다. 범프는 완성·검증했다(#465) | CodeQL 이 2.4.20+ 지원 시 — KGP 를 올려 그 잡 로그에서 그 오류가 사라지는지 본다 |
 | 전 워크플로 `persist-credentials: false` 강제 | 25개 중 11개에만 있고(`grep -rln persist-credentials .github/workflows \| wc -l` → 11, `ls .github/workflows/*.yml \| wc -l` → 25) **그 비대칭의 근거가 저장소 어디에도 없다.** 체크리스트 4 에 걸린다 — 선언된 불변식이 없으면 가드가 정책을 새로 만드는 셈이고 그건 사람의 몫이다. 규칙을 세우면 14곳을 손으로 맞춰야 하는데 무엇이 옳은지가 먼저 없다. **사람 판정(2026-09-02): 지금은 기재만.** | 사람이 정책을 정할 때, 또는 체크아웃한 자격증명을 가진 채 **신뢰할 수 없는 코드를 실행하는** 잡이 생길 때 — `git grep -l 'persist-credentials' .github/workflows` 와 `contents: write` 를 가진 잡 목록이 갈리는지가 그 신호다 |
-| `release-readiness.sh` 의 원격 태그 대조 | 태그 판정이 `rr_tag_exists`(`git tag -l` — **로컬 클론**)이고 원격을 실제로 조회하는 것은 php 미러의 `rr_mirror_tag`(`git ls-remote`) 하나뿐이다(`scripts/release-readiness.sh:93` vs `:81`). 그러나 이 스크립트의 계약이 **「읽기전용: 어떤 상태도 변경하지 않는다」**(3행)라 `fetch` 를 넣을 수 없고, 오답의 방향이 안전하다 — 로컬이 낡으면 「태그 없음」으로 답해 사람이 태그를 밀고, 그러면 릴리스 워크플로 첫 스텝의 태그↔매니페스트 가드가 다시 본다(kotlin·node·python·ruby·rust 다섯 — java·dotnet·php·go 엔 없다). 고치는 법도 `git fetch --tags` 하나다 | `git tag -l '<접두>*' \| wc -l` 과 `git ls-remote --tags origin '<접두>*' \| wc -l` 이 갈린 채로 이 도구가 「태그 없음」을 답한 일이 실측될 때. 그때는 fetch 를 넣지 말고 **두 값을 나란히 인쇄**하는 것이 계약을 지키는 최소 수정이다 |
+| `release-readiness.sh` 의 원격 태그 대조 | 태그 판정이 `rr_tag_exists`(`git tag -l` — **로컬 클론**)이고 원격을 실제로 조회하는 것은 php 미러의 `rr_mirror_tag`(`git ls-remote`) 하나뿐이다(`scripts/release-readiness.sh:93` vs `:81`). 그러나 이 스크립트의 계약이 **「읽기전용: 어떤 상태도 변경하지 않는다」**(3행)라 `fetch` 를 넣을 수 없고, 오답의 방향이 안전하다 — 로컬이 낡으면 「태그 없음」으로 답해 사람이 태그를 밀고, 그러면 릴리스 워크플로 첫 스텝의 태그↔매니페스트 가드가 다시 본다(kotlin·node·python·ruby·rust 다섯 — java·dotnet·php·go 엔 없다). 아홉 모두에서 git 이 원격에 이미 있는 태그의 `--force` 없는 push 를 거부한다(다른 커밋이면 `already exists` · 같으면 무갱신, 실측). 고치는 법도 `git fetch --tags` 하나다 | `git tag -l '<접두>*' \| wc -l` 과 `git ls-remote --tags origin '<접두>*' \| wc -l` 이 갈린 채로 이 도구가 「태그 없음」을 답한 일이 실측될 때. 그때는 fetch 를 넣지 말고 **두 값을 나란히 인쇄**하는 것이 계약을 지키는 최소 수정이다 |
 | Rust `stable` 레그의 clippy 고정 | `-D warnings`를 무는 것이 **그 레그의 목적**이다(매트릭스 주석 「stable = 최신 회귀 확인」). 고정하면 조기경보가 죽고, 의존 자체는 `--locked`가 이미 잡는다. 체크리스트 6 — 실측 12실행 전부 초록이라 관측된 파손이 0인데 새 실패 모드만 는다 | `gh run list --workflow=rust-ci.yml --json conclusion,headBranch`가 clippy 새 lint 때문에 **stable 레그만** 실패한 것을 내고, 그것이 무관한 PR을 막을 때. 그때도 고정이 아니라 그 레그만 `continue-on-error` |
 | 「천장 핀에는 `ignore` 도」 가드 | 「금지하려는 제약」인지가 구문으로 안 갈린다(`parallel "< 2"` vs `rspec "~> 3.13"`). ruby 는 「소스 히트 0 + CI 미호출」로 수렴하나 아홉 레인은 호출 규약이 제각각이라 탐지기가 아홉 개 필요하다 — 체크리스트 6(관측 파손 1건 대 새 실패 모드 아홉). 대응책은 이미 있다: dependabot 잡이 스스로 빨개지고 ⑥ 가 머지 후 확인을 요구한다 | **추론이 조인으로 바뀔 때** — 천장 핀이 따로 선언·게이트되어 `ignore` 와 집합 대조만 남으면(파서 아홉이 아니라 조인 하나). 또는 제약 오류가 머지 **전** 경로에서 관측될 때 |
 | `global.json`으로 .NET SDK 밴드 고정 | major 하한은 대상이 강제한다(`net10.0` → SDK 10 미만은 NETSDK1045). 레인은 대상 레그(`net8.0` · `net10.0`)를 SDK 10으로 돈다. 밴드까지 조이면 **러너에 그 밴드가 없을 때 죽는** 새 실패 모드가 생기고(체크리스트 6), 새 분석기는 `AnalysisLevel` 8.0이 막는다 | `dotnet-ci`가 SDK 밴드 이동으로 실제 실패하거나, `dotnet/Directory.Build.props`의 `TargetFrameworks`에 서비싱 밖 라인이 들어올 때 |

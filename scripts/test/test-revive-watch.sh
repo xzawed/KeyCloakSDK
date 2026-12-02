@@ -25,8 +25,8 @@ _n="$(printf '%s\n' "$_o" | sed -n 's/^기각 행 \([0-9]*\) .*/\1/p')"
 assert_eq "ok" "$(ok_if "$([ "${_n:-0}" -ge 22 ] && echo 0 || echo 1)" "${_n:-0}")" "[되살림] 기각 행이 22 미만이다(${_n:-?}) — 표 파서가 깨졌나?"
 _s="$(printf '%s\n' "$_o" | sed -n 's/^기각 행 .* 대체물에 기대는 행 \([0-9]*\)$/\1/p')"
 # 대체물 단언의 공허 하한 — 분류가 전부 「기대지 않는다」로 미끄러지면 아래 뒤집기만 남고 진짜 트리는 아무것도 안 잰다.
-# ⚠️ 세어서 박는다: 실측 8(2026-12-02 — 22 행 중 「이미 다른 것이 본다」에 기대는 행).
-assert_eq "ok" "$(ok_if "$([ "${_s:-0}" -ge 8 ] && echo 0 || echo 1)" "${_s:-0}")" "[되살림] 대체물에 기대는 행이 8 미만이다(${_s:-?}) — 분류가 미끄러졌나?"
+# ⚠️ 세어서 박는다: 실측 11(2026-12-02 — 22 행 중 근거가 기대는 것을 트리에서 단언하는 행).
+assert_eq "ok" "$(ok_if "$([ "${_s:-0}" -ge 11 ] && echo 0 || echo 1)" "${_s:-0}")" "[되살림] 대체물에 기대는 행이 11 미만이다(${_s:-?}) — 분류가 미끄러졌나?"
 _rc=0
 _o="$(node "$RW" --tree "$ROOT" 2>&1)" || _rc=$?
 assert_eq "0" "$_rc" "[되살림] 진짜 트리에서 트리 탐침이 되살릴 조건을 말한다 — 그 행을 재판정하라: $_o"
@@ -104,11 +104,14 @@ fresh; sed 's/verify it matches pyproject/check pyproject/' "$ROOT/.github/workf
 subflip one-release-lane '`release-readiness.sh` 의 원격 태그 대조' 'python 릴리스의 태그↔매니페스트 가드'
 fresh; grep -vF 'APP_ID: ${{ secrets.RELEASE_APP_ID }}' "$ROOT/.github/workflows/dispatch-release.yml" > "$F/.github/workflows/dispatch-release.yml"
 subflip env-sibling-gone '`with:` 시크릿에 빈값 검사' 'RELEASE_APP_ID 의 env 형제'
-# 주석 속 사본은 대체물이 아니다 — XML 주석 · YAML 주석 줄.
+# 주석 속 사본은 대체물이 아니다 — XML 주석 · YAML 주석 줄 · md 주석. ⚠️ 겨누는 단언은 줄 머리에 묶이지 않은 것이어야 한다 —
+# 묶인 정규식(`^\s*- dependabot-health`)은 주석 줄을 걷든 말든 못 맞혀 이 사례가 공허해진다(독립 리뷰 실측).
 fresh; sed 's#<excludeArtifact>keycloak-sdk-examples</excludeArtifact>#<!-- & -->#' "$ROOT/java/pom.xml" > "$F/java/pom.xml"
 subflip xml-commented 'examples 모듈에 `<skipPublishing>`' '주석 밖에서 못 찾았다'
-fresh; sed 's/^\( *\)- dependabot-health$/\1# - dependabot-health/' "$ROOT/.github/workflows/nightly-alert.yml" > "$F/.github/workflows/nightly-alert.yml"
-subflip yaml-commented '「천장 핀에는 `ignore` 도」 가드' '그 빨강을 이슈로 여는 감시 목록'
+fresh; sed 's/^\( *\)- run: cargo clippy --locked/\1# - run: cargo clippy --locked/' "$ROOT/.github/workflows/rust-ci.yml" > "$F/.github/workflows/rust-ci.yml"
+subflip yaml-commented 'Rust `stable` 레그의 clippy 고정' '주석 밖에서 못 찾았다'
+fresh; { printf '<!--\n'; cat "$ROOT/.claude/rules/go.md"; printf '\n-->\n'; } > "$F/.claude/rules/go.md"
+subflip md-commented '게차 그룹화' 'go rules 의 paths: 적재'
 # 줄 끝 주석은 걷어도 값은 남는다 — 같은 사실이다.
 fresh; sed 's/^\( *\)- dependabot-health$/\1- dependabot-health # 의존 잡 감시/' "$ROOT/.github/workflows/nightly-alert.yml" > "$F/.github/workflows/nightly-alert.yml"
 same yaml-trailing-comment
@@ -128,12 +131,22 @@ part() { # name expected-message
 }
 fresh; printf '%s\n' '| 새 기각 | 한 줄 | 조건 |' >> "$F/docs/governance/rejected.md"
 part new-row "분류 없는 행: 새 기각"
-assert_contains "$_po" "대체물 분류 없는 행: 새 기각" "[되살림·분할] new-row — 새 행에 대체물 분류를 요구하지 않는다"
+assert_contains "$_po" "대체물이 분류되지 않은 행: 새 기각" "[되살림·분할] new-row — 새 행에 대체물 분류를 요구하지 않는다"
 fresh; grep -v '^| KGP 2.4.20 |' "$ROOT/docs/governance/rejected.md" > "$F/docs/governance/rejected.md"
 part removed-row "표에 없는 분류(유령): KGP 2.4.20"
 assert_contains "$_po" "표에 없는 대체물 분류(유령): KGP 2.4.20" "[되살림·분할] removed-row — 대체물 분류의 유령을 말하지 않는다"
 fresh; grep -v '^| ' "$ROOT/docs/governance/rejected.md" > "$F/docs/governance/rejected.md"
 part zero-rows "기각 행을 0 개 읽었다"
+# 대체물 분류의 모양 — 빈 목록 · 빈 이유 · 주석 규칙을 모르는 확장자는 분할 문제다(모듈 상수라 함수에 바꿔 넣어 잰다).
+_shape="$(RW_PATH="$RW" node --input-type=module -e '
+const { pathToFileURL } = await import("node:url")
+const { partitionProblems } = await import(pathToFileURL(process.env.RW_PATH).href)
+const subs = { a: [], b: " ", c: [{ what: "x", file: "x.txt", re: /x/ }], d: "이유" }
+console.log(partitionProblems(["a", "b", "c", "d"], subs).filter((p) => /대체물/.test(p)).join("\n"))')"
+assert_contains "$_shape" "대체물 분류가 비었다: a" "[되살림·분할] 빈 단언 목록을 분류로 받는다"
+assert_contains "$_shape" "대체물 분류가 비었다: b" "[되살림·분할] 빈 이유를 분류로 받는다"
+assert_contains "$_shape" "주석 규칙을 모르는 대체물 파일: x.txt (c)" "[되살림·분할] 주석 규칙을 모르는 파일을 원문 그대로 잰다"
+assert_eq "3" "$(printf '%s\n' "$_shape" | grep -c .)" "[되살림·분할] 멀쩡한 이유(d)까지 문제로 센다: $_shape"
 
 # ── mypy 탐침 — SDK 이름을 가리키는 call-arg · attr-defined 만 센다 ─────────────────────────────────
 printf '%s\n' 'tests/unit/test_wire.py:453: error: "BaseAdapter" has no attribute "proxy_manager_for"  [attr-defined]' \
