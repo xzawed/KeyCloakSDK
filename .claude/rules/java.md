@@ -4,12 +4,7 @@ paths:
   - "harness/apps/java/**"
   - "harness/install/consume/java*"
 ---
-<!-- doc-budget: max-bytes=7045 -->
-<!-- 6965 → 7045 (2026-12-02, +80B). 규약 (1) — 증가분이 **다시 재는 판정**을 사 온다: Static analysis 줄의 ⚠️ 「without
-     `clean` an up-to-date tree compiles nothing and passes」 가 공허한 초록을 알아보는 법이다(로그의 「Nothing to compile」).
-     같은 커밋이 거짓 문장을 고친다 — 「`-Perrorprone test-compile` … fails on ERROR checks」 는 이미 컴파일된 트리에서
-     거짓이었다(실측: core 에 결함을 심고 기본 compile 뒤 -Perrorprone compile → rc=0 · clean 을 붙이면 rc=1, 독립 리뷰 지목).
-     초안 +146B → 압축 +80B. -->
+<!-- doc-budget: max-bytes=6965 -->
 <!-- 6869 → 6965 (2026-10-23, +96B). 규약 (1) — 증가분이 **태그 전에 다시 재는 잡**을 사 온다: 바뀐 문장이
      `ci.yml` 의 release-bundle(러너 Maven 으로 번들을 만들어 scripts/check-central-bundle.mjs 로 잰다)을
      가리킨다. 같은 문장이 거짓을 고친다 — 「Maven 3.9.x for building」 은 러너가 3.10.0 이 된 뒤(이미지
@@ -55,7 +50,7 @@ PATH="${KCSDK_TOOLS:-$HOME/tools}/apache-maven-3.9.9/bin:$PATH" mvn -f java/pom.
 ```
 
 - Full build and verification: `mvn -f java/pom.xml verify` (includes the coverage gate 90/85 and the integration tests; needs Docker)
-- Static analysis: `mvn -f java/pom.xml -Perrorprone clean test-compile` (Error Prone, JDK 21+; fails on ERROR checks; CI `static-analysis`) — ⚠️ without `clean` an up-to-date tree compiles nothing and passes
+- Static analysis: `mvn -f java/pom.xml -Perrorprone clean test-compile` (JDK 21+; fails on ERROR checks; CI `static-analysis`)
 - Unit only: `mvn -f java/pom.xml test -DskipITs=true` · a single test: `-pl <module> -am -Dtest=<Class>#<method> -Dsurefire.failIfNoSpecifiedTests=false` (⚠️ **both extra flags are load-bearing** — `-pl` alone takes sibling `1.0.0-SNAPSHOT`s from `~/.m2` (absent: fails · **stale**: used silently), and `-am` alone dies on "no tests matching pattern" in the modules it pulled in)
 - Checking the release artifacts locally: `mvn -f java/pom.xml -Prelease -DskipTests -DskipITs=true -Dgpg.skip=true package`
 - The real release goes `v*` tag → `release.yml` (human approval gate).
