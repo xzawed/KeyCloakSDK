@@ -246,7 +246,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 215건 (열림 40)
+## C. 품질 부채 — 215건 (열림 39)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -442,7 +442,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `sonar-gradle-cache-reaches-release` **[L/S · 닫힘 2026-11-21 #1183]** 잡째 퇴역(#1259)
 - [x] `coverage-ignore-markers-unguarded` **[L/S · 신규 2026-11-25 · 닫힘 2026-11-27 #1219]** `unit` · `unit-report` 가 추적 출하 소스의 표지마다 FAIL(go 는 표지 장치가 없다) · 가드 `scripts/integration-coverage.mjs` 의 `UNIT_MARKS` · 사람 판정 2026-11-27(실제 트리 0 칸은 required `doc-facts` 안 · 별칭도 낸다) · 잔여 `coverage-marker-scan-stop-residuals` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 446행
 - [x] `coverage-marker-scan-stop-residuals` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1238]** 표지 스캔의 가리기가 멈춘 뒤(컴파일되지 않는 입력뿐) `Generated` 를 담은 이름을 전부 낸다 · 가드 `scripts/integration-coverage.mjs` 의 `javaRawTail` · `kotlinRawTail` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 447행
-- [ ] `unit-marker-scan-kotlin-default-java-dir` **[L/S · 신규 2026-11-27 · 미측정]** 표지 스캔의 kotlin 자리는 `kotlin/src/main/kotlin` 뿐 — KGP 의 기본 `kotlin/src/main/java` 는 안 읽는다 · 오늘 그 폴더의 추적 파일 0 · Gradle 이 그 폴더를 컴파일하는지는 안 쟀다 · `scripts/integration-coverage.mjs`
+- [x] `unit-marker-scan-kotlin-default-java-dir` **[L/S · 신규 2026-11-27 · 닫힘 2026-12-04]** KGP 는 그 자리의 .kt 를 컴파일한다(실측) — roots 에 넣고, java · kotlin 은 빌드가 낸 클래스의 SourceFile 을 스캔한 파일과 대조한다(`unitCompiled` · 변이 여섯 CAUGHT) · 못 잰 것: 다중 판 META-INF
 - [ ] `coverage-boundary-deep-template-overflow` **[L/S · 신규 2026-11-27]** 조인 가드의 재귀 lexer 가 깊이 겹친 kotlin 문자열 템플릿에서 스택이 넘친다(#1219 회차 3 구현 보고) — 표지 스캔의 lexer 는 묶였다(`K_DEEP` 100 · fail-closed) · `scripts/coverage-boundary.mjs`
 - [x] `landing-gate-drops-published-data` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** 제외는 매니페스트 이름 — 데이터 파일 양성 대조 · 레코드 `CL6`
 - [x] `release-step-skippable` **[M/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** doc-facts · 태그 자리의 `changelog.mjs published`
