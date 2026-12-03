@@ -478,6 +478,11 @@ jobs:
           node harness/report/score.test.mjs
           node harness/security/verdict.test.mjs
 
+      - name: 렐름 사본 가드 자가테스트(각 사본 ⊇ go 핵심)
+        run: sh scripts/test/test-realm-copies.sh
+      - name: 렐름 사본 가드(각 사본 ⊇ go 핵심)
+        run: node scripts/check-realm-copies.mjs
+
       # ⚠️ 자가테스트 자신의 위생 — "테스트가 있다"가 "테스트가 돈다"를 뜻하지 않는 두 경로를 막는다.
       # (1) `assert.sh`의 어서션은 `_A_FAIL`만 누적하고 종료코드를 바꾸지 않는다 — 종료코드를 내는
       # 것은 `assert_report`뿐이라, 빠뜨린 테스트는 전부 실패해도 exit 0으로 CI를 초록으로 만든다.
