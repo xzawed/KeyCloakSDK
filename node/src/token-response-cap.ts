@@ -429,5 +429,41 @@ export async function fetchTokenEndpointBounded(
       : undefined
   if (error !== undefined)
     throw new ResponseBodyError(BODY_ERROR, { cause: error, response: bounded })
+  // Token endpoint only — introspection and discovery keep the media type they had. Checked after the OAuth `error`
+  // above: a 200 whose body names one fails as that error, whatever the Content-Type. Any other 200 is a token only
+  // when the media type is application/json. The message does not echo the received value.
+  const ctype = response.headers.get('content-type')
+  if (kind === 'token response' && response.status === 200 && !jsonMedia(ctype)) {
+    throw new ResponseUnusableError('token response Content-Type is not application/json')
+  }
+  // A 4xx is where oauth4webapi reads an error body, and it refuses to read one whose media type is not
+  // application/json — the code was dropped for text/plain and for no header. When the body is a JSON object with a
+  // string `error`, hand it back as application/json so that parser (and WWW-Authenticate, which it still checks
+  // first) applies. A body that is not such an object is left as it arrived.
+  if (
+    kind === 'token response' &&
+    response.status >= 400 &&
+    response.status <= 499 &&
+    !jsonMedia(ctype) &&
+    oauthErrorBody(body, false) !== undefined
+  ) {
+    bounded.headers.set('content-type', 'application/json')
+  }
   return bounded
+}
+
+/**
+ * Whether `header`'s media type is `application/json`: the text before the first `;`, trimmed, ASCII case ignored
+ * (A–Z only — a Unicode lowercase maps U+212A to `k`). An absent header is not.
+ */
+function jsonMedia(header: string | null): boolean {
+  if (header === null) return false
+  const semi = header.indexOf(';')
+  const media = (semi < 0 ? header : header.slice(0, semi)).trim()
+  let folded = ''
+  for (let i = 0; i < media.length; i += 1) {
+    const c = media.charCodeAt(i)
+    folded += String.fromCharCode(c >= 0x41 && c <= 0x5a ? c + 0x20 : c)
+  }
+  return folded === 'application/json'
 }

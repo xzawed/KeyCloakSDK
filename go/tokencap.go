@@ -52,6 +52,11 @@ var errTokenResponseUnpairedSurrogate = errors.New("token response holds an unpa
 // cut short ends in io.ErrUnexpectedEOF instead, which cannot be told from a dropped connection and stays *TransportError.
 var errTokenResponseUndecodable = errors.New("token response could not be decoded")
 
+// errTokenResponseContentType is a grant's error when a 200 token response arrived in full, its body does not name an
+// OAuth error, and its media type is not application/json. The text is the SDK's own and never echoes the received
+// value (a proxy can put a secret there). grantFailed turns it into *AuthError with no code.
+var errTokenResponseContentType = errors.New("token response Content-Type is not application/json")
+
 // undecodable reports whether err is a gzip decoder's verdict on bytes that arrived (undecodable · errTokenResponseUndecodable).
 // Their texts are the decoder's own and quote nothing the server sent ("gzip: invalid header", "flate: corrupt input before
 // offset 12"), so wireScrubBody passes them as they are. ⚠️ The verdict is on the bytes that came, at the first bad one —
@@ -530,6 +535,16 @@ func statusRefused(endpoint string, status int) *AuthError {
 // an active token (measured on main c4b5096a); every other status now gets postForm's refusal, as a 400 does.
 func statusIs200(status int) bool { return status == http.StatusOK }
 
+// jsonMedia reports whether a Content-Type header's media type is application/json: the text before the first ';',
+// trimmed, compared ASCII-case-insensitively (asciiLower — not Unicode). An absent header is not. A grant's 200 is a
+// token only when this is true (at200); the received value is never copied into the error.
+func jsonMedia(ctype string) bool {
+	if i := strings.IndexByte(ctype, ';'); i >= 0 {
+		ctype = ctype[:i]
+	}
+	return asciiLower(strings.TrimSpace(ctype)) == "application/json"
+}
+
 // non200Success reports whether status is a 2xx other than 200 — a success to HTTP and not to OAuth (statusIs200). A token
 // response with one fails as a 400 with the same body does: the grants' (at200) and the admin login's (loginRefused) lower
 // libraries take it as a success, so the SDK asks (cause.go).
@@ -569,6 +584,11 @@ func grantFailed(msg string, err error, capped *atomic.Bool, refused *bodyRefusa
 	}
 	if why := refused.reason(); why != nil {
 		return &AuthError{Msg: msg + ": " + why.Error(), Cause: why}
+	}
+	// A 200 whose media type is not application/json, and whose body does not name an OAuth error (at200). Checked after
+	// the cap and a body refusal: those already say the response is unusable, and this must not replace them.
+	if errors.Is(err, errTokenResponseContentType) {
+		return &AuthError{Msg: msg + ": " + errTokenResponseContentType.Error(), Cause: errTokenResponseContentType}
 	}
 	if lost := below.lost(err); lost != nil {
 		return &TransportError{Msg: msg, Cause: lost}

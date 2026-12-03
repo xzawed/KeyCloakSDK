@@ -1,0 +1,4 @@
+langs: go node
+section: Fixed
+---
+토큰 엔드포인트의 오류 응답이 `application/json` 이 아닌 Content-Type(`text/plain` · 헤더 없음 등)으로 와도 OAuth `error` 코드를 오류의 code 칸에 싣습니다 — 전에는 비어 있었습니다. 200 토큰 응답은 Content-Type 이 `application/json` 일 때만 받습니다(Node 는 전에 `text/plain` 토큰도 받았습니다).

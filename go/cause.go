@@ -201,6 +201,13 @@ type belowHTTPSlot struct {
 	// (*AuthError) — rust draws the same line (#951/#952 independent legs). status: the last response's code.
 	sent, arrived, cut atomic.Bool
 	status             atomic.Int64
+	// watch: this call is a grant (oauthCtx). keepBody, media and captured are its last token-endpoint response — the
+	// Content-Type and the body bytes — so the grant can read an OAuth `error` x/oauth2 left empty (it parses text/plain
+	// as a form) and refuse a 200 whose media type is not application/json. began clears them for the next request of
+	// the same call. The bytes stay here: an error carries only the vetted code (oauthErrorCode), never this slice.
+	watch, keepBody bool
+	media           string
+	captured        []byte
 	// first3xx: the first 3xx any request of the marked call was answered with. began does not reset it (it resets arrived,
 	// cut and status), so a later 2xx of the same call — a retry a consumer turned on through Raw() — cannot hide it. Only
 	// the admin facade's call reads it (answered3xx), and a token request never lands in a facade call's slot: the facade
@@ -215,6 +222,9 @@ func (s *belowHTTPSlot) began() {
 		s.arrived.Store(false)
 		s.cut.Store(false)
 		s.status.Store(0)
+		s.keepBody = false
+		s.media = ""
+		s.captured = nil
 	}
 }
 
@@ -254,13 +264,59 @@ func (s *belowHTTPSlot) fullyArrived() bool {
 // grantFailed turns into the 400's *AuthError — unless x/oauth2 returned one itself: the body carried an OAuth `error`, and
 // that error already names the status and the code. A response that did not arrive in full, and every other status, keep
 // what x/oauth2 returned (grantFailed classifies them as before; x/oauth2 already fails a 3xx).
+//
+// On a grant's token response whose media type is not application/json (keepBody) and that arrived in full, two more
+// rules run, and only there. A 200 whose body is a JSON object with `error` present and neither null nor "" fails as
+// that 400 does — x/oauth2 reads text/plain as a form, so the code is empty and a token beside it can be returned
+// (measured). A 200 it already turned into a RetrieveError with a code (a form-encoded error) keeps that error. Any
+// other such 200 is errTokenResponseContentType, with no code: a 200 is a token only when the media type is
+// application/json (jsonMedia). A non-200 whose RetrieveError has an empty code takes the code from the body (the same
+// JSON object), including when the header is text/plain or absent. A body that is not a JSON object adds no code.
 func (s *belowHTTPSlot) at200(tok *oauth2.Token, err error) (*oauth2.Token, error) {
 	status := int(s.status.Load())
+	if s.keepBody && s.fullyArrived() && status == http.StatusOK {
+		// keepBody is only a token response whose media type is not application/json. A JSON object that names an
+		// OAuth error fails as a 400 would (text/plain and no header — x/oauth2 parsed them as a form and dropped
+		// the code). A form-encoded error is already a RetrieveError with its code; replacing it would drop that
+		// code. Anything else is not a token.
+		if _, named := oauthErrorNamed(s.captured); named {
+			return nil, tokenOAuthError(status, s.captured, err)
+		}
+		var re *oauth2.RetrieveError
+		if errors.As(err, &re) && re.ErrorCode != "" {
+			return tok, err
+		}
+		return nil, errTokenResponseContentType
+	}
 	var re *oauth2.RetrieveError
+	if s.keepBody && s.fullyArrived() && errors.As(err, &re) && re.ErrorCode == "" {
+		body := re.Body
+		if len(body) == 0 {
+			body = s.captured
+		}
+		code, _ := oauthErrorMember(body)
+		re.ErrorCode = code
+	}
 	if !non200Success(status) || errors.As(err, &re) || (err != nil && !s.fullyArrived()) {
 		return tok, err
 	}
-	return nil, &oauth2.RetrieveError{Response: &http.Response{StatusCode: status}}
+	code, _ := oauthErrorMember(s.captured)
+	return nil, &oauth2.RetrieveError{
+		Response: &http.Response{StatusCode: status}, Body: s.captured, ErrorCode: code,
+	}
+}
+
+// tokenOAuthError is the 400-shaped error for a 200 token body that names an OAuth error (oauthErrorNamed). x/oauth2's
+// RetrieveError is kept when it already is one (application/json: it set the code). Otherwise — text/plain, or no
+// Content-Type, which x/oauth2 did not read as that object — the error is a RetrieveError with that status, so
+// grantFailed classifies it as the 400's *AuthError. A member that is not a string names an error and carries no code.
+func tokenOAuthError(status int, body []byte, err error) error {
+	var re *oauth2.RetrieveError
+	if errors.As(err, &re) {
+		return err
+	}
+	code, _ := oauthErrorMember(body)
+	return &oauth2.RetrieveError{Response: &http.Response{StatusCode: status}, Body: body, ErrorCode: code}
 }
 
 // withBelowHTTP marks ctx and returns its slot.
@@ -335,6 +391,16 @@ func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 			slot.first3xx.CompareAndSwap(0, int64(resp.StatusCode))
 		}
+		// Grants only (watch). The token endpoint, not introspection: that path does not end in /token.
+		// application/json is not buffered: x/oauth2 already parses it, and keeping the bytes pushed a 16 MiB
+		// refusal from under 6 MiB allocated to over 9 (TestTokenResponseCapOnEveryLane). A text/plain body,
+		// a form, or no Content-Type is small when it is an error and is the case x/oauth2 does not parse as JSON.
+		if slot.watch && strings.HasSuffix(req.URL.Path, "/protocol/openid-connect/token") {
+			slot.media = resp.Header.Get("Content-Type")
+			if !jsonMedia(slot.media) {
+				slot.keepBody = true
+			}
+		}
 		resp.Body = arrivalBody{ReadCloser: resp.Body, slot: slot}
 	}
 	return resp, nil
@@ -349,6 +415,9 @@ type arrivalBody struct {
 
 func (b arrivalBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
+	if n > 0 && b.slot != nil && b.slot.keepBody {
+		b.slot.captured = append(b.slot.captured, p[:n]...)
+	}
 	if err != nil && !errors.Is(err, io.EOF) && b.slot != nil {
 		b.slot.cut.Store(true)
 	}
