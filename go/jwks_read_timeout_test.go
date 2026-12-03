@@ -5,7 +5,7 @@ package keycloak
 // fetch runs on a client with no timeout at all. Before this test the unit suite stayed green with that line dropped
 // (scripts/probe.sh SILENT, 2026-12-04). Measured through New → Auth.Validate (2026-12-04): 1,000 ms as wired; with
 // the pass-through dropped (ReadTimeout 0 for the validator only) it returned only when the server let go of the
-// connection — 20,009 ms against a 20 s hold, i.e. the hold time.
+// connection — 10,001 ms against the 10 s hold below, i.e. the hold time.
 
 import (
 	"context"

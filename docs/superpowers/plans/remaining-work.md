@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=126343 max-raw-bytes=137657 -->
+<!-- doc-budget: max-bytes=126448 max-raw-bytes=137677 -->
+<!-- max-bytes 126343 → 126448 · max-raw-bytes 137657 → 137677: configured-timeout-not-propagated 닫힘(go·php·rust T1 시험과 함께). 옛 예산 이력 하나(#1139–#1142)는 git log 로. -->
 <!-- max-bytes 126071 → 126343 · max-raw-bytes 137989 → 137657: 묶음 n 마감 — 닫힘 둘 · 기각 하나 · 새 항목 넷 · 진입점의 거짓 한 구절(「Dependabot PR 스캔 안 함(`rejected.md`)」 — 그 행은 #1259 에 나갔다)을 지웠다. 옛 예산 이력 셋(#1034 · #1055 · logout)은 git log 로. -->
 <!-- max-bytes 125813 → 126071 · max-raw-bytes 137698 → 137989: #1261 — 새 항목 하나(glob-bundled-minimatch) · 닫힌 줄 하나(java-lint-gate-revived)를 줄였다. -->
 <!-- max-bytes 126226 → 125813: #1260 — java-lint-gate-revived 닫힘(사람 판정 「둔다」 · Error Prone) — 그 줄이 짧아졌다. 검사 8e 가 이 인하를 강제했다. max-raw-bytes 는 그대로(이 주석까지 세어 여유 300B 안). -->
@@ -14,8 +15,6 @@
 <!-- max-bytes 128884 → 128598 · max-raw-bytes 139329 → 139266: 묶음 마감 — 닫힘 셋(#1159–#1161) · 진행 하나(#1162) · 새 항목 넷. 긴 닫힌 줄 둘을 c4ef6dc2 포인터로(교훈은 남김). -->
 <!-- max-bytes 129245 → 128884 · max-raw-bytes 139827 → 139329: 묶음 마감 — 닫힘 둘(#1154) · 유예 하나(#1153 — semver) · 새 항목 셋. 긴 닫힌 줄 넷을 c3ceebba
      포인터로 줄였다. 원본 예산을 지키려고 옛 앵커 이력 셋(#1080 · #1087 · push-lane)은 git log 로 보냈다. 검사 8e 가 이 인하를 강제했다. -->
-<!-- max-raw-bytes 140387 → 139827: 묶음 마감 — 넷 닫음(#1139–#1142) · 새 항목 넷(A 하나 · C 셋). 닫힌 줄을 줄였고(#1131 줄 포함)
-     python-admin-guard-send-time 의 착수 주석이 항목과 함께 나갔다. max-bytes 는 그대로(여유 300B 안). -->
 <!-- max-bytes 129703 → 129245 · max-raw-bytes 140593 → 140387: 묶음 마감 — 넷 닫음(#1133–#1136) · 새 항목 둘. 닫힌 줄은 한 줄로 줄였고
      경위는 PR 본문이 갖는다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 131601 → 129703 · max-raw-bytes 142667 → 140593: 묶음 마감 — 다섯 닫음(#1127–#1131) · 새 항목 넷. probe 항목의
@@ -247,7 +246,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 215건 (열림 41)
+## C. 품질 부채 — 215건 (열림 40)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -303,7 +302,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `lenient-parsing-yields-false-success` **[M/M · 닫힘 2026-09-12 · 부류 다섯]** rust·python·ruby·php·dotnet 이 비었거나 문자열이 아닌 `access_token` 으로 TokenSet 을 만들었다 — 불변식(그런 응답은 TokenSet 이 아니다)을 `test-security-defaults.sh` 축 1c 가 집행한다 · 서사: `git show aaedad01:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [ ] `nimbus-type-on-public-surface` **[L/M]** JWSAlgorithm이 두 JVM SDK의 공개 팩토리 시그니처에 올라 있다 — §4 은닉 위반 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/JwtValidator.java:27-28`
   - **같은 부류의 둘째 자리(2026-09-27, kotlin 코드 교환 레그).** `TokenValidationException` 의 원인 사슬에 Nimbus `BadJOSEException` 이 그대로 남는다(java 도 같다고 레그가 보고). 측정한 경우에서 토큰 조각은 찍히지 않았다 — 비밀 누출이 아니라 §4 「하위 타입은 경계에서 변환」의 문제다. #617–#624 의 원인 스크럽이 이 예외 경로도 덮는지부터 잰다. 셋째 자리(java 레그 2026-10-05): admin 토큰 400·응답 없는 전송 실패의 원인 사슬에 jakarta `ProcessingException` 이 남는다(토큰 인용 없음).
-- [ ] `configured-timeout-not-propagated` **[L/M]** 설정한 타임아웃·취소 토큰이 JWKS/검증 경로에 도달하지 않는다 · `node/src/jwt.ts:47-51`
+- [x] `configured-timeout-not-propagated` **[L/M · 닫힘 2026-12-04]** 전제가 낡았다 — 아홉 모두 닿는다(T1 실측) · 가드: 여섯은 `ResponseReadDeadline*`, go·php·rust 는 새 `*jwks*read*timeout*`(변이 CAUGHT) · 못 잰 것: 연결·DNS·TLS
 - [ ] `close-path-leaks` **[L/M]** 정리 경로가 자원을 놓친다 — 실패 시 중단·생성 중 누락·미소유 executor · `go/admin.go:66-68`
 - [x] `node-nonsdk-error-escapes` **[L/S · 닫힘 2026-11-17 #1129]** 공개 경로 넷이 SDK 오류 — `public-path-nonsdk-errors.test.ts` · 동등성 시험의 `sdkConversionOf`
 - [x] `rust-admin-error-cause-flattened` **[L/M · 닫힘 2026-11-10 #1009]** 파사드는 공급자의 오류 그대로 — `raw()` 는 crate 의 401
