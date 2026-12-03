@@ -76,7 +76,10 @@ internal sealed class BackoffConfigurationRetriever : IConfigurationRetriever<Op
         catch (Exception failure)
         {
             _backoff.Failed();
-            _last?.Failed(failure);
+            // A fetch its own caller cancelled did not fail, so it is not the store's failure — another validation's later
+            // IDX10500 would name it. A timeout (the client's own, with this token not cancelled) is a failure.
+            if (failure is not OperationCanceledException || !cancel.IsCancellationRequested)
+                _last?.Failed(failure);
             throw;
         }
 

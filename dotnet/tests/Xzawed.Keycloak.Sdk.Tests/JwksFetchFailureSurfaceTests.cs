@@ -166,6 +166,52 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
         Assert.IsType<SecurityTokenInvalidSignatureException>(forged.InnerException);
     }
 
+    /// <summary>A fetch its own caller cancelled did not fail: its <see cref="OperationCanceledException"/> is not remembered,
+    /// so no later validation names it as the cause. Measured at the retriever every fetch passes through — the only place a
+    /// caller's token reaches (the SDK's own fetches all run on <see cref="CancellationToken.None"/>; next test).</summary>
+    [Fact]
+    public async Task A_fetch_its_own_caller_cancelled_is_not_remembered()
+    {
+        _idp.Mode = Jwks.Silent;
+        using var http = new HttpClient(_idp) { Timeout = TimeSpan.FromSeconds(10) }; // only the caller ends this fetch
+        var store = new LastFetchFailure();
+        var retriever = new BackoffConfigurationRetriever(
+            new Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfigurationRetriever(),
+            new Microsoft.IdentityModel.Protocols.OpenIdConnect.Configuration.OpenIdConnectConfigurationValidator { MinimumNumberOfKeys = 1 },
+            _clock.Read,
+            () => 1.0,
+            last: store);
+        using var cts = new CancellationTokenSource();
+
+        var fetch = retriever.GetConfigurationAsync(
+            $"{Issuer}/.well-known/openid-configuration", new BoundedDocumentRetriever(http, requireHttps: false), cts.Token);
+        await WaitUntilAsync(() => _idp.Certs == 1);
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch);
+        Assert.Null(store.Value);
+    }
+
+    /// <summary>A caller cancelling <see cref="JwtValidator.ValidateAsync"/> stops waiting; the fetch it started is not
+    /// cancelled with it — it runs on to the client's own timeout, and that timeout (J1's failure) is what is remembered,
+    /// never the caller's cancellation.</summary>
+    [Fact]
+    public async Task A_validation_its_caller_cancelled_leaves_the_fetch_to_end_on_its_own()
+    {
+        _idp.Mode = Jwks.Silent;
+        var v = Validator(Issuer, _http);
+        using var cts = new CancellationTokenSource();
+
+        var call = v.ValidateAsync(Token(_k1, Issuer), cts.Token);
+        await WaitUntilAsync(() => _idp.Certs == 1);
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+        await WaitUntilAsync(() => v.FetchFailure.Value is not null);
+        var remembered = v.FetchFailure.Value!;
+        Assert.Contains(Chain(remembered), e => e is TimeoutException);
+    }
+
     /// <summary>J0 control: the keys were fetched and the signature is wrong — IDX10511, chain unchanged.</summary>
     [Fact]
     public async Task J0_control_a_wrong_signature_against_fetched_keys_keeps_its_chain()
@@ -217,6 +263,16 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
 
     /// <summary>J0's token: the published kid, signed by another key.</summary>
     private string Forged(string issuer) => Token(new RsaSecurityKey(_other) { KeyId = "k1" }, issuer);
+
+    private static async Task WaitUntilAsync(Func<bool> done)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!done())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the awaited state never came");
+            await Task.Delay(10);
+        }
+    }
 
     private static IEnumerable<Exception> Chain(Exception? e)
     {

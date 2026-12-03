@@ -12,6 +12,7 @@ namespace Xzawed.Keycloak;
 /// <c>JwksFetchFailureSurfaceTests</c>).</para>
 /// <para>Inside a backoff window nothing is fetched, and the backoff's refusal is the failure. It is the store's last failure,
 /// not the call's: validations that fail together on a cold cache may each read the other's.</para>
+/// <para>A fetch its own caller cancelled is not recorded — its cancellation is no failure of the fetch.</para>
 /// </remarks>
 internal sealed class LastFetchFailure
 {
