@@ -1,5 +1,6 @@
 # Contribution Guide (CONTRIBUTING)
-<!-- doc-budget: max-bytes=16366 -->
+<!-- doc-budget: max-bytes=16502 -->
+<!-- 16366 → 16502 (2026-12-03, +136B): 규약 (1) — 교환이다. 지운 거짓: 「All nine share the same … fixture」(사본이 다섯이다); 증가분은 그 주장을 다시 재는 명령(check-realm-copies.mjs)이다. -->
 <!-- 16351 → 16366 (2026-12-01, +15B · check-docs 가 잰 적재): 규약 (1) — 교환: §1 게이트 표의 거짓 세 칸(등록부
      contributing-gate-table) — Go 린트에 빠진 staticcheck · gosec(go-ci.yml 의 차단 단계), PHP 커버리지 드라이버
      Xdebug → pcov(php-ci.yml `coverage: pcov`), Java 린트의 enforcer → —(버전 · 수렴 검사일 뿐 · rejected.md 「java 린트 0」). -->
@@ -138,7 +139,7 @@ coverage gate will not protect you there, by design.
 | Ruby | `ruby/spec/unit/` | `ruby/spec/integration/` | `*_spec.rb`, integration `:integration` tag |
 | Kotlin | `kotlin/src/test/` | `kotlin/src/integrationTest/` | jvm-test-suite source sets |
 
-All nine share the same real-Keycloak realm fixture for integration tests (`it-realm`).
+All nine import the same realm (`it-realm`); every copy of `it-realm-realm.json` must contain everything in `go/testdata/it-realm-realm.json` (the common core) and may only add to it — `node scripts/check-realm-copies.mjs` checks this in CI.
 
 **Security-critical code needs negative tests.** When you touch JWT validation, JWKS handling, or
 token masking, add the attack cases alongside the happy path — `alg=none`, unsigned tokens,
