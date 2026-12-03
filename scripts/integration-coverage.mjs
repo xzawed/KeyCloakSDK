@@ -4632,9 +4632,15 @@ function unitCompiled(l, rootsShown, keys) {
   for (const c of dirs)
     for (const [f, s] of Object.entries(c)) {
       const at = f.lastIndexOf('/') + 1
-      const outer = `${f.slice(0, at)}${f.slice(at, -'.class'.length).split('$')[0]}.class`
-      // 중첩 · 지역 · 람다 · 인라인된 클래스는 바깥 클래스(첫 `$` 앞)의 소스에 산다 — 그 클래스 파일이 같은 디렉터리에 있으면 그 SourceFile 로 센다(실측: MaskingKt$maskSent$lambda$0$$inlined$sortedByDescending$1 의 SourceFile 은 stdlib 인라인의 "Comparisons.kt").
-      sources.add(`${f.slice(0, at)}${Object.hasOwn(c, outer) ? c[outer] : s}`)
+      const name = f.slice(at, -'.class'.length)
+      const outer = `${f.slice(0, at)}${name.split('$')[0]}.class`
+      // 인라인으로 다시 만든 클래스만 바깥 클래스(첫 `$` 앞 — 같은 디렉터리에 그 클래스 파일이 있을 때)의 SourceFile 로 센다(실측:
+      // MaskingKt$maskSent$lambda$0$$inlined$sortedByDescending$1 의 SourceFile 은 stdlib 인라인의 "Comparisons.kt"). 이름 규칙 하나로 무조건 바꾸면
+      // `$` 를 담은 최상위 클래스가 스캔 안 된 소스를 가린다 — 그 밖(중첩 · 람다 …)은 제 SourceFile 이고, 바깥과 다르면 시끄럽게 FAIL 하는 편이 맞다.
+      // 한계 (a) 맨 위 META-INF(다중 판 versions/)는 걷지 않는다 — 두 레인 모두 다중 판 출력이 없고, 생기면 조인이 그 판도 다뤄야 한다.
+      // 한계 (b) @JvmMultifileClass 부분 클래스는 `Facade__PartKt` 꼴이라 이 규칙에 걸리지 않는다(실측: kotlin-stdlib-2.1.0.jar 의 kotlin/collections/CollectionsKt__CollectionsKt.class).
+      const inlined = name.includes('$$inlined$') && Object.hasOwn(c, outer)
+      sources.add(`${f.slice(0, at)}${inlined ? c[outer] : s}`)
     }
   const compiled = sortU([...sources])
   const unseen = compiled.filter((k) => !keys.has(k))

@@ -2726,9 +2726,10 @@ run unit-report java "$T" --out "$D"
 assert_eq 2 "$RC" "[compiled] (e) java — 같은 이름의 다른 패키지 소스는 exit 2 — 출력: $OUT"
 assert_contains "$OUT" "FAIL [java] kc/gen/Config.java is compiled into the shipped classes but no tracked file under java/*/src/main/java produced it" "[compiled] (e) java — 이름이 아니라 경로로 맞춘다"
 
-# (f) 중첩 · 인라인된 클래스는 바깥 클래스의 소스에 산다 — kotlinc 는 stdlib 인라인 함수의 익명 객체를 부른 쪽 패키지에 `<부른 클래스>$…$$inlined$…`
-# 로 다시 내고 그 SourceFile 은 인라인 함수의 파일이다(실측 MaskingKt$maskSent$lambda$0$$inlined$sortedByDescending$1 → "Comparisons.kt"). 바깥
-# 클래스 파일(첫 `$` 앞)이 같은 디렉터리에 있으면 그 소스로 센다 — 거짓 FAIL 이 없다. 대조군: 바깥 클래스 파일이 없으면 제 SourceFile 의 키로 FAIL.
+# (f) 인라인으로 다시 만든 클래스는 바깥 클래스의 소스에 산다 — kotlinc 는 인라인 함수의 익명 객체를 부른 쪽 패키지에 `<부른 클래스>$…$$inlined$…`
+# 로 다시 내고 그 SourceFile 은 인라인 함수의 파일이다(실측 MaskingKt$maskSent$lambda$0$$inlined$sortedByDescending$1 → "Comparisons.kt"). 이름에
+# `$$inlined$` 가 있고 바깥 클래스 파일(첫 `$` 앞)이 같은 디렉터리에 있을 때만 그 소스로 센다 — 거짓 FAIL 이 없다. 대조군: 바깥 클래스 파일이
+# 없으면 제 SourceFile 의 키로 FAIL. 음성: `$` 를 담은 최상위 클래스(p/Foo$Extra — 인라인이 아니다)는 바깥이 있어도 제 SourceFile 로 센다.
 XO=kotlin/src/main/kotlin/p/Outer.kt
 ufresh
 mkdir -p "$T/kotlin/src/main/kotlin/p"
@@ -2746,5 +2747,30 @@ run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[compiled] (f) 대조군 — 바깥 클래스 파일이 없으면 exit 2 — 출력: $OUT"
 assert_line "$OUT" "FAIL [kotlin] p/Comparisons.kt is compiled into the shipped classes but no tracked file under kotlin/src/main/kotlin · kotlin/src/main/java produced it — $CREM (add its source root to UNIT_MARKS.kotlin.roots, or stop compiling it)" "[compiled] (f) 대조군 — 제 SourceFile 의 키"
 assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (f) 대조군 — 다른 FAIL 은 없다"
+# 음성 — 바깥 클래스 파일(p/Foo.class)이 있어도 `$$inlined$` 가 없는 p/Foo$Extra.class(SourceFile Extra.kt — 관례 밖이지만 합법인 최상위 클래스)는
+# 바깥으로 바꿔 세지 않는다. 스캔한 키는 p/Foo.kt 뿐 — p/Extra.kt 를 지목해 FAIL.
+XF=kotlin/src/main/kotlin/p/Foo.kt
+ufresh
+mkdir -p "$T/kotlin/src/main/kotlin/p"
+printf '%s\n' 'package p' '' 'public class Foo' > "$T/$XF"
+compiled_add kotlin 'p/Foo$Extra.class' Extra.kt
+compiled_add kotlin p/Foo.class Foo.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (f) 음성 — \`\$\` 를 담은 최상위 클래스는 바깥이 있어도 제 소스로 센다(exit 2) — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] p/Extra.kt is compiled into the shipped classes but no tracked file under kotlin/src/main/kotlin · kotlin/src/main/java produced it — $CREM (add its source root to UNIT_MARKS.kotlin.roots, or stop compiling it)" "[compiled] (f) 음성 — p/Extra.kt 를 지목한다"
+assert_not_contains "$OUT" "every one was scanned" "[compiled] (f) 음성 — 「전부 스캔했다」고 말하지 않는다"
+assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (f) 음성 — 다른 FAIL 은 없다"
+# 양성 — 우리 인라인 함수(다른 패키지 q 의 Helpers.kt)를 p 에서 불러 다시 만든 클래스. 그 SourceFile 은 Helpers.kt 지만 바깥 p/Outer 의 소스로 센다.
+XH=kotlin/src/main/kotlin/q/Helpers.kt
+ufresh
+mkdir -p "$T/kotlin/src/main/kotlin/p" "$T/kotlin/src/main/kotlin/q"
+printf '%s\n' 'package p' '' 'public class Outer' > "$T/$XO"
+printf '%s\n' 'package q' '' 'public inline fun g(block: () -> Int): Int = block()' > "$T/$XH"
+compiled_add kotlin 'p/Outer$f$$inlined$g$1.class' Helpers.kt
+compiled_add kotlin p/Outer.class Outer.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 0 "$RC" "[compiled] (f) 다른 패키지의 우리 인라인 함수 — 바깥의 소스로 센다(exit 0) — 출력: $OUT"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 4 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[compiled] (f) 다른 패키지의 인라인 — 둘 다 읽었다"
+assert_line "$OUT" "[kotlin] compiled sources: 6 classes from 3 source files — every one was scanned" "[compiled] (f) 다른 패키지의 인라인 — 소스는 바깥 것으로 센다"
 
 assert_report
