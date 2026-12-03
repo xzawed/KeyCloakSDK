@@ -125,9 +125,11 @@ ufresh() {
   git -C "$T" config core.autocrlf false
   git -C "$T" add -A
 }
-# `unit kotlin` 의 기록 — 데이터 · javap 출력 · 경계 파일의 지금 sha1. 인자: 종료코드 [시험 수] [실패 수] [통합 보고 수].
+# `unit kotlin` 의 기록 — 데이터 · javap 출력 · 경계 파일의 지금 sha1. 인자: 종료코드 [시험 수] [실패 수] [통합 보고 수]. 컴파일된 클래스
+# (`compiled` — 클래스 디렉터리 → 클래스 파일 → SourceFile)는 픽스처의 javap 출력 그대로다 — 클래스 넷(AuthClient · AuthClientKt · AuthClientTail ·
+# Config)의 SourceFile 둘.
 kmark() { # exit [completed] [failures] [integration]
-  printf '{"run":"kotlin","suite":"unit","exit":%s,"jacoco":"0.8.16","module":"kc-unit","data_sha1":"%s","javap_sha1":"%s","exec_sha1":"0","tests":{"completed":%s,"failures":%s,"errors":0,"skipped":0},"integration":%s,"files":{"%s":"%s"}}\n' \
+  printf '{"run":"kotlin","suite":"unit","exit":%s,"jacoco":"0.8.16","module":"kc-unit","data_sha1":"%s","javap_sha1":"%s","exec_sha1":"0","tests":{"completed":%s,"failures":%s,"errors":0,"skipped":0},"integration":%s,"compiled":{"build/classes/kotlin/main":{"kc/auth/AuthClient.class":"AuthClient.kt","kc/auth/AuthClientKt.class":"AuthClient.kt","kc/auth/AuthClientTail.class":"AuthClient.kt","kc/auth/Config.class":"Config.kt"}},"files":{"%s":"%s"}}\n' \
     "$1" "$(sha1sum "$D/kotlin.unit.xml" | cut -d' ' -f1)" "$(sha1sum "$D/kotlin.unit.javap.txt" | cut -d' ' -f1)" \
     "${2:-1}" "${3:-0}" "${4:-0}" "$K" "$(sha1sum "$T/$K" | cut -d' ' -f1)" > "$D/kotlin.unit.run.json"
 }
@@ -141,9 +143,10 @@ dmark() { # exit
     "$(sha1sum "$D/dotnet.unit.json" | cut -d' ' -f1)" "$(sha1sum "$D/dotnet.unit.trx" | cut -d' ' -f1)" "$N" "$(sha1sum "$T/$N" | cut -d' ' -f1)" > "$D/dotnet.unit.run.json"
 }
 # `unit java` 의 기록 — 데이터 · javap 출력 · 경계 파일 둘(jacoco.skip 예제 포함)의 지금 sha1. 인자: 종료코드 [시험 수] [실패 수]
-# [failsafe 보고 수](kmark 와 같은 꼴 — 통합 보고 수가 failsafe 의 TEST-*.xml 이다).
+# [failsafe 보고 수](kmark 와 같은 꼴 — 통합 보고 수가 failsafe 의 TEST-*.xml 이다). 컴파일된 클래스는 픽스처의 javap 출력 그대로다 — 모듈
+# 둘의 클래스 다섯(AuthClient · $1 · $Token · Config · QuickStart)의 SourceFile 셋.
 jmark() { # exit [completed] [failures] [integration]
-  printf '{"run":"java","suite":"unit","exit":%s,"jacoco":"0.8.16","data_sha1":"%s","javap_sha1":"%s","exec_sha1":"0","tests":{"completed":%s,"failures":%s,"errors":0,"skipped":0},"integration":%s,"files":{"%s":"%s","%s":"%s"}}\n' \
+  printf '{"run":"java","suite":"unit","exit":%s,"jacoco":"0.8.16","data_sha1":"%s","javap_sha1":"%s","exec_sha1":"0","tests":{"completed":%s,"failures":%s,"errors":0,"skipped":0},"integration":%s,"compiled":{"kc-auth/target/classes":{"kc/auth/AuthClient$1.class":"AuthClient.java","kc/auth/AuthClient$Token.class":"AuthClient.java","kc/auth/AuthClient.class":"AuthClient.java","kc/auth/Config.class":"Config.java"},"kc-examples/target/classes":{"kc/examples/QuickStart.class":"QuickStart.java"}},"files":{"%s":"%s","%s":"%s"}}\n' \
     "$1" "$(sha1sum "$D/java.unit.xml" | cut -d' ' -f1)" "$(sha1sum "$D/java.unit.javap.txt" | cut -d' ' -f1)" \
     "${2:-1}" "${3:-0}" "${4:-0}" "$J" "$(sha1sum "$T/$J" | cut -d' ' -f1)" "$Q" "$(sha1sum "$T/$Q" | cut -d' ' -f1)" > "$D/java.unit.run.json"
 }
@@ -1997,7 +2000,7 @@ mark_after "$XK" 7 'typealias Hidden = kc.marks.Generated'
 mark_after "$XK" 9 '@[Suppress(names = ["UNUSED"]) Generated]'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 표지 다섯이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 5 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin — 읽은 추적 파일 수 · 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 5 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin — 읽은 추적 파일 수 · 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`import kc.marks.Generated\` in" "[markers] 별칭 import — 쓰는 자리(@Skip)에는 이름이 없다"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`@get:Generated\` in" "[markers] 쓰임 자리 표적"
 assert_contains "$OUT" "FAIL [kotlin] $XK:6: coverage-exclusion marker \`@field:[Volatile LedgerGenerated]\` in" "[markers] 대괄호 꼴"
@@ -2012,7 +2015,7 @@ mark_after "$XK" 7 'import kc.marks.`Generated` as Skip'
 mark_after "$XK" 9 'typealias Skip = kc.marks.`Generated`'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 백틱 이름 다섯이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 5 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 백틱 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 5 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 백틱 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`@\`Generated\`\` in" "[markers] 백틱 이름"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`@get:\`Generated\`\` in" "[markers] 쓰임 자리 표적 + 백틱"
 assert_contains "$OUT" "FAIL [kotlin] $XK:6: coverage-exclusion marker \`@kc.marks.\`Generated\`\` in" "[markers] 한정 이름의 백틱 조각"
@@ -2048,7 +2051,7 @@ mark_after "$XK" 13 'internal annotation class GeneratedList(val value: Array<Ma
 mark_after "$XK" 15 'annotation @Target(allowedTargets = arrayOf(AnnotationTarget.CLASS)) class GeneratedSkip'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 붙은 @ 다섯 · 선언 셋이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 8 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 붙은 @ · 선언 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 8 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 붙은 @ · 선언 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`@Generated\` in" "[markers] private@"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`@Generated\` in" "[markers] override@"
 assert_contains "$OUT" "FAIL [kotlin] $XK:6: coverage-exclusion marker \`@Generated\` in" "[markers] @JvmStatic@"
@@ -2064,7 +2067,7 @@ mark_after "$XK" 1 'typealias Skip<T : () -> Unit> = kc.marks.Generated'
 mark_after "$XK" 3 'annotation @[Retention(AnnotationRetention.SOURCE)] class GeneratedSkip'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 화살표 매개변수 · 여러 주석 꼴 선언이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 2 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 화살표 매개변수 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 2 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 화살표 매개변수 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`typealias Skip<T : () -> Unit> = kc.marks.Generated\` in" "[markers] 타입 매개변수 속 ->"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`annotation @[Retention(AnnotationRetention.SOURCE)] class GeneratedSkip\` in" "[markers] annotation 과 class 사이의 @[…]"
 assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 2 $MVERDICT" "[markers] kotlin 화살표 매개변수 — 다른 FAIL 은 없다"
@@ -2081,7 +2084,7 @@ mark_after "$XK" 13 'typealias Skip = (kc.marks.Generated)'
 mark_after "$XK" 15 'typealias Skip<T : List<Int>> = kc.marks.Generated'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 문법 꼴 여덟이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 8 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 문법 꼴 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 8 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 문법 꼴 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`@[Suppress(\$\$\"\${\") Generated]\` in" "[markers] 여러 달러 문자열의 \${ 는 글자다"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`@[Suppress(\$\$\"\"\"\${\"\"\") Generated]\` in" "[markers] 여러 달러 원문 문자열"
 assert_contains "$OUT" "FAIL [kotlin] $XK:6: coverage-exclusion marker \`@[Alias<() -> Unit>(\"X\") Generated]\` in" "[markers] <…> 속 ->"
@@ -2110,7 +2113,7 @@ mark_after "$XK" 13 'val annotation = 1'
 mark_after "$XK" 14 'class GeneratedModel'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 0 "$RC" "[markers] kotlin 대조군 둘째 — 레이블 여섯 · \$ 템플릿 둘 · 보통 클래스 둘 · 함수 타입 별칭 셋 · 이름 annotation 은 조용하다(exit 0) — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin" "[markers] kotlin 대조군 둘째 — 표지 0"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[markers] kotlin 대조군 둘째 — 표지 0"
 ufresh
 mark_after "$XK" 1 '@get:Generatde'
 mark_after "$XK" 3 'import kc.auth.GeneratedToken'
@@ -2123,7 +2126,7 @@ mark_after "$XK" 15 '@[A(x = """Generated""")]'
 mark_after "$XK" 16 '@[kc.GeneratedModels.User]'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 0 "$RC" "[markers] kotlin 대조군 — 오표기 · 표지 아닌 이름 여덟(인자의 템플릿 · 원문 문자열 · 목록 속 앞 조각만의 Generated 포함)은 조용하다(exit 0) — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin" "[markers] kotlin 대조군 — 표지 0"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[markers] kotlin 대조군 — 표지 0"
 # 가리기(kotlinMask — 주석(겹친다) · 문자열(원문 · 여러 달러 · 템플릿까지 통째로) · 문자를 빈칸으로, 백틱 이름은 이름이라 그대로) — 까다로운 리터럴
 # 뒤의 주석은 같은 줄이든 다음 줄이든 읽는다(가리기의 갈래 하나를 끄면 그 칸이 숨는다).
 ufresh
@@ -2137,7 +2140,7 @@ mark_after "$XK" 12 '@Generated fun f() {}'
 mark_after "$XK" 13 'val p = """y"""'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 리터럴 · 주석 뒤 표지 여섯이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 6 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 가리기 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 6 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 가리기 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`@Generated\` in" "[markers] 문자 '\"' 뒤"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`@Generated\` in" "[markers] 따옴표가 넷인 원문 문자열 뒤"
 assert_contains "$OUT" "FAIL [kotlin] $XK:6: coverage-exclusion marker \`@Generated\` in" "[markers] 따옴표를 담은 템플릿의 문자열 뒤"
@@ -2170,7 +2173,7 @@ mark_after "$XK" 18 'val s8 = """${realm}@Generated ${realm} @Generated"""'
 mark_after "$XK" 19 "$(printf 'val c5 = \047\134u0041\047; val s9 = "@Generated"')"
 run unit-report kotlin "$T" --out "$D"
 assert_eq 0 "$RC" "[markers] kotlin 가리기 대조군 — 문자 둘 뒤 · 원문 · 겹친 주석 · 한 줄 주석 · 템플릿 · 여러 줄 원문 · 주소 넷 · 이스케이프한 따옴표 · /*/ 주석 · 달러가 모자란 \${ · 템플릿 뒤 글자 둘은 조용하다(exit 0) — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin" "[markers] kotlin 가리기 대조군 — 표지 0"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[markers] kotlin 가리기 대조군 — 표지 0"
 # 문법 대조군 — 표적 낱말이 아닌 `@x:` · 주석 · 문자열 속의 annotation · 한정자 자리가 아닌 annotation · typealias 의 함수 타입(매개변수 · 받는 쪽
 # · 이름 붙인 매개변수 · 널 허용 받는 쪽) · 안쪽 타입(`X<…>.Inner`) · 앞 줄이 문장을 못 끝낸 뒤의 annotation(`=` · 연산자 — 이어지는 식이고 그
 # 다음 줄의 클래스는 보통 클래스다) · 레이블 정의 `annotation@ `(뒤가 공백이다).
@@ -2209,7 +2212,7 @@ for _o in '+' '-' '!' '/' '%' '<' '.' ':' '&&' '||'; do
 done
 run unit-report kotlin "$T" --out "$D"
 assert_eq 0 "$RC" "[markers] kotlin 문법 대조군 — 표적 아닌 낱말 · 주석 속 annotation 둘 · 대입의 annotation · typealias 의 함수 타입 일곱 · 안쪽 타입 · 레이블 뒤 이름 · 이어지는 식의 annotation 열하나 · 레이블 정의는 조용하다(exit 0) — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin" "[markers] kotlin 문법 대조군 — 표지 0"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[markers] kotlin 문법 대조군 — 표지 0"
 # 주석 별칭의 꼴(PM 판정 — kotlinc 2.4.10 이 주석으로 받아 클래스 파일에 싣는다, javap 실측): 이름 뒤의 `?` · 타입 인자 `<…>` · 괄호 · 그
 # 겹침. `typealias Nullable = GeneratedEvent?` 는 치르는 값이다(보통 타입의 별칭도 낸다 — `= GeneratedEvent` 와 같은 부류). 주석 인자 속의 비교
 # `(1 > 0)` 는 `<…>` 를 닫지 않는다(별칭 · 목록 · 선언). 문자열 템플릿의 몸통은 코드다(보통 · 원문 · 여러 달러 · 겹친 템플릿). 문장을 끝낼 수 있는
@@ -2245,7 +2248,7 @@ mark_after "$XK" 27 'val e2 = c++'
 mark_after "$XK" 28 'annotation class GeneratedInc'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 주석 별칭 일곱 · 인자 속 비교 셋 · 템플릿의 코드 넷 · 문장 끝 뒤의 선언 일곱이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 21 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 별칭 · 템플릿 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 21 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 별칭 · 템플릿 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`typealias A1 = kc.marks.Generated?\` in" "[markers] 널 허용 별칭"
 assert_contains "$OUT" "FAIL [kotlin] $XK:3: coverage-exclusion marker \`typealias A2 = (kc.marks.Generated)?\` in" "[markers] 괄호 친 널 허용 별칭"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`typealias A3 = kc.marks.GeneratedG<Int>\` in" "[markers] 타입 인자를 단 별칭"
@@ -2276,7 +2279,7 @@ for _w in file property field get set receiver param setparam delegate all; do
 done
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 표적 낱말 열이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 10 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 표적 낱말 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 10 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 표적 낱말 — 표지 수"
 _i=1
 for _w in file property field get set receiver param setparam delegate all; do
   _i=$((_i + 1))
@@ -2306,7 +2309,7 @@ mark_after "$XK" 23 '> = kc.marks.Generated'
 mark_after "$XK" 24 'annotation @Target(1 ] 2) class GeneratedStray'
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 선언 · typealias 꼴 열둘이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 12 in 2 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 선언 꼴 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 12 in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 선언 꼴 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:25: coverage-exclusion marker \`annotation @Target(1 ] 2) class GeneratedStray\` in" "[markers] 짝 없는 닫는 글자를 담은 인자"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`annotation @[Target(allowedTargets = [AnnotationTarget.CLASS])] class GeneratedList\` in" "[markers] 목록 속 대괄호"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`annotation @Target(AnnotationTarget.CLASS)class GeneratedNoSpace\` in" "[markers] 인자에 붙은 class"
@@ -2364,7 +2367,7 @@ printf '%s\n' 'package p' '@[Generated A("x)] fun f() {}' > "$T/$XKF/X3.kt"
 assert_eq "val c = '\\" "$(sed -n 1p "$T/$XKF/F7.kt")" "(F7 의 첫 줄이 \` '\\ \` 로 끝나는지 먼저 본다)"
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 닫히지 않은 리터럴 · 주석 · 백틱 뒤 표지 스물셋 · 맨 CR 뒤 하나면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 24 in 26 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 멈춤 — 표지 수(다른 표기 안의 이름은 두 번 내지 않는다)"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 24 in 26 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 멈춤 — 표지 수(다른 표기 안의 이름은 두 번 내지 않는다)"
 assert_contains "$OUT" "FAIL [kotlin] $XKF/F6.kt:2: coverage-exclusion marker \`GeneratedId\` in" "[markers] F6 — 멈춘 뒤에는 \$ 에 붙은 이름도 낸다(표기는 @\$… 가 아니다)"
 for _k in 1 2; do
   assert_contains "$OUT" "FAIL [kotlin] $XKF/D$_k.kt:3: coverage-exclusion marker \`Generated\` in" "[markers] D$_k — 삼켜진 선언의 \$ 를 담은 백틱 이름"
@@ -2408,7 +2411,7 @@ printf '\357\273\277package kc.auth\nannotation class GeneratedBomPkg\n' > "$T/$
 assert_eq 357273277 "$(od -An -to1 -N3 "$T/$XKF/B1.kt" | tr -d ' \n')" "(B1 이 BOM 세 바이트로 시작하는지 먼저 본다)"
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 5차 꼴 서른셋이면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 33 in 4 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 5차 — 표지 수"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 33 in 4 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 5차 — 표지 수"
 assert_contains "$OUT" "FAIL [kotlin] $XK:2: coverage-exclusion marker \`@Generated\` in" "[markers] 템플릿의 코드 속 닫힌 {…} 뒤의 표지"
 assert_contains "$OUT" "FAIL [kotlin] $XK:3: coverage-exclusion marker \`annotation class GeneratedSemi\` in" "[markers] ; 뒤의 머리"
 assert_contains "$OUT" "FAIL [kotlin] $XK:4: coverage-exclusion marker \`annotation class GeneratedBrace\` in" "[markers] { 뒤의 머리"
@@ -2456,7 +2459,7 @@ printf '%s\n' 'package p' 'class GeneratedToken' 'val s = "open' > "$T/$XKF/Y4.k
 printf '%s\n' 'package p' 'fun g() {}' 'class GeneratedToken' 'val s = "open' > "$T/$XKF/Y5.kt"
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] kotlin 의 멈춤이 자른 목록 둘 · 안 닫힌 인자 하나면 exit 2 — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: 3 in 7 tracked files under kotlin/src/main/kotlin — each is a FAIL below" "[markers] kotlin 멈춤이 자른 목록 — 표지 수(Y4 · Y5 는 조용하다)"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 3 in 7 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[markers] kotlin 멈춤이 자른 목록 — 표지 수(Y4 · Y5 는 조용하다)"
 assert_contains "$OUT" "FAIL [kotlin] $XKF/Y1.kt:2: coverage-exclusion marker \`Generated\` in" "[markers] Y1 — 닫는 글자 없이 잘린 목록"
 assert_contains "$OUT" "FAIL [kotlin] $XKF/Y2.kt:2: coverage-exclusion marker \`Generated\` in" "[markers] Y2 — 인자의 ( 만 꼬리에서 닫힌 목록"
 assert_contains "$OUT" "FAIL [kotlin] $XKF/Y3.kt:2: coverage-exclusion marker \`GeneratedArg\` in" "[markers] Y3 — 안 닫힌 인자 속 이름"
@@ -2475,7 +2478,7 @@ OUT="$(timeout 60 node "$TOOL" unit-report kotlin "$T" --out "$D" 2>&1)" && RC=0
 if [ "$RC" != 124 ]; then _rd=yes; else _rd=no; fi
 assert_eq yes "$_rd" "[markers] 병적 입력 셋이 60 초 안에 끝난다(124 = 시간 초과 — 지수 되돌림이 돌아왔다) — rc $RC"
 assert_eq 0 "$RC" "[markers] 병적 입력 셋은 표지가 아니다(exit 0) — 출력: $OUT"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin" "[markers] 병적 입력 — 표지 0"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[markers] 병적 입력 — 표지 0"
 # 선형 둘째 — 닫히지 않은 묶음의 되풀이(스캐너의 시작마다 파일 끝까지 다시 읽던 꼴 셋: `typealias A<` · 줄 머리의 `@A(` · `@[A(`) · 닫힌 겹친
 # 목록 · 가리기가 멈춘 뒤의 `typealias /*` · `@` + `Generated` × k + `.`(두 반복 사이의 낱말) · 짝 없는 닫는 글자. k = 100000 이다 — 제곱이던 판(7154f16c)은 k = 16000
 # 에서 저마다 4–12 초였으니(실측) 여기서는 수백 초다. 파일마다 한 꼴이고 줄은 awk 가 쓴다(환경변수로는 못 넘긴다 — 위 Deep 의 까닭).
@@ -2499,7 +2502,7 @@ for _l in kotlin java; do
   if [ "$RC" != 124 ]; then _rd=yes; else _rd=no; fi
   assert_eq yes "$_rd" "[markers] $_l 의 되풀이 입력이 60 초 안에 끝난다(124 = 시간 초과 — 제곱이 돌아왔다) — rc $RC"
   # 읽은 수까지 댄다 — 스캔이 던진 파일은 읽은 수에서 빠지는 FAIL 이라 「none in 」만 보면 L 파일을 못 읽어도 지난다(kotlin 2 + L 일곱 · java 3 + L7).
-  if [ "$_l" = kotlin ]; then _n='9 tracked files under kotlin/src/main/kotlin'; else _n='4 tracked files under java/*/src/main/java'; fi
+  if [ "$_l" = kotlin ]; then _n='9 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java'; else _n='4 tracked files under java/*/src/main/java'; fi
   assert_line "$OUT" "[$_l] coverage-exclusion markers: none in $_n" "[markers] $_l 의 되풀이 입력은 표지가 아니고 전부 읽혔다 — 출력: $OUT"
 done
 # 선형 셋째 — 표지가 많은 파일. 줄은 자리 순으로 한 번만 세고(표지마다 파일 머리부터 다시 세면 표지 수 × 파일 크기다), 찍는 표기는 자른다(한
@@ -2510,7 +2513,7 @@ awk 'BEGIN { printf "@["; for (i = 0; i < 40000; i++) printf "Generated "; print
 git -C "$T" add -A
 timeout 120 node "$TOOL" unit-report kotlin "$T" --out "$D" > "$TMP/many.out" 2>&1 && RC=0 || RC=$?
 assert_eq 2 "$RC" "[markers] 표지 십사만이 120 초 안에 FAIL 로 끝난다(124 = 시간 초과 — 표지 수 × 파일 크기가 돌아왔다) — rc $RC"
-assert_eq 1 "$(grep -c '^\[kotlin\] coverage-exclusion markers: 140000 in 4 tracked files under kotlin/src/main/kotlin — each is a FAIL below' "$TMP/many.out")" "[markers] 표지 많은 파일 — 표지 수"
+assert_eq 1 "$(grep -c '^\[kotlin\] coverage-exclusion markers: 140000 in 4 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below' "$TMP/many.out")" "[markers] 표지 많은 파일 — 표지 수"
 assert_eq 1 "$(grep -c "^FAIL \[kotlin\] $XKF/M1.kt:100000: coverage-exclusion marker \`@Generated\` in" "$TMP/many.out")" "[markers] 표지 많은 파일 — 마지막 표지의 줄"
 assert_eq 40000 "$(grep -c "^FAIL \[kotlin\] $XKF/M2.kt:1: coverage-exclusion marker \`@\[Generated Generated .* …\` in" "$TMP/many.out")" "[markers] 긴 표기는 잘라 찍는다(이름마다 FAIL 하나 · 끝의 …)"
 rm -f "$TMP/many.out"
@@ -2520,7 +2523,7 @@ ufresh
 awk 'BEGIN { s = "\"${"; for (i = 0; i < 17; i++) s = s s; printf "val deep = %s\n", s }' > "$T/$XKF/Deep.kts"
 run unit-report kotlin "$T" --out "$D"
 assert_eq 2 "$RC" "[markers] 스캔이 던진 파일은 FAIL 이다(exit 2) — rc $RC"
-assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin" "[markers] 스캔이 실패한 파일은 읽은 수에 들지 않는다"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 2 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[markers] 스캔이 실패한 파일은 읽은 수에 들지 않는다"
 assert_contains "$OUT" "FAIL [kotlin] $XKF/Deep.kts: the coverage-exclusion marker scan failed on it (" "[markers] 스캔 실패를 파일로 댄다"
 assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[markers] 스캔 실패 — 다른 FAIL 은 없다"
 
@@ -2604,5 +2607,170 @@ for _l in kotlin php dotnet java ruby python node rust; do
   OUT="$(node "$TOOL" unit-report "$_l" "$REAL" --out "$TMP/no-data" 2>&1)" && RC=0 || RC=$?
   assert_contains "$OUT" "[$_l] coverage-exclusion markers: none in " "[markers] 실제 트리 — $_l 의 출하 소스에 표지가 없다 — 출력: $OUT"
 done
+
+# ── (8) 컴파일된 소스 ↔ 스캔한 파일(등록부 unit-marker-scan-kotlin-default-java-dir) ────────────────────────────────────────────
+# 표지 스캔이 읽는 자리(UNIT_MARKS 의 roots)와 빌드가 컴파일하는 자리는 따로 정해진다 — KGP 는 kotlin/src/main/java 의 .kt 도 출하 클래스로
+# 컴파일한다. 그래서 run 이 기록에 남긴 컴파일된 클래스(`compiled` — 클래스 파일마다 SourceFile)에서 낸 키 `<패키지>/<소스>` 가 전부 스캔한
+# 파일의 키(.kt 는 선언한 패키지 + 이름 · .java 는 src/main/<디렉터리>/ 뒤 경로)에 있어야 한다. 어느 키가 왜 그 꼴인지는 도구 머리가 소유한다.
+CREM="the coverage-exclusion marker scan cannot see its markers"
+CNONE="the run record lists no compiled classes — unit kotlin records them; without that list the marker scan cannot prove it read every compiled source"
+# 기록의 첫 클래스 디렉터리에 클래스 파일 하나를 더한다. 인자: 언어 · 클래스 파일(디렉터리 기준) · SourceFile.
+compiled_add() { # lang class source
+  sed -i "s#\"compiled\":{\"\([^\"]*\)\":{#\"compiled\":{\"\1\":{\"$2\":\"$3\",#" "$D/$1.unit.run.json"
+  assert_contains "$(cat "$D/$1.unit.run.json")" ":{\"$2\":\"$3\"," "(변이가 착지했는지 먼저 본다 — $1 의 compiled 에 $2)"
+}
+# 양성 — 픽스처의 클래스 전부의 소스를 스캔했다.
+ufresh
+run unit-report kotlin "$T" --out "$D"
+assert_eq 0 "$RC" "[compiled] kotlin 양성 — exit 0 — 출력: $OUT"
+assert_line "$OUT" "[kotlin] compiled sources: 4 classes from 2 source files — every one was scanned" "[compiled] kotlin — 클래스 수 · 소스 파일 수"
+run unit-report java "$T" --out "$D"
+assert_eq 0 "$RC" "[compiled] java 양성 — exit 0 — 출력: $OUT"
+assert_line "$OUT" "[java] compiled sources: 5 classes from 3 source files — every one was scanned" "[compiled] java — 클래스 수 · 소스 파일 수(모듈 둘)"
+
+# (a) kotlin/src/main/java 의 .kt — KGP 가 컴파일하는 자리라 표지 스캔이 읽는다(roots). 대조군: 같은 파일에 표지가 없으면 exit 0.
+XKJ=kotlin/src/main/java/kc/auth/JavaDirProbe.kt
+ufresh
+mkdir -p "$T/kotlin/src/main/java/kc/auth"
+printf '%s\n' 'package kc.auth' '' '@Generated' 'public fun probeJavaDirKotlin(): Int = 42' > "$T/$XKJ"
+compiled_add kotlin kc/auth/JavaDirProbeKt.class JavaDirProbe.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (a) kotlin/src/main/java 의 표지는 exit 2 — 출력: $OUT"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: 1 in 3 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java — each is a FAIL below" "[compiled] (a) 그 자리를 읽은 수에 넣고 찍는다"
+assert_line "$OUT" "FAIL [kotlin] $XKJ:3: coverage-exclusion marker \`@Generated\` $MREM" "[compiled] (a) kotlin/src/main/java 의 표지 — 파일:줄"
+assert_line "$OUT" "[kotlin] compiled sources: 5 classes from 3 source files — every one was scanned" "[compiled] (a) 그 파일의 클래스도 스캔한 소스다"
+assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (a) 다른 FAIL 은 없다"
+ufresh
+mkdir -p "$T/kotlin/src/main/java/kc/auth"
+printf '%s\n' 'package kc.auth' '' 'public fun probeJavaDirKotlin(): Int = 42' > "$T/$XKJ"
+compiled_add kotlin kc/auth/JavaDirProbeKt.class JavaDirProbe.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 0 "$RC" "[compiled] (a) 대조군 — 표지 없는 같은 파일은 exit 0 — 출력: $OUT"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 3 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[compiled] (a) 대조군 — 표지 0"
+
+# (b) 기록이 컴파일된 소스로 대는데 스캔한 파일이 그 키를 내지 않는다 — roots 밖에서 컴파일된 소스다.
+ufresh
+compiled_add kotlin kc/gen/HiddenKt.class Hidden.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (b) 스캔이 못 본 컴파일된 소스는 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] kc/gen/Hidden.kt is compiled into the shipped classes but no tracked file under kotlin/src/main/kotlin · kotlin/src/main/java produced it — $CREM (add its source root to UNIT_MARKS.kotlin.roots, or stop compiling it)" "[compiled] (b) 키 · 자리 · 할 일"
+assert_not_contains "$OUT" "every one was scanned" "[compiled] (b) 「전부 스캔했다」고 말하지 않는다"
+assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (b) 다른 FAIL 은 없다"
+ufresh
+compiled_add java kc/gen/Hidden.class Hidden.java
+run unit-report java "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (b) java — exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [java] kc/gen/Hidden.java is compiled into the shipped classes but no tracked file under java/*/src/main/java produced it — $CREM (add its source root to UNIT_MARKS.java.roots, or stop compiling it)" "[compiled] (b) java — 키 · 자리 · 할 일"
+assert_line "$OUT" "unit-unreached [java]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (b) java — 다른 FAIL 은 없다"
+
+# (c) 기록에 컴파일된 클래스가 없다 — 필드가 없거나 · 비었거나 · 꼴이 다르거나 · 기록이 없다. 그 목록 없이는 「전부 읽었다」를 보일 수 없다.
+ufresh
+sed -i 's#"compiled":.*,"files"#"files"#' "$D/kotlin.unit.run.json"
+assert_not_contains "$(cat "$D/kotlin.unit.run.json")" '"compiled' "(변이가 착지했는지 먼저 본다 — 기록에서 compiled 를 뺐다)"
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (c) compiled 가 없는 기록은 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] $CNONE" "[compiled] (c) 필드 없음"
+assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (c) 다른 FAIL 은 없다"
+ufresh
+sed -i 's#"compiled":.*,"files"#"compiled":{},"files"#' "$D/kotlin.unit.run.json"
+assert_contains "$(cat "$D/kotlin.unit.run.json")" '"compiled":{},' "(변이가 착지했는지 먼저 본다 — 빈 compiled)"
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (c) 빈 compiled 는 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] $CNONE" "[compiled] (c) 빈 목록"
+ufresh
+sed -i 's#"compiled":.*,"files"#"compiled":{"build/classes/kotlin/main":{}},"files"#' "$D/kotlin.unit.run.json"
+assert_contains "$(cat "$D/kotlin.unit.run.json")" '"compiled":{"build/classes/kotlin/main":{}},' "(변이가 착지했는지 먼저 본다 — 클래스 없는 디렉터리)"
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (c) 클래스가 0 인 디렉터리뿐이면 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] $CNONE" "[compiled] (c) 클래스 0"
+ufresh
+sed -i 's#"compiled":{#"compiled":{"build/classes/java/main":["kc/auth/Lost.class"],#' "$D/kotlin.unit.run.json"
+assert_contains "$(cat "$D/kotlin.unit.run.json")" '"compiled":{"build/classes/java/main":["kc/auth/Lost.class"],' "(변이가 착지했는지 먼저 본다 — 꼴이 다른 디렉터리)"
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (c) 꼴이 다른 목록은 exit 2(나머지 디렉터리가 멀쩡해도) — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] $CNONE" "[compiled] (c) 꼴이 다르다"
+ufresh
+rm "$D/kotlin.unit.run.json"
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (c) 기록이 없으면 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] $CNONE" "[compiled] (c) 기록 없음"
+ufresh
+sed -i 's#"compiled":.*,"files"#"files"#' "$D/java.unit.run.json"
+assert_not_contains "$(cat "$D/java.unit.run.json")" '"compiled' "(변이가 착지했는지 먼저 본다 — java 기록에서 compiled 를 뺐다)"
+run unit-report java "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (c) java — compiled 가 없는 기록은 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [java] the run record lists no compiled classes — unit java records them; without that list the marker scan cannot prove it read every compiled source" "[compiled] (c) java — 필드 없음"
+
+# (d) .kt 의 키는 디렉터리가 아니라 선언한 패키지다 — 패키지 머리 앞의 주석 · 파일 주석의 문자열 속 `package` 는 머리가 아니다. 머리가 없는 .kt 는
+# 기본 패키지다(키 = 이름). 둘 다 거짓 FAIL 이 없어야 한다.
+ufresh
+mkdir -p "$T/kotlin/src/main/kotlin/elsewhere"
+printf '%s\n' '/* package wrong.place */' '// package wrong.line' '@file:JvmName("package wrong")' '' 'package kc . auth' '' 'public fun moved(): Int = 1' > "$T/kotlin/src/main/kotlin/elsewhere/Moved.kt"
+printf '%s\n' 'public fun top(): Int = 2' > "$T/kotlin/src/main/kotlin/elsewhere/Top.kt"
+compiled_add kotlin kc/auth/MovedKt.class Moved.kt
+compiled_add kotlin TopKt.class Top.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 0 "$RC" "[compiled] (d) 선언한 패키지가 디렉터리와 달라도 거짓 FAIL 이 없다(exit 0) — 출력: $OUT"
+assert_line "$OUT" "[kotlin] compiled sources: 6 classes from 4 source files — every one was scanned" "[compiled] (d) 패키지 머리 · 기본 패키지"
+
+# (e) 같은 이름 · 다른 패키지 — 스캔한 kc/auth/Config.kt 가 컴파일된 kc/gen/Config.kt 를 대신하지 않는다(이름만으로 맞추면 숨는다).
+ufresh
+compiled_add kotlin kc/gen/Config.class Config.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (e) 같은 이름의 다른 패키지 소스는 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] kc/gen/Config.kt is compiled into the shipped classes but no tracked file under kotlin/src/main/kotlin · kotlin/src/main/java produced it — $CREM (add its source root to UNIT_MARKS.kotlin.roots, or stop compiling it)" "[compiled] (e) 이름이 아니라 키로 맞춘다"
+assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (e) 다른 FAIL 은 없다"
+ufresh
+compiled_add java kc/gen/Config.class Config.java
+run unit-report java "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (e) java — 같은 이름의 다른 패키지 소스는 exit 2 — 출력: $OUT"
+assert_contains "$OUT" "FAIL [java] kc/gen/Config.java is compiled into the shipped classes but no tracked file under java/*/src/main/java produced it" "[compiled] (e) java — 이름이 아니라 경로로 맞춘다"
+
+# (f) 인라인으로 다시 만든 클래스는 바깥 클래스의 소스에 산다 — kotlinc 는 인라인 함수의 익명 객체를 부른 쪽 패키지에 `<부른 클래스>$…$$inlined$…`
+# 로 다시 내고 그 SourceFile 은 인라인 함수의 파일이다(실측 MaskingKt$maskSent$lambda$0$$inlined$sortedByDescending$1 → "Comparisons.kt"). 이름에
+# `$$inlined$` 가 있고 바깥 클래스 파일(첫 `$` 앞)이 같은 디렉터리에 있을 때만 그 소스로 센다 — 거짓 FAIL 이 없다. 대조군: 바깥 클래스 파일이
+# 없으면 제 SourceFile 의 키로 FAIL. 음성: `$` 를 담은 최상위 클래스(p/Foo$Extra — 인라인이 아니다)는 바깥이 있어도 제 SourceFile 로 센다.
+XO=kotlin/src/main/kotlin/p/Outer.kt
+ufresh
+mkdir -p "$T/kotlin/src/main/kotlin/p"
+printf '%s\n' 'package p' '' 'public class Outer' > "$T/$XO"
+compiled_add kotlin 'p/Outer$x$$inlined$y$1.class' Comparisons.kt
+compiled_add kotlin p/Outer.class Outer.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 0 "$RC" "[compiled] (f) 바깥 클래스의 소스를 스캔했으면 인라인된 클래스는 거짓 FAIL 이 아니다(exit 0) — 출력: $OUT"
+assert_line "$OUT" "[kotlin] compiled sources: 6 classes from 3 source files — every one was scanned" "[compiled] (f) 클래스는 전부 세고 소스는 바깥 것으로 센다"
+ufresh
+mkdir -p "$T/kotlin/src/main/kotlin/p"
+printf '%s\n' 'package p' '' 'public class Outer' > "$T/$XO"
+compiled_add kotlin 'p/Outer$x$$inlined$y$1.class' Comparisons.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (f) 대조군 — 바깥 클래스 파일이 없으면 exit 2 — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] p/Comparisons.kt is compiled into the shipped classes but no tracked file under kotlin/src/main/kotlin · kotlin/src/main/java produced it — $CREM (add its source root to UNIT_MARKS.kotlin.roots, or stop compiling it)" "[compiled] (f) 대조군 — 제 SourceFile 의 키"
+assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (f) 대조군 — 다른 FAIL 은 없다"
+# 음성 — 바깥 클래스 파일(p/Foo.class)이 있어도 `$$inlined$` 가 없는 p/Foo$Extra.class(SourceFile Extra.kt — 관례 밖이지만 합법인 최상위 클래스)는
+# 바깥으로 바꿔 세지 않는다. 스캔한 키는 p/Foo.kt 뿐 — p/Extra.kt 를 지목해 FAIL.
+XF=kotlin/src/main/kotlin/p/Foo.kt
+ufresh
+mkdir -p "$T/kotlin/src/main/kotlin/p"
+printf '%s\n' 'package p' '' 'public class Foo' > "$T/$XF"
+compiled_add kotlin 'p/Foo$Extra.class' Extra.kt
+compiled_add kotlin p/Foo.class Foo.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 2 "$RC" "[compiled] (f) 음성 — \`\$\` 를 담은 최상위 클래스는 바깥이 있어도 제 소스로 센다(exit 2) — 출력: $OUT"
+assert_line "$OUT" "FAIL [kotlin] p/Extra.kt is compiled into the shipped classes but no tracked file under kotlin/src/main/kotlin · kotlin/src/main/java produced it — $CREM (add its source root to UNIT_MARKS.kotlin.roots, or stop compiling it)" "[compiled] (f) 음성 — p/Extra.kt 를 지목한다"
+assert_not_contains "$OUT" "every one was scanned" "[compiled] (f) 음성 — 「전부 스캔했다」고 말하지 않는다"
+assert_line "$OUT" "unit-unreached [kotlin]: FAIL — 1 integrity failure; the ledger is not compared against a run that failed one" "[compiled] (f) 음성 — 다른 FAIL 은 없다"
+# 양성 — 우리 인라인 함수(다른 패키지 q 의 Helpers.kt)를 p 에서 불러 다시 만든 클래스. 그 SourceFile 은 Helpers.kt 지만 바깥 p/Outer 의 소스로 센다.
+XH=kotlin/src/main/kotlin/q/Helpers.kt
+ufresh
+mkdir -p "$T/kotlin/src/main/kotlin/p" "$T/kotlin/src/main/kotlin/q"
+printf '%s\n' 'package p' '' 'public class Outer' > "$T/$XO"
+printf '%s\n' 'package q' '' 'public inline fun g(block: () -> Int): Int = block()' > "$T/$XH"
+compiled_add kotlin 'p/Outer$f$$inlined$g$1.class' Helpers.kt
+compiled_add kotlin p/Outer.class Outer.kt
+run unit-report kotlin "$T" --out "$D"
+assert_eq 0 "$RC" "[compiled] (f) 다른 패키지의 우리 인라인 함수 — 바깥의 소스로 센다(exit 0) — 출력: $OUT"
+assert_line "$OUT" "[kotlin] coverage-exclusion markers: none in 4 tracked files under kotlin/src/main/kotlin · kotlin/src/main/java" "[compiled] (f) 다른 패키지의 인라인 — 둘 다 읽었다"
+assert_line "$OUT" "[kotlin] compiled sources: 6 classes from 3 source files — every one was scanned" "[compiled] (f) 다른 패키지의 인라인 — 소스는 바깥 것으로 센다"
 
 assert_report

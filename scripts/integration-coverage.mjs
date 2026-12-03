@@ -203,10 +203,18 @@
 // `ExcludeFromCoverage` · node 의 `node:coverage` · php 의 한 줄 · 문서 주석 · 속성 꼴 · java · kotlin 의 다른 Generated 이름과 별칭)는 행동
 // 주장 없이(without a behaviour claim) 금지한다. coverage.py 의 DEFAULT_EXCLUDE 나머지 둘(`...` 만인 줄 · `if (typing\.)?TYPE_CHECKING:` —
 // config.py:152–153)은 표지가 아니라 보지 않는다(숨길 런타임 논리가 없다).
+// ⚠️ 읽는 자리(UNIT_MARKS 의 roots)와 빌드가 컴파일하는 자리는 따로 정해진다(등록부 unit-marker-scan-kotlin-default-java-dir) — KGP 는
+// kotlin/src/main/java 의 .kt 도 출하 클래스로 컴파일한다(실측 2026-12-03: 그 자리의 .kt 하나가 `compileKotlin` 으로 build/classes/kotlin/main 에
+// 클래스를 냈고, roots 가 kotlin/src/main/kotlin 뿐이라 스캔은 그 파일을 안 읽었다). 자리의 목록을 하나 더 두거나 빌드 설정의 소스 디렉터리를
+// 읽으면 그것이 또 낡는다. 그래서 java · kotlin 은 빌드가 **낸 클래스**에서 거꾸로 맞춘다 — run 이 레인의 main 클래스 출력의 클래스 파일마다
+// SourceFile 을 기록(`compiled`)에 남기고(compiledSources), 스캔은 그 목록에서 키 `<패키지 경로>/<소스>` 를, 읽은 파일마다 같은 꼴의 키(.kt 는
+// 선언한 패키지 + 이름 · .java 는 src/main/<디렉터리>/ 뒤 경로 — sourceKey)를 내 앞이 전부 뒤에 있는지 본다(unitCompiled). 없는 키 · 목록이 없는
+// 기록은 FAIL 이다.
 // 종료코드(`unit` · `unit-report`): 0 측정 = 장부 · 1 DRIFT — 장부에 없는 미도달 · 수가 다르다 · 낡았거나 경계 밖 · 데이터에 없는 함수를
 // 가리키는 항목 · 까닭이 아니거나 열린 항목이 아닌 why(그 줄이 할 일을 말한다 — 시험을 쓰거나 까닭을 적는다) · 2 FAIL — 아래 표의
 // 무결성과 같다(데이터가 없다 · 다른 트리나 바이트의 것이다 · **단위 스위트의 성공한 실행이 아니다** · 경계 파일이 데이터에 없다 ·
-// 장부 · 기록의 꼴을 모른다 · 출하 소스에 커버리지 제외 표지가 있거나 읽은 추적 파일이 0 이거나 추적된 자리를 못 읽거나 스캔이 실패한다 — 위). `check` 는 데이터
+// 장부 · 기록의 꼴을 모른다 · 출하 소스에 커버리지 제외 표지가 있거나 읽은 추적 파일이 0 이거나 추적된 자리를 못 읽거나 스캔이 실패한다 · 컴파일된
+// 소스를 스캔이 안 읽었거나 기록에 그 목록이 없다 — 위). `check` 는 데이터
 // 없이 장부의 꼴 · 경계 · why 를 본다(등록부만 바꾼 PR 도 — 레인은 `paths:` 뒤다).
 //
 // 종료코드 — 넷을 가른다. 「낮은 수치」는 하한이 무장된 언어에서만 실패다(3):
@@ -254,7 +262,7 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync, rmSync, readdirSync, copyFileSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { join, dirname, resolve, posix, basename } from 'node:path'
+import { join, dirname, resolve, relative, posix, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { dotnetTfms } from './lib/dotnet-tfm.mjs'
@@ -818,6 +826,17 @@ function markHits(m, text) {
   }
   return hits
 }
+// 스캔한 파일 하나가 내는 클래스 파일의 키(머리 주석 — 컴파일된 소스) — run 이 클래스 파일에서 읽는 `<패키지 경로>/<SourceFile>` 과 같은 꼴이다.
+// .java 는 src/main/<디렉터리>/ 뒤 경로다(javac 의 SourceFile 은 파일 이름 · 레인은 패키지를 디렉터리로 둔다). 그 밖(.kt · .kts)은 선언한 패키지 +
+// 파일 이름이다 — kotlinc 는 디렉터리가 아니라 패키지 머리로 클래스를 낸다(머리가 없으면 기본 패키지 — 키는 이름뿐). 머리는 주석 · 문자열을 가린
+// 원문(kotlinMask)의 첫 `package` 낱말이다 — kotlin 에서 package 는 하드 키워드라 그 앞(@file 주석)에도 이름으로 설 수 없다. 백틱 조각은 그 글자다.
+const K_PACKAGE = new RegExp(`(?<![\\p{L}\\p{N}_\`.])package\\s+(${K_SEG}(?:\\s*\\.\\s*${K_SEG})*)`, 'u')
+function sourceKey(f, text) {
+  const name = f.slice(f.lastIndexOf('/') + 1)
+  if (f.endsWith('.java')) return /\/src\/main\/[^/]+\/(.+)$/.exec(f)?.[1] ?? name
+  const m = K_PACKAGE.exec(kotlinMask(text).text)
+  return m ? `${m[1].split('.').map((s) => s.trim().replace(/^`|`$/g, '')).join('/')}/${name}` : name
+}
 const UNIT_MARKS = {
   // ast-v8-to-istanbul 1.0.7(@vitest/coverage-v8 5.1.0 이 v8 범위를 옮기는 것) dist/index.mjs:192 의 두 규칙 — 주석의 `if · else · next · file` 와
   // 줄 어디든의 `start · stop` — 을 합쳤다(주석 머리의 `^\s*` 는 뗐다).
@@ -837,8 +856,9 @@ const UNIT_MARKS = {
     also: ['dotnet/Directory.Build.props', 'dotnet/Directory.Build.targets', 'Directory.Build.props', 'Directory.Build.targets'],
     marks: [/ExcludeFrom(?:Code)?Coverage\w*/g],
   },
-  java: { roots: [':(glob)java/*/src/main/java/**'], shown: 'java/*/src/main/java', decode: javaUnicode, mask: javaMask, marks: [JAVA_MARK, javaRawTail] },
-  kotlin: { roots: ['kotlin/src/main/kotlin'], mask: kotlinMask, marks: [KOTLIN_MARK, kotlinLists, kotlinAliases, kotlinAnnotationClasses, kotlinRawTail] },
+  // java · kotlin 은 run 의 기록이 컴파일된 소스를 싣는다(key — 머리 주석). kotlin 의 src/main/java 는 KGP 가 .kt 를 컴파일하는 둘째 기본 자리다.
+  java: { roots: [':(glob)java/*/src/main/java/**'], shown: 'java/*/src/main/java', decode: javaUnicode, mask: javaMask, marks: [JAVA_MARK, javaRawTail], key: sourceKey },
+  kotlin: { roots: ['kotlin/src/main/kotlin', 'kotlin/src/main/java'], mask: kotlinMask, marks: [KOTLIN_MARK, kotlinLists, kotlinAliases, kotlinAnnotationClasses, kotlinRawTail], key: sourceKey },
   // SimpleCov 1.2.0 — `:nocov:` 토글(lines_classifier.rb:27 `/^(\s*)#(\s*)(:nocov:)/` — 토큰은 기본값이다, spec_helper 가 안 바꾼다)과 그 대체
   // `# simplecov:disable`(directive.rb 의 PATTERN — 코드 뒤에 붙은 한 줄 꼴도).
   ruby: { roots: ['ruby/lib'], marks: [/^[^\S\n]*#[^\S\n]*:nocov:/gm, /#[^\S\n]*simplecov[^\S\n]*:[^\S\n]*disable\b/g] },
@@ -3425,6 +3445,50 @@ const JVM_DATA = (l) => join(out, `${l}${TAG}.xml`)
 const JVM_JAVAP = (l) => join(out, `${l}${TAG}.javap.txt`)
 const JVM_RUN = (l) => join(out, `${l}${TAG}.run.json`)
 const JVM_EXEC = (l) => join(out, `${l}${TAG}.exec`)
+// 컴파일된 소스(머리 주석 · unitCompiled) — 클래스 디렉터리들(레인의 main 클래스 출력)의 클래스 파일마다 SourceFile. 기록의 꼴은
+// `{ <레인 디렉터리 기준 클래스 디렉터리>: { <그 아래 클래스 파일 경로>: <SourceFile> } }` 이고, 키(`<패키지 경로>/<소스>`)는 스캔이 이 목록에서
+// 낸다(unitCompiled). 그래서 클래스 파일 경로가 곧 이진 이름(this_class) + `.class` 여야 한다(아니면 경로에서 패키지를 못 읽는다 — 오류). 맨 위
+// META-INF(다중 판 jar 의 versions/ 따위)만 건너뛴다. 어느 소스 디렉터리가 컴파일됐는지를 빌드 설정에서 읽지 않고 빌드가 낸 클래스에서 읽는다 —
+// 설정을 읽는 손 목록은 또 하나의 낡을 사본이다. 클래스마다 javap 의 Classfile 머리 하나 · this_class · SourceFile 이 있어야 한다(없으면 어느
+// 소스에서 왔는지 못 댄다 — 오류). 64 개씩 javap(위의 javap 과 같다). → { classes } | { error }
+function compiledSources(dirs, cwd, jbin) {
+  const files = []
+  const walk = (dir, top, root) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) {
+        if (!(top && e.name === 'META-INF')) walk(p, false, root)
+      } else if (e.name.endsWith('.class')) files.push({ p, root: relative(cwd, root).replace(/\\/g, '/'), rel: relative(root, p).replace(/\\/g, '/') })
+    }
+  }
+  for (const d of dirs) walk(d, true, d)
+  const shownDirs = dirs.map((d) => d.replace(/\\/g, '/')).join(' · ')
+  if (!files.length) return { error: `no class files under ${shownDirs} — the marker scan has no compiled sources to match` }
+  files.sort((a, b) => (a.p < b.p ? -1 : a.p > b.p ? 1 : 0))
+  const all = files.map((f) => f.p)
+  console.log(`$ javap -v <${all.length} class files of ${shownDirs}>`)
+  const rows = []
+  for (let i = 0; i < all.length; i += 64) {
+    const jp = spawnSync(jbin('javap'), ['-v', ...all.slice(i, i + 64)], { cwd, encoding: 'utf8', maxBuffer: 256 << 20 })
+    if (jp.error || jp.status !== 0) return { error: `javap failed (${jp.error?.message ?? `exit ${jp.status}`}) — the marker scan needs each class file's SourceFile` }
+    let cur = null
+    for (const raw of jp.stdout.split(/\r?\n/)) {
+      let m
+      if (raw.startsWith('Classfile ')) rows.push((cur = { file: raw.slice('Classfile '.length), name: null, source: null }))
+      else if (cur && (m = /^\s+this_class: #\d+\s+\/\/\s*(\S+)\s*$/.exec(raw))) cur.name = m[1]
+      else if (cur && (m = /^SourceFile: "(.+)"$/.exec(raw))) cur.source = m[1]
+    }
+  }
+  if (rows.length !== all.length) return { error: `javap described ${rows.length} of ${all.length} class files — the marker scan needs each one's SourceFile` }
+  const classes = {}
+  for (const [i, r] of rows.entries()) {
+    const f = files[i]
+    if (!r.name || !r.source) return { error: `${r.file}: javap shows no ${r.name ? 'SourceFile attribute' : 'this_class'} — the marker scan cannot tell which source produced it` }
+    if (`${r.name}.class` !== f.rel) return { error: `${f.root}/${f.rel}: javap names it ${r.name} — the class file is not where its package puts it, so the marker scan cannot read its package from its path` }
+    ;(classes[f.root] ??= {})[f.rel] = r.source
+  }
+  return { classes }
+}
 // `javap -l -p -v <클래스 파일…>` 의 출력 → { 내부 이름: { source, enclosing: { class, method, desc } | null, methods: [{ name, desc,
 // lines, calls, news, lambdas, tail }] } }. `this_class` 는 상수 풀보다 앞이라 그 주석(내부 이름)을 읽고, EnclosingMethod 는 상수 풀(Class ·
 // NameAndType)로 푼다. 코드에서는 부르는 메서드(`invoke*` 의 주석 — `owner.name:desc`) · 만드는 클래스(`new`) · 만드는 람다 몸통
@@ -4501,6 +4565,8 @@ function unitMarks(l) {
   }
   const shown = [rootsShown, ...files.filter((f) => also.has(f))].join(' · ')
   const hits = []
+  // 읽은 파일이 내는 클래스 파일의 키(m.key — 컴파일된 소스를 기록하는 언어만). 스캔이 실패한 파일의 키는 넣지 않는다(읽지 못했다).
+  const keys = new Set()
   let read = 0
   for (const f of files) {
     const p = join(root, f)
@@ -4517,13 +4583,16 @@ function unitMarks(l) {
     }
     // 스캔이 던지면(K_DEEP 을 넘게 겹친 템플릿 따위) 그 파일의 표지를 배제할 수 없다 — 건너뛰지 않고 FAIL 이다(읽은 수에 넣지 않는다).
     let found
+    let key = null
     try {
       found = markHits(m, text)
+      if (m.key) key = m.key(f, text)
     } catch (e) {
       fail(l, `${f}: the coverage-exclusion marker scan failed on it (${e.message}) — its markers cannot be ruled out`)
       continue
     }
     read++
+    if (key !== null) keys.add(key)
     // 줄은 자리 순으로 한 번만 센다(표지마다 파일 머리부터 다시 세면 표지 수 × 파일 크기다).
     found.sort((a, b) => a.at - b.at)
     let line = 1
@@ -4538,6 +4607,46 @@ function unitMarks(l) {
   console.log(`[${l}] coverage-exclusion markers: ${hits.length ? `${hits.length} in ${n} — each is a FAIL below` : `none in ${n}`}`)
   for (const h of hits)
     fail(l, `${h.f}:${h.line}: coverage-exclusion marker \`${h.tok}\` in shipped source — the ledger cannot be trusted while one is there: remove it, then test that code or record why in ${UNIT}`)
+  if (m.key) unitCompiled(l, rootsShown, keys)
+}
+// 컴파일된 소스 ↔ 스캔한 파일(머리 주석) — run 의 기록이 댄 클래스 파일(compiledSources)마다 키 `<패키지 경로>/<소스>` 를 내고, 그 키가 전부 스캔한
+// 파일의 키에 있어야 한다. 없는 키마다 FAIL 이다 — 그 소스는 roots 밖에서 컴파일됐고 표지 스캔은 그 표지를 못 본다. 기록이 없거나 그 목록이 없거나
+// 꼴이 다르거나 클래스가 0 이면 FAIL 이다 — 목록 없이는 「전부 읽었다」를 보일 수 없다. 스캔한 파일이 기록보다 많은 것은 괜찮다(컴파일되지 않는
+// 파일 · 테스트 픽스처). 키는 이름이 아니라 전체로 맞춘다 — 다른 패키지의 같은 이름이 서로를 대신하지 않는다.
+function unitCompiled(l, rootsShown, keys) {
+  let rec = null
+  try {
+    rec = JSON.parse(readFileSync(JVM_RUN(l), 'utf8'))
+  } catch {
+    rec = null
+  }
+  const isMap = (o) => o !== null && typeof o === 'object' && !Array.isArray(o)
+  const dirs = isMap(rec) && isMap(rec.compiled) ? Object.values(rec.compiled) : []
+  const shaped = dirs.every((c) => isMap(c) && Object.entries(c).every(([f, s]) => f.endsWith('.class') && typeof s === 'string' && s !== ''))
+  const classes = shaped ? dirs.reduce((n, c) => n + Object.keys(c).length, 0) : 0
+  if (!classes) {
+    fail(l, `the run record lists no compiled classes — ${RUN_CMD} ${l} records them; without that list the marker scan cannot prove it read every compiled source`)
+    return
+  }
+  const sources = new Set()
+  for (const c of dirs)
+    for (const [f, s] of Object.entries(c)) {
+      const at = f.lastIndexOf('/') + 1
+      const name = f.slice(at, -'.class'.length)
+      const outer = `${f.slice(0, at)}${name.split('$')[0]}.class`
+      // 인라인으로 다시 만든 클래스만 바깥 클래스(첫 `$` 앞 — 같은 디렉터리에 그 클래스 파일이 있을 때)의 SourceFile 로 센다(실측:
+      // MaskingKt$maskSent$lambda$0$$inlined$sortedByDescending$1 의 SourceFile 은 stdlib 인라인의 "Comparisons.kt"). 이름 규칙 하나로 무조건 바꾸면
+      // `$` 를 담은 최상위 클래스가 스캔 안 된 소스를 가린다 — 그 밖(중첩 · 람다 …)은 제 SourceFile 이고, 바깥과 다르면 시끄럽게 FAIL 하는 편이 맞다.
+      // 한계 (a) 맨 위 META-INF(다중 판 versions/)는 걷지 않는다 — 두 레인 모두 다중 판 출력이 없고, 생기면 조인이 그 판도 다뤄야 한다.
+      // 한계 (b) @JvmMultifileClass 부분 클래스는 `Facade__PartKt` 꼴이라 이 규칙에 걸리지 않는다(실측: kotlin-stdlib-2.1.0.jar 의 kotlin/collections/CollectionsKt__CollectionsKt.class).
+      const inlined = name.includes('$$inlined$') && Object.hasOwn(c, outer)
+      sources.add(`${f.slice(0, at)}${inlined ? c[outer] : s}`)
+    }
+  const compiled = sortU([...sources])
+  const unseen = compiled.filter((k) => !keys.has(k))
+  for (const k of unseen)
+    fail(l, `${k} is compiled into the shipped classes but no tracked file under ${rootsShown} produced it — the coverage-exclusion marker scan cannot see its markers (add its source root to UNIT_MARKS.${l}.roots, or stop compiling it)`)
+  if (!unseen.length) console.log(`[${l}] compiled sources: ${classes} classes from ${compiled.length} source files — every one was scanned`)
 }
 // `unit` · `unit-report` — 측정(단위 실행의 데이터)과 장부를 함수마다 대조한다. 종료코드는 머리 주석의 단위 표다.
 function unitReport(l) {
@@ -4988,7 +5097,11 @@ function run(l) {
         }
         integration += reportsOf(join(cwd, e.name, 'target', 'failsafe-reports')).length
       }
-      const facts = { jacoco: ver, data_sha1: sha(data), javap_sha1: sha(javap), exec_sha1: sha(exec), tests }
+      // 컴파일된 소스 — 리액터 모듈 전부의 target/classes(clean 뒤라 이 실행이 낸 것만 있다 · 경계 모듈만이 아니다). 표지 스캔이 대조한다(unitCompiled).
+      const mains = readdirSync(cwd, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(cwd, e.name, 'target', 'classes')).filter((c) => existsSync(c))
+      const comp = compiledSources(mains, cwd, jbin)
+      if (comp.error) return stop(comp.error)
+      const facts = { jacoco: ver, data_sha1: sha(data), javap_sha1: sha(javap), exec_sha1: sha(exec), tests, compiled: comp.classes }
       writeFileSync(JVM_RUN(l), `${JSON.stringify({ run: 'java', suite: 'unit', exit: rc, ...facts, integration, files: same ? before : null })}\n`)
       return rc
     }
@@ -5093,7 +5206,15 @@ function run(l) {
     const sha = (p) => createHash('sha1').update(readFileSync(p)).digest('hex')
     const same = recorded.every((f) => before[f] !== null && before[f] === after[f])
     const facts = { jacoco: ver, module, data_sha1: sha(data), javap_sha1: sha(javap), exec_sha1: sha(exec), tests }
-    const rec = SUITE === 'unit' ? { run: 'kotlin', suite: 'unit', exit: rc, ...facts, integration: other } : { run: 'kotlin', exit: rc, ...facts, unit: other }
+    // 컴파일된 소스(단위 기록만 — 표지 스캔은 `unit` 이 돈다) — build/classes 아래 언어마다의 main(kotlin · 있으면 java). 둘 다 jar 에 실린다.
+    let comp = null
+    if (SUITE === 'unit') {
+      const outs = join(cwd, 'build', 'classes')
+      const mains = readdirSync(outs, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(outs, e.name, 'main')).filter((c) => existsSync(c))
+      comp = compiledSources(mains, cwd, jbin)
+      if (comp.error) return stop(comp.error)
+    }
+    const rec = SUITE === 'unit' ? { run: 'kotlin', suite: 'unit', exit: rc, ...facts, integration: other, compiled: comp.classes } : { run: 'kotlin', exit: rc, ...facts, unit: other }
     writeFileSync(JVM_RUN(l), `${JSON.stringify({ ...rec, files: same ? before : null })}\n`)
     return rc
   }
