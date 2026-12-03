@@ -769,8 +769,11 @@ internal class TokenResponseClassTest {
             }
             tokens(trxJson(200, "[$TRX_B1]"))
             trxExpect("S1 200 배열 본문", call(block = cc), KeycloakAuthException::class.java, "Malformed auth response", wrong)
+            // Content-Type 은 판정을 바꾸지 않는다 — text/plain 의 B1 도 400 처럼 실패하고 코드를 싣는다(칸 전부는 TokenContentTypeTest)
             tokens(TrxReply(200, "text/plain", TRX_B1.toByteArray()))
-            trxExpect("S1 200 text/plain", call(block = cc), KeycloakAuthException::class.java, "Malformed auth response", wrong)
+            val plain = call(block = cc)
+            trxExpect("S1 200 text/plain", plain, KeycloakAuthException::class.java, "Client credentials failed: d", wrong)
+            trxExpectCode("S1 200 text/plain", plain, "invalid_grant", wrong)
             assertNone(wrong)
         }
 

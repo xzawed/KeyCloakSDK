@@ -119,7 +119,8 @@ public class AuthClient internal constructor(
     public suspend fun clientCredentialsToken(): TokenSet {
         val issuedAt = Instant.now().epochSecond
         val req = buildClientCredentialsRequest()
-        return mapTokenResponse(authSend(req), issuedAt, "Client credentials failed", sentSecrets(req))
+        val failed = "Client credentials failed"
+        return mapTokenResponse(authSend(req, failed), issuedAt, failed, sentSecrets(req))
     }
 
     /**
@@ -147,11 +148,12 @@ public class AuthClient internal constructor(
         // oidc=true: id_token을 실제로 담아 오는 유일한 그랜트라 OIDC 인지 파서로 파싱해야 id_token이 보존된다
         // (플레인 TokenResponse.parse는 Tokens만 만들고 OIDCTokens/id_token을 인지하지 못한다).
         val req = buildExchangeCodeRequest(code, codeVerifier, redirectUri)
+        val failed = "Authorization code exchange failed"
         val tokenSet =
             mapTokenResponse(
-                authSend(req, oidc = true),
+                authSend(req, failed, oidc = true),
                 issuedAt,
-                "Authorization code exchange failed",
+                failed,
                 sentSecrets(req, code, codeVerifier),
             )
         if (expectedNonce != null) {
@@ -164,7 +166,8 @@ public class AuthClient internal constructor(
     public suspend fun refresh(refreshToken: String): TokenSet {
         val issuedAt = Instant.now().epochSecond
         val req = buildRefreshRequest(refreshToken)
-        return mapTokenResponse(authSend(req), issuedAt, "Token refresh failed", sentSecrets(req, refreshToken))
+        val failed = "Token refresh failed"
+        return mapTokenResponse(authSend(req, failed), issuedAt, failed, sentSecrets(req, refreshToken))
     }
 
     /** RFC 7662 token introspection. For an inactive token, claims other than active may be omitted. */
@@ -284,12 +287,14 @@ public class AuthClient internal constructor(
     // 230 MiB 할당). introspect·logout 도 같은 송신기다. 상한을 넘으면 그 레인의 전송 실패다(메시지가 상한을 말한다).
     private suspend fun authSend(
         req: HTTPRequest,
+        failureMessage: String,
         oidc: Boolean = false,
     ): TokenResponse =
         try {
             onIo {
                 val httpResponse = applyTimeouts(req).send(tokenSender)
-                tokenResponse(httpResponse, oidc) // 성공 상태의 OAuth error 는 오류 응답이다(tokenResponses.kt)
+                // 오류 응답은 Content-Type 과 무관하게 본문이 가르고, 그 밖의 200 은 application/json 만 읽는다(tokenResponses.kt)
+                tokenResponse(httpResponse, oidc, failureMessage)
             }
         } catch (e: CancellationException) {
             throw e

@@ -58,8 +58,11 @@ module KeycloakSdk
     # Faraday 의 JSON 응답 규칙 그대로(JSON 콘텐츠 타입만 · 빈 본문은 nil · 해석 실패는 Faraday::ParsingError).
     # 스트리밍으로 읽은 본문은 커넥션의 json 미들웨어가 보지 못하므로(그때 본문은 비어 있다) 여기서 같은 규칙을 건다.
     JSON_RESPONSE = Faraday::Response::Json.new(nil, content_type: /\bjson$/)
+    # 같은 규칙이되 Content-Type 을 보지 않는다(빈 목록 — 미들웨어의 `@content_types.empty?`) — 토큰 엔드포인트의 응답
+    # (`TokenResponse.decode_token`)은 헤더가 무엇이든 본문이 판정한다.
+    ANY_JSON_RESPONSE = Faraday::Response::Json.new(nil, content_type: [])
     UNDECODABLE = "JSON text decodes to invalid UTF-8"
-    private_constant :IDENTITY, :SETTLE, :JSON_RESPONSE, :UNDECODABLE
+    private_constant :IDENTITY, :SETTLE, :JSON_RESPONSE, :ANY_JSON_RESPONSE, :UNDECODABLE
 
     # 소켓 하나에 거는 **싱글턴 확장** — 전역 몽키패치가 아니라 이 SDK 가 연 `BufferedIO` 인스턴스 하나에만 붙는다
     # (`BoundedHttp#on_connect`). 호스트 애플리케이션의 net-http 는 건드리지 않는다.
@@ -445,8 +448,9 @@ module KeycloakSdk
     # a value turns into a raw exception as it passes through the SDK.
     # `check_utf8: false` leaves only the middleware's verdict — for `TokenResponse`, which judges the strings itself,
     # so that a 200 it cannot read is an AuthError, not this ParsingError. (Logout parses nothing: its status decides.)
-    def decode_json(resp, check_utf8: true)
-      JSON_RESPONSE.on_complete(resp.env)
+    # `any_type: true` parses whatever the Content-Type says (none included) — for `TokenResponse.decode_token`.
+    def decode_json(resp, check_utf8: true, any_type: false)
+      (any_type ? ANY_JSON_RESPONSE : JSON_RESPONSE).on_complete(resp.env)
       return resp if !check_utf8 || utf8?(resp.body)
 
       begin
@@ -485,6 +489,8 @@ module KeycloakSdk
   #   · 그 밖의 상태(201–299 도 — 성공은 200 하나다, 등록부 token-success-status-range-divergent)의 본문이 그러면 날
   #     바이트로 되돌린다 — 판정은 상태가 한다(JSON 이 아닌 오류 본문과 같다 · 못 읽는 본문의 OAuth 코드는 쓰지 않는다).
   #   · 성공 상태라도 읽힌 본문이 OAuth `error` 를 실었으면(`oauth_error`) 레인은 그 오류 상태처럼 실패한다.
+  #   · 토큰 엔드포인트의 응답(`decode_token`)은 위의 「JSON 콘텐츠 타입만」 대신 헤더가 무엇이든 읽고, 오류가 아닌 200 은
+  #     미디어 타입이 정확히 `application/json` 일 때만 받는다(`json_type?`).
   # 이 판정은 선언된 charset 을 보지 않는다(RFC 8259 §11 — application/json 에는 효과가 없다). 커넥션의 json 미들웨어가
   # utf-16 · utf-32 같은 charset 에서 스트리밍 본문의 자리표시를 파싱하다 낸 실패는 `Http.read_capped` 가 받아낸다(2026-11-11 —
   # 전에는 그것이 이 규칙보다 먼저 TransportError 였다). logout 은 본문을 해석하지 않아 이 규칙 밖이다 — 204 만 성공이다
@@ -521,6 +527,34 @@ module KeycloakSdk
       raise AuthError, "#{what} response is not valid #{reason}", cause: lower && RedactedCause.new(lower)
     end
 
+    # 200 토큰 응답의 미디어 타입이 `application/json` 이 아닐 때의 메시지 — 받은 값은 싣지 않는다.
+    NOT_JSON_TYPE = "token response Content-Type is not application/json"
+
+    # 토큰 엔드포인트의 응답(세 그랜트 · `ClientCredentialsTokenProvider`) — `decode` 와 같되 Content-Type 이 판정을 바꾸지
+    # 않는다: 본문은 헤더가 무엇이든(없어도) JSON 으로 읽어 200 이 아닌 상태와 OAuth `error` 를 실은 200 은 그 본문의 코드를
+    # 싣고(호출부의 상태 · `names_error?` 검사), 그 밖의 200 은 미디어 타입이 정확히 `application/json` 일 때만 읽는다
+    # (`json_type?` — 아니면 코드 없는 AuthError, 받은 값은 싣지 않는다). ⚠️ 전에는 JSON 콘텐츠 타입(`/\bjson$/`)에서만 읽어
+    # `text/plain` · 헤더 없는 400 · 201 · 503 과 200 의 `invalid_grant` 가 `oauth_error` 에 실리지 않았다(실측 main 9b1b097d —
+    # `token_content_type_spec.rb`). introspection 은 이 변경의 범위 밖이라 `decode` 그대로다.
+    def decode_token(resp)
+      raw = resp.body
+      reason, lower = unreadable(resp, any_type: true)
+      resp.env.body = raw if reason
+      return resp if resp.status != 200 || names_error?(resp.body)
+      raise AuthError, NOT_JSON_TYPE unless json_type?(resp.headers["Content-Type"])
+      raise AuthError, "token response is not valid #{reason}", cause: lower && RedactedCause.new(lower) if reason
+
+      resp
+    end
+
+    # Content-Type 값의 미디어 타입(첫 `;` 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 `application/json`
+    # 인가 — 헤더가 없으면(nil) 아니다. ⚠️ `strip` · `casecmp?` 를 쓰지 않는다 — `strip` 은 VT · FF · NUL 도 빼고, 유니코드 접기는
+    # `ı`(U+0131) 같은 글자를 맞출 수 있다(세 레인이 같은 판정이어야 한다). 바이트로 비교한다(`b` — 잘못된 인코딩의 헤더도 예외 없이).
+    def json_type?(content_type)
+      type = content_type.to_s.b.split(";", 2).first.to_s.sub(/\A[ \t]+/, "").sub(/[ \t]+\z/, "")
+      type.downcase(:ascii) == "application/json"
+    end
+
     # The OAuth `error` a decoded body carries as a code candidate — the String when the body is a JSON object whose
     # `error` is a non-empty String, else nil. What is carried is `OAuthErrorCode.carried`'s.
     def oauth_error(body)
@@ -551,8 +585,8 @@ module KeycloakSdk
     end
 
     # 못 읽는 까닭 — nil(읽힌다) · ["JSON", 해석 실패] · ["UTF-8", nil].
-    def unreadable(resp)
-      Http.decode_json(resp, check_utf8: false)
+    def unreadable(resp, any_type: false)
+      Http.decode_json(resp, check_utf8: false, any_type: any_type)
       Http.utf8?(resp.body) ? nil : ["UTF-8", nil]
     rescue Faraday::ParsingError => e
       ["JSON", e]

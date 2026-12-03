@@ -721,8 +721,11 @@ class TokenResponseClassTest {
     }
     tokens(json(200, "[" + B1 + "]"));
     expect("S1 200 배열 본문", call(CC), KeycloakAuthException.class, "Client credentials request error", wrong);
+    // Content-Type 은 판정을 바꾸지 않는다 — text/plain 의 B1 도 400 처럼 실패하고 코드를 싣는다(칸 전부는 auth 모듈의 TokenContentTypeTest)
     tokens(typed(200, "text/plain", utf8(B1)));
-    expect("S1 200 text/plain", call(CC), KeycloakAuthException.class, "Client credentials request error", wrong);
+    Outcome plain = call(CC);
+    expect("S1 200 text/plain", plain, KeycloakAuthException.class, "Client credentials failed: d", wrong);
+    expectCode("S1 200 text/plain", plain, "invalid_grant", wrong);
     assertNone(wrong);
   }
 

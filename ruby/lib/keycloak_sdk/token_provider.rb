@@ -81,13 +81,12 @@ module KeycloakSdk
     # token-success-status-range-divergent · 예전에는 `success?`, 어느 2xx 든). 200 이라도 OAuth `error` 를 실은 본문은 오류
     # 상태와 같은 실패이고, 어느 쪽이든 그 토큰은 캐시하지도 admin 요청에 싣지도 않는다(등록부 auth-2xx-error-code-divergent).
     def request_token
-      resp = TokenResponse.decode(Http.read_capped(@http, :post, @token_url,
-                                                   body: { grant_type: "client_credentials",
-                                                           client_id: @config.client_id,
-                                                           client_secret: @config.client_secret,
-                                                           scope: @config.scopes.join(" ") },
-                                                   max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES, what: "token"),
-                                  what: "token")
+      resp = TokenResponse.decode_token(Http.read_capped(@http, :post, @token_url,
+                                                         body: { grant_type: "client_credentials",
+                                                                 client_id: @config.client_id,
+                                                                 client_secret: @config.client_secret,
+                                                                 scope: @config.scopes.join(" ") },
+                                                         max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES, what: "token"))
       refuse(resp) unless resp.status == 200 && !TokenResponse.names_error?(resp.body)
 
       TokenSet.from_response(resp.body, received_at: Time.now.to_f)
