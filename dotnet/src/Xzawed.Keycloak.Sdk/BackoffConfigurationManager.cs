@@ -33,13 +33,17 @@ internal sealed class BackoffConfigurationManager : BaseConfigurationManager
     /// <param name="inner">The configuration manager whose fetches are being backed off.</param>
     /// <param name="now">Clock seam — tests must be able to cross the window without sleeping.</param>
     /// <param name="jitter">Jitter seam; see <see cref="FailureBackoff"/>.</param>
+    /// <param name="last">Where this gate's refusal is recorded as the key store's last failure — the store
+    /// <see cref="BackoffConfigurationRetriever"/> records the fetches in. A failure the inner manager throws is not recorded
+    /// here: it wraps (IDX20803) what the retriever already recorded. <c>null</c> only in tests.</param>
     internal BackoffConfigurationManager(
         BaseConfigurationManager inner,
         Func<DateTimeOffset>? now = null,
-        Func<double>? jitter = null)
+        Func<double>? jitter = null,
+        LastFetchFailure? last = null)
     {
         _inner = inner;
-        _backoff = new FailureBackoff(now, jitter);
+        _backoff = new FailureBackoff(now, jitter, last);
     }
 
     public override async Task<BaseConfiguration> GetBaseConfigurationAsync(CancellationToken cancel)

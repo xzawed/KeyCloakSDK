@@ -29,8 +29,15 @@ public sealed class JwtValidator
     /// this line.</remarks>
     internal const int MaxJwtBytes = 256000;
 
+    /// <summary>The message of a validation that found no signing keys because the discovery/JWKS fetch failed; the fetch
+    /// failure is its inner exception (<see cref="Refusal"/>).</summary>
+    internal const string JwksFetchFailed = "JWKS fetch failed; no signing keys to validate the token";
+
     private static readonly JsonWebTokenHandler Handler = new() { MapInboundClaims = false, MaximumTokenSizeInBytes = MaxJwtBytes };
     private readonly TokenValidationParameters _tvp;
+
+    /// <summary>The key store's last fetch failure. Never written on a validator built from parameters — it fetches nothing.</summary>
+    internal LastFetchFailure FetchFailure { get; } = new();
 
     /// <summary>Production: JWKS via OIDC discovery; a key set is used for 300 seconds from the fetch that brought it and
     /// never after — the next validation fetches again and fails if that fetch fails; rate-limited refetch.</summary>
@@ -82,7 +89,10 @@ public sealed class JwtValidator
         var lifetime = new KeySetLifetime(now);
         // Every fetch passes through here — cold load, reload, forced refetch — so a failed one is backed off here, and a
         // successful one starts its key set's lifetime here. The manager hides a failed refresh once a configuration is cached.
-        var retriever = new BackoffConfigurationRetriever(new OpenIdConnectConfigurationRetriever(), keysRequired, now, jitter, lifetime);
+        // A failure is also remembered here (and cleared by a success): IdentityModel's handler swallows it, so a validation
+        // left with no keys could not otherwise name it (Refusal).
+        var retriever = new BackoffConfigurationRetriever(
+            new OpenIdConnectConfigurationRetriever(), keysRequired, now, jitter, lifetime, FetchFailure);
         // The reload once a key set has expired is a cold load — on a new IdentityModel manager, the only cold one.
         var coldStart = new ColdStartConfigurationManager(
             () => new ConfigurationManager<OpenIdConnectConfiguration>(metadataAddress, retriever, docRetriever, keysRequired)
@@ -101,7 +111,7 @@ public sealed class JwtValidator
         // Its window is the same interval. A cold cache against a failing IdP is backed off separately (BackoffConfigurationManager)
         // — measured 20 validations → 40 requests.
         _tvp.ConfigurationManager = new ForcedRefetchConfigurationManager(
-            new BackoffConfigurationManager(coldStart, now, jitter),
+            new BackoffConfigurationManager(coldStart, now, jitter, FetchFailure),
             async () => await retriever.GetConfigurationAsync(metadataAddress, docRetriever, CancellationToken.None).ConfigureAwait(false),
             now,
             coldStart)
@@ -151,6 +161,10 @@ public sealed class JwtValidator
     /// <param name="ct">Ends the call with <see cref="OperationCanceledException"/>: at once when it is already cancelled
     /// (nothing is fetched), or while validation waits on the IdP. A discovery or JWKS fetch already under way is not
     /// cancelled with it — it completes and fills the cache.</param>
+    /// <exception cref="KeycloakTokenValidationException">The token is refused. When no signing keys could be loaded because
+    /// the discovery or JWKS fetch failed, the message is "JWKS fetch failed; no signing keys to validate the token" and
+    /// <see cref="Exception.InnerException"/> is that failure — or, inside the failure backoff, which makes no request, the
+    /// backoff's <see cref="KeycloakTransportException"/>.</exception>
     public Task<ValidatedToken> ValidateAsync(string token, CancellationToken ct = default)
         => ValidateCoreAsync(token, _tvp, RequireAccessToken, ct);
 
@@ -246,7 +260,7 @@ public sealed class JwtValidator
     /// <param name="lastCheck">The path's own checks, run once every shared one has passed (<see cref="RequireAccessToken"/>,
     /// or <see cref="RequireIdToken"/> then <see cref="RequireAuthorizedParty"/>).</param>
     /// <param name="ct">See <see cref="ValidateAsync"/>.</param>
-    private static async Task<ValidatedToken> ValidateCoreAsync(
+    private async Task<ValidatedToken> ValidateCoreAsync(
         string token, TokenValidationParameters tvp, Action<JsonWebToken> lastCheck, CancellationToken ct)
     {
         // IdentityModel's ValidateTokenAsync takes no token (measured: a cancelled one still validated). Check it first so
@@ -266,10 +280,8 @@ public sealed class JwtValidator
         if (HeaderAlg(token) is { } alg && alg.StartsWith("HS", StringComparison.Ordinal) && PinAllows(tvp, alg))
             throw new KeycloakTokenValidationException($"algorithm not allowed: {alg} (a JWKS holds public keys only)");
         var result = await ResultAsync(token, tvp).WaitAsync(ct).ConfigureAwait(false);
-        // ⚠️ IdentityModel hides PII in its own message but nests a JSON parse error that quotes the decoded header or
-        // payload — the constructor scrubs that chain (ErrorCause); the message is taken the same way.
         if (!result.IsValid)
-            throw new KeycloakTokenValidationException(result.Exception is { } rex ? ErrorCause.MessageOf(rex) : "invalid token", result.Exception);
+            throw Refusal(result.Exception);
 
         var jwt = (JsonWebToken)result.SecurityToken;
         lastCheck(jwt);
@@ -281,6 +293,25 @@ public sealed class JwtValidator
             ExpiresAt: jwt.TryGetPayloadValue<long>("exp", out var exp) ? exp : null,
             IssuedAt: jwt.TryGetPayloadValue<long>("iat", out var iat) ? iat : null,
             Claims: claims);
+    }
+
+    /// <summary>The error for IdentityModel's negative verdict. IDX10500 — no signing keys at all — after a failed
+    /// discovery/JWKS fetch is that fetch's failure: <see cref="JwksFetchFailed"/>, caused by the key store's last fetch
+    /// failure (a timeout, an HTTP status, a body that is not JSON, a refused connection — or, inside the failure backoff,
+    /// the backoff's refusal). IdentityModel's handler swallows that failure and validates with no keys, so otherwise all of
+    /// them read the same IDX10500. Every other verdict — IDX10500 with no failed fetch included — keeps IdentityModel's
+    /// message and chain.</summary>
+    /// <remarks>⚠️ The type is <see cref="SecurityTokenSignatureKeyNotFoundException"/> for IDX10503 too (keys present, none
+    /// matched); only IDX10500 means none were there. ⚠️ IdentityModel hides PII in its own message but nests a JSON parse
+    /// error that quotes the decoded header or payload — the constructor scrubs every chain, a fetch failure's included
+    /// (<see cref="ErrorCause"/>); the message is taken the same way.</remarks>
+    private KeycloakTokenValidationException Refusal(Exception? cause)
+    {
+        if (cause is SecurityTokenSignatureKeyNotFoundException
+            && cause.Message.StartsWith("IDX10500:", StringComparison.Ordinal)
+            && FetchFailure.Value is { } fetch)
+            return new KeycloakTokenValidationException(JwksFetchFailed, fetch);
+        return new KeycloakTokenValidationException(cause is { } rex ? ErrorCause.MessageOf(rex) : "invalid token", cause);
     }
 
     /// <summary>The header <c>alg</c> as IdentityModel reads the token, or null when it cannot read it — that verdict stays
