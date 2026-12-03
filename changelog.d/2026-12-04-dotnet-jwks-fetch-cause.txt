@@ -1,0 +1,4 @@
+langs: dotnet
+section: Fixed
+---
+JWKS 조회가 실패해 토큰 검증이 실패하면 `KeycloakTokenValidationException` 의 `InnerException` 이 그 조회 실패(타임아웃 · HTTP 상태 · 본문 · 연결)입니다 — 전에는 IDX10500(서명 키 없음)만 남아 원인을 가릴 수 없었습니다. 예외 타입은 그대로입니다.

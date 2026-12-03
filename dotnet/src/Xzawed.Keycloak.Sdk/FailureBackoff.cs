@@ -22,6 +22,7 @@ internal sealed class FailureBackoff
 
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<double> _jitter;
+    private readonly LastFetchFailure? _last;
     // `System.Threading.Lock` is .NET 9+; this library still targets net8.0 (alongside net10.0).
     private readonly object _gate = new();
     private int _failures;
@@ -34,9 +35,11 @@ internal sealed class FailureBackoff
     /// <param name="now">Clock seam — tests must be able to cross the window without sleeping.</param>
     /// <param name="jitter">Jitter seam; defaults to [0.5, 1.0), which spreads instances that
     /// failed at the same instant so their recovery does not knock the IdP over again.</param>
-    internal FailureBackoff(Func<DateTimeOffset>? now = null, Func<double>? jitter = null)
+    /// <param name="last">Where a refusal is recorded as the key store's last failure; <c>null</c> only in tests.</param>
+    internal FailureBackoff(Func<DateTimeOffset>? now = null, Func<double>? jitter = null, LastFetchFailure? last = null)
     {
         _now = now ?? (() => DateTimeOffset.UtcNow);
+        _last = last;
         // Jitter spreads a thundering herd; it is not a secret. It is still derived from the
         // high-resolution clock rather than a PRNG API: calling a weak PRNG inside
         // security-sensitive code is something static analysis rightly flags (measured: sonar
@@ -45,7 +48,8 @@ internal sealed class FailureBackoff
             0.5 + System.Diagnostics.Stopwatch.GetTimestamp() % 1_000_000 / 2_000_000.0);
     }
 
-    /// <summary>Throws <see cref="KeycloakTransportException"/> while the window is open.</summary>
+    /// <summary>Throws <see cref="KeycloakTransportException"/> while the window is open — and records it as the last failure:
+    /// a validation it leaves with no keys names it as the cause (<see cref="LastFetchFailure"/>).</summary>
     internal void ThrowIfBackingOff()
     {
         TimeSpan remaining;
@@ -56,9 +60,13 @@ internal sealed class FailureBackoff
             failures = _failures;
         }
         if (remaining > TimeSpan.Zero)
-            throw new KeycloakTransportException(
+        {
+            var refused = new KeycloakTransportException(
                 $"JWKS fetch backing off after {failures} consecutive failures " +
                 $"(retry in {remaining.TotalSeconds:F2}s)");
+            _last?.Failed(refused);
+            throw refused;
+        }
     }
 
     /// <summary>A fetch succeeded. It must reset the counter, or a long-lived process stays pinned at the cap forever.</summary>
