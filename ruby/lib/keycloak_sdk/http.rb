@@ -550,10 +550,19 @@ module KeycloakSdk
     # Content-Type 값의 미디어 타입(첫 `;` 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 `application/json`
     # 인가 — 헤더가 없으면(nil) 아니다. ⚠️ `strip` · `casecmp?` 를 쓰지 않는다 — `strip` 은 VT · FF · NUL 도 빼고, 유니코드 접기는
     # `ı`(U+0131) 같은 글자를 맞출 수 있다(세 레인이 같은 판정이어야 한다). 바이트로 비교한다(`b` — 잘못된 인코딩의 헤더도 예외 없이).
+    # ⚠️ 공백 깎기에 정규식을 쓰지 않는다 — `[ \t]+\z` 는 탭이 길게 이어진 값에서 제곱 시간이다(CodeQL rb/polynomial-redos).
+    # 인덱스 루프는 값의 길이에 선형이다.
     def json_type?(content_type)
-      type = content_type.to_s.b.split(";", 2).first.to_s.sub(/\A[ \t]+/, "").sub(/[ \t]+\z/, "")
-      type.downcase(:ascii) == "application/json"
+      bytes = content_type.to_s.b
+      first = 0
+      last = bytes.index(";") || bytes.bytesize
+      first += 1 while first < last && ows?(bytes.getbyte(first))
+      last -= 1 while last > first && ows?(bytes.getbyte(last - 1))
+      bytes.byteslice(first, last - first).downcase(:ascii) == "application/json"
     end
+
+    # HTTP 의 OWS — SP(0x20) · HTAB(0x09)만.
+    def ows?(byte) = [0x20, 0x09].include?(byte)
 
     # The OAuth `error` a decoded body carries as a code candidate — the String when the body is a JSON object whose
     # `error` is a non-empty String, else nil. What is carried is `OAuthErrorCode.carried`'s.

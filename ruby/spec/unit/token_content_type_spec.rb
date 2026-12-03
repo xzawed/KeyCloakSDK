@@ -94,5 +94,16 @@ RSpec.describe "Token endpoint Content-Type" do # rubocop:disable RSpec/Describe
      "applıcation/json", "application/jſon", "\vapplication/json", "", ";", nil, "application/\xFFjson"].each do |value|
       it("refuses #{value.inspect}") { expect(rule.json_type?(value)).to be(false) }
     end
+
+    # 판정은 값의 길이에 선형이다 — 뒤 공백을 정규식(`[ \t]+\z`)으로 깎으면 탭이 길게 이어지다 공백 아닌 글자로 끝나는 값에서
+    # 탭마다 끝까지 훑어 제곱 시간이 걸린다(CodeQL rb/polynomial-redos). 탭 앞에 글자가 있어야 그 꼴이다 — 값이 탭으로 시작하면
+    # 앞 공백 깎기가 먼저 다 지운다. 시간 단언은 넉넉하다.
+    ["#{"\t" * 100_000}x", "application/json#{"\t" * 100_000}x"].each do |value|
+      it "refuses #{value.length} characters of tabs ending in x within a second" do
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        expect(rule.json_type?(value)).to be(false)
+        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1.0
+      end
+    end
   end
 end
