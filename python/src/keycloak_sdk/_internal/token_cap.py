@@ -111,13 +111,15 @@ class Answered:
     깨진다 — 그 실패에는 상태가 없다. 경계(`lower.unusable_answer`)가 이것으로 그 상태의 판정을
     낸다(등록부 python-auth-error-body-shape-status — admin 레인의 `admin_body.Answer` 와
     같은 길). 본문은 200 이 아닌 2xx 의 판정(`lower.non_200_success`)이 오류 상태의 판정처럼
-    읽는다 — python-keycloak 이 그 상태에서 돌려준 것(관대하게 푼 JSON)이 아니다."""
+    읽는다 — python-keycloak 이 그 상태에서 돌려준 것(관대하게 푼 JSON)이 아니다. `Content-Type`
+    은 그랜트의 200 판정(`lower.non_json_token`)이 읽는다 — 헤더가 없으면 None 이다."""
 
-    __slots__ = ("body", "status")
+    __slots__ = ("body", "content_type", "status")
 
     def __init__(self) -> None:
         self.status: int | None = None
         self.body: bytes | None = None
+        self.content_type: str | None = None
 
 
 #: 지금 호출의 `Answered` — `answering` 만 건다. 없으면 적지 않는다(JWKS 직접 GET 은 스트리밍이라
@@ -136,11 +138,12 @@ def answering(answered: Answered) -> Iterator[None]:
         _ANSWERED.reset(token)
 
 
-def _note(status: int, body: bytes) -> None:
+def _note(status: int, body: bytes, content_type: str | None) -> None:
     answered = _ANSWERED.get()
     if answered is not None:
         answered.status = status
         answered.body = body
+        answered.content_type = content_type
 
 
 def _kind(path: str) -> str:
@@ -313,7 +316,7 @@ def capped_send(send: _SyncSend) -> _SyncSend:
         # requests 가 `content` 에서 하는 일 그대로다 — 다 읽은 본문을 응답에 둔다.
         response._content = body
         response._content_consumed = True
-        _note(response.status_code, body)
+        _note(response.status_code, body, response.headers.get("content-type"))
         if kind in _JSON_KINDS:
             # 선언된 charset 은 효과가 없다(RFC 8259 §11) — requests 의 `json()` 은 그것으로
             # 본문을 풀어(`charset=utf-16` 이면 UTF-8 본문이 글자 덩어리가 된다) python-keycloak
@@ -415,7 +418,7 @@ def acapped_send(send: _AsyncSend) -> Callable[..., Coroutine[Any, Any, httpx.Re
                 raise
             # httpx 가 `aread()` 에서 하는 일 그대로다(푼 본문을 두고 `Content-Encoding` 은 남긴다).
             response._content = body
-            _note(response.status_code, body)
+            _note(response.status_code, body, response.headers.get("content-type"))
             return response
 
         return await within(request_seconds(request), exchange(), request)

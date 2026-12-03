@@ -5,7 +5,10 @@
 //! get a concrete type, `KcOidcClient`, that is callable without `?` (infallible). The id_token is validated by the
 //! hardened `JwtValidator` instead of openidconnect's own validator, so the `JsonWebKeySet` is left empty.
 use crate::config::KeycloakConfig;
-use crate::error::{KeycloakError, Result, names_oauth_error, oauth_error_code, token_http_error};
+use crate::error::{
+    KeycloakError, Result, TOKEN_CONTENT_TYPE_REFUSED, names_oauth_error, oauth_error_code,
+    token_content_type_is_json, token_http_error,
+};
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
 use crate::oidc::{OidcEndpoints, authorization_scopes};
@@ -55,6 +58,9 @@ struct CappedHttp<'a> {
     http: &'a reqwest::Client,
     /// 상한 초과 문구의 주어 — `"token response"` · `"introspection response"`.
     what: &'static str,
+    /// 그랜트(토큰 엔드포인트)의 응답인가 — 그 200 만 Content-Type 을 본다([`token_content_type_is_json`]).
+    /// introspection 은 이 규칙 밖이다.
+    grant: bool,
 }
 
 impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
@@ -71,6 +77,7 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
                 .await
                 .map_err(Box::new)?;
             let status = response.status();
+            let json_labelled = token_content_type_is_json(response.headers());
             let mut builder = openidconnect::http::Response::builder()
                 .status(status)
                 .version(response.version());
@@ -93,7 +100,10 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
             // 해석이 실패해 코드 없는 `Auth` — 등록부 `token-response-residual-divergence` A). 200 아닌 상태는 oauth2 가 이미
             // 오류 본문으로 읽는다.
             // 다른 본문 검사보다 먼저다 — 꼬리 붙은 본문은 JSON 객체로 풀리지 않아 여기서 걸리지 않고 아래 규칙이 정한다.
-            if status == reqwest::StatusCode::OK && carries_oauth_error(&body) {
+            let value = serde_json::from_slice::<serde_json::Value>(&body).ok();
+            let carried =
+                status == reqwest::StatusCode::OK && value.as_ref().is_some_and(names_oauth_error);
+            if carried {
                 builder = builder.status(reqwest::StatusCode::BAD_REQUEST);
             }
             // ⚠️ **본문은 JSON 값 하나다** — oauth2 5.0 은 값 하나만 읽고 `end()` 를 부르지 않아(`endpoint.rs` 의
@@ -102,6 +112,18 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
             if trails_json_value(&body) {
                 return Err(HttpClientError::Other(TRAILING_BYTES.into()));
             }
+            // ⚠️ **그랜트의 200 토큰 응답은 `application/json` 이다**(RFC 6749 §5.1) — oauth2 5.0 은 헤더가 **있을 때만**
+            // 보고(`check_response_body`) 없는 200 의 토큰을 썼다. 오류 응답(오류 상태 · 위에서 400 으로 넘긴 200)은 Content-Type
+            // 과 무관하게 그 코드를 싣고, JSON 객체로 풀리지 않는 본문은 oauth2 의 판정 그대로다 — 남은 200(토큰이 될 객체)만
+            // 여기서 본다. provider 와 한 술어다([`token_content_type_is_json`]). 받은 값은 싣지 않는다.
+            if self.grant
+                && status == reqwest::StatusCode::OK
+                && !carried
+                && !json_labelled
+                && value.as_ref().is_some_and(serde_json::Value::is_object)
+            {
+                return Err(HttpClientError::Other(TOKEN_CONTENT_TYPE_REFUSED.into()));
+            }
             builder.body(body).map_err(HttpClientError::Http)
         })
     }
@@ -109,7 +131,7 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
 
 /// `CappedHttp` 가 JSON 값 뒤 꼬리를 거부할 때 `HttpClientError::Other` 에 싣는 표식 — `map_token_err` 가 같음으로 알아보고
 /// 그 요청의 형식 오류 문구(`Endpoint::unparsable`)로 바꾼다. 사용자에게 닿지 않는다(`CappedHttp` 의 `Other` 는 이것과 상한
-/// 초과뿐이다).
+/// 초과 · [`TOKEN_CONTENT_TYPE_REFUSED`]뿐이다).
 const TRAILING_BYTES: &str = "response carries bytes after its JSON value";
 
 /// 오류 문구가 대는 엔드포인트 — 그랜트 셋은 토큰 엔드포인트, `introspect` 는 introspection 엔드포인트다. introspection 의
@@ -142,12 +164,6 @@ const INTROSPECTION_ENDPOINT: Endpoint = Endpoint {
 fn trails_json_value(body: &[u8]) -> bool {
     let mut de = serde_json::Deserializer::from_slice(body);
     <serde::de::IgnoredAny as serde::Deserialize>::deserialize(&mut de).is_ok() && de.end().is_err()
-}
-
-/// 본문이 OAuth 오류를 이름하는 JSON 객체인가([`names_oauth_error`] — 문자열이 아닌 `error` 도) — 값 하나만 받는
-/// 해석(`from_slice`)이라 꼬리 붙은 본문은 `false` 다.
-fn carries_oauth_error(body: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|value| names_oauth_error(&value))
 }
 
 fn now_secs() -> u64 {
@@ -382,6 +398,8 @@ impl AuthClient {
         CappedHttp {
             http: &self.http,
             what,
+            // 그랜트 넷(client credentials · refresh · 코드 교환 둘)이 `"token response"` 로 부른다.
+            grant: what == "token response",
         }
     }
 
@@ -588,11 +606,19 @@ fn map_token_err(
         },
         // `Other` 는 `CappedHttp` 만 만든다 — 값 뒤 바이트(표식 [`TRAILING_BYTES`])는 끝까지 온 쓸 수 없는 응답이라 아래
         // `Parse` 와 같은 `Auth` · 같은 문구다. 상한 초과는 다 받지 않은 응답이라 `Transport` 이고 `CappedHttp` 의 고정 문구 그대로다
-        // (admin 레인과 같다).
+        // (admin 레인과 같다). 셋째 표식은 Content-Type 거부다(아래).
         RTE::Request(HttpClientError::Other(msg)) if msg == TRAILING_BYTES => KeycloakError::Auth {
             message: endpoint.unparsable.into(),
             oauth_error: None,
         },
+        // `application/json` 이 아닌 그랜트의 200 토큰 응답(`CappedHttp` — 표식이 곧 문구의 끝)도 끝까지 온 쓸 수 없는
+        // 응답이라 코드 없는 `Auth` 다.
+        RTE::Request(HttpClientError::Other(msg)) if msg == TOKEN_CONTENT_TYPE_REFUSED => {
+            KeycloakError::Auth {
+                message: format!("{} failed: {TOKEN_CONTENT_TYPE_REFUSED}", endpoint.request),
+                oauth_error: None,
+            }
+        }
         RTE::Request(HttpClientError::Other(msg)) => KeycloakError::Transport(msg),
         // reqwest 오류의 계급은 provider 와 한 함수다(`token_http_error` — 리다이렉트 실패만 온 응답이라 `Auth`).
         RTE::Request(re) => {

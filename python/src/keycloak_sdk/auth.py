@@ -32,6 +32,7 @@ from ._internal.lower import (
     error_in_success,
     is_lower_failure,
     non_200_success,
+    non_json_token,
     summarize,
 )
 from ._internal.redirect_uri import checked_redirect_uri
@@ -133,7 +134,9 @@ class AuthClient:
         # 실패한 fetch 의 백오프 — 위 30초와 **다른 축**이다(콜드 캐시 + IdP 장애).
         self._jwks_backoff = JwksFailureBackoff()
 
-    def _wrap(self, fn: Callable[[], T], *sent: str, token_response: bool = True) -> T:
+    def _wrap(
+        self, fn: Callable[[], T], *sent: str, token_response: bool = True, grant: bool = False
+    ) -> T:
         """python-keycloak 호출을 실행하고 그 실패를 SDK 예외로 변환한다.
 
         `response_code`가 있으면(HTTP 응답을 받았으나 실패) 인증/토큰 흐름 실패로
@@ -149,7 +152,8 @@ class AuthClient:
         실패한다 — 그 응답은 레인의 어떤 검사(토큰 · `active`)에도 닿지 않는다(`error_in_success`).
         토큰 · introspection 응답은 200 만 성공이다 — python-keycloak 이 성공으로 받는 201 ·
         204 도 오류 상태의 판정이다(`non_200_success`). logout 은 그 규칙 밖이다
-        (`token_response=False` — python-keycloak 이 204 만 받는다).
+        (`token_response=False` — python-keycloak 이 204 만 받는다). 그랜트(`grant=True`)의 200 은
+        그 뒤에 Content-Type 이 `application/json` 이어야 한다(`non_json_token`).
         """
         answered = Answered()  # 그 호출이 받은 마지막 응답의 상태(`token_cap.py`)
         sent_secrets = (self._config.client_secret, *sent)
@@ -165,8 +169,10 @@ class AuthClient:
             cause = summarize(exc)
         else:
             named = (
-                non_200_success(answered, sent=sent_secrets) if token_response else None
-            ) or error_in_success(answer, answered, sent=sent_secrets)
+                (non_200_success(answered, sent=sent_secrets) if token_response else None)
+                or error_in_success(answer, answered, sent=sent_secrets)
+                or (non_json_token(answered) if grant else None)
+            )
             if named is None:
                 return answer
             error = named
@@ -183,7 +189,8 @@ class AuthClient:
             lambda: self._openid.token(
                 grant_type="client_credentials",
                 scope=" ".join(self._config.scopes),
-            )
+            ),
+            grant=True,
         )
         return TokenSet.from_response(response, issued_at=time.time())
 
@@ -256,6 +263,7 @@ class AuthClient:
             ),
             code,
             code_verifier,
+            grant=True,
         )
         token_set = TokenSet.from_response(response, issued_at=time.time())
         if nonce is not None:
@@ -277,7 +285,9 @@ class AuthClient:
     @scrub_frames
     def refresh(self, refresh_token: str) -> TokenSet:
         """Renews the access token with the `refresh_token` grant."""
-        response = self._wrap(lambda: self._openid.refresh_token(refresh_token), refresh_token)
+        response = self._wrap(
+            lambda: self._openid.refresh_token(refresh_token), refresh_token, grant=True
+        )
         return TokenSet.from_response(response, issued_at=time.time())
 
     @scrub_frames
