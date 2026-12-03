@@ -18,7 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
-import java.io.InterruptedIOException
 import java.net.MalformedURLException
 import java.net.URI
 import java.net.URISyntaxException
@@ -90,6 +89,8 @@ public class JwtValidator private constructor(
     /**
      * Validates accessToken and returns the SDK-owned [ValidatedToken] — no failure path exposes a Nimbus type in the
      * public API. A JWKS fetch can be blocking I/O, so it is wrapped in [runInterruptible].
+     * If the calling coroutine is cancelled, a JWKS fetch already under way still runs to completion (bounded by the configured
+     * timeouts — it fills the cache) and the call then ends with [CancellationException], whatever that fetch returned.
      * After the signature and claim checks pass, the token's kind is checked the way Keycloak's own resource-side check
      * does: the payload `typ` must be a string equal to `Bearer` or `DPoP`, ignoring case; anything else — no `typ`, a
      * non-string one, any other value — is rejected with [TokenValidationException].
@@ -292,16 +293,17 @@ internal fun validatedTokenFrom(claimsSet: JWTClaimsSet): ValidatedToken {
 }
 
 // 코루틴 취소를 Thread.interrupt로 전파하는 블로킹 호출 래퍼(§코루틴 래핑 핵심 계약). 플랫폼 스레드의 소켓
-// 읽기는 interrupt를 무시하므로, 주입된 connect/read 타임아웃이 실질 상한이다.
-// ⚠️ auth 운송(BoundedTransport)에는 인터럽트에 끝나는 자리가 하나 있다 — 경로의 연결이 모두 쓰이는 동안의 풀의
-// 기다림. 그 끝은 InterruptedException 이 아니라 InterruptedIOException 이라 runInterruptible 이 취소로 알아보지
-// 못하고, 코루틴은 취소된 뒤에도 그 예외(→ KeycloakTransportException)를 그대로 내보낸다(취소 뒤의 정상 반환만 취소가
-// 된다). 취소된 코루틴에서 온 것이면 취소로 돌린다 — 취소되지 않았으면(읽기 타임아웃 SocketTimeoutException 등)
-// 그대로다(`ConnectionReuseTest` 의 취소 사례).
+// 읽기는 interrupt를 무시하므로, 주입된 connect/read 타임아웃이 실질 상한이다 — 취소된 호출도 블록이 끝나기를 기다린다
+// (JWKS 조회는 의도다: Nimbus 가 호출자의 스택에서 캐시를 채우고 재조회 창은 이미 썼다 — NoRedirectResourceRetriever.fetchToCompletion).
+// ⚠️ 취소된 코루틴에서 블록이 던진 것은 무엇이든 취소로 돌린다 — runInterruptible 은 InterruptedException 만 취소로 알아보고,
+// 취소 뒤의 정상 반환만 취소가 된다. 그 밖의 예외는 취소된 뒤에도 그대로 나왔다: 풀의 기다림이 끝난 InterruptedIOException
+// (`ConnectionReuseTest` 의 취소 사례), Nimbus 가 감싼 JWKS 읽기 타임아웃(→ TokenValidationException — 취소 695 ms 뒤, 읽기
+// 타임아웃 20 s 이면 19,704 ms 뒤), 늦게 온 응답의 파싱 실패(→ KeycloakAuthException) — `JwksFetchCancellationTest`.
+// 취소되지 않았으면 그대로다(읽기 타임아웃 SocketTimeoutException 등). Error 는 돌리지 않는다.
 internal suspend fun <T> onIo(block: () -> T): T =
     try {
         runInterruptible(Dispatchers.IO, block)
-    } catch (e: InterruptedIOException) {
+    } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         throw e
     }
