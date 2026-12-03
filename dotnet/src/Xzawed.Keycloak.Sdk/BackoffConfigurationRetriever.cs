@@ -35,23 +35,28 @@ internal sealed class BackoffConfigurationRetriever : IConfigurationRetriever<Op
     private readonly IConfigurationValidator<OpenIdConnectConfiguration> _validator;
     private readonly FailureBackoff _backoff;
     private readonly KeySetLifetime? _lifetime;
+    private readonly LastFetchFailure? _last;
 
     /// <param name="inner">The retriever that actually fetches.</param>
     /// <param name="validator">The check the manager applies before installing a configuration.</param>
     /// <param name="now">Clock seam (tests only).</param>
     /// <param name="jitter">Jitter seam (tests only).</param>
     /// <param name="lifetime">Where a fetched key set's lifetime starts; <c>null</c> only in tests that do not need it.</param>
+    /// <param name="last">Where a failed fetch, or this backoff's refusal, is recorded and a successful fetch clears it —
+    /// shared with the cold-load gate; <c>null</c> only in tests that do not need it.</param>
     internal BackoffConfigurationRetriever(
         IConfigurationRetriever<OpenIdConnectConfiguration> inner,
         IConfigurationValidator<OpenIdConnectConfiguration> validator,
         Func<DateTimeOffset>? now = null,
         Func<double>? jitter = null,
-        KeySetLifetime? lifetime = null)
+        KeySetLifetime? lifetime = null,
+        LastFetchFailure? last = null)
     {
         _inner = inner;
         _validator = validator;
-        _backoff = new FailureBackoff(now, jitter);
+        _backoff = new FailureBackoff(now, jitter, last);
         _lifetime = lifetime;
+        _last = last;
     }
 
     public async Task<OpenIdConnectConfiguration> GetConfigurationAsync(
@@ -68,14 +73,16 @@ internal sealed class BackoffConfigurationRetriever : IConfigurationRetriever<Op
             if (!verdict.Succeeded)
                 throw new InvalidConfigurationException(verdict.ErrorMessage);
         }
-        catch
+        catch (Exception failure)
         {
             _backoff.Failed();
+            _last?.Failed(failure);
             throw;
         }
 
         _lifetime?.Fetched(config);
         _backoff.Succeeded();
+        _last?.Succeeded();
         return config;
     }
 
