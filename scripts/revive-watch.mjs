@@ -131,6 +131,7 @@ export const MANUAL = {
   '「천장 핀에는 `ignore` 도」 가드': '제약 선언의 설계 변경, 또는 머지 전 관측이 조건이다',
   'php-semver V154 면제': '리포트가 php 레인의 API 호환 실행 안에서만 생긴다 — 그것이 MAJOR 면 그 레인이 빨갛다',
   '`with:` 시크릿에 빈값 검사': 'with: 입력과 잡 env 를 짝짓는 파서가 없다 — 새 자리는 그것을 더하는 PR 의 일이다',
+  '`[no-changelog: …]` 이유 검사': '노트 누락의 관측이라는 사건이 조건이다 — 이유의 충분함은 뜻의 판정이라 기계가 재지 않는다',
 }
 
 // 기각 근거가 기대는 대체물 — 「이미 다른 것이 본다」(체크리스트 2)로 내린 기각은 그것이 사라지면 근거가 사라진다(등록부
@@ -174,6 +175,11 @@ export const SUBSTITUTES = {
       ['dispatch-release.yml', 'RELEASE_APP_ID'],
       ['dispatch-release.yml', 'RELEASE_APP_PRIVATE_KEY'],
     ].map(([f, s]) => ({ what: `${s} 의 env 형제`, file: `.github/workflows/${f}`, re: new RegExp(`^\\s+[A-Z][A-Z0-9_]*: \\$\\{\\{ *secrets\\.${s} *\\}\\}`, 'm') })),
+  ],
+  // 「자리표시만 거른다」 — 그 거름과 그것을 PR 마다 돌리는 줄이 근거의 반쪽이다(나머지 반쪽 PR 리뷰는 트리에 없다).
+  '`[no-changelog: …]` 이유 검사': [
+    { what: '자리표시 이유를 빈칸으로 보는 거름(_exemptions)', file: 'scripts/test/test-changelog-landing.sh', re: /^_exemptions\(\) \{\n[^\n]*\n\s*\| grep -v -e '\^\[\[:space:\]\]\*</m },
+    { what: '그 검사를 PR 마다 돌리는 줄', file: HYGIENE, re: /^\s*(?:-\s+)?(?:run:\s*)?sh scripts\/test\/test-changelog-landing\.sh\b/m },
   ],
   '금칙 문구 린트': '근거는 정규식의 비수렴이다 — 기대는 가드가 없다',
   '퀵스타트 「중복」 삭제': '근거의 「README 펜스를 겨누는 가드」를 행이 이름으로 대지 않아 한 자리로 특정되지 않는다',

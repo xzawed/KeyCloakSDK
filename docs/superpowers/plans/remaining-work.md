@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=126071 max-raw-bytes=137989 -->
+<!-- doc-budget: max-bytes=126343 max-raw-bytes=137657 -->
+<!-- max-bytes 126071 → 126343 · max-raw-bytes 137989 → 137657: 묶음 n 마감 — 닫힘 둘 · 기각 하나 · 새 항목 넷 · 진입점의 거짓 한 구절(「Dependabot PR 스캔 안 함(`rejected.md`)」 — 그 행은 #1259 에 나갔다)을 지웠다. 옛 예산 이력 셋(#1034 · #1055 · logout)은 git log 로. -->
 <!-- max-bytes 125813 → 126071 · max-raw-bytes 137698 → 137989: #1261 — 새 항목 하나(glob-bundled-minimatch) · 닫힌 줄 하나(java-lint-gate-revived)를 줄였다. -->
 <!-- max-bytes 126226 → 125813: #1260 — java-lint-gate-revived 닫힘(사람 판정 「둔다」 · Error Prone) — 그 줄이 짧아졌다. 검사 8e 가 이 인하를 강제했다. max-raw-bytes 는 그대로(이 주석까지 세어 여유 300B 안). -->
 <!-- max-bytes 126610 → 126226 · max-raw-bytes 137869 → 137698: #1257 — security-invariant-not-required 닫힘 · 닫힌 줄의 하위 서사 둘이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
@@ -46,13 +47,6 @@
      그대로인데 블록 주석이 633 → 60,409B 로 늘었다. 이제 주석도 센다(검사 8f). 열린 항목의 긴 착수 메모와 경위는
      PR 본문으로 보내고 포인터만 남긴다.
      인상 기록 — (mm) #945 · (nn) #946 · node #953 · rust #955(그 재는 명령 줄은 #980 이 항목을 닫으며 지웠다) · #995 — 은 git 으로 보냈다. -->
-<!-- max-bytes 145117 → 143454 · max-raw-bytes 161348 → 160106: dotnet-multi-target 마감(#1055) — 닫힌 줄 셋(lenient-parsing ·
-     php-var-dump · go-consumer-floor)의 서사를 `git show aaedad01:docs/superpowers/plans/remaining-work.md` 로 보내고(다른 집: 축 1c ·
-     SECURITY.md · go.md) 그 자리에 후보 셋과 닫힌 한 줄을 넣었다. 검사 8e 가 이 인하를 강제했다. -->
-<!-- max-bytes 169667 → 145117 · max-raw-bytes 186134 → 161348: guard-detection 마감(#1034) — 닫힌 항목의 하위 서사 44 줄(25,476B)을
-     `git show a4a8575d:docs/superpowers/plans/remaining-work.md` 로 보냈다. 다른 집이 없던 처방 둘(축을 더하지 않는다 · 축은
-     줄번호로)은 가드 머리 주석으로 옮겼다. 검사 8e 가 이 인하를 강제했다. -->
-<!-- max-raw-bytes 186796 → 186134: logout 마감 · 닫힌 id-token 줄을 포인터로(근거는 #663) -->
 # 잔여작업 등록부 — 2026-09-03 전수 감사 후속
 
 **이 문서가 답하는 것 하나** — 「감사가 남긴 것 중 무엇이 아직 열려 있고, 각각을 **어떤 명령으로** 닫았다고 말할 수 있는가」.
@@ -84,7 +78,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `379`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `383`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -106,7 +100,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-11-30 · #1243–#1245 반영)
+### 다음 세션 진입점 (2026-12-04 · 묶음 n 반영)
 
 **지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR 은 없다. 래퍼 9.8 은 #682·#788.
 
@@ -114,11 +108,9 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `token-error-content-type-divergent` · `jwks-fetch-failure-surface-divergent`(이음매 셋, (jj)). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
-3. CHANGELOG 조각 전환 — 설계 · 계획은 `git show de007a50:docs/superpowers/plans/changelog-fragments.md`.
-
-**판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 셋 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다 · Dependabot PR 스캔 안 함(`rejected.md`). 2026-10-23 판정 둘 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석) · sonarcloud 는 잡 분리(규칙 12 — 닫힘).
+**판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
 **함정** — 전부 그대로 유효하다. (a)–(i) 는 한 줄 요약이다(원문: (a)–(f) 는 2026-10-28 이관분의 「세션 회고」 절 끝(2026-09-05·06), (g)–(i) 와 더한 날은 git log).
 
@@ -255,11 +247,11 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 212건 (열림 40)
+## C. 품질 부채 — 215건 (열림 41)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
-### 9언어 소스 — 126
+### 9언어 소스 — 128
 
 - [x] `authz-redirect-uri-not-per-call` **[M/M · 닫힘 2026-09-12 · 사람 판정 (a)]** php·rust 만 인가요청과 교환의 `redirect_uri` 를 호출당 받지 못했다 — §4 판정 「표기가 아니라 능력의 차이이니 API 를 맞춘다」로 둘 다 가산적으로 맞췄다. 사후 서사는 `git show 8d7316c:docs/superpowers/plans/remaining-work.md` 522행
 
@@ -300,7 +292,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `admin-create-no-id-shape-divergent` **[L/S · 신규 2026-11-21 · 유예 2026-11-23 — 다음 메이저 · 목표 = 오류]** create 의 「id 없음」 모양이 갈린다 — Node · .NET · Kotlin · Python 은 오류(계급도 갈린다 — python 은 상태 없는 `KeycloakTransportError`), Java · Go · Rust · Ruby 는 null · `""` · `None` · nil · 어느 쪽으로 맞춰도 MAJOR 다(Java · Go · Rust 의 API 문서가 그 값을 약속하고 나머지는 null 아닌 반환형 — 셋의 문서는 #1204) · 목표는 상태를 실은 오류(PM · Grok 일치) · 되살릴 조건: Java · Go · Rust · Ruby 의 다음 메이저 · `java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/CreatedIds.java`
 - [ ] `oauth-error-echo-projection` **[L/S · 신규 2026-11-20 · 판정 필요]** 소문자로 바꾸며 `[a-z_]` 밖 글자(JWT `.` · PKCE `-._~` · 숫자)를 지우는 되울림은 비연속이라 겹침이 못 본다 — 두 쪽을 `[a-z]` 로 깎아 대조하면 짧은 코드까지 잃는다(#1180 Grok) · `.claude/rules/security.md`
 - [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 298행 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
-- [ ] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 미측정]** node 의 200 아닌 2xx 길에 `application/json` 검사가 없다(`error` 문자열 규칙은 oauth4webapi 를 따른다) — 코드 읽기뿐 · `node/src/token-response-cap.ts`
+- [x] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 — 접음]** 참이고 더 넓었다 → `token-error-content-type-divergent`
 - [x] `rust-lowlevel-ctor-redirect-policy` **[L/S · 신규 2026-11-25 · 닫힘 2026-11-27 #1221 · 길 A]** `reqwest::Client::new()` 를 받은 저수준 생성자 넷이 따랐고 다른 오리진 307 · 308 은 본문을 다시 보냈다 — rustdoc 이 「받은 정책 그대로 · `Policy::none()` 으로 지으라」 · 길 B `rust-lowlevel-ctor-builder` · 서사: #1221 본문
 - [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
 - [x] `consumer-http-client-redirect-unmeasured` **[L/M · 신규 2026-11-27 · 닫힘 2026-11-27 #1239 · 길 A]** 기본 클라이언트를 받은 쪽이 다른 오리진 307 · 308 의 본문 재전송을 따랐다 — 문서 · README 가 「받은 정책 그대로 · 끄고 지으라」 · 재측정: `wip/n3-measure` fcee613b · 길 B `consumer-http-client-redirect-enforce` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 302행
@@ -392,6 +384,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `php-admin-raw-leaks-internal-cap-error` **[L/S · 신규·닫힘 2026-10-05 #723]** 이 물결의 상한이 `raw()` 에 `@internal` 예외를 냈다 — 병합 전에 잡았다
 - [x] `ruby-bearer-and-utf8-raw-escapes` **[M/S · 신규·닫힘 2026-10-05 #722]** CR·LF admin 토큰이 Bearer 를 인용한 raw `ArgumentError` 로, 잘못된 UTF-8 응답이 raw 예외로 나왔다(§4)
 - [x] `ruby-admin-resource-duplication` **[L/S · 2026-09-03 닫힌 표에서 분리 2026-10-28 · 닫힘 2026-11-23 #1204 — 길 (b)]** `sonar.cpd.exclusions` 로 닫았고 그 설정은 퇴역(#1259)했다 — 중복 자체는 길 (a) 리팩터 몫
+- [ ] `token-error-content-type-divergent` **[M/M · 신규 2026-12-04]** 비-JSON CT 토큰 오류의 코드를 넷은 버리고(java·kotlin·ruby · go/node 일부) 넷은 싣는다 · 200 비-JSON 토큰은 다섯이 받는다 · 권고(PM·Grok): 오류는 싣고 성공은 JSON 만
+- [ ] `jwks-fetch-failure-surface-divergent` **[M/M · 신규 2026-12-04]** JWKS 조회 실패가 다섯은 검증 · 넷(python·php·ruby·rust)은 전송 오류 · .NET 은 타임아웃을 IDX10500 으로 가린다 · kotlin 의 취소된 `validate` 는 조회를 기다려 실패로 끝난다
 
 ### 테스트·커버리지 — 15
 
@@ -411,7 +405,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `dotnet-rawserver-reads-once-flaky` **[L/S · 신규 2026-10-27 · 닫힘 2026-11-13 #1059]** 풀이 닫힌 연결을 본문 있는 POST 에 재사용했다(재시도 없음) — keep-alive 로 고침 · `Raw_server_answers_every_request_on_one_kept_alive_connection`
 - [x] `rust-integration-floor-toolchain-drift` **[H/S · 신규 · 닫힘 2026-11-13 #1056]** rustc 1.100.0 이 줄 귀속만 바꿨다(실행 판정 불변) — 하한 88.5 → 86.9 · 판정 방법은 `scripts/integration-coverage.mjs` 머리
 
-### 가드·CI — 38
+### 가드·CI — 39
 
 - [x] `selftest-exit-code-contract-two-leaks` **[H/M · 닫힘 2026-09-23 #540]** 자가테스트의 「실패하면 비영 종료」 계약이 한 곳에서 샜다 — 탐지기는 #405, 계수기는 #540(파일 눈금 오라클) · `scripts/test/test-selftest-hygiene.sh:20`
 - [x] `sweeps-without-vacuity-floor` **[H/M · 닫힘 2026-09-08 #443]** 스윕/스캔이 0건을 훑고 통과했다 — 이 저장소의 하한 관용이 적용되지 않았다 · `.github/workflows/repo-hygiene.yml:234`
@@ -456,7 +450,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `fragment-narrowing-unguarded` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** 착지 게이트의 `changelog.mjs dropped`
 - [x] `fragment-landed-after-cut` **[M/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** 태그 커밋의 `published <lang>=<판>`
 - [x] `fragment-bodies-skip-8d-scans` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1253]** 자리표시는 parseFragment · 링크류는 `checkFragmentBodies`(루트 자리)
-- [ ] `exemption-reason-unvalidated` **[L/S · 열림 2026-11-30 #1252]** 면제 이유가 낱말 하나여도 센다(자리표시만 거른다) · `scripts/test/test-changelog-landing.sh:76`
+- [x] `exemption-reason-unvalidated` **[L/S · 열림 2026-11-30 #1252 · 기각 2026-12-04]** → `rejected.md` 「이유 검사」
+- [ ] `coverage-boundary-kotlin-java-dir` **[L/S · 신규 2026-12-04]** 경계 가드의 kotlin 우주도 `src/main/kotlin` 뿐 · `scripts/coverage-boundary.mjs:783`
 
 
 ### 문서·규칙 — 17
@@ -501,7 +496,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 102건 (열림 27)
+## D. 원장 밖 — 103건 (열림 27)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -547,7 +542,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `cross-cutting-http-capabilities` **[L/M]** User-Agent·프록시·재시도·로깅 훅이 9개 언어 전부 없다 — 횡단 HTTP 능력이 축에서 빠졌다 · `node/src/config.ts:7`
 - [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용) · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 536행
 
-### CI·릴리스 미결 — 9
+### CI·릴리스 미결 — 10
 
 - [x] `go-consumer-floor-1-26-decision` **[M/S · 신규 2026-09-11 · 판정 2026-09-21]** 소비자 하한 1.26(#511) — 하한은 `.claude/rules/go.md` · `getting-started.md` 앵커가 소유 · 서사: `git show aaedad01:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `dependabot-updater-failure-blind` **[M/M · 닫힘 2026-11-14 #1084]** dependabot-health 가 매일 대상별 마지막 실행을 본다(빨강 → nightly-alert)
@@ -557,11 +552,12 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `orphan-active-workflows` **[L/S · 닫힘 2026-10-28]** 파일 없는 둘을 껐다 — `repo-config.mjs check` 가 워크플로 상태를 대조한다
 - [ ] `repo-settings-ssot-gap` **[L/S]** 브랜치 자동삭제 등 저장소 설정이 SSOT 밖 — 원격이 깨끗한 이유가 어디에도 안 적혀 있다 · `.github/security-config.json:2`
 - [x] `integration-coverage-drift-is-warning-only` **[M/S · 닫힘 2026-11-17 #1123]** 레인 아홉이 리포트의 종료코드를 그대로 받는다(DRIFT 도 빨강) · 배선 `test-integration-coverage-gate.sh` · 재판정: 레인당 최근 실행의 미실행 집합이 같은 코드에서 흔들리지 않는다(135 실행)
+- [ ] `php-dist-archive-ships-dev-files` **[L/S · 신규 2026-12-04]** php 배포 아카이브에 `tests/` · `examples/` 가 실린다(`export-ignore` 없음) · `git archive HEAD:php | tar -t`
 - [x] `php-mirror-check-pretag-ssot` **[M/S · 신규·닫힘 2026-11-14 #1081]** 미러 확인이 태그 전에 움직이는 SSOT 를 봤다 — readiness 는 정상에 ⚠️ · 번 버전에 ✅, `php-mirror` 잡은 릴리스 PR 마다 빨강(#937). 기준선으로
 
 ### 테스트 실행 갭 — 14
 
-- [ ] `realm-copies-unguarded` **[L/S · 신규 2026-09-27]** 통합 렐름 사본 아홉을 대조하는 가드가 없다. 지금은 우연히 둘로 수렴해 있다 — 일곱이 `3e76565`, java·kotlin 이 `191515a` 다. 코드 교환 이식이 클라이언트 둘을 손으로 아홉 곳에 복사했다. 다시 재는 명령: `git ls-files '*it-realm-realm.json' | xargs -n1 git hash-object`. JVM 짝이 공개 클라이언트 하나를 더 가진 것은 의도다 — 가드는 「두 집합, 그 차이만」을 고정하면 된다.
+- [x] `realm-copies-unguarded` **[L/S · 신규 2026-09-27 · 닫힘 2026-12-04 #1264]** 전제가 낡았다(해시 다섯) · 가드 각 사본 ⊇ go 핵심(`check-realm-copies.mjs`)
 
 - [x] `integration-code-exchange-never-run` **[H/M · 신규·닫힘 2026-09-27 #640–#648]** 코드 교환이 9/9 통합에서 실서버에 대고 돈다 · 다시 재는 명령: `grep -rliE 'exchange_?code|ExchangeCode' <각 통합 디렉터리>` → 언어마다 ≥ 1 · 함정은 각 헬퍼 머리 주석 · 서사: `git show ab9ab447:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `integration-coverage-never-measured` **[H/L · 닫힘 2026-11-08 #980]** 아홉 레인이 통합 실행만의 경계 커버리지를 리포트하고 하한을 건다 — 값은 `scripts/integration-coverage.json` 의 `floor`, 세 조건은 `scripts/integration-coverage.mjs` 머리 주석 · PR 목록: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄

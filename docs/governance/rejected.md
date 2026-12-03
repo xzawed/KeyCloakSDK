@@ -1,5 +1,7 @@
 # 기각 레지스트리
-<!-- doc-budget: max-bytes=11976 -->
+<!-- doc-budget: max-bytes=12270 -->
+<!-- 11976 → 12270 (2026-12-04, +294B = 새 기각 **1건**: `[no-changelog: …]` 이유 검사 — 등록부 exemption-reason-unvalidated). 행과
+     함께 올렸고 revive-watch 에 MANUAL · SUBSTITUTES(자리표시 거름 · 그 실행 줄)로 분류했다 — 거름을 지우는 변이가 빨강(CAUGHT). -->
 <!-- 11689 → 11976 (2026-12-02, #1263, +287B — 규약 (1)). 거짓 문장 둘을 고쳤다(둘 다 main 에 있었다).
      (가) 게차 그룹화 행의 「태그 라우팅이 이미 있고」 — 그 태그는 CLAUDE.md 게차 스텁 줄의 `(Java)` 꼴이었고(#192 원장),
      #228 이 스텁을 지워 0 이 됐다(rules 에 같은 내용이 이미 있었다 — CLAUDE.md 만 바뀌었다):
@@ -101,6 +103,7 @@
 | `global.json`으로 .NET SDK 밴드 고정 | major 하한은 대상이 강제한다(`net10.0` → SDK 10 미만은 NETSDK1045). 레인은 대상 레그(`net8.0` · `net10.0`)를 SDK 10으로 돈다. 밴드까지 조이면 **러너에 그 밴드가 없을 때 죽는** 새 실패 모드가 생기고(체크리스트 6), 새 분석기는 `AnalysisLevel` 8.0이 막는다 | `dotnet-ci`가 SDK 밴드 이동으로 실제 실패하거나, `dotnet/Directory.Build.props`의 `TargetFrameworks`에 서비싱 밖 라인이 들어올 때 |
 | examples 모듈에 `<skipPublishing>` | publish mojo 가 `aggregator=false`·`phase=deploy` 이고 examples 가 `<modules>` 의 **마지막**이라 번들 publish 자체가 그 모듈에서 일어난다 — 거기서 스킵하면 번들 전체가 안 나갈 개연성이 있다. 부모의 `<excludeArtifacts>` 로 갔다(#357, 실제 번들로 검증: 제거 20파일 · 복원 0파일) | publish mojo 가 `aggregator=true` 가 되거나 examples 가 `<modules>` 의 마지막이 아니게 될 때 |
 | php-semver V154 면제 | 「클래스명 대소문자가 바뀌었다」는 `implements` 절 추가만으로 나오는 오탐이나(최소 A/B 로 재현), 도구가 그것을 **PATCH** 로 내므로 MAJOR 만 보는 게이트에 애초에 닿지 않는다. 닿지 않는 면제는 시험되지 않는 코드다 | 리포트에서 V154 가 **MAJOR** 로 나오는 것이 실측될 때 — `grep -cE '^\| MAJOR .*V154' <리포트>` 가 0 이 아니면 그때 술어(선언 토큰 동일성)를 넣는다. 그전까지는 fail-closed 가 옳다 |
+| `[no-changelog: …]` 이유 검사 | 이유가 충분한지는 뜻의 판정이라 길이 규칙은 채워 넣기로 지나간다(체크리스트 5) — 자리표시만 거르고 나머지는 PR 리뷰 몫 | 면제 커밋이 소비자 변경을 노트에서 빠뜨린 것이 관측될 때 |
 | `with:` 시크릿에 빈값 검사 | 규칙 8 은 **셸** 테스트(`[ -z "$X" ]`)인데 kebab-case `with:` 입력은 환경에 없다 — 그 이름으로 검사를 붙이면 main 에서 실패한다. 세 자리(`gpg-private-key`·`app-id`·`private-key`) 전부 같은 잡에 env 형제가 있어 규칙 8 이 이미 본다. 위험 부류도 다르다(빈 `with:` 는 조용한 스킵이 아니라 불투명한 실패) | `with:` 시크릿을 **env 형제 없이** 받는 자리가 생길 때 |
 
 <!-- GitHub Release 대칭화 행의 「23태그 중 15개」재판정 (2026-08-28 · 2026-09-22 재측정):
