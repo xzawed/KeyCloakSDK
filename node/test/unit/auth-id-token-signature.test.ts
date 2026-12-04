@@ -390,24 +390,25 @@ async function paddedIdToken(length: number): Promise<string> {
 }
 
 /**
- * 받는 토큰의 길이 상한 — 코드 교환의 id_token 도 `validate` 와 같은 검증기 문을 지난다(`src/jwt.ts` 의
- * `JWT_MAX_BYTES`). ⚠️ 그 문은 openid-client **뒤**다 — `authorizationCodeGrant`(oauth4webapi `validateJwt`)가 먼저
- * id_token 을 나누고 base64url·JSON 디코드한다(토큰 응답 1 MiB 상한 안에서). 그래서 쓰레기 id_token 은 거기서
- * 먼저 거부되고, 여기서는 클레임이 맞는 **진짜 서명** id_token 으로 잰다 — 상한이 없으면 이 교환은 통과한다.
+ * 받는 토큰의 길이 상한 — 코드 교환의 id_token 도 검증기와 같은 상한(`src/jwt.ts` 의 `JWT_MAX_BYTES`)을 지난다. batch s E1
+ * 부터 그 상한은 토큰 응답을 받는 자리(`token-response-cap.ts`)가 건다 — `authorizationCodeGrant`(oauth4webapi
+ * `validateJwt`)가 id_token 을 나누고 base64url·JSON 디코드하기 **전**이다. 전에는 그 디코드 뒤 SDK 검증기가 `invalid
+ * id_token`(원인 `JWT validation failed: token exceeds 256000 bytes`)으로 거부했다. 여기서는 클레임이 맞는 **진짜 서명**
+ * id_token 으로 잰다 — 상한이 없으면 이 교환은 통과한다.
  */
 describe('exchangeCode — 받는 토큰의 길이 상한(진짜 openid-client)', () => {
   const CAP = 256_000
 
-  it('상한 밖의 서명 id_token 은 SDK 검증기가 JWKS 요청 없이 거부한다', async () => {
+  it('상한 밖의 서명 id_token 은 토큰 응답 단계에서 JWKS 요청 없이 거부된다(id token cap)', async () => {
     idp.idToken = await paddedIdToken(CAP + 9)
     expect(idp.idToken.length).toBeGreaterThan(CAP)
     idp.certsHits = 0
     const refused = await refusal(exchange())
     expect(refused).toBeInstanceOf(KeycloakAuthError)
-    expect(refused.message).toBe('Authorization code exchange failed: invalid id_token')
-    expect((refused.cause as Error).message).toBe(
-      'JWT validation failed: token exceeds 256000 bytes',
+    expect(refused.message).toBe(
+      'Authorization code exchange failed: token response id_token exceeds 256000 bytes',
     )
+    expect((refused as KeycloakAuthError).oauthError).toBeUndefined()
     expect(idp.certsHits).toBe(0)
   })
 

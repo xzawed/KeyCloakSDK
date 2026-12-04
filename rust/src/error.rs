@@ -1,4 +1,5 @@
 //! SDK error hierarchy — errors from the underlying crates are converted into this enum at the boundary.
+use crate::jwt::JWT_MAX_BYTES;
 use thiserror::Error;
 
 pub type Result<T> = std::result::Result<T, KeycloakError>;
@@ -277,18 +278,33 @@ pub(crate) fn carries_oauth_error(
     status == reqwest::StatusCode::OK && unusable.is_none() && body.is_some_and(names_oauth_error)
 }
 
+/// 200 토큰 응답의 `id_token` 이 상한을 넘을 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다(batch s E1). 수는
+/// [`JWT_MAX_BYTES`] 다(단위 시험이 대조한다).
+pub(crate) const TOKEN_ID_TOKEN_OVER_CAP: &str = "token response id_token exceeds 256000 bytes";
+
+/// 본문의 `id_token` 이 문자열이고 그 UTF-8 바이트 수가 [`JWT_MAX_BYTES`] 를 넘는가 — 검증기와 같은 `>` 다(`jwt.rs`). 없거나
+/// null 이거나 문자열이 아니면 아니다. 이미 풀린 `Value` 만 본다 — id_token 을 나누거나 base64url 로 풀지 않는다.
+pub(crate) fn id_token_over_cap(body: Option<&serde_json::Value>) -> bool {
+    body.and_then(|b| b.get("id_token"))
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|t| t.len() > JWT_MAX_BYTES)
+}
+
 /// 200 을 거부하는가, R3 의 순서로 — 거부면 그 끝말(표식이자 문구의 끝), 아니면 `None`. 먼저 Content-Type
-/// ([`content_type_refused`]), 다음 반복 이름([`Unusable::RepeatedName`]). UTF-8 이 아니거나 짝 없는 서러게이트인 200 은
-/// 여기서 거부하지 않는다 — 레인의 해석이 지금 문구(`Failed to parse server response` · `error decoding response body`)로
-/// 거부한다. 그랜트(`grant` — provider 포함)는 `token response …`, 아니면 `introspection response …` 다. 판정이 여기 있는 이유:
-/// `auth.rs` 는 통합 전용 경계라 실서버가 닿지 않는 거부 갈래를 거기 두면 통합 커버리지 하한이 깎인다(단위 시험이 이 함수를
-/// 잰다).
+/// ([`content_type_refused`]), 다음 반복 이름([`Unusable::RepeatedName`]), 그다음 그랜트(provider 포함)의 상한 넘은
+/// `id_token`([`id_token_over_cap`] — 쓸 수 있는 본문 `body` 의, batch s E1). openidconnect 가 모든 그랜트의 id_token 을 풀기
+/// (나누고 base64url 디코드) 전이다 — 검증기의 상한은 그 뒤, nonce 가 있을 때만 돌았고 provider 는 id_token 을 보지 않았다.
+/// UTF-8 이 아니거나 짝 없는 서러게이트인 200 은 여기서 거부하지 않는다 — 레인의 해석이 지금 문구(`Failed to parse server
+/// response` · `error decoding response body`)로 거부한다. 그랜트(`grant` — provider 포함)는 `token response …`, 아니면
+/// `introspection response …` 다. 판정이 여기 있는 이유: `auth.rs` 는 통합 전용 경계라 실서버가 닿지 않는 거부 갈래를 거기
+/// 두면 통합 커버리지 하한이 깎인다(단위 시험이 이 함수를 잰다).
 pub(crate) fn answer_refusal(
     grant: bool,
     status: reqwest::StatusCode,
     carries_error: bool,
     json_labelled: bool,
     unusable: Option<Unusable>,
+    body: Option<&serde_json::Value>,
 ) -> Option<&'static str> {
     let (content_type, repeated) = if grant {
         (TOKEN_CONTENT_TYPE_REFUSED, TOKEN_REPEATED_NAME)
@@ -302,6 +318,13 @@ pub(crate) fn answer_refusal(
         Some(content_type)
     } else if status == reqwest::StatusCode::OK && unusable == Some(Unusable::RepeatedName) {
         Some(repeated)
+    } else if grant
+        && status == reqwest::StatusCode::OK
+        && !carries_error
+        && unusable.is_none()
+        && id_token_over_cap(body)
+    {
+        Some(TOKEN_ID_TOKEN_OVER_CAP)
     } else {
         None
     }
@@ -315,6 +338,7 @@ pub(crate) fn is_answer_refusal(marker: &str) -> bool {
         INTROSPECTION_CONTENT_TYPE_REFUSED,
         TOKEN_REPEATED_NAME,
         INTROSPECTION_REPEATED_NAME,
+        TOKEN_ID_TOKEN_OVER_CAP,
     ]
     .contains(&marker)
 }
@@ -708,7 +732,7 @@ mod tests {
         let mut wrong = Vec::new();
         for (name, status, carries, labelled, unusable, grant_want, introspection_want) in rows {
             for (grant, want) in [(true, grant_want), (false, introspection_want)] {
-                let got = answer_refusal(grant, status, carries, labelled, unusable);
+                let got = answer_refusal(grant, status, carries, labelled, unusable, None);
                 if got != want {
                     wrong.push(format!(
                         "{name} · grant={grant}: want {want:?}, got {got:?}"
@@ -719,14 +743,187 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// [`is_answer_refusal`] — the four markers, and nothing else (the other `Other` markers, a prefix, empty).
+    /// [`answer_refusal`] — batch s E1: a grant's 200 whose usable body's `id_token` is over the cap is refused, after
+    /// Content-Type and a repeated name; not when the body carries `error` (that fails like a 400), not for introspection,
+    /// not at another status, not at the cap itself.
     #[test]
-    fn is_answer_refusal_knows_only_the_four_markers() {
+    fn answer_refusal_id_token_cap_comes_after_r3() {
+        let over =
+            serde_json::json!({"access_token": "a", "id_token": "a".repeat(JWT_MAX_BYTES + 1)});
+        let at = serde_json::json!({"access_token": "a", "id_token": "a".repeat(JWT_MAX_BYTES)});
+        let ok = reqwest::StatusCode::OK;
+        let bad = reqwest::StatusCode::BAD_REQUEST;
+        /// (name, grant, status, carries_error, json_labelled, unusable, body, want)
+        type Row<'a> = (
+            &'a str,
+            bool,
+            reqwest::StatusCode,
+            bool,
+            bool,
+            Option<Unusable>,
+            Option<&'a serde_json::Value>,
+            Option<&'a str>,
+        );
+        let rows: [Row<'_>; 9] = [
+            (
+                "grant 200 over the cap",
+                true,
+                ok,
+                false,
+                true,
+                None,
+                Some(&over),
+                Some(TOKEN_ID_TOKEN_OVER_CAP),
+            ),
+            (
+                "grant 200 at the cap",
+                true,
+                ok,
+                false,
+                true,
+                None,
+                Some(&at),
+                None,
+            ),
+            (
+                "introspection 200 over the cap",
+                false,
+                ok,
+                false,
+                true,
+                None,
+                Some(&over),
+                None,
+            ),
+            (
+                "grant 200 unlabelled over the cap",
+                true,
+                ok,
+                false,
+                false,
+                None,
+                Some(&over),
+                Some(TOKEN_CONTENT_TYPE_REFUSED),
+            ),
+            (
+                "grant 200 repeated name over the cap",
+                true,
+                ok,
+                false,
+                true,
+                Some(Unusable::RepeatedName),
+                Some(&over),
+                Some(TOKEN_REPEATED_NAME),
+            ),
+            (
+                "grant 200 carrying error over the cap",
+                true,
+                ok,
+                true,
+                true,
+                None,
+                Some(&over),
+                None,
+            ),
+            (
+                "grant 200 not UTF-8",
+                true,
+                ok,
+                false,
+                true,
+                Some(Unusable::NotUtf8),
+                Some(&over),
+                None,
+            ),
+            (
+                "grant 400 over the cap",
+                true,
+                bad,
+                false,
+                true,
+                None,
+                Some(&over),
+                None,
+            ),
+            (
+                "grant 200 no JSON value",
+                true,
+                ok,
+                false,
+                true,
+                None,
+                None,
+                None,
+            ),
+        ];
+        let wrong: Vec<_> = rows
+            .iter()
+            .filter(
+                |(_, grant, status, carries, labelled, unusable, body, want)| {
+                    answer_refusal(*grant, *status, *carries, *labelled, *unusable, *body) != *want
+                },
+            )
+            .map(|row| row.0)
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// [`id_token_over_cap`] — only an `id_token` string, counted in UTF-8 bytes with the validator's `>`; the ending names
+    /// [`JWT_MAX_BYTES`].
+    #[test]
+    fn id_token_cap_counts_utf8_bytes_of_a_string_only() {
+        let two_bytes = char::from_u32(0xE9).expect("a char").to_string();
+        assert_eq!(two_bytes.len(), 2);
+        let cells = [
+            (
+                serde_json::json!({"id_token": "a".repeat(JWT_MAX_BYTES + 1)}),
+                true,
+            ),
+            (
+                serde_json::json!({"id_token": "a".repeat(JWT_MAX_BYTES)}),
+                false,
+            ),
+            // 128,001 chars, 256,002 bytes — bytes decide.
+            (
+                serde_json::json!({"id_token": two_bytes.repeat(JWT_MAX_BYTES / 2 + 1)}),
+                true,
+            ),
+            (
+                serde_json::json!({"access_token": "a".repeat(JWT_MAX_BYTES + 1)}),
+                false,
+            ),
+            (serde_json::json!({"id_token": null}), false),
+            (serde_json::json!({"id_token": 1}), false),
+            (
+                serde_json::json!({"id_token": ["a".repeat(JWT_MAX_BYTES + 1)]}),
+                false,
+            ),
+            (serde_json::json!(["a".repeat(JWT_MAX_BYTES + 1)]), false),
+        ];
+        for (body, want) in &cells {
+            assert_eq!(
+                id_token_over_cap(Some(body)),
+                *want,
+                "{:.80}",
+                body.to_string()
+            );
+        }
+        assert!(!id_token_over_cap(None));
+        assert_eq!(
+            TOKEN_ID_TOKEN_OVER_CAP,
+            format!("token response id_token exceeds {JWT_MAX_BYTES} bytes")
+        );
+    }
+
+    /// [`is_answer_refusal`] — the five markers, and nothing else (the other `Other` markers, a prefix, empty).
+    #[test]
+    fn is_answer_refusal_knows_only_the_five_markers() {
         for marker in [
             TOKEN_CONTENT_TYPE_REFUSED,
             INTROSPECTION_CONTENT_TYPE_REFUSED,
             TOKEN_REPEATED_NAME,
             INTROSPECTION_REPEATED_NAME,
+            TOKEN_ID_TOKEN_OVER_CAP,
         ] {
             assert!(is_answer_refusal(marker), "{marker:?}");
         }
@@ -737,6 +934,7 @@ mod tests {
             "token response Content-Type",
             "introspection response Content-Type is not application/json ",
             "token response names a member",
+            "token response id_token exceeds 256000",
         ] {
             assert!(!is_answer_refusal(other), "{other:?}");
         }

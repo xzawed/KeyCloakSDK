@@ -30,6 +30,8 @@ interface Answer {
   readonly status: number
   readonly token: Buffer
   readonly introspect: Buffer
+  /** The Content-Type of both — `application/json` when absent. */
+  readonly type?: string
 }
 
 const TOKEN_FIELDS = '"access_token":"JA","token_type":"Bearer","expires_in":60'
@@ -46,6 +48,16 @@ const both = (status: number, extra: string): Answer => ({
 const same = (status: number, body: Buffer): Answer => ({ status, token: body, introspect: body })
 const GOOD = both(200, '')
 const U = '\\u'
+/** UTF-8's byte order mark, from its bytes — a body that starts with it cannot be used (batch s N1). */
+const BOM = Buffer.from([0xef, 0xbb, 0xbf])
+const bom = (body: Buffer): Buffer => Buffer.concat([BOM, body])
+/** Both bodies of `a` behind a leading BOM, labelled `type` when given. */
+const behindBom = (a: Answer, type?: string): Answer => ({
+  status: a.status,
+  token: bom(a.token),
+  introspect: bom(a.introspect),
+  ...(type === undefined ? {} : { type }),
+})
 
 let server: Server
 let origin = ''
@@ -78,7 +90,7 @@ beforeAll(async () => {
       if (!introspect) tokenHits += 1
       const body = introspect ? answer.introspect : answer.token
       res.writeHead(answer.status, {
-        'content-type': 'application/json',
+        'content-type': answer.type ?? 'application/json',
         'content-length': String(body.length),
       })
       res.end(body)
@@ -136,8 +148,19 @@ const LANES: Readonly<Record<string, Lane>> = {
 }
 const NAMES = Object.keys(LANES)
 
+/** Lanes only the id token cap cells drive — the code exchange with an expected nonce (X3). */
+const NONCE = 'nonce-x3'
+const EXTRA_LANES: Readonly<Record<string, Lane>> = {
+  exchangeCodeWithNonce: {
+    kind: 'token',
+    prefix: 'Authorization code exchange failed',
+    run: async (kc) =>
+      (await kc.auth.exchangeCode('code', 'https://app.example/cb', 'verifier', NONCE)).accessToken,
+  },
+}
+
 function lane(name: string): Lane {
-  const l = LANES[name]
+  const l = LANES[name] ?? EXTRA_LANES[name]
   if (l === undefined) throw new Error(`no lane ${name}`)
   return l
 }
@@ -286,6 +309,10 @@ const USABLE_AT_200: ReadonlyArray<readonly [string, Answer]> = [
   ['a repeat inside a string value is not a name', both(200, ',"x":"{\\"a\\":1,\\"a\\":2}"')],
   ['an escaped quote inside a name', both(200, ',"a\\"b":1,"a\\"c":2')],
   ['an empty object and an empty array', both(200, ',"e":{},"f":[],"g":[{}]')],
+  [
+    'a BOM inside a string value is not a leading BOM',
+    both(200, `,"x":"${BOM.toString('latin1')}"`),
+  ],
 ]
 
 describe('repeated member name — controls: a usable 200 is used', () => {
@@ -337,6 +364,7 @@ const UNUSABLE_ERROR_BODIES: ReadonlyArray<readonly [string, Buffer]> = [
     'an unpaired surrogate escape in another member',
     Buffer.from(`{"error":"invalid_grant","zq9other":"${U}dc00"}`),
   ],
+  ['a leading BOM before a usable `error`', bom(Buffer.from('{"error":"invalid_grant"}'))],
 ]
 
 /** The same body, usable — what the status alone decides, code included. */
@@ -365,4 +393,183 @@ describe('repeated member name — an error status whose body cannot be used car
     for (const text of renderings(e)) expect(text.includes('zq9'), text).toBe(false)
     expect(adminHits).toBe(0)
   })
+})
+
+/**
+ * Leading BOM (batch s N1–N4). A body whose first three bytes are EF BB BF cannot be used — after not UTF-8, before an
+ * unpaired surrogate escape and a repeated name. `response.json()` and the default `TextDecoder` drop it, so on main
+ * every 200 cell below was used (the token, `active`, the admin user) and a 400 carried the code behind it.
+ */
+/** openid-client's tail for a 200 `application/json` body that is not JSON — the one a leading BOM gets (N2). */
+const NOT_JSON = 'parsing error occured'
+const NOT_JSON_BODY = same(200, Buffer.from('{"access_token":'))
+
+/** 200 `application/json` behind a BOM — whatever follows, the lane's not-JSON refusal (N2). */
+const LEADING_BOM_AT_200: ReadonlyArray<readonly [string, Answer]> = [
+  ['a leading BOM before a usable body', behindBom(GOOD)],
+  [
+    'a leading BOM before a body naming a member twice',
+    behindBom(both(200, ',"zq9name":"zq9value1","zq9name":"zq9value2"')),
+  ],
+  [
+    'a leading BOM before a body carrying `error`',
+    behindBom(both(200, ',"error":"invalid_grant"')),
+  ],
+]
+
+describe('leading BOM — a 200 application/json body behind a BOM is refused as one that is not JSON', () => {
+  it.each(NAMES.flatMap((n) => LEADING_BOM_AT_200.map(([cell, a]) => [n, cell, a] as const)))(
+    '%s — %s',
+    async (name, _cell, a) => {
+      // The control: the lane's refusal of a 200 application/json body that is not JSON.
+      const control = await authError(name, NOT_JSON_BODY)
+      expect(control.message).toBe(`${lane(name).prefix}: ${NOT_JSON}`)
+      const e = await authError(name, a)
+      expect(e.oauthError).toBeUndefined()
+      expect(verdict(e)).toBe(verdict(control))
+      for (const text of renderings(e)) {
+        for (const planted of PLANTED) expect(text.includes(planted), text).toBe(false)
+      }
+      expect(adminHits).toBe(0)
+    },
+  )
+})
+
+/** Other 200s behind a BOM: the Content-Type ending (N4), and not UTF-8 before the BOM (the family's order). */
+const LEADING_BOM_OTHER_200: ReadonlyArray<
+  readonly [string, Answer, (kind: Lane['kind']) => string]
+> = [
+  [
+    'a leading BOM before `error`, labelled text/plain',
+    behindBom(same(200, Buffer.from('{"error":"invalid_grant"}')), 'text/plain'),
+    (kind) => `${kind} response Content-Type is not application/json`,
+  ],
+  [
+    'a leading BOM before a byte that is not UTF-8',
+    behindBom({
+      status: 200,
+      token: Buffer.concat([
+        Buffer.from('{"access_token":"JA","token_type":"Bearer","expires_in":60,"x":"'),
+        Buffer.from([0xff]),
+        Buffer.from('"}'),
+      ]),
+      introspect: Buffer.concat([
+        Buffer.from('{"active":true,"x":"'),
+        Buffer.from([0xff]),
+        Buffer.from('"}'),
+      ]),
+    }),
+    (kind) => `${kind} response is not valid UTF-8`,
+  ],
+]
+
+describe('leading BOM — other 200s keep their ending', () => {
+  it.each(
+    NAMES.flatMap((n) =>
+      LEADING_BOM_OTHER_200.map(([cell, a, tail]) => [n, cell, a, tail] as const),
+    ),
+  )('%s — %s', async (name, _cell, a, tail) => {
+    const e = await authError(name, a)
+    expect(e.oauthError).toBeUndefined()
+    expect(e.message).toBe(`${lane(name).prefix}: ${tail(lane(name).kind)}`)
+    expect(adminHits).toBe(0)
+  })
+})
+
+/**
+ * Id token cap (batch s E1). A usable 200 token response whose `id_token` is a string over 256,000 UTF-8 bytes is refused
+ * before anything decodes it — with or without an expected nonce, on every grant, the provider and admin's own grant.
+ * oauth4webapi splits and base64url- and JSON-decodes every `id_token` it is handed (`processGenericAccessTokenResponse`),
+ * so on main the SDK's cap (the validator's) ran only after that, and only with a nonce.
+ */
+const ID_TOKEN_CAP = 256_000
+const ID_TOKEN_CAP_ENDING = 'token response id_token exceeds 256000 bytes'
+const b64url = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url')
+
+/**
+ * An id_token of exactly `bytes` bytes shaped like a JWT whose claims openid-client accepts for this realm (and `nonce`
+ * when given). Unsigned: the third segment is filler — openid-client verifies no signature on a token-endpoint id_token.
+ */
+function jwtShaped(bytes: number, nonce?: string): string {
+  const now = Math.floor(Date.now() / 1000)
+  const head = b64url({ alg: 'RS256', typ: 'JWT' })
+  const claims = {
+    iss: `${origin}/realms/r`,
+    aud: 'app',
+    sub: 'u1',
+    iat: now,
+    exp: now + 300,
+    ...(nonce === undefined ? {} : { nonce }),
+  }
+  const bare = `${head}.${b64url({ ...claims, pad: '' })}.`
+  const pad = 'x'.repeat(Math.floor(((bytes - bare.length - 64) * 3) / 4))
+  const front = `${head}.${b64url({ ...claims, pad })}.`
+  const token = front + 'A'.repeat(bytes - front.length)
+  expect(Buffer.byteLength(token)).toBe(bytes)
+  return token
+}
+
+/** The token answer carrying `idToken` (and `extra` before it); introspection stays usable. */
+const withIdToken = (idToken: string, extra = ''): Answer => ({
+  status: 200,
+  token: tokenBody(`${extra},"id_token":"${idToken}"`),
+  introspect: GOOD.introspect,
+})
+
+/** Every lane that reads a token response — introspection carries no id_token. */
+const ID_TOKEN_LANES = NAMES.filter((n) => lane(n).kind === 'token')
+
+describe('id token cap — an id_token over 256000 bytes is refused before anything decodes it', () => {
+  const cells: ReadonlyArray<readonly [string, string, () => string]> = [
+    ...ID_TOKEN_LANES.map(
+      (n) =>
+        [n, 'X1 a JWT-shaped id_token of 256001 bytes', () => jwtShaped(ID_TOKEN_CAP + 1)] as const,
+    ),
+    ...ID_TOKEN_LANES.map(
+      (n) =>
+        [
+          n,
+          'X2 256001 bytes whose first segment is not base64url',
+          () => `${'!'.repeat(ID_TOKEN_CAP - 1)}..`,
+        ] as const,
+    ),
+    [
+      'exchangeCodeWithNonce',
+      'X3 a JWT-shaped id_token of 256001 bytes, a nonce expected',
+      () => jwtShaped(ID_TOKEN_CAP + 1, NONCE),
+    ],
+  ]
+  it.each(cells)('%s — %s', async (name, _cell, make) => {
+    const idToken = make()
+    expect(Buffer.byteLength(idToken)).toBe(ID_TOKEN_CAP + 1)
+    const e = await authError(name, withIdToken(idToken))
+    expect(e.oauthError).toBeUndefined()
+    expect(e.message).toBe(`${lane(name).prefix}: ${ID_TOKEN_CAP_ENDING}`)
+    for (const text of renderings(e)) expect(text.includes(idToken.slice(0, 64)), text).toBe(false)
+    expect(adminHits).toBe(0)
+  })
+
+  it.each(ID_TOKEN_LANES)(
+    '%s — X4 an id_token of exactly 256000 bytes is not refused by the id token cap',
+    async (name) => {
+      const got = await outcome(name, withIdToken(jwtShaped(ID_TOKEN_CAP)))
+      if (!got.ok) expect(String(got.error)).not.toContain(ID_TOKEN_CAP_ENDING)
+      expect(got).toEqual({ ok: true, value: name === 'admin' ? 'alice' : 'JA' })
+    },
+  )
+
+  it.each(ID_TOKEN_LANES)(
+    '%s — X5 a usable `error` beside an over-cap id_token fails like a 400 carrying it (id token cap after R3)',
+    async (name) => {
+      const control = await authError(name, same(400, Buffer.from('{"error":"invalid_grant"}')))
+      expect(control.oauthError).toBe('invalid_grant')
+      const e = await authError(
+        name,
+        withIdToken(jwtShaped(ID_TOKEN_CAP + 1), ',"error":"invalid_grant"'),
+      )
+      expect(e.oauthError).toBe('invalid_grant')
+      expect(verdict(e)).toBe(verdict(control))
+      expect(adminHits).toBe(0)
+    },
+  )
 })
