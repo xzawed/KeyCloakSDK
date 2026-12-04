@@ -293,7 +293,8 @@ pub const EXPECTED: &[(&str, [&str; 9])] = &[
     ("e2-error-uri",           ["Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth"]),
     ("e3-error-code-token",    ["Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth"]),
     ("f1-active-not-bool",     ["Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth"]),
-    ("g-content-type-echo",    ["Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "ok",        "ok"]),
+    // `text/plain` 200 — 전에는 provider·admin 이 ok 였다(머리를 보지 않았다 · `tests/token_content_type.rs`).
+    ("g-content-type-echo",    ["Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth"]),
     // 꼬리 바이트 — 전에는 cc·refresh·exch(None)·introspect·TP 가 ok, exch(Some)·exch(redir) 가 Auth(id_token 없음)였다
     // (`tests/token_response_trailing_bytes.rs`).
     ("h1-trailing-bytes",      ["Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth",      "Auth"]),
