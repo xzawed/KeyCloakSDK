@@ -71,6 +71,8 @@ module TokenResponseClassSpec
         [200, JSON_TYPE, bytes('{"access_token":"AT-', BAD, '-token","token_type":"Bearer","expires_in":300}')],
       "r10 200 unknown charset" => [200, ODD_CHARSET, OK_TOKEN],
       "r11 200 charset=utf-16 over a UTF-8 body" => [200, UTF16_CHARSET, OK_TOKEN],
+      # r12 — its raw bytes (FF FE …) are not UTF-8, so that ending comes first whatever the label says (it was
+      # "not valid JSON" while the parser judged before the UTF-8 check — 644f4c11).
       "r12 200 charset=utf-16 over a UTF-16 body" => [200, UTF16_CHARSET, utf16(OK_TOKEN)],
       "r13 200 charset=utf-32 over a UTF-8 body" => [200, UTF32_CHARSET, OK_TOKEN],
       # 오류 상태도 자리표시의 실패를 받아낸다 — 상태가 판정한다(독립 레그가 살린 축소 편집 「성공 상태일 때만」)
@@ -144,7 +146,7 @@ module TokenResponseClassSpec
       "r9 200 invalid UTF-8 inside a string" => [AUTH, "token response is not valid UTF-8", nil],
       "r10 200 unknown charset" => [:ok, "AT-ok-token"],
       "r11 200 charset=utf-16 over a UTF-8 body" => [:ok, "AT-ok-token"],
-      "r12 200 charset=utf-16 over a UTF-16 body" => [AUTH, "token response is not valid JSON", nil],
+      "r12 200 charset=utf-16 over a UTF-16 body" => [AUTH, "token response is not valid UTF-8", nil],
       "r13 200 charset=utf-32 over a UTF-8 body" => [:ok, "AT-ok-token"],
       "r14 401 charset=utf-16 over a UTF-8 error" => [AUTH, "#{CC}: invalid_client (HTTP 401)", "invalid_client"],
       "401 invalid_client" => [AUTH, "#{CC}: invalid_client (HTTP 401)", "invalid_client"],
@@ -173,7 +175,7 @@ module TokenResponseClassSpec
       "r9 200 invalid UTF-8 inside a string" => [AUTH, "token response is not valid UTF-8", nil],
       "r10 200 unknown charset" => [:ok, "AT-ok-token"],
       "r11 200 charset=utf-16 over a UTF-8 body" => [:ok, "AT-ok-token"],
-      "r12 200 charset=utf-16 over a UTF-16 body" => [AUTH, "token response is not valid JSON", nil],
+      "r12 200 charset=utf-16 over a UTF-16 body" => [AUTH, "token response is not valid UTF-8", nil],
       "r13 200 charset=utf-32 over a UTF-8 body" => [:ok, "AT-ok-token"],
       "r14 401 charset=utf-16 over a UTF-8 error" => [AUTH, "#{GRANT}: HTTP 401", "invalid_client"],
       "401 invalid_client" => [AUTH, "#{GRANT}: HTTP 401", "invalid_client"],
@@ -215,7 +217,7 @@ module TokenResponseClassSpec
       "r9 200 invalid UTF-8 inside a string" => [AUTH, "introspection response is not valid UTF-8", nil],
       "r10 200 unknown charset" => [:ok, [true, "svc"]],
       "r11 200 charset=utf-16 over a UTF-8 body" => [:ok, [true, "svc"]],
-      "r12 200 charset=utf-16 over a UTF-16 body" => [AUTH, "introspection response is not valid JSON", nil],
+      "r12 200 charset=utf-16 over a UTF-16 body" => [AUTH, "introspection response is not valid UTF-8", nil],
       "r13 200 charset=utf-32 over a UTF-8 body" => [:ok, [true, "svc"]],
       # 오류 상태의 코드도 다른 레인처럼 싣는다(등록부 oauth-error-code-surface-divergent — 수정 전에는 nil).
       "r14 401 charset=utf-16 over a UTF-8 error" => [AUTH, "introspection failed: HTTP 401", "invalid_client"],
