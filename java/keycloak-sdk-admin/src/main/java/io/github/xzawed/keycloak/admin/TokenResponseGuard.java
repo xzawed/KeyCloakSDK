@@ -294,20 +294,35 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * 200 본문을 쓸 수 없으면 그 거부, 쓸 수 있으면 null. 순서가 정해져 있다 — 둘에 걸리면 앞의 것이다: UTF-8 이 아니다
-   * ({@link #NOT_UTF8}) → 짝 없는 서로게이트({@link #UNPAIRED_SURROGATE}) → 0x00 바이트({@link #holdsNul} — {@link #REJECTED}) →
-   * 같은 멤버 이름을 두 번 쓴 객체({@link RepeatedName}).
+   * ({@link #NOT_UTF8}) → 맨 앞 BOM({@link #startsWithBom} — JSON 이 아닌 본문과 같은 {@link #REJECTED}, 묶음 s 계약 N2) → 짝 없는
+   * 서로게이트({@link #UNPAIRED_SURROGATE}) → 0x00 바이트({@link #holdsNul} — {@link #REJECTED}) → 같은 멤버 이름을 두 번 쓴
+   * 객체({@link RepeatedName}). 테스트가 순서를 바로 본다(공개 메시지는 UTF-8 아님과 BOM 이 같다).
    */
-  private static IOException unusable(int status, byte[] body) {
+  static IOException unusable(int status, byte[] body) {
     if (!isUtf8(body)) return new Unusable(status, NOT_UTF8, null);
+    if (startsWithBom(body)) return new Unusable(status, REJECTED, null);
     if (holdsUnpairedSurrogate(body)) return new Unusable(status, UNPAIRED_SURROGATE, null);
     if (holdsNul(body)) return new Unusable(status, REJECTED, null);
     if (namesAMemberTwice(body)) return new RepeatedName();
     return null;
   }
 
-  /** 묶음 r 계약의 「쓸 수 없는 본문」 — UTF-8 이 아니다 · 짝 없는 서로게이트 · 같은 멤버 이름을 두 번 쓴 객체. 그 {@code error} 는 세지 않는다. */
+  /**
+   * 묶음 r · s 계약의 「쓸 수 없는 본문」 — UTF-8 이 아니다 · 맨 앞 BOM · 짝 없는 서로게이트 · 같은 멤버 이름을 두 번 쓴 객체. 그
+   * {@code error} 는 세지 않는다.
+   */
   static boolean cannotBeUsed(byte[] body) {
-    return !isUtf8(body) || holdsUnpairedSurrogate(body) || namesAMemberTwice(body);
+    return !isUtf8(body) || startsWithBom(body) || holdsUnpairedSurrogate(body) || namesAMemberTwice(body);
+  }
+
+  /**
+   * 맨 앞 세 바이트가 UTF-8 BOM({@code EF BB BF})인가 — 그 본문은 쓸 수 없다(묶음 s 계약 N1 — 맨 앞의 것만 센다). ⚠️ 판정은 결합이 읽을
+   * 바이트로 한다: Jackson 의 바이트 자동 판별({@code ByteSourceJsonBootstrapper})이 맨 앞 BOM 을 조용히 떼어, 이 검사 없이는 BOM 뒤의
+   * 토큰으로 admin 요청이 나갔고(L1) 400 의 BOM 본문이 {@code invalid_grant} 를 코드로 실었다(L3 — main 1b6ac8b8 실측,
+   * {@code AdminGrantRepeatedMemberNameTest}). auth 레인은 json-smart 가 BOM 을 JSON 으로 읽지 않아 이미 그렇다.
+   */
+  static boolean startsWithBom(byte[] body) {
+    return body.length >= 3 && body[0] == (byte) 0xEF && body[1] == (byte) 0xBB && body[2] == (byte) 0xBF;
   }
 
   /**

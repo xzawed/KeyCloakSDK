@@ -33,6 +33,8 @@ module RepeatedMemberNameSpec
   TOKF = '"access_token":"AT-ok","token_type":"Bearer","expires_in":300'
   ACT = '"active":true,"sub":"u1"'
   BAD = [0xC3, 0x28].pack("C*").freeze # not UTF-8
+  BOM = [0xEF, 0xBB, 0xBF].pack("C*").freeze # the UTF-8 byte order mark (batch s)
+  BOM_ERROR = "#{BOM}{\"error\":\"invalid_grant\"}".b.freeze
 
   def self.token(rest) = "{#{TOKF},#{rest}}"
   def self.intro(rest) = "{#{ACT},#{rest}}"
@@ -278,6 +280,63 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
             expect(err.oauth_error).to be_nil
             expect_no_admin_request
           end
+        end
+
+        # Batch s (N1–N4) — a body whose first three bytes are the UTF-8 BOM (EF BB BF) cannot be used. At 200
+        # application/json it is refused exactly like a body that is not JSON, whatever follows the BOM (L1 · L2 · L2e);
+        # at any other status it carries no code (L3); a 200 under another media type gets the Content-Type suffix (L4).
+        # Family order: not UTF-8 → leading BOM → unpaired surrogate → repeated name (L5). Only byte 0 counts (control).
+        # Ruby met these on main 1b6ac8b8 — json refuses the BOM, so the body is unreadable — this pins it.
+        {
+          "L1 a usable body" => ->(head) { "{#{head}}" },
+          "L2 a repeated name" => ->(head) { "{#{head},\"zq9name\":\"zq9value\",\"zq9name\":1}" },
+          "L2e an error" => ->(_) { '{"error":"invalid_grant"}' }
+        }.each do |cell, build|
+          it "refuses a leading BOM before #{cell} at 200 like a body that is not JSON on #{lane}" do
+            stub_lane(lane, status: 200, body: "not json")
+            not_json = failure(lane).message
+            stub_lane(lane, status: 200, body: spec.bytes(spec::BOM, build.call(head(lane))))
+            err = failure(lane)
+            expect(err.message).to eq(not_json)
+            expect(err.oauth_error).to be_nil
+            expect_no_admin_request
+            expect_nothing_planted(err)
+          end
+        end
+
+        [400, 201].each do |status|
+          it "carries no code for a leading BOM before an error at #{status} on #{lane} (L3)" do
+            stub_lane(lane, status: status, body: spec::BOM_ERROR)
+            err = failure(lane)
+            expect(err.oauth_error).to be_nil
+            expect(err.message).to include("HTTP #{status}")
+            expect_no_admin_request
+          end
+        end
+
+        { "text/plain" => "text/plain", "no Content-Type" => nil }.each do |shape, type|
+          it "refuses a leading BOM before an error at 200 under #{shape} with the Content-Type suffix on #{lane}" do
+            stub_lane(lane, status: 200, body: spec::BOM_ERROR, type: type)
+            err = failure(lane)
+            expect(err.message).to end_with(content_type_suffix(lane))
+            expect(err.oauth_error).to be_nil
+            expect_no_admin_request
+          end
+        end
+
+        # ⚠️ L5 is NOT met on main 1b6ac8b8 — Ruby parses before it checks UTF-8 (`unreadable`) and json refuses the
+        # BOM, so the body gets the leading-BOM result ("… response is not valid JSON") instead of "… is not valid
+        # UTF-8" (12 examples · both parsers · every lane). This lane only pins here, so the cell stays `pending`: it
+        # starts failing the moment the order is right — remove `pending` with that fix.
+        it "names not UTF-8 before a leading BOM at 200 on #{lane} (L5 — family order)" do
+          pending "Ruby reads JSON before UTF-8 — the leading BOM wins (measured main 1b6ac8b8)"
+          stub_lane(lane, status: 200, body: spec.bytes(spec::BOM, "{#{head(lane)},\"x\":\"", spec::BAD, '"}'))
+          expect(failure(lane).message).to end_with("#{what(lane)} response is not valid UTF-8")
+        end
+
+        it "still accepts a BOM that is not at byte 0 (leading BOM control) on #{lane}" do
+          stub_lane(lane, status: 200, body: spec.bytes("{#{head(lane)},\"x\":\"", spec::BOM, '"}'))
+          expect(spec.call(lane)).to be_truthy
         end
       end
     end

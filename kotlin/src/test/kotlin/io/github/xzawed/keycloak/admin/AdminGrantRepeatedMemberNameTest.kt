@@ -6,8 +6,10 @@ import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.bindingNamesAMemberTwice
 import io.github.xzawed.keycloak.cannotBeUsed
+import io.github.xzawed.keycloak.judgedTokenBody
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.lang.reflect.Modifier
@@ -186,6 +188,47 @@ class AdminGrantRepeatedMemberNameTest {
     @Test
     fun theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() = assertCells("R3", ORDER)
 
+    /** 묶음 s — 맨 앞 BOM(L1–L5). */
+    @Test
+    fun aLeadingBomMakesTheBodyUnusable() = assertCells("leading BOM", LEADING_BOM)
+
+    /**
+     * 맨 앞 BOM 의 판정을 바로 — [cannotBeUsed](오류 상태의 코드 · 200 의 error 를 세지 않는 자리)는 맨 앞 BOM 을 쓸 수 없다고 하고 맨 앞이
+     * 아닌 BOM 은 아니다. [judgedTokenBody] 의 순서는 UTF-8 아님 → 맨 앞 BOM(JSON 이 아닌 본문의 거부) → 짝 없는 서로게이트 → 이름 반복이다
+     * — 공개 메시지는 UTF-8 아님과 BOM 이 같아(「(unusable token response)」) 순서는 여기서만 보인다. Java 의 같은 칸.
+     */
+    @Test
+    fun aLeadingBomIsJudgedAfterUtf8AndBeforeTheRestOfTheFamily() {
+        val wrong = mutableListOf<String>()
+        if (!cannotBeUsed(bytes(BOM, "{\"a\":1}"))) wrong += "맨 앞 BOM 은 쓸 수 없다"
+        if (!cannotBeUsed(BOM)) wrong += "BOM 하나뿐인 본문도 쓸 수 없다"
+        if (cannotBeUsed(bytes("{\"a\":\"", BOM, "\"}"))) wrong += "맨 앞이 아닌 BOM 은 세지 않는다"
+        if (cannotBeUsed(bytes(" ", BOM, "{\"a\":1}"))) wrong += "공백 뒤의 BOM 은 맨 앞이 아니다"
+        val nearMisses =
+            mapOf(
+                "EF BB BE(U+FEFE)" to byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBE.toByte()),
+                "EF BF BB(U+FFFB)" to byteArrayOf(0xEF.toByte(), 0xBF.toByte(), 0xBB.toByte()),
+            )
+        for ((id, lead) in nearMisses) if (cannotBeUsed(bytes(lead, "{\"a\":1}"))) wrong += "$id 는 BOM 이 아니다"
+        val order =
+            listOf(
+                Triple("not UTF-8 before BOM", bytes(BOM, "{\"a\":\"", NOT_UTF8, "\"}"), TokenResponseGuard.NOT_UTF8),
+                Triple("BOM before the surrogate", bytes(BOM, "{\"a\":\"${BS}ud800\"}"), TokenResponseGuard.REJECTED),
+                Triple("BOM before the repeated name", bytes(BOM, "{\"a\":1,\"a\":2}"), TokenResponseGuard.REJECTED),
+                Triple("BOM before a usable token", bytes(BOM, "{", TOKF, "}"), TokenResponseGuard.REJECTED),
+            )
+        for ((id, body, message) in order) {
+            val got =
+                try {
+                    judgedTokenBody(200, { body }, { true }, emptyList(), json = true) {}
+                } catch (e: IOException) {
+                    e
+                }
+            if (got !is UnusableTokenResponse || got.message != message) wrong += "$id: UnusableTokenResponse($message) 이어야 한다 — $got"
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
     /**
      * 판정 함수 [bindingNamesAMemberTwice] · [cannotBeUsed] 를 바로 — 이스케이프 · 배열 속 배열 · 맨 위 값이 스칼라 · 빈 본문 · 첫 값 뒤의
      * 꼬리(결합은 첫 값만 읽는다) · 형식이 틀린 본문. 거짓인 칸이 대조군이다(main 에는 이 함수들이 없다). Java 의 같은 칸.
@@ -346,6 +389,50 @@ class AdminGrantRepeatedMemberNameTest {
                 // 미디어 타입이면 본문이 무엇이든 Content-Type 의 거부다(R3 — 수정 전에는 그것도 「(unusable token response)」 였다)
                 Cell("nul-and-error", 200, JSON, NUL_AND_ERROR, false, null, "HTTP 200 (unusable token response)"),
                 Cell("nul-and-error-text", 200, "text/plain", NUL_AND_ERROR, false, null, NOT_JSON),
+            )
+
+        /** UTF-8 BOM(EF BB BF) — 숫자로 짓는다. */
+        val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+
+        /** 이 레인이 JSON 이 아닌 200 application/json 본문에 내는 메시지 — 첫 칸(대조군)이 지금도 그렇다는 것을 잰다. */
+        const val NOT_JSON_BODY = "Admin token request failed: HTTP 200 (unusable token response)"
+
+        val BOM_ERROR = bytes(BOM, "{\"error\":\"invalid_grant\"}")
+
+        /**
+         * 묶음 s N1–N4 — 맨 앞 세 바이트가 UTF-8 BOM 인 본문은 쓸 수 없다(순서: UTF-8 아님 → 맨 앞 BOM → 짝 없는 서로게이트 → 이름 반복).
+         * 200 · application/json 은 JSON 이 아닌 본문과 같은 거부이고 admin 요청은 0(N2 — 그 뒤가 이름을 두 번 쓰거나 error 를 실어도), 그
+         * 밖의 상태는 코드가 없고(N3), 다른 미디어 타입의 200 은 Content-Type 의 거부다(N4). 맨 앞이 아닌 BOM 은 세지 않는다(대조군). 수정
+         * 전(main 1b6ac8b8)에는 Jackson 의 바이트 자동 판별이 BOM 을 떼어 L1 이 admin 요청을 보냈고 L3 이 invalid_grant 를 실었다.
+         */
+        val LEADING_BOM =
+            listOf(
+                Cell("not-json (control)", 200, JSON, bytes("not json"), false, null, NOT_JSON_BODY),
+                Cell("L1 leading_bom usable body", 200, JSON, bytes(BOM, "{", TOKF, "}"), false, null, NOT_JSON_BODY),
+                Cell(
+                    "L2 leading_bom repeated name",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, ",\"$PLANTED\":\"$PLANTED_VALUE\",\"$PLANTED\":1}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
+                Cell("L2e leading_bom error", 200, JSON, BOM_ERROR, false, null, NOT_JSON_BODY),
+                status("L3 leading_bom 400", 400, JSON, null, BOM_ERROR),
+                status("L3b leading_bom 201", 201, JSON, null, BOM_ERROR),
+                Cell("L4 leading_bom text/plain", 200, "text/plain", BOM_ERROR, false, null, NOT_JSON),
+                Cell("L4b leading_bom no Content-Type", 200, null, BOM_ERROR, false, null, NOT_JSON),
+                Cell(
+                    "L5 leading_bom then not UTF-8",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, ",\"x\":\"", NOT_UTF8, "\"}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
+                ok("leading_bom inside a string (control)", ",\"x\":\"", BOM, "\""),
             )
     }
 }

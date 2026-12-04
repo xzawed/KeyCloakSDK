@@ -184,10 +184,22 @@ internal fun bindingNamesAMemberTwice(body: ByteArray): Boolean {
 }
 
 /**
- * admin 그랜트 본문을 쓸 수 없는가(묶음 r 계약의 「쓸 수 없는 본문」) — UTF-8 이 아니다 · 짝 없는 서로게이트 · 같은 멤버 이름을 두 번 쓴
- * 객체([bindingNamesAMemberTwice]). 그 error 는 세지 않는다 — 오류 상태면 코드가 없고([errorStatusCode]) 200 이면 오류 응답이 아니다.
+ * admin 그랜트 본문을 쓸 수 없는가(묶음 r · s 계약의 「쓸 수 없는 본문」) — UTF-8 이 아니다 · 맨 앞 BOM([startsWithBom]) · 짝 없는
+ * 서로게이트 · 같은 멤버 이름을 두 번 쓴 객체([bindingNamesAMemberTwice]). 그 error 는 세지 않는다 — 오류 상태면 코드가
+ * 없고([errorStatusCode]) 200 이면 오류 응답이 아니다.
  */
-internal fun cannotBeUsed(body: ByteArray): Boolean = !isUtf8(body) || holdsUnpairedSurrogate(body) || bindingNamesAMemberTwice(body)
+internal fun cannotBeUsed(body: ByteArray): Boolean =
+    !isUtf8(body) || startsWithBom(body) || holdsUnpairedSurrogate(body) || bindingNamesAMemberTwice(body)
+
+/**
+ * 맨 앞 세 바이트가 UTF-8 BOM(EF BB BF)인가 — 그 admin 그랜트 본문은 쓸 수 없다(묶음 s 계약 N1 — 맨 앞의 것만 센다). ⚠️ 판정은 결합이
+ * 읽을 바이트로 한다: Jackson 의 바이트 자동 판별(`ByteSourceJsonBootstrapper`)이 맨 앞 BOM 을 조용히 떼어, 이 검사 없이는 BOM 뒤의
+ * 토큰으로 admin 요청이 나갔고(L1) 400 의 BOM 본문이 invalid_grant 를 코드로 실었다(L3 — main 1b6ac8b8 실측,
+ * `AdminGrantRepeatedMemberNameTest`). auth 레인은 json-smart 가 BOM 을 JSON 으로 읽지 않아 이미 그렇다. Java
+ * `TokenResponseGuard.startsWithBom` 동형.
+ */
+internal fun startsWithBom(body: ByteArray): Boolean =
+    body.size >= 3 && body[0] == 0xEF.toByte() && body[1] == 0xBB.toByte() && body[2] == 0xBF.toByte()
 
 // Content-Type 값의 미디어 타입(첫 `;` 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 application/json 인가 — 헤더가
 // 없으면(null) 아니다. ⚠️ `equals(ignoreCase = true)` · `trim()` 을 쓰지 않는다 — 유니코드 접기는 `ı`(U+0131) · `ſ`(U+017F) 를 i · s 로

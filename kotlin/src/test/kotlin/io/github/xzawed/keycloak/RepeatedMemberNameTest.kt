@@ -30,7 +30,8 @@ import kotlin.test.assertTrue
  * 써 받아들였고, 그 400 은 마지막 error 를 코드로 실었다.
  */
 class RepeatedMemberNameTest {
-    private enum class Want { OK, REPEATED, CONTENT_TYPE, NOT_UTF8, SURROGATE, NO_CODE, CODE }
+    /** NOT_JSON_BODY 는 그 경로가 JSON 이 아닌 200 application/json 본문에 내는 것과 같은 메시지의 코드 없는 인증 오류([NOT_JSON_REFERENCE]). */
+    private enum class Want { OK, REPEATED, CONTENT_TYPE, NOT_UTF8, SURROGATE, NO_CODE, CODE, NOT_JSON_BODY }
 
     /** 칸 하나 — 토큰 레인과 introspection 레인의 본문(바이트 그대로 — 직렬화기를 지나지 않는다). */
     private class Cell(
@@ -133,12 +134,13 @@ class RepeatedMemberNameTest {
         }
     }
 
-    /** 경로 × 칸 하나의 판정 — 맞으면 null, 아니면 무엇이 틀렸는지. */
+    /** 경로 × 칸 하나의 판정 — 맞으면 null, 아니면 무엇이 틀렸는지. [notJson] 은 그 경로의 [NOT_JSON_REFERENCE] 메시지다. */
     private fun verdict(
         path: String,
         cell: Cell,
         result: Any?,
         thrown: Throwable?,
+        notJson: String?,
     ): String? {
         if (cell.want == Want.OK) {
             val ok: Any = if (path.startsWith("P5")) true else "AT-ok"
@@ -146,12 +148,28 @@ class RepeatedMemberNameTest {
         }
         if (thrown !is KeycloakAuthException) return "KeycloakAuthException 이어야 한다 — $thrown · 결과 $result"
         if (thrown.oauthError != cell.code) return "코드 ${thrown.oauthError} ≠ ${cell.code} (${thrown.message})"
+        if (cell.want == Want.NOT_JSON_BODY && (notJson == null || notJson != thrown.message)) {
+            return "JSON 이 아닌 본문과 같은 메시지 「$notJson」 여야 한다 — ${thrown.message}"
+        }
         val suffix = suffix(path, cell.want)
         if (suffix != null && thrown.message?.endsWith(suffix) != true) return "메시지가 「$suffix」 로 끝나야 한다 — ${thrown.message}"
         for (text in renderings(thrown)) {
             if (PLANTED in text || PLANTED_VALUE in text) return "본문의 이름 · 값이 오류의 표현에 찍혔다 — $text"
         }
         return null
+    }
+
+    /** 칸 하나를 한 경로로 — 결과 값, 아니면 던진 예외. */
+    private fun outcomeOf(
+        call: suspend (AuthClient) -> Any?,
+        cell: Cell,
+    ): Any? {
+        reply = cell
+        return try {
+            runBlocking { auth().use { call(it) } }
+        } catch (e: Exception) {
+            e
+        }
     }
 
     private fun assertCells(
@@ -161,16 +179,12 @@ class RepeatedMemberNameTest {
         val table = mutableListOf<String>()
         val wrong = mutableListOf<String>()
         for ((path, call) in paths) {
+            val notJson = (outcomeOf(call, NOT_JSON_REFERENCE) as? KeycloakAuthException)?.message
             for (cell in cells) {
-                reply = cell
-                var result: Any? = null
-                var thrown: Throwable? = null
-                try {
-                    result = runBlocking { auth().use { call(it) } }
-                } catch (e: Exception) {
-                    thrown = e
-                }
-                val bad = verdict(path, cell, result, thrown)
+                val outcome = outcomeOf(call, cell)
+                val thrown = outcome as? Exception
+                val result = if (thrown == null) outcome else null
+                val bad = verdict(path, cell, result, thrown, notJson)
                 table += "$path ${cell.id}" + (bad?.let { " WRONG — $it" } ?: " ok")
                 if (bad != null) wrong += "$path ${cell.id}: $bad"
             }
@@ -195,6 +209,10 @@ class RepeatedMemberNameTest {
 
     @Test
     fun theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() = assertCells("R3", CONTENT_TYPE_FIRST)
+
+    /** 묶음 s — 맨 앞 BOM(L1–L5). */
+    @Test
+    fun aLeadingBomMakesTheBodyUnusable() = assertCells("leading BOM", LEADING_BOM)
 
     /**
      * 판정 함수 [namesAMemberTwice] · [unusableBody] 를 바로 — 이스케이프 · 이름과 `:` 사이의 공백 · 배열 속 배열 · 맨 위 값이 문자열이나
@@ -365,6 +383,48 @@ class RepeatedMemberNameTest {
                 same("repeated-error-no-type", 200, null, Want.CONTENT_TYPE, null, TWO_ERRORS),
                 same("r7", 200, "text/plain", Want.CONTENT_TYPE, null, "not json"),
                 same("d1", 200, "text/plain", Want.CODE, "invalid_grant", "{\"error\":\"invalid_grant\"}"),
+            )
+
+        /** UTF-8 BOM(EF BB BF) — 숫자로 짓는다. */
+        val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+
+        /** 그 경로가 JSON 이 아닌 200 application/json 본문에 내는 오류 — NOT_JSON_BODY 칸의 기준(경로마다 한 번 돈다). */
+        val NOT_JSON_REFERENCE = same("not-json-reference", 200, JSON, Want.NO_CODE, null, "not json")
+
+        /** [tail] 의 본문 앞에 BOM 을 단 200 칸. */
+        fun tailAfterBom(
+            id: String,
+            type: String?,
+            want: Want,
+            vararg tail: Any,
+        ): Cell = Cell(id, 200, type, bytes(BOM, "{", TOKF, bytes(*tail), "}"), bytes(BOM, "{", ACT, bytes(*tail), "}"), want, null)
+
+        private const val ERROR_BODY = "{\"error\":\"invalid_grant\"}"
+
+        /**
+         * 묶음 s N1–N4 — 맨 앞 세 바이트가 UTF-8 BOM 인 본문은 쓸 수 없다(순서: UTF-8 아님 → 맨 앞 BOM → 짝 없는 서로게이트 → 이름 반복).
+         * 200 · application/json 은 JSON 이 아닌 본문과 같은 거부(N2 — 그 뒤가 이름을 두 번 쓰거나 error 를 실어도), 그 밖의 상태는 코드가
+         * 없고(N3), 다른 미디어 타입의 200 은 Content-Type 의 거부다(N4). 맨 앞이 아닌 BOM 은 세지 않는다(대조군).
+         */
+        val LEADING_BOM =
+            listOf(
+                Cell(
+                    "L1 leading_bom usable body",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, "}"),
+                    bytes(BOM, "{", ACT, "}"),
+                    Want.NOT_JSON_BODY,
+                    null,
+                ),
+                tailAfterBom("L2 leading_bom repeated name", JSON, Want.NOT_JSON_BODY, ",\"$PLANTED\":\"$PLANTED_VALUE\",\"$PLANTED\":1"),
+                same("L2e leading_bom error", 200, JSON, Want.NOT_JSON_BODY, null, BOM, ERROR_BODY),
+                same("L3 leading_bom 400", 400, JSON, Want.NO_CODE, null, BOM, ERROR_BODY),
+                same("L3b leading_bom 201", 201, JSON, Want.NO_CODE, null, BOM, ERROR_BODY),
+                same("L4 leading_bom text/plain", 200, "text/plain", Want.CONTENT_TYPE, null, BOM, ERROR_BODY),
+                same("L4b leading_bom no Content-Type", 200, null, Want.CONTENT_TYPE, null, BOM, ERROR_BODY),
+                tailAfterBom("L5 leading_bom then not UTF-8", JSON, Want.NOT_UTF8, ",\"x\":\"", NOT_UTF8, "\""),
+                tail("leading_bom inside a string (control)", JSON, Want.OK, ",\"x\":\"", BOM, "\""),
             )
     }
 }

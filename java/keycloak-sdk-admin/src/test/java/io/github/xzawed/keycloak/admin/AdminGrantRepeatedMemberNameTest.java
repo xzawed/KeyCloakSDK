@@ -121,6 +121,32 @@ class AdminGrantRepeatedMemberNameTest {
           bytes("{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"), false, null, NOT_JSON),
       new Cell("d1", 200, "text/plain", bytes("{\"error\":\"invalid_grant\"}"), false, "invalid_grant", null));
 
+  /** UTF-8 BOM(EF BB BF) — 숫자로 짓는다. */
+  private static final byte[] BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+
+  /** 이 레인이 JSON 이 아닌 200 application/json 본문에 내는 메시지 — 첫 칸(대조군)이 지금도 그렇다는 것을 잰다. */
+  private static final String NOT_JSON_BODY = "admin token request failed: HTTP 200 (unusable token response)";
+
+  /**
+   * 묶음 s N1–N4 — 맨 앞 세 바이트가 UTF-8 BOM 인 본문은 쓸 수 없다(순서: UTF-8 아님 → 맨 앞 BOM → 짝 없는 서로게이트 → 이름 반복).
+   * 200 · application/json 은 JSON 이 아닌 본문과 같은 거부이고 admin 요청은 0(N2 — 그 뒤가 이름을 두 번 쓰거나 error 를 실어도), 그
+   * 밖의 상태는 코드가 없고(N3), 다른 미디어 타입의 200 은 Content-Type 의 거부다(N4). 맨 앞이 아닌 BOM 은 세지 않는다(대조군). 수정
+   * 전(main 1b6ac8b8)에는 Jackson 의 바이트 자동 판별이 BOM 을 떼어 L1 이 admin 요청을 보냈고 L3 이 invalid_grant 를 실었다.
+   */
+  private static final List<Cell> LEADING_BOM = List.of(
+      new Cell("not-json (control)", 200, JSON, bytes("not json"), false, null, NOT_JSON_BODY),
+      new Cell("L1 leading_bom usable body", 200, JSON, bytes(BOM, "{", TOKF, "}"), false, null, NOT_JSON_BODY),
+      new Cell("L2 leading_bom repeated name", 200, JSON,
+          bytes(BOM, "{", TOKF, ",\"" + PLANTED + "\":\"" + PLANTED_VALUE + "\",\"" + PLANTED + "\":1}"), false, null, NOT_JSON_BODY),
+      new Cell("L2e leading_bom error", 200, JSON, bytes(BOM, "{\"error\":\"invalid_grant\"}"), false, null, NOT_JSON_BODY),
+      status("L3 leading_bom 400", 400, JSON, null, BOM, "{\"error\":\"invalid_grant\"}"),
+      status("L3b leading_bom 201", 201, JSON, null, BOM, "{\"error\":\"invalid_grant\"}"),
+      new Cell("L4 leading_bom text/plain", 200, "text/plain", bytes(BOM, "{\"error\":\"invalid_grant\"}"), false, null, NOT_JSON),
+      new Cell("L4b leading_bom no Content-Type", 200, null, bytes(BOM, "{\"error\":\"invalid_grant\"}"), false, null, NOT_JSON),
+      new Cell("L5 leading_bom then not UTF-8", 200, JSON, bytes(BOM, "{", TOKF, ",\"x\":\"", NOT_UTF8, "\"}"), false, null,
+          NOT_JSON_BODY),
+      ok("leading_bom inside a string (control)", ",\"x\":\"", BOM, "\""));
+
   private HttpServer server;
   private ExecutorService handlers;
   private volatile Cell reply;
@@ -244,6 +270,44 @@ class AdminGrantRepeatedMemberNameTest {
 
   @Test void theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() {
     assertCells("R3", ORDER);
+  }
+
+  /** 묶음 s — 맨 앞 BOM(L1–L5). */
+  @Test void aLeadingBomMakesTheBodyUnusable() {
+    assertCells("leading BOM", LEADING_BOM);
+  }
+
+  /**
+   * 맨 앞 BOM 의 판정을 바로 — {@link TokenResponseGuard#cannotBeUsed}(오류 상태의 코드 · 200 의 error 를 세지 않는 자리)는 맨 앞 BOM 을
+   * 쓸 수 없다고 하고 맨 앞이 아닌 BOM 은 아니다. {@link TokenResponseGuard#unusable} 의 순서는 UTF-8 아님 → 맨 앞 BOM(JSON 이 아닌 본문의
+   * 거부) → 짝 없는 서로게이트 → 이름 반복이다 — 공개 메시지는 UTF-8 아님과 BOM 이 같아(「(unusable token response)」) 순서는 여기서만 보인다.
+   */
+  @Test void aLeadingBomIsJudgedAfterUtf8AndBeforeTheRestOfTheFamily() {
+    String bs = "\\";
+    List<String> wrong = new ArrayList<>();
+    if (!TokenResponseGuard.cannotBeUsed(bytes(BOM, "{\"a\":1}"))) wrong.add("맨 앞 BOM 은 쓸 수 없다");
+    if (!TokenResponseGuard.cannotBeUsed(bytes(BOM))) wrong.add("BOM 하나뿐인 본문도 쓸 수 없다");
+    if (TokenResponseGuard.cannotBeUsed(bytes("{\"a\":\"", BOM, "\"}"))) wrong.add("맨 앞이 아닌 BOM 은 세지 않는다");
+    if (TokenResponseGuard.cannotBeUsed(bytes(" ", BOM, "{\"a\":1}"))) wrong.add("공백 뒤의 BOM 은 맨 앞이 아니다");
+    if (TokenResponseGuard.cannotBeUsed(bytes(new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBE}, "{\"a\":1}"))) {
+      wrong.add("EF BB BE(U+FEFE)는 BOM 이 아니다");
+    }
+    if (TokenResponseGuard.cannotBeUsed(bytes(new byte[] {(byte) 0xEF, (byte) 0xBF, (byte) 0xBB}, "{\"a\":1}"))) {
+      wrong.add("EF BF BB(U+FFFB)는 BOM 이 아니다");
+    }
+    record Order(String id, byte[] body, String message) {}
+    List<Order> order = List.of(
+        new Order("not UTF-8 before BOM", bytes(BOM, "{\"a\":\"", NOT_UTF8, "\"}"), TokenResponseGuard.NOT_UTF8),
+        new Order("BOM before the surrogate", bytes(BOM, "{\"a\":\"" + bs + "ud800\"}"), TokenResponseGuard.REJECTED),
+        new Order("BOM before the repeated name", bytes(BOM, "{\"a\":1,\"a\":2}"), TokenResponseGuard.REJECTED),
+        new Order("BOM before a usable token", bytes(BOM, "{", TOKF, "}"), TokenResponseGuard.REJECTED));
+    for (Order o : order) {
+      IOException got = TokenResponseGuard.unusable(200, o.body());
+      if (!(got instanceof TokenResponseGuard.Unusable) || !o.message().equals(got.getMessage())) {
+        wrong.add(o.id() + ": Unusable(" + o.message() + ") 이어야 한다 — " + got);
+      }
+    }
+    assertTrue(wrong.isEmpty(), () -> String.join("\n", wrong));
   }
 
   /**

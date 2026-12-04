@@ -129,7 +129,7 @@ internal fun holdsUnpairedSurrogate(json: ByteArray): Boolean {
  * 거부한다) — 통과한 바이트를 돌려주고, 아니면 [release] 로
  * 교환을 끊은 뒤 거부한다. [read] 는 상한+1 바이트까지 읽는다(넘치면 null — 다 읽지 않은 응답이라 전송 실패). 끝까지 온 응답을 쓸 수
  * 없는 자리는 [io.github.xzawed.keycloak.admin.UnusableTokenResponse] 다: 해제기(resteasy.allowGzip)가 풀지 못한 content-coding(잘린
- * gzip 의 EOFException 은 끊긴 연결과 가를 수 없어 그대로 전송 실패 — 등록부 판정 Q1) · 엄격한 UTF-8 아님 · 짝 없는 서로게이트 이스케이프
+ * gzip 의 EOFException 은 끊긴 연결과 가를 수 없어 그대로 전송 실패 — 등록부 판정 Q1) · 엄격한 UTF-8 아님 · 맨 앞 BOM([startsWithBom]) · 짝 없는 서로게이트 이스케이프
  * · 0x00(UTF-8 JSON 에는 없다 — BOM 없는 UTF-16 을 Jackson 이 짐작해 받아들였다) · 쓸 수 있는 access_token 없음([usable]). 같은 멤버
  * 이름을 두 번 쓴 객체는 [RepeatedNameTokenResponse] 다(묶음 r 계약 R1). 먼저 — 미디어 타입보다도 — **쓸 수 있는** 본문([cannotBeUsed]
  * 가 아니고 0x00 이 없다)이 null 도 "" 도 아닌 error 를 실었으면([namesOAuthError] — 문자열이 아니어도) 성공 상태의 OAuth 오류 응답이다
@@ -171,10 +171,12 @@ internal fun judgedTokenBody(
         release()
         return null
     }
-    // 미디어 타입 뒤의 판정(R3 (3)) — 순서가 정해져 있다: UTF-8 → 짝 없는 서로게이트 → 0x00 → 이름 반복 → 쓸 수 있는 access_token
+    // 미디어 타입 뒤의 판정(R3 (3)) — 순서가 정해져 있다: UTF-8 → 맨 앞 BOM(JSON 이 아닌 본문과 같은 거부 — 묶음 s 계약 N2) → 짝 없는
+    // 서로게이트 → 0x00 → 이름 반복 → 쓸 수 있는 access_token
     val refused: IOException? =
         when {
             !isUtf8(body) -> UnusableTokenResponse(status, TokenResponseGuard.NOT_UTF8, null)
+            startsWithBom(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
             holdsUnpairedSurrogate(body) -> UnusableTokenResponse(status, TokenResponseGuard.UNPAIRED_SURROGATE, null)
             holdsNul(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
             bindingNamesAMemberTwice(body) -> RepeatedNameTokenResponse()
