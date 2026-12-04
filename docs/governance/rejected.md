@@ -1,5 +1,7 @@
 # 기각 레지스트리
-<!-- doc-budget: max-bytes=12270 -->
+<!-- doc-budget: max-bytes=12481 -->
+<!-- 12270 → 12481 (2026-12-04, +211B = 새 기각 **1건**: kotlin 취소된 `validate` 즉시 반환 — 등록부 jwks-fetch-failure-surface-divergent ·
+     #1269 의 (b)). 행과 함께 올렸고 revive-watch 에 MANUAL · SUBSTITUTES(단언하지 않는 이유)로 분류했다. -->
 <!-- 11976 → 12270 (2026-12-04, +294B = 새 기각 **1건**: `[no-changelog: …]` 이유 검사 — 등록부 exemption-reason-unvalidated). 행과
      함께 올렸고 revive-watch 에 MANUAL · SUBSTITUTES(자리표시 거름 · 그 실행 줄)로 분류했다 — 거름을 지우는 변이가 빨강(CAUGHT). -->
 <!-- 11689 → 11976 (2026-12-02, #1263, +287B — 규약 (1)). 거짓 문장 둘을 고쳤다(둘 다 main 에 있었다).
@@ -105,6 +107,7 @@
 | php-semver V154 면제 | 「클래스명 대소문자가 바뀌었다」는 `implements` 절 추가만으로 나오는 오탐이나(최소 A/B 로 재현), 도구가 그것을 **PATCH** 로 내므로 MAJOR 만 보는 게이트에 애초에 닿지 않는다. 닿지 않는 면제는 시험되지 않는 코드다 | 리포트에서 V154 가 **MAJOR** 로 나오는 것이 실측될 때 — `grep -cE '^\| MAJOR .*V154' <리포트>` 가 0 이 아니면 그때 술어(선언 토큰 동일성)를 넣는다. 그전까지는 fail-closed 가 옳다 |
 | `[no-changelog: …]` 이유 검사 | 이유가 충분한지는 뜻의 판정이라 길이 규칙은 채워 넣기로 지나간다(체크리스트 5) — 자리표시만 거르고 나머지는 PR 리뷰 몫 | 면제 커밋이 소비자 변경을 노트에서 빠뜨린 것이 관측될 때 |
 | `with:` 시크릿에 빈값 검사 | 규칙 8 은 **셸** 테스트(`[ -z "$X" ]`)인데 kebab-case `with:` 입력은 환경에 없다 — 그 이름으로 검사를 붙이면 main 에서 실패한다. 세 자리(`gpg-private-key`·`app-id`·`private-key`) 전부 같은 잡에 env 형제가 있어 규칙 8 이 이미 본다. 위험 부류도 다르다(빈 `with:` 는 조용한 스킵이 아니라 불투명한 실패) | `with:` 시크릿을 **env 형제 없이** 받는 자리가 생길 때 |
+| kotlin 취소된 `validate` 즉시 반환 | 배경 조회는 취소마다 스레드를 쓰고 위조 kid 범람에 상한 없이 쌓인다(#1269 의 (b)) | 취소 지연이 소비자 문제로 보고될 때 |
 
 <!-- GitHub Release 대칭화 행의 「23태그 중 15개」재판정 (2026-08-28 · 2026-09-22 재측정):
      `git ls-remote --tags origin | grep -v '\^{}' | grep -vc archive/` → 37 ·
