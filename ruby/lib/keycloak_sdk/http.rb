@@ -5,6 +5,12 @@ require "faraday/net_http"
 require "json"
 
 module KeycloakSdk
+  # The Content-Type lines of a response as they came off the socket — the fiber-local `Http.read_capped` arms for the
+  # framing hook (`BoundedReads#kcsdk_note_head`) and the response env member it hands to `TokenResponse.decode_token`.
+  # ⚠️ Not public API — both sides are internal (`private_constant` below).
+  CONTENT_TYPE_LINES = :kcsdk_content_type_lines
+  private_constant :CONTENT_TYPE_LINES
+
   # Shared Faraday connection factory. It injects the timeouts from config and
   # never installs the follow_redirects middleware (SSRF hardening — Faraday does not follow by default).
   # The capped body read (`read_capped`) lives here too — the token · introspection · logout · JWKS lanes use the same
@@ -60,7 +66,12 @@ module KeycloakSdk
     JSON_RESPONSE = Faraday::Response::Json.new(nil, content_type: /\bjson$/)
     # 같은 규칙이되 Content-Type 을 보지 않는다(빈 목록 — 미들웨어의 `@content_types.empty?`) — 토큰 엔드포인트의 응답
     # (`TokenResponse.decode_token`)은 헤더가 무엇이든 본문이 판정한다.
-    ANY_JSON_RESPONSE = Faraday::Response::Json.new(nil, content_type: [])
+    # ⚠️ `allow_duplicate_key: true` — 반복된 멤버 이름은 파서가 아니라 `TokenResponse.repeated_member_name?` 가 가른다.
+    # json 3 은 그 옵션이 없으면 이름을 인용한 ParserError 를 내고(그 판정이 json 판에 달려 있었다 — `json` 은 gemspec 의존이
+    # 아니고 2.x 는 마지막 값을 쓴다), 2.20–2.21 은 이름을 인용한 경고를 stderr 에 쓴다. 옵션을 주면 2.9.1 · 2.20 · 2.21 ·
+    # 3.0 · 3.1 · 3.2 가 모두 조용히 마지막 값을 둔다(실측 2026-12-04) — 그 본문은 어차피 쓰지 않는다.
+    ANY_JSON_RESPONSE = Faraday::Response::Json.new(nil, content_type: [],
+                                                         parser_options: { allow_duplicate_key: true })
     UNDECODABLE = "JSON text decodes to invalid UTF-8"
     private_constant :IDENTITY, :SETTLE, :JSON_RESPONSE, :ANY_JSON_RESPONSE, :UNDECODABLE
 
@@ -83,6 +94,18 @@ module KeycloakSdk
     # 다시 던진다(비우지 않는다 · idempotent 재시도 목록에 없어 재시도도 안 된다). Faraday 어댑터의
     # `NET_HTTP_EXCEPTIONS` 에도 없어 공개 경계까지 `TransportError` 로 그대로 올라간다.
     module BoundedReads
+      # 1xx 의 상태 줄 — net-http 가 다음 응답을 기다리는 중간 응답(`HTTPInformation`). 모양은 net-http 의 상태 줄 정규식과 같다.
+      INTERIM_STATUS = %r{\AHTTP(?:/\d+\.\d+)?\s+1\d\d(?:\s|\z)}in
+
+      # 블록 동안 이 파이버의 SDK 소켓이 응답 머리의 Content-Type 줄을 `head` 에 적는다(`kcsdk_note_head` — `Http.read_capped`).
+      def self.noting_head(head)
+        previous = Thread.current[CONTENT_TYPE_LINES]
+        Thread.current[CONTENT_TYPE_LINES] = head
+        yield
+      ensure
+        Thread.current[CONTENT_TYPE_LINES] = previous
+      end
+
       def kcsdk_reset_framing!
         @kcsdk_framing_total = 0
       end
@@ -114,6 +137,7 @@ module KeycloakSdk
           line = rbuf_consume
         end
         kcsdk_charge_framing(line.bytesize)
+        kcsdk_note_head(line)
         line
       end
 
@@ -122,6 +146,39 @@ module KeycloakSdk
       end
 
       private
+
+      # ⚠️ **Content-Type 줄을 net-http 가 다듬기 전의 바이트로 적는다**(batch r R5 — t1 t2 · u1 u2). net-http 는 헤더 줄을
+      # `line.strip.split(/\s*:\s*/, 2)` 로 읽어 값 앞뒤의 VT · FF · NUL · CR 까지 지운다 — `TokenResponse.json_type?` 가 SP ·
+      # HTAB 만 다듬어도 그 앞에서 이미 사라져 `application/json` + VT 가 받아들여졌다(main aa0a5339 실측). `Http.read_capped`
+      # 가 건 동안(파이버 지역 `CONTENT_TYPE_LINES` — `SETTLE` 과 같은 관용)만, **마지막(1xx 가 아닌) 응답 머리**의 Content-Type
+      # 줄마다 첫 `:` 뒤의 바이트를 그대로 적는다(obs-fold 이어진 줄은 그 값에 붙인다). 머리가 끝나면 더 적지 않는다 — 청크
+      # 크기 줄 · 트레일러는 머리가 아니다. 판정은 `TokenResponse.decode_token` 이 한다(JWKS · logout · admin 은 보지 않는다).
+      def kcsdk_note_head(line)
+        head = Thread.current[CONTENT_TYPE_LINES]
+        return if head.nil? || head.key?(:lines)
+
+        text = line.b.chomp
+        if !head.key?(:final) # 상태 줄이 머리 하나를 연다
+          head.merge!(final: !INTERIM_STATUS.match?(text), current: [], field: nil)
+        elsif !text.empty?
+          kcsdk_note_field(head, text)
+        elsif head[:final] # 빈 줄이 닫는다 — 마지막 머리면 그 값들이 답이고, 1xx 면 다음 상태 줄을 기다린다
+          head[:lines] = head[:current]
+        else
+          head.delete(:final)
+        end
+      end
+
+      # 헤더 줄 하나 — net-http 와 같이 SP · HTAB 로 시작하면 앞 헤더의 이어진 줄이다(그 헤더가 Content-Type 이면 값에 붙인다).
+      def kcsdk_note_field(head, text)
+        if head[:field] && [0x20, 0x09].include?(text.getbyte(0))
+          head[:current][-1] << text if head[:field] == :content_type
+          return
+        end
+        name, value = text.split(":", 2)
+        head[:field] = value && name.strip.downcase == "content-type" ? :content_type : :other
+        head[:current] << value if head[:field] == :content_type
+      end
 
       # ⚠️ 이름은 전부 `kcsdk_` 로 시작한다 — 싱글턴 확장은 원판의 같은 이름 메서드를 **가린다**(원판 안의 호출까지).
       # 원판이 `limit:` 검증을 들인 판이 바로 0.3.0 이라, `check_limit` 같은 맨 이름은 언젠가 원판과 겹칠 수 있다.
@@ -385,9 +442,13 @@ module KeycloakSdk
     # raise, so a usable token labelled `charset=utf-16` was a TransportError (measured 2026-11-11, every lane). Its
     # `Faraday::ParsingError` carries the response the body was streamed for; the caller judges the body
     # (`TokenResponse`).
+    #
+    # The response's Content-Type lines as sent (`CONTENT_TYPE_LINES` — before net-http trims them) ride along in the
+    # env for `TokenResponse.decode_token`; nil when no SDK socket read the head (another adapter, WebMock).
     def read_capped(conn, method, url, max_bytes:, what:, body: nil, headers: {})
       buf = String.new(encoding: Encoding::BINARY)
-      resp = begin
+      head = {}
+      resp = BoundedReads.noting_head(head) do
         conn.run_request(method, url, body, IDENTITY.merge(headers)) do |req|
           req.options.on_data = proc do |chunk, _received|
             over = buf.bytesize + chunk.bytesize > max_bytes
@@ -402,6 +463,7 @@ module KeycloakSdk
         e.response
       end
       resp.env.body = buf
+      resp.env[CONTENT_TYPE_LINES] = head[:lines]
       resp
     end
 
@@ -525,15 +587,29 @@ module KeycloakSdk
     # 않았다(실측 main 9b1b097d — `token_content_type_spec.rb`). introspection 도 그랬고 200 의 거부는 「introspection response is
     # not a JSON object」 였다(`APPLICATION/JSON` 의 활성 응답까지 — 정규식이 대소문자를 가렸다. 실측 main 7d942fe2 —
     # `introspection_content_type_spec.rb`).
+    #
+    # ⚠️ **쓸 수 없는 본문**(batch r) — 해석되지 않거나(json 3 은 짝 없는 서로게이트 이스케이프도 여기다), 해석한 문자열이
+    # UTF-8 이 아니거나, 어느 객체가(어느 깊이든 · 배열 안도) 같은 멤버 이름을 두 번 이상 쓰면(`repeated_member_name?` —
+    # 이스케이프를 푼 이름으로 비교) 날 바이트로 되돌린다: 그래서 어느 상태에서든 그 본문의 `error` 는 코드도 오류 응답의
+    # 표시도 아니다(r5 · y3 · x1 · r3 — 400 은 상태가 판정하고 코드 칸은 빈다). 200 은 Content-Type 을 먼저 보고(R3) 그다음
+    # 그 순서대로 거부한다 — `… response is not valid JSON` · `… is not valid UTF-8` · `… names a member more than once`(이름도
+    # 값도 싣지 않는다). ⚠️ 수정 전에는 반복된 이름의 200 을 lockfile 의 json 3.2.0 이 우연히 거부했을 뿐이다(그 메시지는
+    # 「not valid JSON」 이었고 json 2.x 에서는 마지막 값의 토큰 · `active` 를 썼다 — main aa0a5339 실측 · lane-cells r1 r2 s2 v1).
     def decode_token(resp, what: "token")
       raw = resp.body
-      reason, lower = unreadable(resp)
-      resp.env.body = raw if reason
+      tail, lower = unreadable(resp)
+      resp.env.body = raw if tail
       return resp if resp.status != 200 || names_error?(resp.body)
-      raise AuthError, "#{what} #{NOT_JSON_TYPE}" unless json_type?(resp.headers["Content-Type"])
-      raise AuthError, "#{what} response is not valid #{reason}", cause: lower && RedactedCause.new(lower) if reason
+      raise AuthError, "#{what} #{NOT_JSON_TYPE}" unless json_typed?(resp)
+      raise AuthError, "#{what} response #{tail}", cause: lower && RedactedCause.new(lower) if tail
 
       resp
+    end
+
+    # 200 의 미디어 타입 판정 — net-http 가 다듬은 값과, SDK 소켓이 읽은 머리의 Content-Type 줄 하나하나의 날 값
+    # (`Http.read_capped` 가 env 에 단다 — 없으면 nil)이 **모두** `json_type?` 여야 한다(R5: VT · FF · NUL · CR 은 다듬지 않는다).
+    def json_typed?(resp)
+      json_type?(resp.headers["Content-Type"]) && Array(resp.env[CONTENT_TYPE_LINES]).all? { |line| json_type?(line) }
     end
 
     # Content-Type 값의 미디어 타입(첫 `;` 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 `application/json`
@@ -582,13 +658,189 @@ module KeycloakSdk
       resp.status == 200 && !names_error?(resp.body)
     end
 
-    # 못 읽는 까닭 — nil(읽힌다) · ["JSON", 해석 실패] · ["UTF-8", nil].
+    # 반복된 멤버 이름의 거부 메시지 끝(앞에 "token response " · "introspection response ") — 이름도 값도 싣지 않는다.
+    REPEATED_NAME = "names a member more than once"
+
+    # 못 쓰는 까닭(메시지의 끝) — nil(쓸 수 있다) · ["is not valid JSON", 해석 실패] · ["is not valid UTF-8", nil] ·
+    # [REPEATED_NAME, nil]. 이 순서가 판정의 순서다(아홉 언어의 「UTF-8 → 서로게이트 → 반복된 이름」 — Ruby 는 서로게이트를
+    # 파서가 가른다: json 은 짝 없는 high 를 모든 판에서, low 를 3.x 에서 거부하고 2.x 는 잘못된 UTF-8 문자열로 둔다 — 실측).
+    # 반복된 이름은 해석 **전에** 날 바이트에서 본다 — 파서가 중복을 어떻게 다루는지와 무관하다.
+    # ⚠️ UTF-8 은 해석한 문자열과 **날 바이트** 둘 다 본다 — 파서는 반복된 이름의 앞 값을 버리므로 `{"x":"<C3 28>","x":1}` 의
+    # 잘못된 바이트는 해석한 값에 남지 않는다(그러면 그 본문이 「UTF-8 → 반복된 이름」 순서를 어기고 반복된 이름으로 거부됐다).
     def unreadable(resp)
+      raw = resp.body.to_s
+      repeated = repeated_member_name?(raw)
       Http.decode_json(resp, check_utf8: false, any_type: true)
-      Http.utf8?(resp.body) ? nil : ["UTF-8", nil]
+      utf8 = Http.utf8?(resp.body) && raw.b.force_encoding(Encoding::UTF_8).valid_encoding?
+      return ["is not valid UTF-8", nil] unless utf8
+
+      [REPEATED_NAME, nil] if repeated
     rescue Faraday::ParsingError => e
-      ["JSON", e]
+      ["is not valid JSON", e]
+    end
+
+    # 본문 전체가 JSON 값 하나이고 그 안의 어느 객체가(어느 깊이든 · 배열 안도) 같은 멤버 이름을 두 번 이상 쓰는가 — 이름은
+    # JSON 이스케이프를 푼 뒤 비교한다(`a` 를 유니코드 이스케이프로 적은 `active` 도 `active` 다). 다른 객체의 같은 이름은
+    # 반복이 아니다. 잘 짜이지 않은 본문(`not json` · 잘린 본문 · 값 둘)은 false — 이 가족이 아니고 해석이 판정한다.
+    # 몸통은 `MemberNameScan`(파서에 중복을 묻지 않는다 — json 판과 무관하다).
+    def repeated_member_name?(raw) = MemberNameScan.repeated?(raw)
+  end
+
+  # `TokenResponse.repeated_member_name?` 의 몸통 — 본문 하나에 인스턴스 하나(batch r).
+  # ⚠️ 문자열을 아는 토크나이저다 — 정규식으로 본문을 훑지 않고, 해시로 디코드한 뒤 보지도 않는다(해시는 이미 중복을 접었다).
+  # 객체 · 배열의 스택과 「이름 자리 / 값 자리」(`GRAMMAR`)를 따라가며, 백슬래시가 없는 이름은 그 바이트로, 있는 이름은 json
+  # 자신의 문자열 디코더(`JSON.parse` — 본문을 읽을 바로 그 파서)로 풀어 객체마다의 이름 표에서 비교한다. 이름을 못 풀면 false
+  # 다(그 본문은 해석에서 떨어진다). 숫자 · true · false · null 의 철자는 보지 않는다 — 해석이 본다(그 실패가 먼저 판정한다).
+  # 주석(`/* */` · `//`)은 공백으로 넘긴다 — json 2.x 의 파서가 받으므로(3.x 는 거부해 해석이 먼저 떨어진다 · 실측 2026-12-04).
+  class MemberNameScan
+    # 상태 × 토큰 → 다음 상태. 토큰: 구두점 그대로 · `"`(문자열) · `1`(스칼라). 상태: :value · :first_value(`[` 뒤) ·
+    # :key(`,` 뒤) · :first_key(`{` 뒤) · :colon · :after(값 뒤). `,` 뒤가 이름인지 값인지는 열린 것이 정한다(`comma`).
+    GRAMMAR = {
+      value: { "{" => :first_key, "[" => :first_value, '"' => :after, "1" => :after },
+      first_value: { "{" => :first_key, "[" => :first_value, '"' => :after, "1" => :after, "]" => :after },
+      key: { '"' => :colon }, first_key: { '"' => :colon, "}" => :after },
+      colon: { ":" => :value }, after: { "," => :value, "}" => :after, "]" => :after }
+    }.freeze
+    PUNCT = { 0x7B => "{", 0x7D => "}", 0x5B => "[", 0x5D => "]", 0x3A => ":", 0x2C => "," }.freeze
+    BLANK = [0x20, 0x09, 0x0A, 0x0D].freeze # JSON 공백
+    SCALAR = Array.new(256) { |b| b.chr.match?(/[0-9A-Za-z+\-.]/) }.freeze
+    # 따라가는 깊이의 상한 — json 의 기본 `max_nesting` 보다 깊은 본문은 해석이 거부하므로(2.9.1 – 3.2.0 모두 100 단계까지만
+    # 받는다 · 실측) 그 너머는 false 로 넘긴다. 깊이마다 이름 표 하나를 쥐는 스택을 묶는다.
+    DEPTH = 128
+
+    def self.repeated?(raw) = new(raw.to_s.b).repeated?
+
+    def initialize(text)
+      @text = text
+      @pos = 0
+      @stack = [] # 열린 것 — 객체는 그 이름 표(Hash), 배열은 :array
+      @found = false
+      @slash = -1 # 다음 백슬래시의 위치(`string_end`)
+    end
+
+    # 본문 끝까지 잘 짜였고 반복된 이름을 찾았는가 — 찾은 뒤에도 끝까지 본다.
+    def repeated?
+      state = :value
+      while (token = next_token)
+        return finished?(state) if token == :end
+
+        state = GRAMMAR[state][token] or return false
+        state = step(state, token) or return false
+        return false if @stack.size > DEPTH
+      end
+      false
+    end
+
+    private
+
+    # 본문 끝 — 값 하나가 닫혔고 열린 것이 없을 때만 그 판정이다.
+    def finished?(state) = @found && state == :after && @stack.empty?
+
+    # 다음 토큰 — 구두점 · `"` · `1` · :end(공백 뒤 본문 끝), 잘 짜이지 않았으면 nil.
+    def next_token
+      return unless skip_blank
+
+      byte = @text.getbyte(@pos)
+      return :end unless byte
+      return string_end && '"' if byte == 0x22
+
+      token = PUNCT[byte] or return scalar_end && "1"
+      @pos += 1
+      token
+    end
+
+    # 토큰이 스택에 하는 일 — 다음 상태, 맞지 않으면 nil.
+    def step(state, token)
+      case token
+      when "{", "[" then @stack << (token == "{" ? {} : :array)
+      when "}", "]" then return unless close(token)
+      when "," then return comma
+      when '"' then return note_name(state)
+      end
+      state
+    end
+
+    # 닫는 괄호가 지금 열린 것과 맞을 때만 닫는다.
+    def close(token)
+      top = @stack.last
+      @stack.pop if token == "]" ? top == :array : top.is_a?(Hash)
+    end
+
+    # 객체 안의 `,` 뒤는 이름, 배열 안은 값 — 맨 바깥의 `,` 는 nil.
+    def comma
+      top = @stack.last
+      top.is_a?(Hash) ? :key : top && :value
+    end
+
+    # 이름 자리(:colon 으로 가는)의 문자열이면 그 객체의 이름 표에 넣는다 — 이미 있었으면 찾았다.
+    def note_name(state)
+      return state unless state == :colon
+
+      key = member_name or return
+      names = @stack.last
+      @found ||= names.key?(key)
+      names[key] = true
+      state
+    end
+
+    # 방금 읽은 이름 리터럴(따옴표째) → 비교할 바이트. 이스케이프가 없으면 그 바이트, 있으면 json 이 푼 문자열의 바이트 — 못 풀면 nil.
+    def member_name
+      literal = @text.byteslice(@start, @pos - @start)
+      return literal.byteslice(1, literal.bytesize - 2) unless @escaped
+
+      JSON.parse(literal).b
+    rescue JSON::ParserError
+      nil
+    end
+
+    # JSON 공백과 주석을 넘긴 위치 — 닫히지 않은 주석 · 주석이 아닌 `/` 면 nil.
+    def skip_blank
+      while (byte = @text.getbyte(@pos))
+        if BLANK.include?(byte)
+          @pos += 1
+        elsif byte != 0x2F
+          break
+        elsif !skip_comment
+          return
+        end
+      end
+      @pos
+    end
+
+    def skip_comment
+      stop = case @text.getbyte(@pos + 1)
+             when 0x2A then (ends = @text.byteindex("*/", @pos + 2)) && (ends + 2)
+             when 0x2F then @text.byteindex("\n", @pos + 2) || @text.bytesize
+             end
+      stop && (@pos = stop)
+    end
+
+    # `@pos` 의 `"` 로 연 문자열의 끝 — 닫는 따옴표 뒤로 옮긴다(`@escaped` — 백슬래시가 있었나), 닫히지 않으면 nil.
+    # ⚠️ 두 캐시가 선형을 지킨다: 닫는 따옴표 후보(`quote`)는 이스케이프가 그 너머로 넘길 때만, 다음 백슬래시(`@slash` — 본문
+    # 전체에서 단조)는 지나쳤을 때만 다시 찾는다. 매번 둘 다 찾으면 백슬래시가 이어진 문자열 · 짧은 문자열이 많은 본문에서 제곱이다.
+    def string_end
+      @start = @pos
+      @escaped = false
+      pos = @pos + 1
+      quote = nil
+      loop do
+        quote = @text.byteindex('"', pos) if quote.nil? || quote < pos
+        return unless quote
+
+        @slash = @text.byteindex("\\", pos) || @text.bytesize if @slash < pos
+        break if @slash > quote
+
+        @escaped = true
+        pos = @slash + 2
+      end
+      @pos = quote + 1
+    end
+
+    def scalar_end
+      stop = @pos
+      stop += 1 while (byte = @text.getbyte(stop)) && SCALAR[byte]
+      stop > @pos && (@pos = stop)
     end
   end
-  private_constant :TokenResponse
+  private_constant :TokenResponse, :MemberNameScan
 end
