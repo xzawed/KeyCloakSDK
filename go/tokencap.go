@@ -460,9 +460,12 @@ func (b *cappedBody) lookPast() error {
 // that error, before `active` is looked at — an `active` true beside it was read as an active token (registry
 // auth-2xx-error-code-divergent · token-response-residual-divergence A). It takes the form of a status Introspect refuses
 // (statusRefused) with the status it came with, and the code oauthErrorCode lets through against sent, what the request
-// sent — none for an `error` that is no string. ⚠️ Kept out of auth.go: that file is pinned by the integration-only
-// boundary coverage (scripts/integration-coverage.json), and no real Keycloak reaches these refusals.
-func introspectionRefusal(body []byte, endpoint string, status int, sent ...string) error {
+// sent — none for an `error` that is no string. Then, only when the body names no error, the media type (jsonMedia, the
+// same predicate a grant uses) must be application/json — a 200 labelled text/plain, text/html, or with no Content-Type
+// was returned as an introspection result (measured). That refusal carries no code. ctype is the Content-Type header,
+// "" when it is absent. ⚠️ Kept out of auth.go: that file is pinned by the integration-only boundary coverage
+// (scripts/integration-coverage.json), and no real Keycloak reaches these refusals.
+func introspectionRefusal(body []byte, endpoint string, status int, ctype string, sent ...string) error {
 	if !utf8.Valid(body) {
 		return &AuthError{Msg: "introspection response is not valid UTF-8"}
 	}
@@ -473,6 +476,9 @@ func introspectionRefusal(body []byte, endpoint string, status int, sent ...stri
 		refused := statusRefused(endpoint, status)
 		refused.OAuthError = oauthErrorCode(value, sent...)
 		return refused
+	}
+	if !jsonMedia(ctype) {
+		return &AuthError{Msg: "introspection response Content-Type is not application/json"}
 	}
 	return nil
 }
@@ -537,7 +543,9 @@ func statusIs200(status int) bool { return status == http.StatusOK }
 
 // jsonMedia reports whether a Content-Type header's media type is application/json: the text before the first ';',
 // trimmed, compared ASCII-case-insensitively (asciiLower — not Unicode). An absent header is not. A grant's 200 is a
-// token only when this is true (at200); the received value is never copied into the error.
+// token only when this is true (at200), and so is an introspection 200 that names no OAuth error (introspectionRefusal)
+// and the admin login's own token (loginRefused). The received value is never copied into the error. One predicate:
+// do not write a second.
 func jsonMedia(ctype string) bool {
 	if i := strings.IndexByte(ctype, ';'); i >= 0 {
 		ctype = ctype[:i]

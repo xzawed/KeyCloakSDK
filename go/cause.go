@@ -207,8 +207,12 @@ type belowHTTPSlot struct {
 	// bytes reach an internal RetrieveError.Body that grantFailed drops; only the vetted code is exposed.
 	watch, keepBody bool
 	captured        []byte
+	// media is the last response's Content-Type ("" when the header is absent). began clears it. The admin login reads
+	// it (loginRefused): a 200 token is one only when jsonMedia says so. Grants decide that from keepBody instead, and
+	// at200's order — the OAuth `error` before this media type — stays there.
+	media string
 	// first3xx: the first 3xx any request of the marked call was answered with. began does not reset it (it resets arrived,
-	// cut and status), so a later 2xx of the same call — a retry a consumer turned on through Raw() — cannot hide it. Only
+	// cut, status and media), so a later 2xx of the same call — a retry a consumer turned on through Raw() — cannot hide it. Only
 	// the admin facade's call reads it (answered3xx), and a token request never lands in a facade call's slot: the facade
 	// fetches its token before call marks the ctx, and the SDK's own login marks a slot of its own.
 	first3xx atomic.Int64
@@ -223,6 +227,7 @@ func (s *belowHTTPSlot) began() {
 		s.status.Store(0)
 		s.keepBody = false
 		s.captured = nil
+		s.media = ""
 	}
 }
 
@@ -390,9 +395,9 @@ func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		// a form, or no Content-Type is what x/oauth2 does not parse as JSON. The capture is sized once from
 		// Content-Length when the server sent one (never past the token cap); an unknown length doubles.
 		// append's ~1.25 growth would sum every discarded buffer into TotalAlloc and miss that bound.
+		slot.media = resp.Header.Get("Content-Type")
 		if slot.watch && strings.HasSuffix(req.URL.Path, "/protocol/openid-connect/token") {
-			media := resp.Header.Get("Content-Type")
-			if !jsonMedia(media) {
+			if !jsonMedia(slot.media) {
 				slot.keepBody = true
 				if cl := resp.ContentLength; cl > 0 {
 					n := int(cl)
@@ -560,6 +565,12 @@ func loginStatusError(status int, message, typ string, sent ...string) *AuthErro
 //     token-success-status-range-divergent), and gocloak takes any status below 400, so a 201 carrying a usable token was
 //     cached and sent on admin requests (measured on main c4b5096a). It fails as a 400 with the same body does — the
 //     status, and no code: a body that named one was the first case.
+//   - Then a 200 whose media type is not application/json (jsonMedia — the grant's predicate, not a second one) and that
+//     arrived in full: the same refusal as a grant, no code, the message ending with errTokenResponseContentType. Judged
+//     after a named OAuth error, so a 200 text/plain body that names one still carries the code. resty unmarshals a body
+//     when its Content-Type matches anywhere (text/plain;charset=application/json), which used to install that token;
+//     a plain text/plain 200 used to fail as "returned no access token". A refused grant returns here, before a token is
+//     cached, so no admin request is sent. A 200 that is application/json but has no access token stays the next case.
 //   - Then a JWT without an access token: gocloak reports a non-2xx it can still unmarshal as success — a 3xx surfaced by
 //     noFollowRedirect, or any body without an access_token, yields a zero-value JWT and a nil error. Handing that upward
 //     would install an **empty bearer token** on every admin request. Measured: a 302 on the token endpoint returned
@@ -584,6 +595,9 @@ func loginRefused(jwt *gocloak.JWT, err error, capped *atomic.Bool, strict *body
 	}
 	if status := int(below.status.Load()); non200Success(status) {
 		return loginStatusError(status, "", fmt.Sprintf("%T", jwt), sent...)
+	}
+	if status := int(below.status.Load()); below.fullyArrived() && status == http.StatusOK && !jsonMedia(below.media) {
+		return &AuthError{Msg: "client-credentials login failed: " + errTokenResponseContentType.Error(), Cause: errTokenResponseContentType}
 	}
 	if jwt == nil || jwt.AccessToken == "" {
 		return kept.carried(&AuthError{Msg: "client-credentials login returned no access token"}, sent...)

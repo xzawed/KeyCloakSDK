@@ -282,7 +282,9 @@ public sealed class TokenResponseClassTests
         "ok" or "r10 200 unknown charset" => Ok("active=True username=svc"),
         "r4f 200 inactive (control)" => Ok("active=False username=null"),
         "r1 503 HTML" => Auth($"{IntroPrefix}: Service Unavailable", "Service Unavailable"),
-        "r2 200 HTML" or "r2j 200 HTML typed as JSON" or "r10u 200 UTF-16 body labelled utf-16" or "c close-delimited body cut short"
+        // A 200 that is not application/json is refused before the body is parsed. r2j stays the parse error: its label is JSON.
+        "r2 200 HTML" => Auth($"{IntroPrefix}: introspection response Content-Type is not application/json"),
+        "r2j 200 HTML typed as JSON" or "r10u 200 UTF-16 body labelled utf-16" or "c close-delimited body cut short"
             => Auth($"{IntroPrefix}: {NotJson} (HTTP 200)"),
         "r4 200 JSON without active" or "r4s 200 active as the string \"true\"" or "r4n 200 active null" or "r4i 200 active as the number 1"
             => Auth($"{IntroPrefix}: response has no boolean active"),
