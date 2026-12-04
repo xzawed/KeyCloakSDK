@@ -131,6 +131,19 @@ private val DUMP_EXEMPT: Map<String, String> =
             "admin.UnusableTokenResponse 와 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 RedactedCause 사본이라 SDK 뿌리에서 " +
             "닿지 않는다. 상태는 Throwable 의 것뿐이고 메시지는 상수다(받은 Content-Type 도 본문도 싣지 않는다 — TokenResponseGuardTest 의 " +
             "usable token response without a media type is not json 사례)",
+        "RepeatedNameTokenResponse" to
+            "admin 자기 그랜트의 이름 반복 거부(application/json 200 의 어느 객체가 같은 멤버 이름을 두 번 씀 — 묶음 r 계약 R1) — " +
+            "NotJsonTokenResponse 와 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 RedactedCause 사본이라 SDK 뿌리에서 닿지 " +
+            "않는다. 상태는 Throwable 의 것뿐이고 메시지는 상수다(본문의 이름도 값도 싣지 않는다 — AdminGrantRepeatedMemberNameTest 의 " +
+            "zq9name · zq9value 검사)",
+        "RefusedTokenResponse" to
+            "NotJsonTokenResponse · RepeatedNameTokenResponse 의 봉인된 상위 타입 — 인스턴스는 그 둘뿐이라 같은 이유로 닿지 않는다. 상태는 " +
+            "Throwable 의 것뿐이다(grantMessage 는 메시지에서 계산하는 게터다)",
+        "JudgedResponse" to
+            "토큰 · introspection 송신(CappedResponseSender.send, strict)이 돌려주는 판정을 실은 Nimbus HTTPResponse — 호출부(tokenResponse · " +
+            "introspectionResponse · tokenError)가 읽는 동안 스택에만 산다: 이 걷기는 토큰을 받은 클라이언트 · 거부 예외 · 공급자 뿌리에서 " +
+            "그 인스턴스에 닿지 않는다. 상태는 HTTPResponse 의 것(상태 · 헤더 · 본문)과 판정 하나이고, HTTPResponse · HTTPMessage 는 " +
+            "toString 을 선언하지 않아 문자열 표현은 Object 의 것(클래스 이름 · 정체 해시)이다(javap — oauth2-oidc-sdk 11.39)",
     )
 
 /**

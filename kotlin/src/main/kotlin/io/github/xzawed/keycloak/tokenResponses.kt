@@ -377,9 +377,10 @@ internal class RepeatedNameTokenResponse : RefusedTokenResponse("token response 
 /**
  * 끝까지 온 200 admin 그랜트 토큰 응답을 상태가 아닌 까닭으로 거부한다 — [grantFailure][io.github.xzawed.keycloak.admin.grantFailure] 가
  * 코드 없는 [grantMessage](admin 그랜트 실패의 머리 「Admin token request failed:」 에 auth 레인과 같은 끝)로 바꾼다. 메시지는 상수다.
+ * ⚠️ [grantMessage] 는 메시지에서 계산한다(필드가 아니다) — 상태는 Throwable 의 것뿐이다(`FacadeDumpTest` 의 면제 이유).
  */
 internal sealed class RefusedTokenResponse(
     reason: String,
 ) : IOException(reason) {
-    val grantMessage: String = "Admin token request failed: $reason"
+    val grantMessage: String get() = "Admin token request failed: $message"
 }
