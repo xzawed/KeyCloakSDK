@@ -205,10 +205,12 @@ public sealed class AuthClient : ITokenSource
         // A 200 that does not name an OAuth error is a result only when its media type is application/json (I3 — the
         // grant's IsJsonMediaType, not a second predicate). A named error is left to ThrowIfError, at any label (I2),
         // and so is every other status (I1). Duende parses the body as JSON whatever the label, so a text/plain,
-        // text/html or unlabelled 200 was returned as active (measured). The value received is not quoted.
+        // text/html or unlabelled 200 was returned as active (measured). The value received is not quoted. HttpResponse
+        // is non-null here: Duende's HttpStatusCode is 0 when it is null, and this check already required 200 — a send
+        // that threw is an Exception ErrorType and never a 200 (the same fact ToTokenSet records).
         if (resp.HttpStatusCode == HttpStatusCode.OK
             && !NamesOAuthError(resp.Json)
-            && !IsJsonMediaType(resp.HttpResponse?.Content.Headers.ContentType))
+            && !IsJsonMediaType(resp.HttpResponse!.Content.Headers.ContentType))
         {
             throw new KeycloakAuthException("Token introspection failed: introspection response Content-Type is not application/json")
             { StatusCode = (int)resp.HttpStatusCode };
@@ -407,19 +409,11 @@ public sealed class AuthClient : ITokenSource
     private static bool CarriesError(JsonElement? json) => ErrorText(json) is not null;
 
     // Whether a body names an OAuth error the way a grant's 200 does: member `error` is present and neither null nor "".
-    // A number, object, array or boolean names one too, and carries no code. Not a media-type check — introspection asks
-    // this before IsJsonMediaType so a 200 text/plain that names an error still carries the code.
-    private static bool NamesOAuthError(JsonElement? json)
-    {
-        if (ErrorMember(json) is not { } member)
-            return false;
-        return member.ValueKind switch
-        {
-            JsonValueKind.Null => false,
-            JsonValueKind.String => TryDecode(member, out var code) && code is { Length: > 0 },
-            _ => true,
-        };
-    }
+    // A non-empty string is CarriesError (ErrorText — an undecodable string stays that helper's recorded branches, not a
+    // second copy here). A number, object, array or boolean names one too, and carries no code. Not a media-type check —
+    // introspection asks this before IsJsonMediaType so a 200 text/plain that names an error still carries the code.
+    private static bool NamesOAuthError(JsonElement? json) =>
+        CarriesError(json) || ErrorMember(json) is { ValueKind: not (JsonValueKind.Null or JsonValueKind.String) };
 
     // The decoded `error` string when it is a non-empty one.
     private static string? ErrorText(JsonElement? json) =>

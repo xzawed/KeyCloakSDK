@@ -42,6 +42,11 @@ public sealed class IntrospectionContentTypeTests
         ["d6"] = (200, "application/x-www-form-urlencoded", "active=true&sub=u1", "suffix"),
         ["e4"] = (400, "text/plain", "{\"error\":\"" + Secret + "\"}", "secret"),
         ["e2"] = (200, "text/plain", "{\"error\":\"" + Secret + "\"}", "secret"),
+        // An `error` that is null or "" does not name one, so a non-JSON 200 is the content-type refusal. A non-string
+        // names one and fails like a 400, with no code, ahead of that refusal.
+        ["n0"] = (200, "text/plain", """{"error":""}""", "suffix"),
+        ["n1"] = (200, "text/plain", """{"error":null}""", "suffix"),
+        ["n2"] = (200, "text/plain", """{"error":1}""", "named"),
     };
 
     public static IEnumerable<object[]> Rows => Cells.Keys.Select(name => new object[] { name });
@@ -83,6 +88,14 @@ public sealed class IntrospectionContentTypeTests
             Assert.Null(auth.OAuthError);
             foreach (var text in Renderings(auth))
                 Assert.DoesNotContain(Secret, text, StringComparison.Ordinal);
+            return;
+        }
+
+        if (want == "named")
+        {
+            Assert.Null(auth.OAuthError);
+            Assert.EndsWith("error is not a JSON string", auth.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(Suffix, auth.Message, StringComparison.Ordinal);
             return;
         }
 
