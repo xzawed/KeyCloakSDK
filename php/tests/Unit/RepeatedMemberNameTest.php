@@ -54,6 +54,12 @@ final class RepeatedMemberNameTest extends TestCase
     private const JWT = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln';
     /** 0xC3 opens a two-byte UTF-8 sequence that 0x28 cannot end. */
     private const BAD = "\xC3\x28";
+    /**
+     * The first two bytes of a JSON unicode escape (backslash, `u`), built by concatenation — an escape typed out whole in a
+     * tool's input once arrived decoded (the "escaped" cells held plain letters, identical to the plain repeats).
+     * `self::U . '0061'` is `a` escaped.
+     */
+    private const U = '\\' . 'u';
     /** surface → the response kind its message names */
     private const SURFACES = [
         'client_credentials' => 'token',
@@ -143,8 +149,11 @@ final class RepeatedMemberNameTest extends TestCase
     {
         $base = self::base($surface);
         $own = $surface === 'introspect'
-            ? ['"active":false,"sub":"u1","active":true', '"active":false,"sub":"u1","active":true']
-            : ['"access_token":"JA","token_type":"Bearer","expires_in":300,"access_token":"' . self::JWT . '"', '"access_token":"JA","token_type":"Bearer","expires_in":300,"access_token":"' . self::JWT . '"'];
+            ? ['"active":false,"sub":"u1","active":true', '"active":false,"sub":"u1","' . self::U . '0061ctive":true']
+            : [
+                '"access_token":"JA","token_type":"Bearer","expires_in":300,"access_token":"' . self::JWT . '"',
+                '"access_token":"JA","token_type":"Bearer","expires_in":300,"' . self::U . '0061ccess_token":"' . self::JWT . '"',
+            ];
 
         return [
             "top level: the lane's own member" => $own[0],
@@ -155,7 +164,7 @@ final class RepeatedMemberNameTest extends TestCase
             'error then an empty error' => $base . ',"error":"invalid_grant","error":""',
             'an empty error then error' => $base . ',"error":"","error":"invalid_grant"',
             'error twice' => $base . ',"error":"invalid_grant","error":"slow_down"',
-            'escaped error beside error' => $base . ',"error":"","error":"invalid_grant"',
+            'escaped error beside error' => $base . ',"error":"","' . self::U . '0065rror":"invalid_grant"',
         ];
     }
 
@@ -186,7 +195,7 @@ final class RepeatedMemberNameTest extends TestCase
     {
         return [
             'error twice' => ['{"error":"invalid_grant","error":"temporarily_unavailable"}', null],
-            'error twice, escaped' => ['{"error":"invalid_grant","error":"slow_down"}', null],
+            'error twice, escaped' => ['{"error":"invalid_grant","' . self::U . '0065rror":"slow_down"}', null],
             'a unique error beside a repeated member' => ['{"error":"invalid_grant","zq9name":1,"zq9name":2}', null],
             'a unique error beside a repeated nested member' => ['{"error":"invalid_grant","o":[{"zq9name":1,"zq9name":2}]}', null],
             'a unique error in a body that is not UTF-8' => ['{"error":"invalid_grant","error_description":"' . self::BAD . '"}', null],
@@ -360,7 +369,8 @@ final class RepeatedMemberNameTest extends TestCase
 
         return [
             'top level' => ['{"a":1,"a":2}', true],
-            'escaped' => ['{"a":1,"a":2}', true],
+            'escaped' => ['{"' . self::U . '0061":1,"a":2}', true],
+            'escaped, another name' => ['{"' . self::U . '0061":1,"b":2}', false],
             'nested' => ['{"o":{"a":1,"a":1}}', true],
             'in an array' => ['[1,{"a":1,"b":2,"a":3}]', true],
             'deep in an array' => ['{"a":"x","b":[{"c":1},{"c":2,"c":3}]}', true],
