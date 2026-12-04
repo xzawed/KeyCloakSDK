@@ -173,6 +173,10 @@ public sealed class RepeatedMemberNameTests
             WithBom(Splice("{\"access_token\":\"" + Access + "\",\"token_type\":\"Bearer\",\"expires_in\":300,\"x\":\"", "\"}")),
             WithBom(Splice("{\"active\":true,\"x\":\"", "\"}")),
             false, "response is not valid UTF-8", "response is not valid UTF-8", plant, false);
+        // A leading BOM wins over whatever is behind it: an unpaired surrogate, a value Duende cannot convert, a string root.
+        yield return Both("leading_bom_surrogate", 200, WithBom(Utf8("{\"x\":\"\\ud800\"}")), NotJsonSuffix, NotJsonSuffix);
+        yield return Both("leading_bom_exp_word", 200, WithBom(Utf8("{\"active\":true,\"exp\":\"word\"}")), NotJsonSuffix, NotJsonSuffix);
+        yield return Both("leading_bom_string_root", 200, WithBom(Utf8("\"x\"")), NotJsonSuffix, NotJsonSuffix);
     }
 
     /// <summary>The media type is the raw Content-Type up to the first semicolon, SP and HTAB trimmed, ASCII case
@@ -189,6 +193,16 @@ public sealed class RepeatedMemberNameTests
             TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
         yield return new Cell("content_type_plain_parameter", 200, "text/plain;charset=application/json", Tok(""), Intro(""), false,
             TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
+        // Spaces around '/' are part of the type. SP and HTAB are trimmed only at the ends. A body that is not
+        // UTF-8 still ends with the Content-Type sentence.
+        yield return new Cell("content_type_space_slash", 200, "application / json", Tok(""), Intro(""), false,
+            TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
+        yield return new Cell("content_type_space_before_json", 200, "application/ json", Tok(""), Intro(""), false,
+            TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
+        yield return new Cell("content_type_space_slash_not_utf8", 200, "application / json", BadUtf8, BadUtf8, false,
+            TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, true);
+        yield return new Cell("content_type_space_before_json_not_utf8", 200, "application/ json", BadUtf8, BadUtf8, false,
+            TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, true);
     }
 
     [Fact]

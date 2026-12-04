@@ -198,15 +198,20 @@ public sealed class AuthClient : ITokenSource
             // System.Text.Json marker ("System.Text.Json.Rethrowable"), not a contract.
             if (TokenResponseVerdict.NotJsonLabel(arrival, "Token introspection failed", IntroNotJson) is { } refused)
                 throw refused;
+            // A leading BOM is unusable before Duende's read of what follows it (a surrogate, a string root).
+            if (TokenResponseVerdict.LeadingBomAt200(arrival, "Token introspection failed") is { } bom)
+                throw bom;
             throw new KeycloakAuthException("Token introspection failed: response body is not a decodable JSON object", ex) { StatusCode = arrival.Status };
         }
-        catch (Exception ex) when (TokenResponseVerdict.Unconverted(ex, arrival, "Token introspection failed") is { } unusable)
+        catch (Exception ex) when (TokenResponseVerdict.IsUnconverted(ex, arrival))
         {
             // A value Duende could not convert (exp · iat · nbf · a JWT payload). The same label rule: a 200 that is
-            // not application/json is the content-type refusal.
+            // not application/json is the content-type refusal. A leading BOM is judged before that value is mapped.
             if (TokenResponseVerdict.NotJsonLabel(arrival, "Token introspection failed", IntroNotJson) is { } refused)
                 throw refused;
-            throw unusable;
+            if (TokenResponseVerdict.LeadingBomAt200(arrival, "Token introspection failed") is { } bom)
+                throw bom;
+            throw TokenResponseVerdict.Unconverted(ex, arrival, "Token introspection failed")!;
         }
         // A 200 that does not name an OAuth error is a result only when its media type is application/json. When the
         // parser threw, a non-JSON 200 was already refused above. Otherwise the label is judged inside ThrowIfError,
