@@ -33,10 +33,12 @@ func TestIACTMeasure(t *testing.T) {
 		t.Skip("IACT_URL unset")
 	}
 	rcells := []string{"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "t1", "t2", "w1", "w2", "w3", "x1",
-		"y1", "y2", "y3", "y4", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "g1", "g2", "g3", "h1", "h2", "h3", "h4", "h5", "h6"}
+		"y1", "y2", "y3", "y4", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9", "g1", "g2", "g3", "h1", "h2", "h3", "h4", "h5", "h6",
+		"d1", "d2", "d3", "d4", "d5", "d6", "n1", "n2", "n3", "n4"}
 	for _, cell := range []string{"i0", "i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8",
 		"s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "u1", "u2", "v1", "v2", "v3", "x2",
-		"z1", "z2", "z3", "z4", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "k1", "k2", "k3", "k4"} {
+		"z1", "z2", "z3", "z4", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "k1", "k2", "k3", "k4",
+		"m1", "m2", "m3", "m4", "m5", "m6"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		c, err := New(Config{ServerURL: url, Realm: "ia" + cell, ClientID: "app", ClientSecret: "s3cr3t-value"})
 		if err != nil {

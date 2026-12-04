@@ -105,6 +105,13 @@ export const INTRO = {
   // batch s class rescan: one 0x00 byte after the JSON value (U+0000 is never JSON text outside a string)
   k3: [200, JSON_CT, cat(ACTIVE, Buffer.from([0]))],
   k4: [400, JSON_CT, cat(ERR_ONE, Buffer.from([0]))],
+  // batch t: Content-Type sent twice (an array = one field line per element), and one line holding a comma list
+  m1: [200, [JSON_CT, JSON_CT], ACTIVE],
+  m2: [200, [JSON_CT, 'text/plain'], ACTIVE],
+  m3: [200, ['text/plain', JSON_CT], ACTIVE],
+  m4: [200, [JSON_CT, 'application/json; charset=utf-8'], ACTIVE],
+  m5: [400, ['text/plain', JSON_CT], ERR_ONE],
+  m6: [200, 'application/json, text/plain', ACTIVE],
 };
 export const TOKEN = {
   a0: [200, 'application/json', TOK],
@@ -171,11 +178,40 @@ export const TOKEN = {
   // batch s class rescan: one 0x00 byte after the JSON value
   h5: [200, JSON_CT, cat(TOK2, Buffer.from([0]))],
   h6: [400, JSON_CT, cat(ERR_ONE, Buffer.from([0]))],
+  // batch t: Content-Type sent twice (see m1..m6)
+  d1: [200, [JSON_CT, JSON_CT], TOK2],
+  d2: [200, [JSON_CT, 'text/plain'], TOK2],
+  d3: [200, ['text/plain', JSON_CT], TOK2],
+  d4: [200, [JSON_CT, 'application/json; charset=utf-8'], TOK2],
+  d5: [400, ['text/plain', JSON_CT], ERR_ONE],
+  d6: [200, 'application/json, text/plain', TOK2],
+  // batch t: n1..n4 grant normally; their admin REST answer (ADMIN below) carries a charset
+  n1: [200, JSON_CT, TOK2],
+  n2: [200, JSON_CT, TOK2],
+  n3: [200, JSON_CT, TOK2],
+  n4: [200, JSON_CT, TOK2],
+};
+// batch t (ruby-admin-rest-charset): the admin REST answer for a cell, instead of `[]` application/json. RFC 8259 §11:
+// JSON has no charset parameter and "adding one really has no effect"; §8.1: JSON text exchanged between systems is UTF-8.
+const ADMIN_LIST = b('[]');
+export const ADMIN = {
+  n1: [200, 'application/json; charset=utf-16', ADMIN_LIST], // UTF-8 body, a charset that would misread it
+  n2: [200, 'application/json; charset=utf-16le', u16le(ADMIN_LIST)], // UTF-16LE body, labelled as such
+  n3: [200, 'application/json; charset=utf-32', ADMIN_LIST],
+  n4: [200, 'application/json', u16le(ADMIN_LIST)], // UTF-16LE body, no charset
 };
 
 const lane = process.argv[3] ?? '-';
 
 function answer(req, res, status, type, body) {
+  if (Array.isArray(type)) {
+    // batch t: one Content-Type field line per element, written raw so nothing joins them.
+    req.socket.end(cat(
+      `HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\n`, ...type.map((t) => `Content-Type: ${t}\r\n`),
+      `Content-Length: ${body.length}\r\nConnection: close\r\n\r\n`, body,
+    ));
+    return status;
+  }
   if (Buffer.isBuffer(type)) {
     // Node's writeHead refuses 0x0B / 0x0C in a header value: write the whole response on the socket and close it.
     req.socket.end(cat(
@@ -231,7 +267,8 @@ const server = http.createServer((req, res) => {
     } else if ((m = /^\/admin\/realms\/ia([a-z][0-9])(\/.*)?$/.exec(path)) && req.method === 'GET') {
       cell = m[1];
       authz = ` authz=${req.headers.authorization}`;
-      status = answer(req, res, 200, 'application/json', b(path.endsWith('/count') ? '0' : '[]'));
+      if (ADMIN[cell] && !path.endsWith('/count')) status = answer(req, res, ...ADMIN[cell]);
+      else status = answer(req, res, 200, 'application/json', b(path.endsWith('/count') ? '0' : '[]'));
     } else {
       status = answer(req, res, 404, 'application/json', b('{}'));
     }
