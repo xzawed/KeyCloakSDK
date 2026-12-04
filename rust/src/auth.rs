@@ -6,8 +6,8 @@
 //! hardened `JwtValidator` instead of openidconnect's own validator, so the `JsonWebKeySet` is left empty.
 use crate::config::KeycloakConfig;
 use crate::error::{
-    KeycloakError, Result, content_type_error, content_type_refusal, is_content_type_refusal,
-    names_oauth_error, oauth_error_code, token_content_type_is_json, token_http_error,
+    KeycloakError, Result, answer_refusal, carries_oauth_error, error_answer_code,
+    is_answer_refusal, refusal_error, token_content_type_is_json, token_http_error, unusable_body,
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
@@ -29,6 +29,7 @@ use openidconnect::{
 use openidconnect::{AsyncHttpClient, HttpClientError, HttpRequest, HttpResponse};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // 수동 EndpointSet 구성으로 exchange 빌더를 infallible하게 만든다.
@@ -58,9 +59,13 @@ struct CappedHttp<'a> {
     http: &'a reqwest::Client,
     /// 상한 초과 문구의 주어 — `"token response"` · `"introspection response"`.
     what: &'static str,
-    /// 그랜트(토큰 엔드포인트)의 응답인가 — 그 200 의 Content-Type 규칙을 고른다([`content_type_refusal`]: 그랜트는 토큰
-    /// 규칙, 아니면 introspection 규칙).
+    /// 그랜트(토큰 엔드포인트)의 응답인가 — 그 200 거부의 끝말을 고른다([`answer_refusal`]: `token response …`, 아니면
+    /// `introspection response …`).
     grant: bool,
+    /// 받은 본문을 쓸 수 없었는가([`unusable_body`]) — `map_token_err` 가 오류 응답의 코드를 싣지 않는다(batch r R2). oauth2 의
+    /// 오류 타입은 모르는 멤버를 읽지 않고 건너뛰어(UTF-8 · 서러게이트도 보지 않는다) 그 본문의 `error` 를 코드로 내므로, 그
+    /// 판정을 이 호출의 깃발로 넘긴다. 요청마다 새 `CappedHttp` 다(`AuthClient::capped`).
+    withheld: AtomicBool,
 }
 
 impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
@@ -93,24 +98,26 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
                         self.what
                     ))
                 })?;
+            // ⚠️ **쓸 수 없는 본문**(UTF-8 아님 · 짝 없는 서러게이트 · 한 이름 두 번 — [`unusable_body`])은 어느 상태에서도
+            // 코드를 싣지 않는다(batch r R2 — 깃발을 `map_token_err` 가 읽는다).
+            let unusable = unusable_body(&body);
+            self.withheld.store(unusable.is_some(), Ordering::Relaxed);
             // ⚠️ **성공 상태의 OAuth 오류는 오류다** — oauth2 5.0 은 200 만 성공으로 읽고(`check_response_status`) 그 본문의
             // `error` 를 보지 않아, 같이 온 `access_token`·`active` 를 그대로 썼다(등록부 `auth-2xx-error-code-divergent`).
             // 같은 본문을 400 으로 넘겨 400 의 `error` 와 한 길로 보낸다 — `map_token_err` 의 `ServerResponse`(같은 문구 ·
             // `oauth_error_code`)이고, 그 본문의 토큰은 아무도 읽지 않는다. 문자열이 아닌 `error` 도 그렇다(400 처럼 오류 본문의
-            // 해석이 실패해 코드 없는 `Auth` — 등록부 `token-response-residual-divergence` A). 200 아닌 상태는 oauth2 가 이미
-            // 오류 본문으로 읽는다.
+            // 해석이 실패해 코드 없는 `Auth` — 등록부 `token-response-residual-divergence` A). 쓸 수 있는 본문만이다
+            // ([`carries_oauth_error`]). 200 아닌 상태는 oauth2 가 이미 오류 본문으로 읽는다.
             // 다른 본문 검사보다 먼저다 — 꼬리 붙은 본문은 JSON 객체로 풀리지 않아 여기서 걸리지 않고 아래 규칙이 정한다.
             let value = serde_json::from_slice::<serde_json::Value>(&body).ok();
-            let carried =
-                status == reqwest::StatusCode::OK && value.as_ref().is_some_and(names_oauth_error);
+            let carried = carries_oauth_error(status, unusable, value.as_ref());
             if carried {
                 builder = builder.status(reqwest::StatusCode::BAD_REQUEST);
             }
-            // 200 의 Content-Type 은 [`content_type_refusal`] 이 정한다(그랜트는 토큰 규칙, introspection 은 본문 모양과
-            // 무관하게) — 아래 꼬리 검사(해석)보다 먼저다. 그랜트에는 이 순서가 중립이다: 값 뒤 바이트가 붙은 본문은 `value` 가
-            // `None` 이라 토큰 규칙이 거부하지 않고 꼬리 검사가 정한다. 받은 값은 싣지 않는다.
+            // 그 밖의 200 은 [`answer_refusal`] 이 R3 의 순서로 정한다 — Content-Type(본문과 무관하게), 그다음 한 이름 두 번.
+            // 아래 꼬리 검사(해석)보다 먼저다. 받은 값도 본문의 이름 · 값도 싣지 않는다.
             if let Some(refused) =
-                content_type_refusal(self.grant, status, carried, json_labelled, value.as_ref())
+                answer_refusal(self.grant, status, carried, json_labelled, unusable)
             {
                 return Err(HttpClientError::Other(refused.into()));
             }
@@ -127,7 +134,7 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
 
 /// `CappedHttp` 가 JSON 값 뒤 꼬리를 거부할 때 `HttpClientError::Other` 에 싣는 표식 — `map_token_err` 가 같음으로 알아보고
 /// 그 요청의 형식 오류 문구(`Endpoint::unparsable`)로 바꾼다. 사용자에게 닿지 않는다(`CappedHttp` 의 `Other` 는 이것과 상한
-/// 초과 · [`content_type_refusal`] 의 Content-Type 표식 둘뿐이다).
+/// 초과 · [`answer_refusal`] 의 표식뿐이다).
 const TRAILING_BYTES: &str = "response carries bytes after its JSON value";
 
 /// 오류 문구가 대는 엔드포인트 — 그랜트 셋은 토큰 엔드포인트, `introspect` 는 introspection 엔드포인트다. introspection 의
@@ -352,10 +359,11 @@ impl AuthClient {
             req = req.set_redirect_uri(std::borrow::Cow::Owned(uri));
         }
         let sent = [self.sent_secret(), code, code_verifier];
+        let http = self.capped("token response");
         let resp = req
-            .request_async(&self.capped("token response"))
+            .request_async(&http)
             .await
-            .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT))?;
+            .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT, &http.withheld))?;
         let token_set = to_token_set(&resp)?;
         if let Some(nonce) = expected_nonce {
             self.verify_nonce(token_set.id_token.as_deref(), nonce)
@@ -396,6 +404,7 @@ impl AuthClient {
             what,
             // 그랜트 넷(client credentials · refresh · 코드 교환 둘)이 `"token response"` 로 부른다.
             grant: what == "token response",
+            withheld: AtomicBool::new(false),
         }
     }
 
@@ -424,13 +433,14 @@ impl AuthClient {
     /// token_provider).
     pub async fn client_credentials_token(&self) -> Result<TokenSet> {
         let sent = [self.sent_secret()];
+        let http = self.capped("token response");
         let resp = self
             .oidc
             .exchange_client_credentials()
             .add_scopes(self.scopes())
-            .request_async(&self.capped("token response"))
+            .request_async(&http)
             .await
-            .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT))?;
+            .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT, &http.withheld))?;
         to_token_set(&resp)
     }
 
@@ -438,12 +448,13 @@ impl AuthClient {
     pub async fn refresh(&self, refresh_token: &str) -> Result<TokenSet> {
         let rt = RefreshToken::new(refresh_token.to_string());
         let sent = [self.sent_secret(), refresh_token];
+        let http = self.capped("token response");
         let resp = self
             .oidc
             .exchange_refresh_token(&rt)
-            .request_async(&self.capped("token response"))
+            .request_async(&http)
             .await
-            .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT))?;
+            .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT, &http.withheld))?;
         to_token_set(&resp)
     }
 
@@ -478,12 +489,13 @@ impl AuthClient {
     pub async fn introspect(&self, token: &str) -> Result<IntrospectionResult> {
         let at = AccessToken::new(token.to_string());
         let sent = [self.sent_secret(), token];
+        let http = self.capped("introspection response");
         let resp = self
             .oidc
             .introspect(&at)
-            .request_async(&self.capped("introspection response"))
+            .request_async(&http)
             .await
-            .map_err(|e| map_token_err(e, &sent, &INTROSPECTION_ENDPOINT))?;
+            .map_err(|e| map_token_err(e, &sent, &INTROSPECTION_ENDPOINT, &http.withheld))?;
         Ok(IntrospectionResult {
             active: resp.active(),
             username: resp.username().map(str::to_string),
@@ -584,11 +596,12 @@ fn to_token_set(resp: &CoreTokenResponse) -> Result<TokenSet> {
 /// 오류는 틀린 타입의 문자열 값을 인용하고 원 본문을 품으므로 그 문구도 옮기지 않는다.
 ///
 /// `endpoint` 는 문구가 대는 엔드포인트다([`TOKEN_ENDPOINT`] · [`INTROSPECTION_ENDPOINT`]) — 계급은 아래 갈래가 정하고 그것과
-/// 무관하다.
+/// 무관하다. `withheld` 는 그 요청의 `CappedHttp` 가 받은 본문을 쓸 수 없었는가다 — 그러면 오류 응답의 코드를 싣지 않는다.
 fn map_token_err(
     e: RequestTokenError<HttpClientError<reqwest::Error>, TokenErrorResponse>,
     sent: &[&str],
     endpoint: &Endpoint,
+    withheld: &AtomicBool,
 ) -> KeycloakError {
     use openidconnect::RequestTokenError as RTE;
     match e {
@@ -597,20 +610,24 @@ fn map_token_err(
             message: endpoint.rejected.into(),
             // RFC 6749 §5.2 의 `error` — 코드다. description·uri 는 서버의 자유 서술이라 싣지 않는다.
             // 코드 자리에 코드 아닌 값(되울린 토큰)이나 그 요청이 보낸 비밀(`sent`)과 겹치는 값이 오면 그것도 싣지
-            // 않는다(`oauth_error_code`).
-            oauth_error: oauth_error_code(resp.error().as_ref(), sent),
+            // 않고(`oauth_error_code`), 쓸 수 없는 본문이면 어떤 코드도 싣지 않는다(`error_answer_code`).
+            oauth_error: error_answer_code(
+                resp.error().as_ref(),
+                sent,
+                withheld.load(Ordering::Relaxed),
+            ),
         },
         // `Other` 는 `CappedHttp` 만 만든다 — 값 뒤 바이트(표식 [`TRAILING_BYTES`])는 끝까지 온 쓸 수 없는 응답이라 아래
         // `Parse` 와 같은 `Auth` · 같은 문구다. 상한 초과는 다 받지 않은 응답이라 `Transport` 이고 `CappedHttp` 의 고정 문구 그대로다
-        // (admin 레인과 같다). 셋째 · 넷째 표식은 Content-Type 거부다(아래).
+        // (admin 레인과 같다). 나머지 표식은 200 의 거부다(아래).
         RTE::Request(HttpClientError::Other(msg)) if msg == TRAILING_BYTES => KeycloakError::Auth {
             message: endpoint.unparsable.into(),
             oauth_error: None,
         },
-        // `application/json` 이 아닌 200 토큰 · introspection 응답(`CappedHttp` — 표식이 곧 문구의 끝)도 끝까지 온 쓸 수
-        // 없는 응답이라 코드 없는 `Auth` 다.
-        RTE::Request(HttpClientError::Other(msg)) if is_content_type_refusal(&msg) => {
-            content_type_error(endpoint.request, &msg)
+        // `application/json` 이 아닌 · 한 이름을 두 번 댄 200 토큰 · introspection 응답(`CappedHttp` — 표식이 곧 문구의
+        // 끝)도 끝까지 온 쓸 수 없는 응답이라 코드 없는 `Auth` 다.
+        RTE::Request(HttpClientError::Other(msg)) if is_answer_refusal(&msg) => {
+            refusal_error(endpoint.request, &msg)
         }
         RTE::Request(HttpClientError::Other(msg)) => KeycloakError::Transport(msg),
         // reqwest 오류의 계급은 provider 와 한 함수다(`token_http_error` — 리다이렉트 실패만 온 응답이라 `Auth`).
@@ -2357,7 +2374,13 @@ mod tests {
     #[test]
     fn map_token_err_other_is_transport_only_for_an_unsent_request() {
         use openidconnect::RequestTokenError as RTE;
-        let class = |msg: &str| match map_token_err(RTE::Other(msg.into()), &[], &TOKEN_ENDPOINT) {
+        let withheld = AtomicBool::new(false);
+        let class = |msg: &str| match map_token_err(
+            RTE::Other(msg.into()),
+            &[],
+            &TOKEN_ENDPOINT,
+            &withheld,
+        ) {
             KeycloakError::Transport(_) => "Transport",
             KeycloakError::Auth {
                 oauth_error: None, ..
@@ -2491,14 +2514,14 @@ mod tests {
 
     /// 끝까지 온 쓸 수 없는 응답의 문구도 그 요청을 댄다 — introspection 에서 「token request …」 였다(등록부
     /// `auth-error-message-misnames`). 칸: oauth2 `Parse`(JSON 아님) · `CappedHttp` 의 꼬리 거부(값 뒤 바이트) · JSON 아닌
-    /// Content-Type(introspection 은 `CappedHttp` 의 거부 — [`content_type_refusal`], 그랜트는 oauth2 `Other`).
-    /// 그랜트는 대조군이다 — 문구 그대로, 계급은 둘 다 `Auth` 그대로.
+    /// Content-Type(`CappedHttp` 의 거부 — [`answer_refusal`]; 그랜트도 batch r 부터 본문과 무관하게 이 끝말이다 — 그 전에는
+    /// JSON 객체가 아닌 본문을 oauth2 `Other` 문구 `Other error: unexpected response Content-Type (value withheld), …` 로 냈다).
+    /// 계급은 둘 다 `Auth` 그대로.
     #[tokio::test]
     async fn unusable_answers_name_the_request_that_got_them() {
         let html: &[u8] = b"<html><body>oops</body></html>";
         let parse = "failed: Failed to parse server response";
-        let content_type = "failed: Other error: unexpected response Content-Type (value withheld), \
-                            should be `application/json`";
+        let content_type = "failed: token response Content-Type is not application/json";
         let introspection_content_type =
             "failed: introspection response Content-Type is not application/json";
         // (cell, mime, body, introspection tail, token tail)

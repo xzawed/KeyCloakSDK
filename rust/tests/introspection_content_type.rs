@@ -19,13 +19,13 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const INTROSPECTION_SUFFIX: &str = "introspection response Content-Type is not application/json";
 const TOKEN_SUFFIX: &str = "token response Content-Type is not application/json";
-const ERR: &str = r#"{"error":"invalid_client","error_description":"x"}"#;
-const ACTIVE: &str = r#"{"active":true,"sub":"u1"}"#;
+const ERR: &[u8] = br#"{"error":"invalid_client","error_description":"x"}"#;
+const ACTIVE: &[u8] = br#"{"active":true,"sub":"u1"}"#;
 /// Code-shaped, so only the overlap with the secret the request sent keeps it out of `oauth_error`.
 const SECRET: &str = "zebrasecretjk";
-const ECHO: &str = r#"{"error":"zebrasecretjk"}"#;
-const CODE_ONLY: &str = r#"{"error":"invalid_client"}"#;
-const TOKEN: &str = r#"{"access_token":"eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln","token_type":"Bearer","expires_in":300}"#;
+const ECHO: &[u8] = br#"{"error":"zebrasecretjk"}"#;
+const CODE_ONLY: &[u8] = br#"{"error":"invalid_client"}"#;
+const TOKEN: &[u8] = br#"{"access_token":"eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln","token_type":"Bearer","expires_in":300}"#;
 
 /// (cell, status, `Content-Type` — `None` sends no header, body, want: `"ok"` a success, `"invalid_client"` the code the
 /// `Auth` error carries, `"suffix"` an `Auth` error with no code and the suffix, `"withheld"` an `Auth` error with no code
@@ -34,9 +34,17 @@ type Cell = (
     &'static str,
     u16,
     Option<&'static str>,
-    &'static str,
+    &'static [u8],
     &'static str,
 );
+
+/// The bodies of the batch r cells (R3 · R4 · R5): the Content-Type is judged before the body, so a 200 that is not
+/// `application/json` is refused for it whatever its body; the media type is trimmed of SP and HTAB alone.
+const ACTIVE_NOT_UTF8: &[u8] = b"{\"active\":true,\"sub\":\"u1\",\"x\":\"\xC3\x28\"}";
+const ACTIVE_SURROGATE: &[u8] = br#"{"active":true,"sub":"u1","x":"\ud800"}"#;
+const ACTIVE_REPEATED: &[u8] = br#"{"active":true,"sub":"u1","o":{"a":1,"a":2}}"#;
+const TOKEN_NOT_UTF8: &[u8] =
+    b"{\"access_token\":\"t\",\"token_type\":\"Bearer\",\"expires_in\":300,\"x\":\"\xC3\x28\"}";
 
 #[rustfmt::skip]
 const INTROSPECTION_CELLS: &[Cell] = &[
@@ -55,10 +63,17 @@ const INTROSPECTION_CELLS: &[Cell] = &[
     ("d4",  200, None,                                        ACTIVE,                "suffix"),
     ("d9",  200, Some("application/jsonx"),                   ACTIVE,                "suffix"),
     ("d10", 200, Some("text/plain;charset=application/json"), ACTIVE,                "suffix"),
-    ("d5",  200, Some("text/plain"),                          "error=invalid_client", "suffix"),
-    ("d6",  200, Some("application/x-www-form-urlencoded"),   "active=true&sub=u1",  "suffix"),
+    ("d5",  200, Some("text/plain"),                          b"error=invalid_client", "suffix"),
+    ("d6",  200, Some("application/x-www-form-urlencoded"),   b"active=true&sub=u1", "suffix"),
     ("e4",  400, Some("text/plain"),                          ECHO,                  "withheld"),
     ("e2",  200, Some("text/plain"),                          ECHO,                  "withheld"),
+    // Batch r — all controls here (main's introspection rule was already body-blind and SP/HTAB-only).
+    ("s7",  200, Some("text/plain"),                          b"not json",           "suffix"),
+    ("s9",  200, Some("application/json\u{a0}"),              ACTIVE,                "suffix"),
+    ("s9c", 200, Some("application/json \t; charset=utf-8"),  ACTIVE,                "ok"),
+    ("z1",  200, Some("text/plain"),                          ACTIVE_NOT_UTF8,       "suffix"),
+    ("z1s", 200, Some("text/plain"),                          ACTIVE_SURROGATE,      "suffix"),
+    ("z2",  200, Some("text/plain"),                          ACTIVE_REPEATED,       "suffix"),
 ];
 
 #[rustfmt::skip]
@@ -72,14 +87,19 @@ const ADMIN_CELLS: &[Cell] = &[
     ("g6", 400, Some("text/plain"),                          CODE_ONLY, "invalid_client"),
     ("g7", 200, Some("text/plain"),                          ECHO,      "withheld"),
     ("g8", 200, Some("text/plain;charset=application/json"), TOKEN,     "suffix"),
+    // Batch r — main ended g9 · g10 with `token response: error decoding response body` (the provider decoded before it
+    // looked at the label); g11 is a control.
+    ("g9",  200, Some("text/plain"),                         b"not json",    "suffix"),
+    ("g10", 200, Some("text/plain"),                         TOKEN_NOT_UTF8, "suffix"),
+    ("g11", 200, Some("application/json\u{a0}"),             TOKEN,          "suffix"),
 ];
 
-fn answer(status: u16, content_type: Option<&str>, body: &str) -> ResponseTemplate {
+fn answer(status: u16, content_type: Option<&str>, body: &'static [u8]) -> ResponseTemplate {
     let answer = ResponseTemplate::new(status);
     // `set_body_bytes` sends no `Content-Type`; `set_body_raw` sends exactly the one given.
     match content_type {
-        Some(ct) => answer.set_body_raw(body.as_bytes(), ct),
-        None => answer.set_body_bytes(body.as_bytes()),
+        Some(ct) => answer.set_body_raw(body, ct),
+        None => answer.set_body_bytes(body),
     }
 }
 

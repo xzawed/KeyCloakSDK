@@ -29,13 +29,24 @@ const INTROSPECTION_SUFFIX = 'introspection response Content-Type is not applica
 const TOKEN_SUFFIX = 'token response Content-Type is not application/json'
 const JWT = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln'
 const TOKEN = JSON.stringify({ access_token: JWT, token_type: 'Bearer', expires_in: 300 })
+/** U+00A0 — built from its code point, so the source holds no invisible character. */
+const NBSP = String.fromCharCode(0xa0)
+/** `json` with a member whose value is not UTF-8 (0xC3 0x28) added at its end. */
+const notUtf8 = (json: string): Buffer =>
+  Buffer.concat([
+    Buffer.from(`${json.slice(0, -1)},"x":"`),
+    Buffer.from([0xc3, 0x28]),
+    Buffer.from('"}'),
+  ])
+/** `json` with `member` added at its end. */
+const withMember = (json: string, member: string): string => `${json.slice(0, -1)},${member}}`
 
 interface Cell {
   readonly name: string
   readonly status: number
   /** Absent means the response sends no Content-Type header. */
   readonly type?: string
-  readonly body: string
+  readonly body: string | Buffer
   /** `ok` a success, `code` the `oauthError` the auth error carries, `suffix` a refusal with no code and the suffix,
    * `withheld` a failure with no code whose renderings never show {@link SECRET}. */
   readonly want: 'ok' | 'code' | 'suffix' | 'withheld'
@@ -73,6 +84,40 @@ const INTROSPECTION_CELLS: readonly Cell[] = [
   },
   { name: 'e4', status: 400, type: 'text/plain', body: ECHO, want: 'withheld' },
   { name: 'e2', status: 200, type: 'text/plain', body: ECHO, want: 'withheld' },
+  // The media type is trimmed of SP and HTAB only (batch r R5) — main trimmed NBSP too and took the result.
+  { name: 's9', status: 200, type: `application/json${NBSP}`, body: ACTIVE, want: 'suffix' },
+  { name: 's9a', status: 200, type: `${NBSP}application/json`, body: ACTIVE, want: 'suffix' },
+  {
+    name: 's9b',
+    status: 200,
+    type: `application/json${NBSP}; charset=utf-8`,
+    body: ACTIVE,
+    want: 'suffix',
+  },
+  {
+    name: 's9c',
+    status: 200,
+    type: 'application/json \t; charset=utf-8',
+    body: ACTIVE,
+    want: 'ok',
+  },
+  // The Content-Type is judged before the body (batch r R3) — main ended a body that is not UTF-8 with "not valid UTF-8"
+  // and one with an unpaired surrogate escape with "holds an unpaired surrogate escape".
+  { name: 'z1', status: 200, type: 'text/plain', body: notUtf8(ACTIVE), want: 'suffix' },
+  {
+    name: 'z1s',
+    status: 200,
+    type: 'text/plain',
+    body: withMember(ACTIVE, '"x":"\\ud800"'),
+    want: 'suffix',
+  },
+  {
+    name: 'z2',
+    status: 200,
+    type: 'text/plain',
+    body: withMember(ACTIVE, '"o":{"a":1,"a":2}'),
+    want: 'suffix',
+  },
 ]
 
 const ADMIN_CELLS: readonly Cell[] = [
@@ -101,6 +146,16 @@ const ADMIN_CELLS: readonly Cell[] = [
     status: 200,
     type: 'text/plain;charset=application/json',
     body: TOKEN,
+    want: 'suffix',
+  },
+  // Batch r R5 · R3 on the admin self-grant.
+  { name: 'g9', status: 200, type: `application/json${NBSP}`, body: TOKEN, want: 'suffix' },
+  { name: 'g10', status: 200, type: 'text/plain', body: notUtf8(TOKEN), want: 'suffix' },
+  {
+    name: 'g11',
+    status: 200,
+    type: 'text/plain',
+    body: withMember(TOKEN, '"x":"\\ud800"'),
     want: 'suffix',
   },
 ]

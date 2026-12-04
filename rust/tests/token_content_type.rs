@@ -23,14 +23,35 @@ use wiremock::matchers::method;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const SUFFIX: &str = "token response Content-Type is not application/json";
-const ERR: &str = r#"{"error":"invalid_grant","error_description":"x"}"#;
-const TOK: &str = r#"{"access_token":"t","token_type":"Bearer","expires_in":60}"#;
+const ERR: &[u8] = br#"{"error":"invalid_grant","error_description":"x"}"#;
+const TOK: &[u8] = br#"{"access_token":"t","token_type":"Bearer","expires_in":60}"#;
+/// A usable token beside a member whose value is not UTF-8 (0xC3 0x28).
+const TOK_NOT_UTF8: &[u8] =
+    b"{\"access_token\":\"t\",\"token_type\":\"Bearer\",\"expires_in\":60,\"x\":\"\xC3\x28\"}";
+/// A usable token beside a member holding an unpaired surrogate escape.
+const TOK_SURROGATE: &[u8] =
+    br#"{"access_token":"t","token_type":"Bearer","expires_in":60,"x":"\ud800"}"#;
+/// A usable token beside an object that names a member twice.
+const TOK_REPEATED: &[u8] =
+    br#"{"access_token":"t","token_type":"Bearer","expires_in":60,"o":{"a":1,"a":2}}"#;
 const VERIFIER: &str = "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv";
 
 /// (cell, status, `Content-Type` — `None` sends no header, body, want: `"ok"` a success, `"invalid_grant"` the code
 /// the `Auth` error carries, `""` an `Auth` error with no code and the suffix).
+///
+/// Batch r: the Content-Type is judged before the body (R3/R4) — a 200 that is not `application/json` is refused for it
+/// whatever its body. Main ended r7 · r7n · y1 on the grants with oauth2's own words (`Other error: unexpected response
+/// Content-Type …` · `Failed to parse server response`) and on the provider with `error decoding response body`.
+type Cell = (
+    &'static str,
+    u16,
+    Option<&'static str>,
+    &'static [u8],
+    &'static str,
+);
+
 #[rustfmt::skip]
-const CELLS: &[(&str, u16, Option<&str>, &str, &str)] = &[
+const CELLS: &[Cell] = &[
     ("a1 400 application/json ERR",                400, Some("application/json"),                ERR, "invalid_grant"),
     ("a2 400 text/plain ERR",                      400, Some("text/plain"),                      ERR, "invalid_grant"),
     ("a3 400 no header ERR",                       400, None,                                    ERR, "invalid_grant"),
@@ -41,6 +62,14 @@ const CELLS: &[(&str, u16, Option<&str>, &str, &str)] = &[
     ("d3 200 application/json; charset=utf-8 TOK", 200, Some("application/json; charset=utf-8"), TOK, "ok"),
     ("d4 200 no header TOK",                       200, None,                                    TOK, ""),
     ("d0 200 application/json TOK",                200, Some("application/json"),                TOK, "ok"),
+    ("r7 200 text/plain not json",                 200, Some("text/plain"),                      b"not json", ""),
+    ("r7n 200 no header not json",                 200, None,                                    b"not json", ""),
+    ("y1 200 text/plain not UTF-8",                200, Some("text/plain"),                      TOK_NOT_UTF8, ""),
+    ("y1s 200 text/plain unpaired surrogate",      200, Some("text/plain"),                      TOK_SURROGATE, ""),
+    ("y2 200 text/plain repeated name",            200, Some("text/plain"),                      TOK_REPEATED, ""),
+    // R5: SP and HTAB alone are trimmed — U+00A0 is not (r9, a control: main refused it too).
+    ("r9 200 application/json + U+00A0 TOK",       200, Some("application/json\u{a0}"),          TOK, ""),
+    ("r9c 200 application/json SP HTAB ; TOK",     200, Some("application/json \t; charset=utf-8"), TOK, "ok"),
 ];
 
 /// Every public call that posts to the token endpoint.
@@ -111,8 +140,8 @@ async fn token_content_type_cells() {
             let answer = ResponseTemplate::new(status);
             // `set_body_bytes` sends no `Content-Type`; `set_body_raw` sends exactly the one given.
             let answer = match content_type {
-                Some(ct) => answer.set_body_raw(body.as_bytes(), ct),
-                None => answer.set_body_bytes(body.as_bytes()),
+                Some(ct) => answer.set_body_raw(body, ct),
+                None => answer.set_body_bytes(body),
             };
             Mock::given(method("POST"))
                 .respond_with(answer)

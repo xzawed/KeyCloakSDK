@@ -63,8 +63,9 @@ export function responseTooLarge(error: unknown): ResponseTooLargeError | undefi
 /**
  * The signal of a token or introspection response that arrived but cannot be used as it came, so the boundary
  * (`auth.ts`) reports it as `KeycloakAuthError`, not as a transport failure: a 200 body that is not UTF-8
- * ({@link ResponseNotUtf8Error}), a 200 body holding an unpaired surrogate escape ({@link holdsUnpairedSurrogate}), or —
- * at any status — a content coding that does not decode ({@link fetchTokenEndpointBounded}; registry
+ * ({@link ResponseNotUtf8Error}), a 200 body holding an unpaired surrogate escape ({@link holdsUnpairedSurrogate}), a 200
+ * body naming a member twice ({@link namesMemberTwice}, batch r), a 200 not labelled application/json, or — at any
+ * status — a content coding that does not decode ({@link fetchTokenEndpointBounded}; registry
  * `token-response-class-residue`, decisions Q2 · Q1, 2026-11-11).
  */
 export class ResponseUnusableError extends Error {
@@ -162,10 +163,10 @@ function hex4(json: Uint8Array, at: number): number {
 }
 
 /**
- * Whose body is judged — the token and introspection responses: a 200 body must be UTF-8, hold no unpaired surrogate
- * escape, carry no OAuth `error` (another 2xx no string one) and be labelled application/json, and no body's content
- * coding may fail to decode. Discovery and logout keep what they had: an error status is judged by its status, and
- * logout only drains its body ({@link drainCapped}).
+ * Whose body is judged — the token and introspection responses: a 200 body must carry no OAuth `error`, be labelled
+ * application/json, be UTF-8, hold no unpaired surrogate escape and name no member twice; at another status a body that
+ * is not usable so carries no code; and no body's content coding may fail to decode. Discovery and logout keep what they
+ * had: an error status is judged by its status, and logout only drains its body ({@link drainCapped}).
  */
 function utf8Kind(url: string): string | undefined {
   const path = new URL(url).pathname.replace(/\/+$/, '')
@@ -181,6 +182,87 @@ function isUtf8(body: Uint8Array): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * Whether a JSON text names a member more than once in some object — at any depth, inside arrays too — with the names
+ * compared after unescaping (`"\u0061ctive"` is `"active"`, RFC 7493 §2.3). The same name in two different objects is
+ * not a repeat. A text that does not parse as JSON (`JSON.parse`) is not this family: `false`, left to what judges it.
+ *
+ * ⚠️ `JSON.parse` keeps the last value of a repeated name, so a map cannot see one: this walks the text that parsed, a
+ * stack of objects and arrays, knowing a name's place (after `{` or an object's `,`) from a value's, and decodes each
+ * name with `JSON.parse` before comparing. A string is skipped whole (an escaped `"` does not end it), so a brace or a
+ * comma inside one is not structure.
+ */
+export function namesMemberTwice(text: string): boolean {
+  try {
+    JSON.parse(text)
+  } catch {
+    return false
+  }
+  /** One frame per open object (its names so far) or array (`null`). */
+  const open: Array<Set<string> | null> = []
+  let nameNext = false
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i)
+    if (c === QUOTE) {
+      const start = i
+      for (i += 1; text.charCodeAt(i) !== QUOTE; i += text.charCodeAt(i) === BACKSLASH ? 2 : 1);
+      const names = open[open.length - 1]
+      if (nameNext && names) {
+        const name = JSON.parse(text.slice(start, i + 1)) as string
+        if (names.has(name)) return true
+        names.add(name)
+      }
+      nameNext = false
+    } else if (c === OPEN_OBJECT) {
+      open.push(new Set())
+      nameNext = true
+    } else if (c === OPEN_ARRAY) {
+      open.push(null)
+    } else if (c === CLOSE_OBJECT || c === CLOSE_ARRAY) {
+      open.pop()
+    } else if (c === COMMA) {
+      nameNext = open[open.length - 1] instanceof Set
+    }
+  }
+  return false
+}
+
+const OPEN_OBJECT = 0x7b
+const CLOSE_OBJECT = 0x7d
+const OPEN_ARRAY = 0x5b
+const CLOSE_ARRAY = 0x5d
+const COMMA = 0x2c
+
+/**
+ * The refusal of a token or introspection body (`kind`) that cannot be used, in the order the nine check it — not UTF-8,
+ * then an unpaired surrogate escape, then a member named twice ({@link namesMemberTwice}) — or `undefined` when it can be
+ * used. A body that does not parse as JSON is not refused here: what parses it judges it.
+ */
+function unusableBody(body: Uint8Array, kind: string): ResponseUnusableError | undefined {
+  if (!isUtf8(body)) return new ResponseNotUtf8Error(kind)
+  if (holdsUnpairedSurrogate(body))
+    return new ResponseUnusableError(`${kind} holds an unpaired surrogate escape`)
+  if (namesMemberTwice(new TextDecoder().decode(body)))
+    return new ResponseUnusableError(`${kind} names a member more than once`)
+  return undefined
+}
+
+/**
+ * The token and introspection responses at a status other than 200 whose body cannot be used ({@link unusableBody}) —
+ * their OAuth `error` is never carried, whatever reads it: oauth4webapi at 4xx (`ResponseBodyError`), this fetch at
+ * another 2xx. The status still decides the error and its message ({@link errorBodyUnusable}). Weak: an entry lives as
+ * long as its response.
+ */
+const unusableErrorBodies = new WeakSet<Response>()
+
+/**
+ * Whether `response` — the one a `ResponseBodyError` carries — is a token or introspection response at an error status
+ * whose body cannot be used, so the `error` it names is not carried (batch r R2).
+ */
+export function errorBodyUnusable(response: unknown): boolean {
+  return response instanceof Response && unusableErrorBodies.has(response)
 }
 
 /** The body {@link ResponseBodyError} carries — oauth4webapi's `OAuth2Error`, which openid-client does not export. */
@@ -406,43 +488,44 @@ export async function fetchTokenEndpointBounded(
   if (response.body === null || response.status < 200 || response.status > 599) return response
   const kind = utf8Kind(url)
   const body = await readDecoded(response.body, kind)
-  // Only 200 is a success here: a 2xx other than 200 is an error status, so its body is read as a 400's is — no UTF-8 or
-  // surrogate verdict (registry `token-response-residual-divergence` C: a 201 that is not UTF-8 was refused as such while
-  // a 400 with the same body carried its code).
-  if (kind !== undefined && response.status === 200) {
-    if (!isUtf8(body)) throw new ResponseNotUtf8Error(kind)
-    if (holdsUnpairedSurrogate(body))
-      throw new ResponseUnusableError(`${kind} holds an unpaired surrogate escape`)
-  }
   const bounded = new Response(body, {
     status: response.status,
     statusText: response.statusText,
     headers: response.headers,
   })
-  if (kind !== undefined && unreadErrorStatus(response.status)) {
-    const carried = oauthErrorBody(body, false)
+  // Discovery keeps what it had: its status and its media type judge it.
+  if (kind === undefined) return bounded
+  const unusable = unusableBody(body, kind)
+  const ctype = response.headers.get('content-type')
+  if (response.status === 200) {
+    // At 200, in this order (batch r R3): (1) a usable body naming an OAuth `error` fails as that error, whatever the
+    // Content-Type; (2) any other 200 is a token or an introspection result only when the media type is
+    // application/json, a missing header refused — whatever the body; (3) a body that cannot be used is refused, no
+    // code, nothing in it used. No message echoes the received value or a name or value from the body.
+    const error = unusable === undefined ? oauthErrorBody(body, true) : undefined
+    if (error !== undefined)
+      throw new ResponseBodyError(BODY_ERROR, { cause: error, response: bounded })
+    if (!jsonMedia(ctype))
+      throw new ResponseUnusableError(`${kind} Content-Type is not application/json`)
+    if (unusable !== undefined) throw unusable
+    return bounded
+  }
+  // Any other status is an error status: its body is read as a 400's is, and one that cannot be used carries no code —
+  // the status still decides the error and its message (batch r R2; registry `token-response-residual-divergence` C: a
+  // 201 gets the verdict a 400 with the same body gets).
+  if (unusable !== undefined) unusableErrorBodies.add(bounded)
+  if (unreadErrorStatus(response.status)) {
+    const carried = unusable === undefined ? oauthErrorBody(body, false) : undefined
     if (carried !== undefined) errorStatusErrors.set(bounded, carried.error)
   }
-  const error =
-    kind !== undefined && response.status < 300
-      ? oauthErrorBody(body, response.status === 200)
-      : undefined
+  const error = response.status < 300 ? oauthErrorBody(body, false) : undefined
   if (error !== undefined)
     throw new ResponseBodyError(BODY_ERROR, { cause: error, response: bounded })
-  // Token and introspection responses — discovery keeps the media type it had. Checked after the OAuth `error` above:
-  // a 200 whose body names one fails as that error, whatever the Content-Type. Any other 200 is a token or an
-  // introspection result only when the media type is application/json, a missing header refused. The message does not
-  // echo the received value.
-  const ctype = response.headers.get('content-type')
-  if (kind !== undefined && response.status === 200 && !jsonMedia(ctype)) {
-    throw new ResponseUnusableError(`${kind} Content-Type is not application/json`)
-  }
   // A 4xx is where oauth4webapi reads an error body, and it refuses to read one whose media type is not
   // application/json — the code was dropped for text/plain and for no header. When the body is a JSON object with a
   // string `error`, hand it back as application/json so that parser (and WWW-Authenticate, which it still checks
   // first) applies. A body that is not such an object is left as it arrived.
   if (
-    kind !== undefined &&
     response.status >= 400 &&
     response.status <= 499 &&
     !jsonMedia(ctype) &&
@@ -454,17 +537,33 @@ export async function fetchTokenEndpointBounded(
 }
 
 /**
- * Whether `header`'s media type is `application/json`: the text before the first `;`, trimmed, ASCII case ignored
- * (A–Z only — a Unicode lowercase maps U+212A to `k`). An absent header is not.
+ * Whether `header`'s media type is `application/json`: the text before the first `;`, trimmed of SP and HTAB only, ASCII
+ * case ignored (A–Z only — a Unicode lowercase maps U+212A to `k`). An absent header is not.
+ *
+ * ⚠️ Not `String.prototype.trim` — it also strips VT, FF, NBSP (U+00A0) and the other Unicode spaces, so
+ * `application/json` followed by the byte 0xA0 was taken as JSON (batch r R5; the nine trim SP and HTAB alone).
  */
 function jsonMedia(header: string | null): boolean {
   if (header === null) return false
   const semi = header.indexOf(';')
-  const media = (semi < 0 ? header : header.slice(0, semi)).trim()
+  const media = trimSpHtab(semi < 0 ? header : header.slice(0, semi))
   let folded = ''
   for (let i = 0; i < media.length; i += 1) {
     const c = media.charCodeAt(i)
     folded += String.fromCharCode(c >= 0x41 && c <= 0x5a ? c + 0x20 : c)
   }
   return folded === 'application/json'
+}
+
+/** `s` without the SP (0x20) and HTAB (0x09) at either end — nothing else is taken off. */
+function trimSpHtab(s: string): string {
+  let start = 0
+  let end = s.length
+  while (start < end && isSpHtab(s.charCodeAt(start))) start += 1
+  while (end > start && isSpHtab(s.charCodeAt(end - 1))) end -= 1
+  return s.slice(start, end)
+}
+
+function isSpHtab(c: number): boolean {
+  return c === 0x20 || c === 0x09
 }
