@@ -22,7 +22,8 @@ from collections.abc import Iterable
 from keycloak.exceptions import KeycloakError
 
 from ..exceptions import KeycloakAuthError, KeycloakTransportError
-from .json_text import holds_unpaired_surrogate, is_json_media_type, parsed, unusable
+from .json_text import is_json_media_type, parsed, unusable
+from .jwt import JWT_MAX_BYTES
 from .token_cap import Answered, ResponseRefused
 
 #: 등록된 OAuth 오류 코드의 모양(`invalid_grant` 등 — RFC 6749 §5.2 · IANA 레지스트리 · Keycloak 의
@@ -89,20 +90,15 @@ def error_member(body: bytes | str | None) -> object:
     오류 상태의 판정(`oauth_error`)과 200 이 아닌 2xx 의 판정(`non_200_success`)이 같은 바이트를
     같은 길로 읽는다.
 
-    ⚠️ **쓸 수 없는 본문은 `error` 가 없다** — UTF-8 이 아니다 · 0 번 바이트에 BOM 이 있다 · 짝
-    없는 서로게이트 이스케이프를 품는다 · 어느 객체가 같은 이름을 두 번 싣는다(`json_text` — 200 의
-    거부와 같은 판정. BOM 은 `parsed` 가 `NOT_JSON` 으로 낸다). 예전에는
+    ⚠️ **200 이 거부하는 본문은 `error` 가 없다** — `json_text.unusable` 이 까닭을 대는 것 전부
+    (UTF-8 아님 · 0 번 바이트의 BOM · 0x00 — BOM 없는 UTF-16 · 짝 없는 서로게이트 이스케이프 · 같은
+    이름 둘). 남은 본문은 `parsed` 가 엄격한 UTF-8 텍스트로 읽는다. 예전에는
     `{"error":"invalid_grant","error":"temporarily_unavailable"}` 의 뒤의 값과, `"\\ud800"` 옆의
-    `error` 를, BOM 뒤의 `error` 를 코드로 실었다(실측 main aa0a5339 · 1b6ac8b8). 상태의 판정은
+    `error` 를, BOM 뒤의 `error` 를, UTF-16 본문의 `error` 를 코드로 실었다(실측 main aa0a5339 ·
+    1b6ac8b8 · a4966771). 상태의 판정은
     그대로다 — 코드만 비운다."""
     raw = body.encode("utf-8", "surrogatepass") if isinstance(body, str) else body
-    if not raw:
-        return None
-    try:
-        raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-    if holds_unpaired_surrogate(raw):
+    if not raw or unusable(raw) is not None:  # 200 이 거부하는 본문은 하나도 코드가 없다
         return None
     data = parsed(raw)
     if not isinstance(data, dict):  # JSON 이 아니다 · 같은 이름 둘 · 객체가 아니다
@@ -311,6 +307,26 @@ def _non_json(answered: Answered, refused: str) -> KeycloakAuthError | None:
     if answered.status != 200 or is_json_media_type(answered.content_type):
         return None
     return KeycloakAuthError(refused)
+
+
+#: 그랜트의 200 이 검증기의 상한을 넘는 id_token 을 실었을 때의 문구 — 아홉 언어가 이 끝말을 싣는다.
+REFUSED_ID_TOKEN = f"token response id_token exceeds {JWT_MAX_BYTES} bytes"
+
+
+def oversized_id_token(answer: object) -> KeycloakAuthError | None:
+    """그랜트와 admin 자체 그랜트의 쓸 수 있는 200 응답이 실은 문자열 `id_token` 의 UTF-8 바이트가
+    검증기의 상한(`jwt.JWT_MAX_BYTES`, 검증기와 같은 `>`)을 넘으면 코드 없는 `KeycloakAuthError`
+    — 아니면 `None`. 없거나 null 이거나 문자열이 아닌 id_token 은 이 규칙이 아니다.
+
+    호출자는 이것을 `non_json_token` **뒤에**, 토큰을 읽기 전에 부른다 — nonce 를 대조하든
+    않든. 예전에는 nonce 없는 교환과 그 밖의 그랜트가 상한 밖 id_token 을 디코드 없이 넘겼고,
+    nonce 를 대조하는 교환만 검증기의 상한으로 `invalid id_token` 이었다(실측 a4966771)."""
+    if not isinstance(answer, dict):
+        return None
+    id_token = answer.get("id_token")
+    if isinstance(id_token, str) and len(id_token.encode("utf-8", "surrogatepass")) > JWT_MAX_BYTES:
+        return KeycloakAuthError(REFUSED_ID_TOKEN)
+    return None
 
 
 def unusable_answer(exc: BaseException, answered: Answered | None) -> KeycloakAuthError:

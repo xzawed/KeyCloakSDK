@@ -36,6 +36,7 @@ from .._internal.lower import (
     non_200_success,
     non_json_introspection,
     non_json_token,
+    oversized_id_token,
     summarize,
 )
 from .._internal.redirect_uri import checked_redirect_uri
@@ -130,8 +131,9 @@ class AsyncAuthClient:
         (`error_in_success`). 토큰 · introspection 응답은 200 만 성공이다 — 201 · 204 도 오류 상태의
         판정이다(`non_200_success` · logout 은 `token_response=False` — sync 동형). 그랜트
         (`grant=True`)의 200 은 그 뒤에 Content-Type 이 `application/json` 이어야 한다
-        (`non_json_token` — sync 동형). introspection(`introspection=True`)도 같다
-        (`non_json_introspection`). 둘 다 본문을 읽기 전이다 — sync 동형.
+        (`non_json_token` — sync 동형), 그다음 상한 밖 id_token 을 싣지 않아야 한다
+        (`oversized_id_token` — nonce 와 무관, sync 동형). introspection(`introspection=True`)은
+        Content-Type 이 같다(`non_json_introspection`). 둘 다 본문을 읽기 전이다 — sync 동형.
         """
         answered = Answered()  # 그 호출이 받은 마지막 응답의 상태(`token_cap.py`)
         sent_secrets = (self._config.client_secret, *sent)
@@ -154,6 +156,7 @@ class AsyncAuthClient:
                 (non_200_success(answered, sent=sent_secrets) if token_response else None)
                 or error_in_success(answer, answered, sent=sent_secrets)
                 or (non_json_token(answered) if grant else None)
+                or (oversized_id_token(answer) if grant else None)
                 or (non_json_introspection(answered) if introspection else None)
             )
             if named is None:

@@ -47,11 +47,10 @@ REPEATED_NAME: Final = "names a member more than once"
 
 def parsed(json_text: bytes | str) -> object:
     """`json_text` 의 JSON 값 — 풀리지 않으면 `NOT_JSON`, 풀리지만 어느 객체가 같은 이름을 두 번
-    실으면 `REPEATED`. 바이트는 `json.loads` 가 받는 그대로 푼다(인코딩 짐작도 같다) — 단 0 번
-    바이트의 BOM 은 `NOT_JSON` 이다(`json.loads` 는 그것을 떼고 푼다 · 텍스트의 U+FEFF 는 이미
-    거부한다)."""
-    if isinstance(json_text, bytes) and leads_with_bom(json_text):
-        return NOT_JSON
+    실으면 `REPEATED`. 바이트는 엄격한 UTF-8 로만 읽어 텍스트로 푼다 — 인코딩을 짐작하지 않는다.
+    `json.loads(bytes)` 는 BOM 없는 UTF-16 · UTF-32 를 짐작해 읽고 0 번 바이트의 BOM 을 뗐다
+    (실측 a4966771 — 400 의 UTF-16 본문이 `invalid_grant` 를 실었다). UTF-8 이 아니면, 텍스트가
+    U+FEFF 로 시작하면 `NOT_JSON` 이다."""
     twice = False
 
     def members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -61,7 +60,8 @@ def parsed(json_text: bytes | str) -> object:
         return dict(pairs)
 
     try:
-        value = json.loads(json_text, object_pairs_hook=members)
+        text = json_text.decode("utf-8") if isinstance(json_text, bytes) else json_text
+        value = json.loads(text, object_pairs_hook=members)
     except (ValueError, RecursionError):
         return NOT_JSON
     return REPEATED if twice else value

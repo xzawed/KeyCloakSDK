@@ -1,4 +1,4 @@
 langs: python
 section: Fixed
 ---
-토큰·인트로스펙션 응답(그랜트, 인트로스펙션, 관리자 자기 부여 — sync·aio)의 본문이 UTF-8 BOM(EF BB BF)으로 시작하면 쓸 수 없습니다. 전에는 aio 가 BOM 뒤의 200 을 받아들였고 두 미러 모두 BOM 뒤 400 의 error 를 코드로 실었습니다. 이제 application/json 인 200 은 코드 없는 인증 오류이고 메시지는 token response is not valid JSON 으로 끝납니다(인트로스펙션은 introspection response is not valid JSON) — BOM 뒤가 이름을 두 번 대거나 error 를 실어도 같습니다. 순서는 UTF-8 아님 → 앞선 BOM → 짝 없는 서로게이트 → 이름 반복이고 0 번 바이트의 BOM 만 셉니다. 200 이 아니면 코드가 없고 상태 판정은 그대로이며, application/json 이 아닌 200 은 Content-Type 끝말입니다.
+토큰·인트로스펙션 응답(그랜트, 인트로스펙션, 관리자 자기 부여 — sync·aio)의 본문이 UTF-8 BOM(EF BB BF)으로 시작하면 쓸 수 없습니다. 전에는 aio 가 BOM 뒤의 200 을 받아들였고 두 미러 모두 BOM 뒤 400 의 error 를 코드로 실었습니다. 이제 application/json 인 200 은 코드 없는 인증 오류이고 메시지는 token response is not valid JSON 으로 끝납니다(인트로스펙션은 introspection response is not valid JSON) — BOM 뒤가 이름을 두 번 대거나 error 를 실어도 같습니다. 순서는 UTF-8 아님 → 앞선 BOM → 짝 없는 서로게이트 → 이름 반복이고 0 번 바이트의 BOM 만 셉니다. 200 이 아니면 코드가 없고 상태 판정은 그대로이며, application/json 이 아닌 200 은 Content-Type 끝말입니다. 로그아웃의 BOM 뒤 400 도 이제 코드가 없습니다(로그아웃의 다른 쓸 수 없는 본문과 같습니다).
