@@ -133,7 +133,9 @@ module TokenResponseClassSpec
       # A body with no readable `error` says it sent no code; Keycloak's prose is a code withheld
       # (`oauth_error_code_echo_spec` · registry auth-error-message-misnames — r1 · r8 said "non-standard error code").
       "r1 503 HTML" => [AUTH, "#{CC}: no OAuth error code (HTTP 503)", nil],
-      "r2 200 HTML" => [AUTH, "#{CC}: unusable token response (NoMethodError)", nil],
+      # 오류가 아닌 200 은 미디어 타입이 application/json 일 때만 읽는다(`token_content_type_spec.rb` — 전: 「unusable token
+      # response (NoMethodError)」 · S2 「token response is not a JSON object」).
+      "r2 200 HTML" => [AUTH, "token response Content-Type is not application/json", nil],
       "r2j 200 HTML typed as JSON" => [AUTH, "token response is not valid JSON", nil],
       "r4 200 JSON without access_token" => [AUTH, "#{CC}: unusable token response (AttrRequired::AttrMissing)", nil],
       "r8 400 HTML" => [AUTH, "#{CC}: no OAuth error code (HTTP 400)", nil],
@@ -162,7 +164,7 @@ module TokenResponseClassSpec
     S2 = {
       "ok" => [:ok, "AT-ok-token"],
       "r1 503 HTML" => [AUTH, "#{GRANT}: HTTP 503", nil],
-      "r2 200 HTML" => [AUTH, "token response is not a JSON object", nil],
+      "r2 200 HTML" => [AUTH, "token response Content-Type is not application/json", nil],
       "r2j 200 HTML typed as JSON" => [AUTH, "token response is not valid JSON", nil],
       "r4 200 JSON without access_token" => [AUTH, "token response has no usable access_token", nil],
       "r8 400 HTML" => [AUTH, "#{GRANT}: HTTP 400", nil],
