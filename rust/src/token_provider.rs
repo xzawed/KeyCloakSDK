@@ -1,9 +1,8 @@
 //! TokenProvider — the §4-isomorphic async abstraction. admin receives tokens only through this trait.
 use crate::config::KeycloakConfig;
 use crate::error::{
-    KeycloakError, Result, names_oauth_error, oauth_error_code, oauth_error_member,
-    token_content_type_error, token_content_type_is_json, token_content_type_refused,
-    token_http_error,
+    KeycloakError, Result, answer_refusal, carries_oauth_error, error_answer_code,
+    oauth_error_member, refusal_error, token_content_type_is_json, token_http_error, unusable_body,
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, read_capped};
 use crate::oidc::OidcEndpoints;
@@ -101,42 +100,51 @@ impl ClientCredentialsTokenProvider {
                     "token response exceeds {TOKEN_RESPONSE_MAX_BYTES} bytes"
                 ))
             })?;
+        // ⚠️ **쓸 수 없는 본문**(UTF-8 아님 · 짝 없는 서러게이트 · 한 이름 두 번 — [`unusable_body`])은 어느 상태에서도 코드를
+        // 싣지 않고, 200 이면 그 무엇도 쓰지 않는다(batch r). `serde_json::Value` 는 두 번 댄 이름의 마지막 값을 남겨, 반복된
+        // `access_token` 의 둘째 토큰을 캐시하고 두 `error` 의 마지막 코드를 실었다(실측 main aa0a5339).
+        let unusable = unusable_body(&body);
+        let value = serde_json::from_slice::<serde_json::Value>(&body).ok();
+        // ⚠️ **성공 상태의 OAuth 오류는 오류다** — 쓸 수 있는 본문이 `error` 를 이름하면([`carries_oauth_error`] — null 도 `""`
+        // 도 아니면 문자열이 아니어도) 같이 온 `access_token` 을 보지 않고 아래 오류 갈래(400 과 같은 문구 · 코드)로 간다. 예전에는
+        // 그 토큰을 캐시해 admin 요청에 실었다(문자열이 아닌 `error` 는 그 뒤에도 — 등록부 token-response-residual-divergence A).
+        let carried = carries_oauth_error(status, unusable, value.as_ref());
+        // ⚠️ **200 토큰 응답은 `application/json` 이다**(RFC 6749 §5.1) — 예전에는 머리를 보지 않고 풀어, `text/plain` ·
+        // 헤더 없는 200 의 토큰을 캐시해 admin 요청에 실었다(실측 main 9b1b097d). 오류 응답(위 `carried` · 오류 상태)은
+        // Content-Type 과 무관하게 아래 오류 갈래로 코드를 싣는다. 그 밖의 200 은 **본문을 풀기 전에** 그랜트 셋(`auth.rs` 의
+        // `CappedHttp`)과 같은 판정([`answer_refusal`] — Content-Type, 그다음 한 이름 두 번)을 받는다 — 예전에는 JSON 이 아닌 ·
+        // UTF-8 이 아닌 `text/plain` 200 을 `error decoding response body` 로 냈다(실측 main aa0a5339). 캐시하지 않는다.
+        if let Some(refused) = answer_refusal(true, status, carried, json_labelled, unusable) {
+            return Err(refusal_error("client-credentials", refused));
+        }
         // 해석 실패 문구는 `resp.json()` 시절 그대로다 — serde 문구는 문자열 값을 인용할 수 있어 옮기지 않는다. 끝까지 온 응답이
         // JSON 이 아니면 쓸 수 없는 토큰 응답이라 `Auth` 다(`access_token` 이 없는 JSON 과 같은 계급 · `auth.rs` 의 `map_token_err`).
-        let body: serde_json::Value =
-            serde_json::from_slice(&body).map_err(|_| KeycloakError::Auth {
-                message: "token response: error decoding response body".into(),
-                oauth_error: None,
-            })?;
+        // UTF-8 이 아니거나 짝 없는 서러게이트를 품은 본문도 여기서 이 문구다(`Value` 가 풀지 않는다).
+        let body = value.ok_or_else(|| KeycloakError::Auth {
+            message: "token response: error decoding response body".into(),
+            oauth_error: None,
+        })?;
         // ⚠️ **존재 검사는 타입 검사가 아니다.** 예전에는 `is_none()` 만 봐서 `access_token`
         // 이 숫자·객체·null 이어도 통과했고, 아래 `as_str().unwrap_or_default()` 가 그것을
         // **빈 문자열**로 만들어 호출자에게 성공을 돌려줬다. 그 빈 토큰은 `expires_at` 까지
         // 캐시되므로 그 창 내내 admin 호출마다 401 이 난다.
         // 캐시하기 전에 보낼 수 있는 값인지도 본다([`sendable_bearer`] — 빈 값도 여기서 걸린다). 못 보내는 토큰은
         // 캐시하지 않고 이 레인의 `Auth` 로 실패하므로 다음 호출이 IdP 에 다시 묻는다. 캐시하는 것은 뗀 값이다.
-        // ⚠️ **성공 상태의 OAuth 오류는 오류다** — 본문이 `error` 를 이름하면([`names_oauth_error`] — null 도 `""` 도 아니면
-        // 문자열이 아니어도) 같이 온 `access_token` 을 보지 않고 아래 오류 갈래(400 과 같은 문구 · 코드)로 간다. 예전에는 그
-        // 토큰을 캐시해 admin 요청에 실었다(문자열이 아닌 `error` 는 그 뒤에도 — 등록부 token-response-residual-divergence A).
         // ⚠️ **성공은 200 뿐이다**(RFC 6749 §5.1 — auth 레인의 oauth2 와 같다) — 다른 2xx 도 같은 오류 갈래다. 예전
         // `is_success()` 는 201–299 의 토큰을 캐시해 admin 요청에 실었다(등록부 token-success-status-range-divergent).
-        let usable = status == reqwest::StatusCode::OK && !names_oauth_error(&body);
-        // ⚠️ **200 토큰 응답은 `application/json` 이다**(RFC 6749 §5.1) — 예전에는 머리를 보지 않고 풀어, `text/plain` ·
-        // 헤더 없는 200 의 토큰을 캐시해 admin 요청에 실었다(실측 main 9b1b097d). 오류 응답(위 `usable` 이 아닌 것)은
-        // Content-Type 과 무관하게 아래 오류 갈래로 코드를 싣는다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 같은 자리 · 같은
-        // 판정([`token_content_type_refused`])이다 — 오류가 아닌 200 의 JSON 객체만 본다. 캐시하지 않는다.
-        if token_content_type_refused(status, names_oauth_error(&body), json_labelled, Some(&body))
-        {
-            return Err(token_content_type_error("client-credentials"));
-        }
+        // 여기 닿은 200 은 쓸 수 있는 본문이다(위 거부 · 해석) — `error` 를 실었으면 `carried` 다.
+        let usable = status == reqwest::StatusCode::OK && !carried;
         let access_token = body
             .get("access_token")
             .and_then(serde_json::Value::as_str)
             .and_then(sendable_bearer);
         let Some(access_token) = access_token.filter(|_| usable) else {
             // 코드 모양이고 보낸 시크릿과 겹치지 않을 때만 옮긴다 — `auth.rs` 의 `map_token_err` 와 같은 계약(`oauth_error_code`).
-            // 문자열이 아닌 `error` 는 코드가 아니다([`oauth_error_member`]).
+            // 문자열이 아닌 `error` 는 코드가 아니다([`oauth_error_member`]). 쓸 수 없는 본문(두 번 댄 `error` 포함)은 코드가
+            // 없다 — 문구는 상태가 정한 그대로다([`error_answer_code`]).
             let secret = self.config.client_secret.as_deref().unwrap_or_default();
-            let oauth = oauth_error_member(&body).and_then(|v| oauth_error_code(v, &[secret]));
+            let oauth = oauth_error_member(&body)
+                .and_then(|v| error_answer_code(v, &[secret], unusable.is_some()));
             return Err(KeycloakError::Auth {
                 message: "client-credentials failed".into(),
                 oauth_error: oauth,

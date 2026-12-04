@@ -21,13 +21,21 @@ const TOK = '{"access_token":"t","token_type":"Bearer","expires_in":60}'
 const SUFFIX = 'token response Content-Type is not application/json'
 /** Code-shaped, so only the overlap with the secret the request sent keeps it out of `oauthError`. */
 const SECRET = 'zebrasecretjk'
+/** U+00A0 — built from its code point, so the source holds no invisible character. */
+const NBSP = String.fromCharCode(0xa0)
+/** A usable token beside a member whose value is not UTF-8 (0xC3 0x28). */
+const TOK_NOT_UTF8 = Buffer.concat([
+  Buffer.from('{"access_token":"t","token_type":"Bearer","expires_in":60,"x":"'),
+  Buffer.from([0xc3, 0x28]),
+  Buffer.from('"}'),
+])
 
 interface Cell {
   readonly name: string
   readonly status: number
   /** Absent means the token response sends no Content-Type header. */
   readonly type?: string
-  readonly body: string
+  readonly body: string | Buffer
   readonly ok: boolean
   /** `oauthError` when the call fails. `undefined` means none. */
   readonly code?: string
@@ -130,6 +138,55 @@ const CELLS: readonly Cell[] = [
     suffix: false,
     secret: SECRET,
   },
+  // The media type is trimmed of SP and HTAB only (batch r R5) — NBSP (0xA0) is no whitespace there. Main trimmed it
+  // (`String.prototype.trim`) and took the token.
+  { name: 'r9', status: 200, type: `application/json${NBSP}`, body: TOK, ok: false, suffix: true },
+  {
+    name: 'r9a',
+    status: 200,
+    type: `${NBSP}application/json`,
+    body: TOK,
+    ok: false,
+    suffix: true,
+  },
+  {
+    name: 'r9b',
+    status: 200,
+    type: `application/json${NBSP}; charset=utf-8`,
+    body: TOK,
+    ok: false,
+    suffix: true,
+  },
+  // Control: SP and HTAB before the ';' are trimmed.
+  {
+    name: 'r9c',
+    status: 200,
+    type: 'application/json \t; charset=utf-8',
+    body: TOK,
+    ok: true,
+    suffix: false,
+  },
+  // The Content-Type is judged before the body (batch r R3): a 200 that is not application/json is refused for that,
+  // whatever its body — not UTF-8 (main: "token response is not valid UTF-8"), an unpaired surrogate escape (main: "holds
+  // an unpaired surrogate escape"), a repeated name.
+  { name: 'y1', status: 200, type: 'text/plain', body: TOK_NOT_UTF8, ok: false, suffix: true },
+  {
+    name: 'y1s',
+    status: 200,
+    type: 'text/plain',
+    body: '{"access_token":"t","token_type":"Bearer","expires_in":60,"x":"\\ud800"}',
+    ok: false,
+    suffix: true,
+  },
+  {
+    name: 'y2',
+    status: 200,
+    type: 'text/plain',
+    body: '{"access_token":"t","token_type":"Bearer","expires_in":60,"o":{"a":1,"a":2}}',
+    ok: false,
+    suffix: true,
+  },
+  { name: 'y1n', status: 200, body: TOK_NOT_UTF8, ok: false, suffix: true },
 ]
 
 let server: Server

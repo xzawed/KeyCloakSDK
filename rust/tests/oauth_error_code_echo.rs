@@ -529,11 +529,11 @@ async fn a_redirect_error_status_carries_the_oauth_error_and_is_never_followed()
 // `error` key, (C) a non-200 2xx next to a 400 with the same unreadable body. A bare reqwest client first checks every
 // cell's bytes come off the fake as written; then the targets: (A) a 200 whose `error` is present and neither null nor ""
 // fails like a 400 carrying it — the lane's error class, no code unless a string the echo filter lets through, nothing in
-// the body used (A1–A4 · B2); null and "" still succeed (A5 · A6). (C) a 2xx other than 200 gets the verdict the lane
-// gives a 400 with the same body — class and code; the message may differ only by the status number (C1 ~ C2 · C3 ~ C4).
-// Never asserted: which duplicated `error` an error status echoes (B1 · B3 · B4 — RFC 8259 §4 leaves it open) and B5 (a
-// 200 whose duplicated `error` is a code, then "" — a parser differential the registry holds; `-- --nocapture` prints its
-// outcome class).
+// the body used (A1–A4); null and "" still succeed (A5 · A6). (B) a body that names `error` twice cannot be used (batch r —
+// `tests/repeated_member_name.rs`): at an error status it carries no code (B1 · B3 · B4), at 200 it is refused with no
+// code and nothing used (B2 · B5). (C) a 2xx other than 200 gets the verdict the lane gives a 400 with the same body —
+// class and code; the message may differ only by the status number (C1 ~ C2 · C3 ~ C4) — and a body that is not UTF-8
+// carries no code (C1 · C2).
 
 const CELL_ADMIN_PATH: &str = "/admin/realms/r/users/u1";
 
@@ -750,7 +750,7 @@ fn status_blind(message: &str, status: u16) -> String {
     message.replace(&format!("HTTP {status}"), "HTTP <status>")
 }
 
-/// Each cell of one lane that misses its target (A · B2 · C) — none means the lane meets them.
+/// Each cell of one lane that misses its target (A · B · C) — none means the lane meets them.
 fn residual_wrong(lane: &str, rows: &HashMap<&str, (String, String, String)>) -> Vec<String> {
     let row = |cell: &str| rows.get(cell).cloned().unwrap_or_default();
     let shown = |r: &(String, String, String)| format!("{}|{}|{}", r.0, r.1, r.2);
@@ -764,10 +764,10 @@ fn residual_wrong(lane: &str, rows: &HashMap<&str, (String, String, String)>) ->
             ));
         }
     }
-    // (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated string one
-    for cell in ["A1", "A2", "A3", "A4", "B2"] {
+    // (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated `error` at any status
+    for cell in ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "B5"] {
         let (outcome, code, _) = row(cell);
-        if outcome != "KeycloakError::Auth" || (cell != "B2" && code != "null") {
+        if outcome != "KeycloakError::Auth" || code != "null" {
             wrong.push(format!(
                 "{lane} {cell}: {} -- wants KeycloakError::Auth, no code",
                 shown(&row(cell))
@@ -786,6 +786,10 @@ fn residual_wrong(lane: &str, rows: &HashMap<&str, (String, String, String)>) ->
                 shown(&want)
             ));
         }
+    }
+    // (C) the body that is not UTF-8 carries no code — C1 follows C2 above
+    if row("C2").1 != "null" {
+        wrong.push(format!("{lane} C2: {} -- wants no code", shown(&row("C2"))));
     }
     wrong
 }
@@ -824,9 +828,7 @@ async fn residual_divergence_cells_meet_their_targets() {
     for (cell, status, token_body, _) in residual_cells() {
         wrong.extend(residual_probe(cell, status, token_body).await);
     }
-    // Only B5 prints — its outcome class and whether anything in the body was used, never a code or a message (the cells'
-    // text is the assertion's message alone).
-    let mut b5 = Vec::new();
+    // The cells' text is the assertion's message alone — nothing is printed.
     for lane in SURFACES {
         let mut rows = HashMap::new();
         for (cell, status, token_body, introspection_body) in residual_cells() {
@@ -850,15 +852,14 @@ async fn residual_divergence_cells_meet_their_targets() {
                     ("PANIC".to_string(), "-".to_string(), cell_text(&why))
                 }
             };
-            if cell == "B5" {
-                let used = row.0 == "SUCCESS" || row.0 == "ADMIN_SENT_WITH_OTHER_AUTHORIZATION";
-                b5.push(format!("B5|rust|{lane}|{}|used={used}", row.0));
+            let used = row.0 == "SUCCESS" || row.0 == "ADMIN_SENT_WITH_OTHER_AUTHORIZATION";
+            if used && cell.starts_with('B') {
+                wrong.push(format!("{lane} {cell}: the body was used ({})", row.0));
             }
             rows.insert(cell, row);
         }
         wrong.extend(residual_wrong(lane, &rows));
     }
-    println!("{}", b5.join("\n"));
     assert!(
         wrong.is_empty(),
         "{} cells:\n{}",

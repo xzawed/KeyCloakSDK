@@ -747,10 +747,11 @@ describe('error status OAuth error — a 3xx and a 5xx', () => {
 // bytes, which no JSON serializer would write (a duplicate key, invalid UTF-8; a plain HTTP client first checks the fake
 // serves them as written). The targets: (A) a 200 whose `error` is present
 // and neither null nor "" fails like a 400 carrying it — the lane's error class, no code unless a string the echo filter
-// lets through, nothing in the body used (A1–A4 · B2); null and "" still succeed (A5 · A6). (C) a 2xx other than 200 gets
-// the verdict the lane gives a 400 with the same body — class and code; the message may differ only by the status number
-// (C1 ~ C2 · C3 ~ C4). Printed, never asserted: which duplicated `error` an error status echoes (B1 · B3 · B4 — RFC 8259
-// §4 leaves it open) and B5 (a 200 whose duplicated `error` is a code, then "" — a parser differential the registry holds).
+// lets through, nothing in the body used (A1–A4); null and "" still succeed (A5 · A6). (B) a body that names `error` twice
+// cannot be used (batch r — `repeated-member-name.test.ts`): at an error status it carries no code (B1 · B3 · B4), at 200
+// it is refused with no code and nothing used (B2 · B5). (C) a 2xx other than 200 gets the verdict the lane gives a 400
+// with the same body — class and code; the message may differ only by the status number (C1 ~ C2 · C3 ~ C4) — and a body
+// that is not UTF-8 carries no code (C1 · C2).
 describe('residual divergence cells', () => {
   interface ResidualCell {
     readonly id: string
@@ -954,7 +955,7 @@ describe('residual divergence cells', () => {
   const statusBlind = (message: string, status: number): string =>
     message.split(`HTTP ${status}`).join('HTTP <status>')
 
-  /** Each cell of one lane that misses its target (A · B2 · C) — none means the lane meets them. */
+  /** Each cell of one lane that misses its target (A · B · C) — none means the lane meets them. */
   function residualWrong(
     name: string,
     rows: ReadonlyMap<string, [string, string, string]>,
@@ -966,10 +967,10 @@ describe('residual divergence cells', () => {
       if (row(id)[0] !== 'SUCCESS')
         wrong.push(`${name} ${id}: ${row(id).join('|')} -- wants SUCCESS`)
     }
-    // (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated string one
-    for (const id of ['A1', 'A2', 'A3', 'A4', 'B2']) {
+    // (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated `error` at any status
+    for (const id of ['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'B5']) {
       const [outcome, code] = row(id)
-      if (outcome !== 'KeycloakAuthError' || (id !== 'B2' && code !== 'null'))
+      if (outcome !== 'KeycloakAuthError' || code !== 'null')
         wrong.push(`${name} ${id}: ${row(id).join('|')} -- wants KeycloakAuthError, no code`)
     }
     for (const [created, refused] of [
@@ -985,6 +986,8 @@ describe('residual divergence cells', () => {
       )
         wrong.push(`${name} ${created} ${got.join('|')} != ${refused} ${want.join('|')}`)
     }
+    // (C) the body that is not UTF-8 carries no code — C1 follows C2 above
+    if (row('C2')[1] !== 'null') wrong.push(`${name} C2: ${row('C2').join('|')} -- wants no code`)
     return wrong
   }
 
@@ -1008,19 +1011,17 @@ describe('residual divergence cells', () => {
           )
       }
     }
-    // Only B5 prints — its outcome class and whether anything in the body was used, never a code or a message (the
-    // cells' text is the assertion's message alone: CodeQL js/clear-text-logging flags a log line built from `oauthError`).
-    const b5: string[] = []
+    // The cells' text is the assertion's message alone — nothing is logged (CodeQL js/clear-text-logging flags a log line
+    // built from `oauthError`).
     for (const name of NAMES) {
       const rows = new Map<string, [string, string, string]>()
       for (const cell of CELLS) {
         const recorded = await record(name, cell)
         rows.set(cell.id, recorded.row)
-        if (cell.id === 'B5') b5.push(`B5|node|${name}|${recorded.outcome}|used=${recorded.used}`)
+        if (recorded.used && /^B/.test(cell.id)) wrong.push(`${name} ${cell.id}: the body was used`)
       }
       wrong.push(...residualWrong(name, rows))
     }
-    console.log(b5.join('\n'))
     expect(wrong, wrong.join('\n')).toEqual([])
   })
 })

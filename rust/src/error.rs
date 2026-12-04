@@ -95,13 +95,142 @@ pub(crate) fn names_oauth_error(body: &serde_json::Value) -> bool {
     }
 }
 
+/// 토큰·introspection 본문을 쓸 수 없는 까닭 — 아홉 언어가 같은 순서로 본다(batch r): UTF-8 이 아니다 → 짝 없는 서러게이트
+/// 이스케이프를 품는다 → 어느 객체가 한 이름을 두 번 댄다([`names_a_member_twice`]). JSON 이 아닌 본문은 이 가족이 아니다 —
+/// 그 본문은 레인의 해석이 판정한다. `Debug` 는 두지 않는다 — 공개 뿌리가 찍지 않는 바닥 타입은 `tests/facade_dump.rs` 가 거부한다.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unusable {
+    NotUtf8,
+    UnpairedSurrogate,
+    RepeatedName,
+}
+
+/// [`Unusable`] 의 순서로 본 판정 — 쓸 수 있으면 `None`. 200 이면 반복 이름만 여기서 거부하고([`answer_refusal`]) 앞의 둘은
+/// 레인의 해석이 지금 문구로 거부한다. 다른 상태에서는 무엇이든 코드를 싣지 않는다([`error_answer_code`]).
+pub(crate) fn unusable_body(body: &[u8]) -> Option<Unusable> {
+    let Ok(text) = std::str::from_utf8(body) else {
+        return Some(Unusable::NotUtf8);
+    };
+    if holds_unpaired_surrogate(body) {
+        Some(Unusable::UnpairedSurrogate)
+    } else if names_a_member_twice(text) {
+        Some(Unusable::RepeatedName)
+    } else {
+        None
+    }
+}
+
+/// 문자열 안의 `\uXXXX` 가 짝 없는 서러게이트인가 — 뒤에 낮은 서러게이트가 없는 높은 것, 앞에 높은 것이 없는 낮은 것. JSON
+/// 이 아니어도 문자열만 따라 본다(node `holdsUnpairedSurrogate` 의 이식). ⚠️ serde_json 은 건너뛰는 멤버의 값
+/// (`IgnoredAny` — oauth2 오류 타입의 모르는 멤버)을 서러게이트로 검사하지 않는다(`read.rs` 의 `ignore_escape`) — 그래서
+/// 해석에 맡기지 않고 여기서 센다.
+fn holds_unpaired_surrogate(json: &[u8]) -> bool {
+    let mut in_string = false;
+    let mut i = 0;
+    while i < json.len() {
+        let c = json[i];
+        if !in_string {
+            in_string = c == b'"';
+        } else if c == b'"' {
+            in_string = false;
+        } else if c == b'\\' && i + 1 < json.len() {
+            // 두 글자 이스케이프 · 틀린 `\u` 는 그 두 글자를 건너뛴다.
+            let Some(unit) = (json[i + 1] == b'u').then(|| hex4(json, i + 2)).flatten() else {
+                i += 2;
+                continue;
+            };
+            i += 5;
+            if (0xDC00..=0xDFFF).contains(&unit) {
+                return true;
+            }
+            if (0xD800..=0xDBFF).contains(&unit) {
+                let low = (json.get(i + 1..i + 3) == Some(b"\\u".as_slice()))
+                    .then(|| hex4(json, i + 3))
+                    .flatten();
+                if !low.is_some_and(|low| (0xDC00..=0xDFFF).contains(&low)) {
+                    return true;
+                }
+                i += 6;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// `json[at..at + 4]` 의 16진 네 자리(대소문자 무관) 값 — 아니면 `None`.
+fn hex4(json: &[u8], at: usize) -> Option<u32> {
+    json.get(at..at + 4)?
+        .iter()
+        .try_fold(0, |unit, &b| Some(unit * 16 + char::from(b).to_digit(16)?))
+}
+
+/// JSON 텍스트의 어느 객체가 — 어느 깊이든, 배열 안도 — 한 멤버 이름을 두 번 대는가. 이름은 이스케이프를 푼 뒤 견준다
+/// (`"\u0061ctive"` 는 `"active"` — RFC 7493 §2.3). 서로 다른 객체의 같은 이름은 반복이 아니다. JSON 값 하나로 끝까지
+/// 풀리지 않는 텍스트는 `false` 다(이 가족이 아니다).
+/// ⚠️ serde_json 의 `Value` 는 마지막 값을 남기고 파생 `Deserialize` 는 아는 필드만 센다 — 맵으로 풀어서는 볼 수 없다. 그래서
+/// `IgnoredAny` 로 모양만 확인한 뒤(반복 없는 스택 — 깊이 한도 없음) 텍스트를 걸으며 이름 자리(`{` 나 객체의 `,` 뒤)의
+/// 문자열만 풀어 객체 번호와 함께 센다. 문자열은 통째로 건너뛰므로(이스케이프된 `"` 는 끝이 아니다) 그 안의 괄호 · 쉼표는
+/// 구조가 아니다.
+pub(crate) fn names_a_member_twice(text: &str) -> bool {
+    let mut de = serde_json::Deserializer::from_str(text);
+    let json = <serde::de::IgnoredAny as serde::Deserialize>::deserialize(&mut de).is_ok()
+        && de.end().is_ok();
+    if !json {
+        return false;
+    }
+    let bytes = text.as_bytes();
+    // 열린 것마다 한 칸 — 객체는 그 번호, 배열은 `None`.
+    let mut open: Vec<Option<usize>> = Vec::new();
+    let mut seen: std::collections::HashSet<(usize, String)> = std::collections::HashSet::new();
+    let mut objects = 0;
+    let mut name_next = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                let start = i;
+                i += 1;
+                while bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                if name_next && let Some(Some(object)) = open.last() {
+                    let raw = &text[start..=i];
+                    // 짝 없는 서러게이트 이름은 풀리지 않는다 — 그 글자 그대로 센다.
+                    let name = serde_json::from_str::<String>(raw).unwrap_or_else(|_| raw.into());
+                    if !seen.insert((*object, name)) {
+                        return true;
+                    }
+                }
+                name_next = false;
+            }
+            b'{' => {
+                open.push(Some(objects));
+                objects += 1;
+                name_next = true;
+            }
+            b'[' => open.push(None),
+            b'}' | b']' => {
+                open.pop();
+                name_next = false;
+            }
+            b',' => name_next = matches!(open.last(), Some(Some(_))),
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
 /// 200 토큰 응답이 `application/json` 이 아닐 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다(받은 값은 싣지 않는다).
 pub(crate) const TOKEN_CONTENT_TYPE_REFUSED: &str =
     "token response Content-Type is not application/json";
 
+/// 200 토큰 응답이 한 이름을 두 번 댈 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다(본문의 이름 · 값은 싣지 않는다).
+pub(crate) const TOKEN_REPEATED_NAME: &str = "token response names a member more than once";
+
 /// 토큰 응답의 미디어 타입이 `application/json` 인가(RFC 6749 §5.1) — 첫 `;` 앞을 SP·HTAB 만 떼고 ASCII 대소문자를 무시해
-/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 이 답을 언제 쓰는지는 [`token_content_type_refused`] 와
-/// (introspection) [`introspection_content_type_refused`] 가 정한다.
+/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 이 답을 언제 쓰는지는 [`content_type_refused`] 가 정한다.
 pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -> bool {
     headers
         .get(reqwest::header::CONTENT_TYPE)
@@ -116,40 +245,21 @@ pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -
         })
 }
 
-/// 그랜트의 200 토큰 응답을 Content-Type 때문에 거부하는가 — 200 이고 `error` 를 싣지 않고(`carries_error`) JSON 으로
-/// 이름 붙지 않았으며(`json_labelled`) 본문이 JSON 객체일 때다(RFC 6749 §5.1). oauth2 5.0 은 헤더가 **있을 때만**
-/// 보고(`check_response_body`) provider 는 보지 않아, 헤더 없는 200 · `text/plain` 200 의 토큰을 썼다(실측 main 9b1b097d,
-/// `tests/token_content_type.rs`). 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과
-/// 무관하게 그 코드를 싣고, JSON 객체로 풀리지 않는 본문은 지금의 판정 그대로다 — 남은 200(토큰이 될 객체)만 여기서
-/// 본다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 provider 가 이 함수 하나를 쓴다. 받은 값은 싣지 않는다.
-pub(crate) fn token_content_type_refused(
-    status: reqwest::StatusCode,
-    carries_error: bool,
-    json_labelled: bool,
-    body: Option<&serde_json::Value>,
-) -> bool {
-    status == reqwest::StatusCode::OK
-        && !carries_error
-        && !json_labelled
-        && body.is_some_and(serde_json::Value::is_object)
-}
-
-/// Content-Type 거부의 `Auth` — `{request} failed:` 뒤에 [`TOKEN_CONTENT_TYPE_REFUSED`] 를 붙이고 `oauth_error` 는 없다.
-pub(crate) fn token_content_type_error(request: &str) -> KeycloakError {
-    content_type_error(request, TOKEN_CONTENT_TYPE_REFUSED)
-}
-
 /// 200 introspection 응답이 `application/json` 이 아닐 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다(받은 값은 싣지 않는다).
 pub(crate) const INTROSPECTION_CONTENT_TYPE_REFUSED: &str =
     "introspection response Content-Type is not application/json";
 
-/// introspection 의 200 을 Content-Type 때문에 거부하는가 — 200 이고 `error` 를 싣지 않고(`carries_error`) JSON 으로 이름
-/// 붙지 않았을 때다(헤더 없음 포함 — [`token_content_type_is_json`]). [`token_content_type_refused`] 와 달리 본문 모양을 보지
-/// 않는다 — JSON 객체가 아닌 200 도 이 끝말로 거부하고, 본문 해석보다 먼저다(계약 I3 · I4). oauth2 5.0 은 헤더가 **있을
-/// 때만** 보고 `application/jsonx` 를 받아, 헤더 없는 200 과 `application/jsonx` 200 이 introspection 결과였다(실측 main
-/// 7d942fe2, `tests/introspection_content_type.rs`). 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과 무관하게
-/// 그 코드를 싣는다.
-pub(crate) fn introspection_content_type_refused(
+/// 200 introspection 응답이 한 이름을 두 번 댈 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다.
+pub(crate) const INTROSPECTION_REPEATED_NAME: &str =
+    "introspection response names a member more than once";
+
+/// 200 을 Content-Type 때문에 거부하는가 — 200 이고 `error` 를 싣지 않고(`carries_error` — [`carries_oauth_error`]) JSON 으로
+/// 이름 붙지 않았을 때다(헤더 없음 포함 — [`token_content_type_is_json`]). **본문은 보지 않는다**(batch r R3 · R4) — JSON 이
+/// 아니어도, UTF-8 이 아니어도, 이름을 두 번 대도 이 끝말이다. oauth2 5.0 은 헤더가 **있을 때만** 보고 provider 는 보지 않아,
+/// 헤더 없는 200 · `text/plain` 200 의 토큰을 썼고(실측 main 9b1b097d) 그랜트는 JSON 객체 아닌 200 을 oauth2 의 문구
+/// (`Other error: unexpected response Content-Type …`)로, provider 는 `error decoding response body` 로 냈다(실측 main
+/// aa0a5339). 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과 무관하게 그 코드를 싣는다. 받은 값은 싣지 않는다.
+pub(crate) fn content_type_refused(
     status: reqwest::StatusCode,
     carries_error: bool,
     json_labelled: bool,
@@ -157,38 +267,75 @@ pub(crate) fn introspection_content_type_refused(
     status == reqwest::StatusCode::OK && !carries_error && !json_labelled
 }
 
-/// Content-Type 거부의 `Auth` — `{request} failed: {refused}`, `oauth_error` 는 없다(`refused` 는 끝말 상수 하나).
-pub(crate) fn content_type_error(request: &str, refused: &str) -> KeycloakError {
+/// 200 이 OAuth 오류를 실어 400 처럼 실패하는가(R3 의 첫째) — 쓸 수 있는 본문(`unusable` 없음)이고 그 `error` 를
+/// 이름할 때다([`names_oauth_error`]). 쓸 수 없는 본문의 `error` 는 싣지 않는다 — `Value` 는 두 `error` 중 마지막을 남긴다.
+pub(crate) fn carries_oauth_error(
+    status: reqwest::StatusCode,
+    unusable: Option<Unusable>,
+    body: Option<&serde_json::Value>,
+) -> bool {
+    status == reqwest::StatusCode::OK && unusable.is_none() && body.is_some_and(names_oauth_error)
+}
+
+/// 200 을 거부하는가, R3 의 순서로 — 거부면 그 끝말(표식이자 문구의 끝), 아니면 `None`. 먼저 Content-Type
+/// ([`content_type_refused`]), 다음 반복 이름([`Unusable::RepeatedName`]). UTF-8 이 아니거나 짝 없는 서러게이트인 200 은
+/// 여기서 거부하지 않는다 — 레인의 해석이 지금 문구(`Failed to parse server response` · `error decoding response body`)로
+/// 거부한다. 그랜트(`grant` — provider 포함)는 `token response …`, 아니면 `introspection response …` 다. 판정이 여기 있는 이유:
+/// `auth.rs` 는 통합 전용 경계라 실서버가 닿지 않는 거부 갈래를 거기 두면 통합 커버리지 하한이 깎인다(단위 시험이 이 함수를
+/// 잰다).
+pub(crate) fn answer_refusal(
+    grant: bool,
+    status: reqwest::StatusCode,
+    carries_error: bool,
+    json_labelled: bool,
+    unusable: Option<Unusable>,
+) -> Option<&'static str> {
+    let (content_type, repeated) = if grant {
+        (TOKEN_CONTENT_TYPE_REFUSED, TOKEN_REPEATED_NAME)
+    } else {
+        (
+            INTROSPECTION_CONTENT_TYPE_REFUSED,
+            INTROSPECTION_REPEATED_NAME,
+        )
+    };
+    if content_type_refused(status, carries_error, json_labelled) {
+        Some(content_type)
+    } else if status == reqwest::StatusCode::OK && unusable == Some(Unusable::RepeatedName) {
+        Some(repeated)
+    } else {
+        None
+    }
+}
+
+/// `CappedHttp` 의 `HttpClientError::Other` 가 [`answer_refusal`] 의 표식인가 — 그 표식이 곧 문구의 끝이다
+/// ([`refusal_error`]).
+pub(crate) fn is_answer_refusal(marker: &str) -> bool {
+    [
+        TOKEN_CONTENT_TYPE_REFUSED,
+        INTROSPECTION_CONTENT_TYPE_REFUSED,
+        TOKEN_REPEATED_NAME,
+        INTROSPECTION_REPEATED_NAME,
+    ]
+    .contains(&marker)
+}
+
+/// [`answer_refusal`] 의 `Auth` — `{request} failed: {refused}`, `oauth_error` 는 없다(`refused` 는 끝말 상수 하나).
+pub(crate) fn refusal_error(request: &str, refused: &str) -> KeycloakError {
     KeycloakError::Auth {
         message: format!("{request} failed: {refused}"),
         oauth_error: None,
     }
 }
 
-/// 상한 클라이언트(`auth.rs` 의 `CappedHttp`)가 200 을 Content-Type 때문에 거부하는가 — 거부면 그 끝말(표식이자 문구의 끝),
-/// 아니면 `None`. 그랜트(`grant`)는 [`token_content_type_refused`] · [`TOKEN_CONTENT_TYPE_REFUSED`], introspection 은
-/// [`introspection_content_type_refused`] · [`INTROSPECTION_CONTENT_TYPE_REFUSED`] 다. 판정이 여기 있는 이유: `auth.rs` 는 통합
-/// 전용 경계라 실서버가 닿지 않는 거부 갈래를 거기 두면 통합 커버리지 하한이 깎인다(단위 시험이 이 함수를 잰다).
-pub(crate) fn content_type_refusal(
-    grant: bool,
-    status: reqwest::StatusCode,
-    carries_error: bool,
-    json_labelled: bool,
-    body: Option<&serde_json::Value>,
-) -> Option<&'static str> {
-    if grant {
-        token_content_type_refused(status, carries_error, json_labelled, body)
-            .then_some(TOKEN_CONTENT_TYPE_REFUSED)
+/// 오류 응답(오류 상태 · `error` 를 실은 200)이 싣는 코드 — 본문을 쓸 수 없으면(`body_unusable` — [`unusable_body`]) 없다
+/// (batch r R2: 상태가 계급과 문구를 지금처럼 정하고 코드 자리만 빈다). 나머지는 [`oauth_error_code`] 다. 그랜트 셋 ·
+/// introspection(`auth.rs` 의 `map_token_err`)과 provider 가 이 함수 하나를 쓴다.
+pub(crate) fn error_answer_code(raw: &str, sent: &[&str], body_unusable: bool) -> Option<String> {
+    if body_unusable {
+        None
     } else {
-        introspection_content_type_refused(status, carries_error, json_labelled)
-            .then_some(INTROSPECTION_CONTENT_TYPE_REFUSED)
+        oauth_error_code(raw, sent)
     }
-}
-
-/// `CappedHttp` 의 `HttpClientError::Other` 가 [`content_type_refusal`] 의 표식인가 — 그 표식이 곧 문구의 끝이다
-/// ([`content_type_error`]).
-pub(crate) fn is_content_type_refusal(marker: &str) -> bool {
-    marker == TOKEN_CONTENT_TYPE_REFUSED || marker == INTROSPECTION_CONTENT_TYPE_REFUSED
 }
 
 /// 토큰·introspection 레인의 reqwest 오류 → 계급(auth 와 provider 두 경로 공용). 리다이렉트 실패(소비자가 준 클라이언트가
@@ -447,88 +594,10 @@ mod tests {
         assert_eq!(oauth_error.as_deref(), Some("invalid_client"));
     }
 
-    /// [`token_content_type_refused`] — 참인 줄 하나, 각 연언을 하나만 뒤집은 거짓 줄.
+    /// [`content_type_refused`] — 참인 줄 하나, 각 연언을 하나만 뒤집은 거짓 줄. 본문은 묻지 않는다(batch r R3 · R4 — 그랜트도
+    /// introspection 처럼 JSON 객체가 아닌 200 을 이 끝말로 거부한다).
     #[test]
-    fn token_content_type_refused_truth_table() {
-        let object = serde_json::json!({});
-        let not_object = serde_json::json!(1);
-        struct Row<'a> {
-            name: &'a str,
-            status: reqwest::StatusCode,
-            carries_error: bool,
-            json_labelled: bool,
-            body: Option<&'a serde_json::Value>,
-            want: bool,
-        }
-        let ok = reqwest::StatusCode::OK;
-        let rows = [
-            Row {
-                name: "true: 200, no error, unlabelled object",
-                status: ok,
-                carries_error: false,
-                json_labelled: false,
-                body: Some(&object),
-                want: true,
-            },
-            Row {
-                name: "status 201",
-                status: reqwest::StatusCode::from_u16(201).expect("201"),
-                carries_error: false,
-                json_labelled: false,
-                body: Some(&object),
-                want: false,
-            },
-            Row {
-                name: "carries_error",
-                status: ok,
-                carries_error: true,
-                json_labelled: false,
-                body: Some(&object),
-                want: false,
-            },
-            Row {
-                name: "json_labelled",
-                status: ok,
-                carries_error: false,
-                json_labelled: true,
-                body: Some(&object),
-                want: false,
-            },
-            Row {
-                name: "body none",
-                status: ok,
-                carries_error: false,
-                json_labelled: false,
-                body: None,
-                want: false,
-            },
-            Row {
-                name: "body not an object",
-                status: ok,
-                carries_error: false,
-                json_labelled: false,
-                body: Some(&not_object),
-                want: false,
-            },
-        ];
-        let wrong: Vec<&str> = rows
-            .iter()
-            .filter(|row| {
-                token_content_type_refused(
-                    row.status,
-                    row.carries_error,
-                    row.json_labelled,
-                    row.body,
-                ) != row.want
-            })
-            .map(|row| row.name)
-            .collect();
-        assert!(wrong.is_empty(), "{wrong:?}");
-    }
-
-    /// [`introspection_content_type_refused`] — 참인 줄 하나, 각 연언을 하나만 뒤집은 거짓 줄.
-    #[test]
-    fn introspection_content_type_refused_truth_table() {
+    fn content_type_refused_truth_table() {
         let ok = reqwest::StatusCode::OK;
         let created = reqwest::StatusCode::CREATED;
         // (name, status, carries_error, json_labelled, want)
@@ -541,85 +610,105 @@ mod tests {
         let wrong: Vec<&str> = rows
             .iter()
             .filter(|(_, status, carries, labelled, want)| {
-                introspection_content_type_refused(*status, *carries, *labelled) != *want
+                content_type_refused(*status, *carries, *labelled) != *want
             })
             .map(|row| row.0)
             .collect();
         assert!(wrong.is_empty(), "{wrong:?}");
     }
 
-    /// [`content_type_refusal`] — each lane's rule with its own marker. The rows that tell the two apart: a 200 whose body
-    /// is not a JSON object (only introspection refuses it) and a 200 whose body is absent (the same).
+    /// [`answer_refusal`] — the order of R3 (Content-Type, then a repeated name) with each lane's own marker; a body that
+    /// is not UTF-8 or holds an unpaired surrogate is left to the lane's parser, and no status but 200 is refused.
     #[test]
-    fn content_type_refusal_picks_the_rule_and_marker_of_its_lane() {
-        let object = serde_json::json!({});
-        let not_object = serde_json::json!(1);
+    fn answer_refusal_orders_content_type_before_a_repeated_name() {
         let ok = reqwest::StatusCode::OK;
         let bad = reqwest::StatusCode::BAD_REQUEST;
-        const T: Option<&str> = Some(TOKEN_CONTENT_TYPE_REFUSED);
-        const I: Option<&str> = Some(INTROSPECTION_CONTENT_TYPE_REFUSED);
-        /// (name, status, carries_error, json_labelled, body, grant want, introspection want)
+        let repeated = Some(Unusable::RepeatedName);
+        /// (name, status, carries_error, json_labelled, unusable, grant want, introspection want)
         type Row<'a> = (
             &'a str,
             reqwest::StatusCode,
             bool,
             bool,
-            Option<&'a serde_json::Value>,
+            Option<Unusable>,
             Option<&'a str>,
             Option<&'a str>,
         );
-        let rows: [Row<'_>; 6] = [
+        const TC: Option<&str> = Some(TOKEN_CONTENT_TYPE_REFUSED);
+        const IC: Option<&str> = Some(INTROSPECTION_CONTENT_TYPE_REFUSED);
+        const TR: Option<&str> = Some(TOKEN_REPEATED_NAME);
+        const IR: Option<&str> = Some(INTROSPECTION_REPEATED_NAME);
+        let rows: [Row<'_>; 9] = [
+            ("200 unlabelled usable", ok, false, false, None, TC, IC),
             (
-                "200 unlabelled object",
+                "200 unlabelled repeated name",
                 ok,
                 false,
                 false,
-                Some(&object),
-                T,
-                I,
+                repeated,
+                TC,
+                IC,
             ),
             (
-                "200 unlabelled not an object",
+                "200 unlabelled not UTF-8",
                 ok,
                 false,
                 false,
-                Some(&not_object),
-                None,
-                I,
+                Some(Unusable::NotUtf8),
+                TC,
+                IC,
             ),
-            ("200 unlabelled no JSON", ok, false, false, None, None, I),
             (
-                "200 labelled object",
+                "200 labelled repeated name",
                 ok,
                 false,
                 true,
-                Some(&object),
+                repeated,
+                TR,
+                IR,
+            ),
+            ("200 labelled usable", ok, false, true, None, None, None),
+            (
+                "200 labelled not UTF-8",
+                ok,
+                false,
+                true,
+                Some(Unusable::NotUtf8),
                 None,
                 None,
             ),
             (
-                "200 carrying error",
+                "200 labelled unpaired surrogate",
+                ok,
+                false,
+                true,
+                Some(Unusable::UnpairedSurrogate),
+                None,
+                None,
+            ),
+            (
+                "200 carrying error, unlabelled",
                 ok,
                 true,
                 false,
-                Some(&object),
+                None,
                 None,
                 None,
             ),
             (
-                "400 unlabelled object",
+                "400 labelled repeated name",
                 bad,
                 false,
-                false,
-                Some(&object),
+                true,
+                repeated,
                 None,
                 None,
             ),
         ];
         let mut wrong = Vec::new();
-        for (name, status, carries, labelled, body, grant_want, introspection_want) in rows {
+        for (name, status, carries, labelled, unusable, grant_want, introspection_want) in rows {
             for (grant, want) in [(true, grant_want), (false, introspection_want)] {
-                let got = content_type_refusal(grant, status, carries, labelled, body);
+                let got = answer_refusal(grant, status, carries, labelled, unusable);
                 if got != want {
                     wrong.push(format!(
                         "{name} · grant={grant}: want {want:?}, got {got:?}"
@@ -630,55 +719,210 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
-    /// [`is_content_type_refusal`] — the two markers, and nothing else (the other `Other` markers, a prefix, empty).
+    /// [`is_answer_refusal`] — the four markers, and nothing else (the other `Other` markers, a prefix, empty).
     #[test]
-    fn is_content_type_refusal_knows_only_the_two_markers() {
-        assert!(is_content_type_refusal(TOKEN_CONTENT_TYPE_REFUSED));
-        assert!(is_content_type_refusal(INTROSPECTION_CONTENT_TYPE_REFUSED));
+    fn is_answer_refusal_knows_only_the_four_markers() {
+        for marker in [
+            TOKEN_CONTENT_TYPE_REFUSED,
+            INTROSPECTION_CONTENT_TYPE_REFUSED,
+            TOKEN_REPEATED_NAME,
+            INTROSPECTION_REPEATED_NAME,
+        ] {
+            assert!(is_answer_refusal(marker), "{marker:?}");
+        }
         for other in [
             "",
             "response carries bytes after its JSON value",
             "token response exceeds 1048576 bytes",
             "token response Content-Type",
             "introspection response Content-Type is not application/json ",
+            "token response names a member",
         ] {
-            assert!(!is_content_type_refusal(other), "{other:?}");
+            assert!(!is_answer_refusal(other), "{other:?}");
         }
     }
 
-    /// [`content_type_error`] with the introspection suffix — the whole message and no code.
+    /// [`refusal_error`] — the whole message (`{request} failed: ` and the marker) and no code, for each marker.
     #[test]
-    fn introspection_content_type_error_is_request_failed_refusal_without_code() {
-        match content_type_error("introspection request", INTROSPECTION_CONTENT_TYPE_REFUSED) {
-            KeycloakError::Auth {
-                message,
-                oauth_error,
-            } => {
-                assert_eq!(
+    fn refusal_error_is_request_failed_marker_without_code() {
+        for (request, marker, want) in [
+            (
+                "introspection request",
+                INTROSPECTION_CONTENT_TYPE_REFUSED,
+                "introspection request failed: introspection response Content-Type is not application/json",
+            ),
+            (
+                "token request",
+                TOKEN_CONTENT_TYPE_REFUSED,
+                "token request failed: token response Content-Type is not application/json",
+            ),
+            (
+                "client-credentials",
+                TOKEN_REPEATED_NAME,
+                "client-credentials failed: token response names a member more than once",
+            ),
+            (
+                "introspection request",
+                INTROSPECTION_REPEATED_NAME,
+                "introspection request failed: introspection response names a member more than once",
+            ),
+        ] {
+            match refusal_error(request, marker) {
+                KeycloakError::Auth {
                     message,
-                    "introspection request failed: introspection response Content-Type is not application/json"
-                );
-                assert_eq!(oauth_error, None);
+                    oauth_error,
+                } => {
+                    assert_eq!(message, want);
+                    assert_eq!(oauth_error, None);
+                }
+                other => panic!("{other:?}"),
             }
-            other => panic!("{other:?}"),
         }
     }
 
-    /// [`token_content_type_error`] — 문구 전체(`{request} failed: ` 머리까지)와 코드 없음.
+    /// [`carries_oauth_error`] — 200, a usable body, an `error` it names; each conjunct flipped alone.
     #[test]
-    fn token_content_type_error_is_request_failed_refusal_without_code() {
-        match token_content_type_error("token request") {
-            KeycloakError::Auth {
-                message,
-                oauth_error,
-            } => {
-                assert_eq!(
-                    message,
-                    "token request failed: token response Content-Type is not application/json"
-                );
-                assert_eq!(oauth_error, None);
+    fn carries_oauth_error_truth_table() {
+        let named = serde_json::json!({"error": "invalid_grant"});
+        let unnamed = serde_json::json!({"error": ""});
+        let ok = reqwest::StatusCode::OK;
+        assert!(carries_oauth_error(ok, None, Some(&named)));
+        assert!(!carries_oauth_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            None,
+            Some(&named)
+        ));
+        assert!(!carries_oauth_error(
+            ok,
+            Some(Unusable::RepeatedName),
+            Some(&named)
+        ));
+        assert!(!carries_oauth_error(ok, None, Some(&unnamed)));
+        assert!(!carries_oauth_error(ok, None, None));
+    }
+
+    /// [`error_answer_code`] — a body that cannot be used carries no code; else [`oauth_error_code`] decides.
+    #[test]
+    fn error_answer_code_withholds_the_code_of_an_unusable_body() {
+        assert_eq!(
+            error_answer_code("invalid_grant", &[], false).as_deref(),
+            Some("invalid_grant")
+        );
+        assert_eq!(error_answer_code("invalid_grant", &[], true), None);
+        assert_eq!(error_answer_code("Not A Code", &[], false), None);
+    }
+
+    /// [`unusable_body`] — the family in its order (not UTF-8 → unpaired surrogate → repeated name) and what is not in it.
+    #[test]
+    fn unusable_body_checks_in_the_order_of_the_nine() {
+        let cases: [(&[u8], Option<Unusable>); 9] = [
+            (br#"{"a":1}"#, None),
+            (b"not json", None),
+            (b"{\"a\":\"\xC3\x28\"}", Some(Unusable::NotUtf8)),
+            // Not UTF-8 is judged first, whatever else the body holds.
+            (
+                b"{\"a\":\"\xFF\",\"a\":\"\\ud800\"}",
+                Some(Unusable::NotUtf8),
+            ),
+            (br#"{"a":"\ud800"}"#, Some(Unusable::UnpairedSurrogate)),
+            // An unpaired surrogate escape is judged before a repeated name.
+            (
+                br#"{"a":"\udc00","a":1}"#,
+                Some(Unusable::UnpairedSurrogate),
+            ),
+            (br#"{"a":1,"a":2}"#, Some(Unusable::RepeatedName)),
+            (br#"{"a":"\ud83d\ude00"}"#, None),
+            // Not JSON at all — not this family, even with a repeat in it.
+            (br#"{"a":1,"a":2"#, None),
+        ];
+        /// One word per verdict, one-to-one — `Unusable` has no `Debug` for `assert_eq!` to print.
+        fn word(verdict: Option<Unusable>) -> &'static str {
+            match verdict {
+                None => "usable",
+                Some(Unusable::NotUtf8) => "not UTF-8",
+                Some(Unusable::UnpairedSurrogate) => "unpaired surrogate",
+                Some(Unusable::RepeatedName) => "repeated name",
             }
-            other => panic!("{other:?}"),
         }
+        for (body, want) in cases {
+            assert_eq!(
+                word(unusable_body(body)),
+                word(want),
+                "{}",
+                String::from_utf8_lossy(body)
+            );
+        }
+    }
+
+    /// `holds_unpaired_surrogate` — pairs, lone highs and lows, malformed escapes, escapes outside strings, both cases.
+    #[test]
+    fn holds_unpaired_surrogate_finds_only_an_unpaired_escape() {
+        let cases: [(&str, bool); 14] = [
+            (r#""\ud800""#, true),
+            (r#""\udfff""#, true),
+            (r#""\ud800x""#, true),
+            (r#""\ud800\u0041""#, true),
+            (r#""\ud800\ud800""#, true),
+            (r#""\ud800\u""#, true),
+            (r#""\ud800"#, true),
+            (r#""\ud83d\ude00""#, false),
+            (r#""\uD83D\uDE00""#, false),
+            (r#""\u0041\n\"\\""#, false),
+            (r#""\\ud800""#, false),
+            (r#""\uzzzz""#, false),
+            (r"\ud800", false),
+            (r#""a"\ud800"#, false),
+        ];
+        for (json, want) in cases {
+            assert_eq!(holds_unpaired_surrogate(json.as_bytes()), want, "{json}");
+        }
+    }
+
+    /// [`names_a_member_twice`] — at any depth, inside arrays too, names compared after unescaping; the same name in
+    /// different objects, string contents and text that is not JSON are not repeats.
+    #[test]
+    fn names_a_member_twice_compares_names_after_unescaping_per_object() {
+        let cases: [(&str, bool); 27] = [
+            (r#"{"a":1,"a":2}"#, true),
+            (r#"{"a":1,"b":2,"a":3}"#, true),
+            (r#" { "a" : 1 , "a" : 2 } "#, true),
+            (r#"{"o":{"a":1,"a":2}}"#, true),
+            (r#"[{"a":1,"a":2}]"#, true),
+            (r#"{"q":[1,{"a":1},{"b":[{"c":1,"c":2}]}]}"#, true),
+            (r#"{"a":1,"\u0061":2}"#, true),
+            (r#"{"\u0061ctive":true,"active":false}"#, true),
+            (r#"{"a\"b":1,"a\u0022b":2}"#, true),
+            // A surrogate pair and the character it spells.
+            (
+                concat!(r#"{"\ud83d\ude00":1,""#, "\u{1F600}", r#"":2}"#),
+                true,
+            ),
+            (r#"{"":1,"":2}"#, true),
+            (r#"{"a":{},"a":[]}"#, true),
+            (r#"{"a":{"b":{}},"c":1,"c":2}"#, true),
+            (r#"{"a":1,"b":2}"#, false),
+            (r#"{"a":{"a":1}}"#, false),
+            (r#"{"p":{"a":1},"q":[{"a":2},{"a":3}]}"#, false),
+            (r#"{"a":1,"A":2}"#, false),
+            (r#"{"x":"a","y":"a"}"#, false),
+            (r#"{"x":"{\"a\":1,\"a\":2}"}"#, false),
+            (r#"{"a\\":1,"a":2}"#, false),
+            (r#"["a","a"]"#, false),
+            (r#"{}"#, false),
+            (r#""a""#, false),
+            (r#"{"a":1,"a":2"#, false),
+            (r#"{"a":1,"a":2}x"#, false),
+            ("not json", false),
+            ("", false),
+        ];
+        for (text, want) in cases {
+            assert_eq!(names_a_member_twice(text), want, "{text}");
+        }
+        // A name that holds a lone surrogate escape does not decode — it is counted as written.
+        assert!(names_a_member_twice(r#"{"\ud800":1,"\ud800":2}"#));
+        assert!(!names_a_member_twice(r#"{"\ud800":1,"\udc00":2}"#));
+        // Deeper than serde_json's 128-level recursion limit — the scan has none.
+        let deep = format!("{}{{\"a\":1,\"a\":2}}{}", "[".repeat(200), "]".repeat(200));
+        assert!(names_a_member_twice(&deep));
     }
 }
