@@ -43,7 +43,7 @@ final class BearerToken
     public const GRANT_OAUTH_ERROR = 'admin token request failed: the token response is an OAuth error response';
 
     /** A 200 grant body that is no error response but not labelled `application/json` (`TokenContentType`). */
-    public const GRANT_CONTENT_TYPE = 'admin token request failed: ' . TokenContentType::REFUSED;
+    private const GRANT_CONTENT_TYPE = 'admin token request failed: ' . TokenContentType::REFUSED;
 
     /** A grant answered below 400 with a status other than 200 (1xx · 3xx · another 2xx) — redirects are not followed. */
     public const GRANT_STATUS = 'admin token request failed: HTTP %d';
