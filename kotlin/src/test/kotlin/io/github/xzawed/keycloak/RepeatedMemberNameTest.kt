@@ -4,11 +4,14 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.lang.reflect.Modifier
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.nio.charset.Charset
 import java.time.Duration
 import java.util.concurrent.Executors
@@ -58,10 +61,14 @@ class RepeatedMemberNameTest {
         server.start()
     }
 
+    /** 있으면 칸을 이것이 낸다([DUPLICATE_CONTENT_TYPE]) — [server] 대신. */
+    private var raw: RawIdp? = null
+
     @AfterTest
     fun stop() {
         server.stop(0)
         handlers.shutdownNow()
+        raw?.close()
     }
 
     private fun handle(ex: HttpExchange) {
@@ -76,7 +83,7 @@ class RepeatedMemberNameTest {
     private fun auth(): AuthClient =
         AuthClient(
             KeycloakConfig(
-                serverUrl = "http://127.0.0.1:${server.address.port}",
+                serverUrl = "http://127.0.0.1:${raw?.port ?: server.address.port}",
                 realm = "r",
                 clientId = "app",
                 clientSecret = "zebrasecretjk".toCharArray(),
@@ -181,6 +188,7 @@ class RepeatedMemberNameTest {
         cell: Cell,
     ): Any? {
         reply = cell
+        raw?.reply = cell
         return try {
             runBlocking { auth().use { call(it) } }
         } catch (e: Exception) {
@@ -238,6 +246,13 @@ class RepeatedMemberNameTest {
     /** 0x00 바이트를 품은 본문은 JSON 이 아니다 — 모든 그랜트 · 토큰 공급자 · nonce 가 있든 없든 코드 교환 · introspection. */
     @Test
     fun aNulByteMakesTheBodyNotJsonAndCarriesNoCode() = assertCells("nul", NUL_CELLS, nulPaths)
+
+    /** 묶음 t C1 — 여러 줄 · 쉼표를 품은 Content-Type 은 application/json 이 아니다(모든 그랜트 · 공급자 · nonce 교환 · introspection). */
+    @Test
+    fun aDuplicateContentTypeIsNotApplicationJson() {
+        raw = RawIdp()
+        assertCells("duplicate_content_type", DUPLICATE_CONTENT_TYPE, nulPaths)
+    }
 
     /**
      * 판정 함수 [namesAMemberTwice] · [unusableBody] 를 바로 — 이스케이프 · 이름과 `:` 사이의 공백 · 배열 속 배열 · 맨 위 값이 문자열이나
@@ -581,6 +596,150 @@ class RepeatedMemberNameTest {
                     "invalid_grant",
                     "{\"error\":\"invalid_grant\",\"error_description\":\"a" + jsonEscape("0000") + "b\"}",
                 ),
+                // 묶음 t N — BOM 없는 UTF-16 도 0x00 을 품은 본문이다: nonce 가 있는 코드 교환까지 모든 표면에서(utf16 표는 nonce 경로를 돌지 않는다)
+                utf16("nul_byte utf16le 200 usable body", Charsets.UTF_16LE),
+                utf16("nul_byte utf16be 200 usable body", Charsets.UTF_16BE),
+                same("nul_byte utf16le 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.toByteArray(Charsets.UTF_16LE)),
+                same("nul_byte utf16be 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.toByteArray(Charsets.UTF_16BE)),
             )
+
+        private const val TEXT = "text/plain"
+
+        /** Content-Type 머리 줄 여럿 — [RawIdp] 가 한 줄씩 쓴다. */
+        fun lines(vararg values: String): String = values.joinToString("\n")
+
+        /**
+         * 묶음 t 계약 C1(등록부 content-type-duplicate-divergent) — 판정이 보는 값은 RFC 9110 §5.3 이 합친 Content-Type 이다: 받은 순서의
+         * 모든 줄을 ", " 로 이은 것(머리 이름의 대소문자는 가리지 않는다). 그 값에 쉼표가 하나라도 있으면(따옴표 안이어도) 200 은
+         * application/json 이 아니다 — 「… Content-Type is not application/json」, 코드 없음, 토큰 · active 를 쓰지 않는다. 쓸 수 있는 본문의
+         * error 는 여전히 어느 Content-Type 에서든 센다(R3 의 순서 그대로). 대조군(한 줄 · charset · 대소문자 · 앞뒤 공백)은 지금처럼 성공한다.
+         * 수정 전(main f8b514c6) 실측: D1 · D2 · D4 · D7 · D8 · D9 는 첫 줄만 읽어 성공했다. Java 의 같은 칸.
+         */
+        val DUPLICATE_CONTENT_TYPE =
+            listOf(
+                tail("D1 duplicate_content_type json + json", lines(JSON, JSON), Want.CONTENT_TYPE),
+                tail("D2 duplicate_content_type json + text/plain", lines(JSON, TEXT), Want.CONTENT_TYPE),
+                tail("D3 duplicate_content_type text/plain + json", lines(TEXT, JSON), Want.CONTENT_TYPE),
+                tail("D4 duplicate_content_type json + json;charset", lines(JSON, "$JSON; charset=utf-8"), Want.CONTENT_TYPE),
+                tail("D6 duplicate_content_type one line json, text/plain", "$JSON, $TEXT", Want.CONTENT_TYPE),
+                tail("D7 duplicate_content_type json;charset + text/plain", lines("$JSON; charset=utf-8", TEXT), Want.CONTENT_TYPE),
+                tail("D8 duplicate_content_type one line json;charset, text/plain", "$JSON; charset=utf-8, $TEXT", Want.CONTENT_TYPE),
+                tail("D9 duplicate_content_type one line json; x=\"a,b\"", "$JSON; x=\"a,b\"", Want.CONTENT_TYPE),
+                tail(
+                    "D2c duplicate_content_type names differ in case: json + text/plain",
+                    lines("Content-Type: $JSON", "content-type: $TEXT"),
+                    Want.CONTENT_TYPE,
+                ),
+                tail(
+                    "D3c duplicate_content_type names differ in case: text/plain + json",
+                    lines("content-type: $TEXT", "Content-Type: $JSON"),
+                    Want.CONTENT_TYPE,
+                ),
+                tail(
+                    "D1u duplicate_content_type json + json, body not UTF-8",
+                    lines(JSON, JSON),
+                    Want.CONTENT_TYPE,
+                    ",\"x\":\"",
+                    NOT_UTF8,
+                    "\"",
+                ),
+                same(
+                    "D2e duplicate_content_type json + text/plain 200 error",
+                    200,
+                    lines(JSON, TEXT),
+                    Want.CODE,
+                    "invalid_grant",
+                    ERROR_BODY,
+                ),
+                same(
+                    "D3e duplicate_content_type text/plain + json 400 error",
+                    400,
+                    lines(TEXT, JSON),
+                    Want.CODE,
+                    "invalid_grant",
+                    ERROR_BODY,
+                ),
+                tail("duplicate_content_type control: application/json", JSON, Want.OK),
+                tail("duplicate_content_type control: application/json; charset=utf-8", "$JSON; charset=utf-8", Want.OK),
+                tail("duplicate_content_type control: Application/JSON", "Application/JSON", Want.OK),
+                tail("duplicate_content_type control: SP application/json SP", " $JSON ", Want.OK),
+            )
+    }
+
+    /**
+     * 머리 줄을 받은 그대로 쓰는 IdP — [HttpServer] 는 머리 이름을 고쳐 쓴다(「Content-type」 — 대소문자만 다른 두 이름을 지을 수 없다).
+     * `type` 의 줄마다 한 머리 줄이다: `:` 가 있으면 그 줄 그대로, 없으면 `Content-Type: ` 뒤의 값이다. 요청마다 연결 하나(`Connection: close`).
+     */
+    private class RawIdp : AutoCloseable {
+        private val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+
+        @Volatile var reply: Cell? = null
+
+        init {
+            Thread(::serve, "raw-idp").apply { isDaemon = true }.start()
+        }
+
+        val port: Int get() = socket.localPort
+
+        private fun serve() {
+            while (!socket.isClosed) {
+                try {
+                    socket.accept().use { s ->
+                        val path = readRequest(s.getInputStream())
+                        val r = checkNotNull(reply)
+                        val body = if (path.endsWith("/introspect")) r.intro else r.token
+                        val head = StringBuilder("HTTP/1.1 ${r.status} R\r\n")
+                        r.type?.split("\n")?.forEach { line ->
+                            head
+                                .append(
+                                    if (':' in
+                                        line
+                                    ) {
+                                        line
+                                    } else {
+                                        "Content-Type: $line"
+                                    },
+                                ).append("\r\n")
+                        }
+                        head.append("Content-Length: ${body.size}\r\nConnection: close\r\n\r\n")
+                        s.getOutputStream().apply {
+                            write(head.toString().toByteArray(Charsets.ISO_8859_1))
+                            write(body)
+                            flush()
+                        }
+                    }
+                } catch (closed: IOException) {
+                    // 닫혔다 — 고리가 끝난다
+                }
+            }
+        }
+
+        override fun close() = socket.close()
+
+        private companion object {
+            /** 요청 머리를 끝까지 읽고 Content-Length 만큼 본문을 버린다 — 요청 줄의 경로를 돌려준다. */
+            fun readRequest(input: InputStream): String {
+                val head = ByteArrayOutputStream()
+                var matched = 0
+                while (matched < 4) {
+                    val b = input.read()
+                    if (b < 0) throw IOException("request head cut")
+                    head.write(b)
+                    matched =
+                        when {
+                            b == (if (matched % 2 == 0) '\r'.code else '\n'.code) -> matched + 1
+                            b == '\r'.code -> 1
+                            else -> 0
+                        }
+                }
+                val lines = head.toString(Charsets.ISO_8859_1).split("\r\n")
+                for (line in lines) {
+                    if (line.regionMatches(0, "Content-Length:", 0, 15, ignoreCase = true)) {
+                        input.readNBytes(line.substring(15).trim().toInt())
+                    }
+                }
+                return lines[0].split(" ")[1]
+            }
+        }
     }
 }

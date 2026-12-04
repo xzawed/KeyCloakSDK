@@ -8,6 +8,7 @@ import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -15,6 +16,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -241,10 +244,170 @@ class AdminGrantRepeatedMemberNameTest {
       new Cell("nul family order: leading BOM with an unpaired surrogate", 200, JSON,
           bytes(BOM, "{", TOKF, ",\"x\":\"" + jsonEscape("dc00") + "\"}"), false, null, NOT_JSON_BODY));
 
+  /**
+   * 묶음 t N(등록부 body-nul-tests-unpinned) — 0x00 바이트를 품은 본문은 JSON 이 아니다: 값 뒤의 0x00 · 문자열 안의 날것 0x00 · BOM 없는
+   * UTF-16LE · UTF-16BE. 200 application/json 은 JSON 이 아닌 본문의 거부(코드 없음 · admin 요청 0), 400 은 코드가 없다(상태의 메시지는
+   * 그대로). 수정 전(main f8b514c6)에도 이렇다 — 고정이다(가드의 {@link TokenResponseGuard#holdsNul}).
+   */
+  private static final List<Cell> NUL_BYTE = List.of(
+      refusedAfter("nul_byte after the value 200", NOT_JSON_BODY, NUL),
+      new Cell("nul_byte after the value 400", 400, JSON, bytes(ERROR_BODY, NUL), false, null, failedWith(400)),
+      refused("nul_byte inside a string value 200", NOT_JSON_BODY, ",\"x\":\"a", NUL, "b\""),
+      new Cell("nul_byte inside a string value 400", 400, JSON,
+          bytes("{\"error\":\"invalid_grant\",\"error_description\":\"a", NUL, "b\"}"), false, null, failedWith(400)),
+      new Cell("nul_byte utf16le 200", 200, JSON, ("{" + TOKF + "}").getBytes(StandardCharsets.UTF_16LE), false, null,
+          NOT_JSON_BODY),
+      new Cell("nul_byte utf16be 200", 200, JSON, ("{" + TOKF + "}").getBytes(StandardCharsets.UTF_16BE), false, null,
+          NOT_JSON_BODY),
+      new Cell("nul_byte utf16le 400", 400, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE), false, null, failedWith(400)),
+      new Cell("nul_byte utf16be 400", 400, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE), false, null, failedWith(400)),
+      new Cell("nul_byte escaped inside a string value 400 (control)", 400, JSON,
+          bytes("{\"error\":\"invalid_grant\",\"error_description\":\"a" + jsonEscape("0000") + "b\"}"), false, "invalid_grant",
+          failedWith(400)));
+
+  /** 쓸 수 있는 본문({@code {TOKF}}) 뒤에 {@code after} 를 붙인 200 application/json 칸 — 거부를 기대한다. */
+  private static Cell refusedAfter(String id, String suffix, Object... after) {
+    return new Cell(id, 200, JSON, bytes("{", TOKF, "}", bytes(after)), false, null, suffix);
+  }
+
+  private static final String TEXT = "text/plain";
+
+  /** Content-Type 머리 줄 여럿 — {@link RawIdp} 가 한 줄씩 쓴다. */
+  private static String lines(String... values) {
+    return String.join("\n", values);
+  }
+
+  /** 쓸 수 있는 토큰 본문을 {@code type} 으로 실은 200 — 거부(코드 없음 · admin 요청 0)를 기대한다. */
+  private static Cell typed(String id, String type, String suffix, Object... tail) {
+    return new Cell(id, 200, type, bytes("{", TOKF, bytes(tail), "}"), false, null, suffix);
+  }
+
+  /** 쓸 수 있는 토큰 본문을 {@code type} 으로 실은 200 — admin 요청 하나로 성공한다. */
+  private static Cell typedOk(String id, String type) {
+    return new Cell(id, 200, type, bytes("{", TOKF, "}"), true, null, null);
+  }
+
+  /**
+   * 묶음 t 계약 C1(등록부 content-type-duplicate-divergent) — 판정이 보는 값은 RFC 9110 §5.3 이 합친 Content-Type 이다(받은 순서의 모든 줄을
+   * {@code ", "} 로 이은 것). 그 값에 쉼표가 하나라도 있으면(따옴표 안이어도) 200 은 application/json 이 아니다 — 「admin token request
+   * failed: {@value #NOT_JSON}」, 코드 없음, admin 요청 0. 쓸 수 있는 본문의 error 는 여전히 어느 Content-Type 에서든 센다. 수정 전(main
+   * f8b514c6) 실측: D7 · D8 · D9 는 그 토큰으로 admin 요청을 보냈고, D6 은 「admin transport failure」(KeycloakTransportException — RESTEasy
+   * 가 그 값을 미디어 타입으로 해석하지 못했다)였다.
+   */
+  private static final List<Cell> DUPLICATE_CONTENT_TYPE = List.of(
+      typed("D1 duplicate_content_type json + json", lines(JSON, JSON), NOT_JSON),
+      typed("D2 duplicate_content_type json + text/plain", lines(JSON, TEXT), NOT_JSON),
+      typed("D3 duplicate_content_type text/plain + json", lines(TEXT, JSON), NOT_JSON),
+      typed("D4 duplicate_content_type json + json;charset", lines(JSON, JSON + "; charset=utf-8"), NOT_JSON),
+      typed("D6 duplicate_content_type one line json, text/plain", JSON + ", " + TEXT, NOT_JSON),
+      typed("D7 duplicate_content_type json;charset + text/plain", lines(JSON + "; charset=utf-8", TEXT), NOT_JSON),
+      typed("D8 duplicate_content_type one line json;charset, text/plain", JSON + "; charset=utf-8, " + TEXT, NOT_JSON),
+      typed("D9 duplicate_content_type one line json; x=\"a,b\"", JSON + "; x=\"a,b\"", NOT_JSON),
+      typed("D2c duplicate_content_type names differ in case: json + text/plain",
+          lines("Content-Type: " + JSON, "content-type: " + TEXT), NOT_JSON),
+      typed("D3c duplicate_content_type names differ in case: text/plain + json",
+          lines("content-type: " + TEXT, "Content-Type: " + JSON), NOT_JSON),
+      typed("D1u duplicate_content_type json + json, body not UTF-8", lines(JSON, JSON), NOT_JSON, ",\"x\":\"", NOT_UTF8, "\""),
+      new Cell("D2e duplicate_content_type json + text/plain 200 error", 200, lines(JSON, TEXT), bytes(ERROR_BODY), false,
+          "invalid_grant", failedWith(200)),
+      new Cell("D3e duplicate_content_type text/plain + json 400 error", 400, lines(TEXT, JSON), bytes(ERROR_BODY), false,
+          "invalid_grant", failedWith(400)),
+      typedOk("duplicate_content_type control: application/json", JSON),
+      typedOk("duplicate_content_type control: application/json; charset=utf-8", JSON + "; charset=utf-8"),
+      typedOk("duplicate_content_type control: Application/JSON", "Application/JSON"),
+      typedOk("duplicate_content_type control: SP application/json SP", " " + JSON + " "));
+
+  /**
+   * RESTEasy 가 미디어 타입으로 해석하지 못하는 Content-Type(JVM admin — 묶음 t) — 판정이 RESTEasy 보다 먼저다: application/json 이 아닌
+   * 값은 D3 과 같은 거부(인증 오류 · 코드 없음 · admin 요청 0)이고, application/json 인 값은 그 토큰을 쓴다(auth 레인과 같은 판정).
+   */
+  private static final List<Cell> UNPARSED_MEDIA_TYPE = List.of(
+      typed("duplicate_content_type unparsed: /", "/", NOT_JSON),
+      typed("duplicate_content_type unparsed: text/plain;;", TEXT + ";;", NOT_JSON),
+      typedOk("duplicate_content_type unparsed: application/json; x=\"a", JSON + "; x=\"a"),
+      typedOk("duplicate_content_type unparsed: application/json;;", JSON + ";;"),
+      typedOk("duplicate_content_type unparsed: application/json; =x", JSON + "; =x"));
+
   private HttpServer server;
   private ExecutorService handlers;
   private volatile Cell reply;
   private final AtomicInteger adminHits = new AtomicInteger();
+  /** 있으면 칸을 이것이 낸다({@link #DUPLICATE_CONTENT_TYPE}) — {@link #server} 대신. */
+  private RawIdp raw;
+
+  /**
+   * 머리 줄을 받은 그대로 쓰는 IdP · admin — {@link HttpServer} 는 머리 이름을 고쳐 쓴다(「Content-type」 — 대소문자만 다른 두 이름을 지을
+   * 수 없다). 토큰 응답의 {@code type} 줄마다 한 머리 줄이다: {@code :} 가 있으면 그 줄 그대로, 없으면 {@code Content-Type: } 뒤의 값이다.
+   * 요청마다 연결 하나({@code Connection: close}).
+   */
+  private final class RawIdp implements AutoCloseable {
+    private final ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+
+    RawIdp() throws IOException {
+      Thread loop = new Thread(this::serve, "raw-idp");
+      loop.setDaemon(true);
+      loop.start();
+    }
+
+    int port() {
+      return socket.getLocalPort();
+    }
+
+    private void serve() {
+      while (!socket.isClosed()) {
+        try (Socket s = socket.accept()) {
+          String path = readRequest(s.getInputStream());
+          int status = 404;
+          String type = JSON;
+          byte[] body = "{\"error\":\"not found\"}".getBytes(StandardCharsets.UTF_8);
+          if (path.equals(TOKEN_PATH)) {
+            Cell r = reply;
+            status = r.status();
+            type = r.type();
+            body = r.body();
+          } else if (path.startsWith("/admin/realms/r/users")) {
+            adminHits.incrementAndGet();
+            status = 200;
+            body = "[]".getBytes(StandardCharsets.UTF_8);
+          }
+          StringBuilder head = new StringBuilder("HTTP/1.1 ").append(status).append(" R\r\n");
+          if (type != null) {
+            for (String line : type.split("\n")) head.append(line.indexOf(':') >= 0 ? line : "Content-Type: " + line).append("\r\n");
+          }
+          head.append("Content-Length: ").append(body.length).append("\r\nConnection: close\r\n\r\n");
+          OutputStream out = s.getOutputStream();
+          out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+          out.write(body);
+          out.flush();
+        } catch (IOException closed) {
+          // 닫혔다 — 고리가 끝난다
+        }
+      }
+    }
+
+    @Override public void close() throws IOException {
+      socket.close();
+    }
+  }
+
+  /** 요청 머리를 끝까지 읽고 Content-Length 만큼 본문을 버린다 — 요청 줄의 경로(질의 앞)를 돌려준다. */
+  private static String readRequest(InputStream in) throws IOException {
+    ByteArrayOutputStream head = new ByteArrayOutputStream();
+    int matched = 0;
+    while (matched < 4) {
+      int b = in.read();
+      if (b < 0) throw new IOException("request head cut");
+      head.write(b);
+      matched = b == (matched % 2 == 0 ? '\r' : '\n') ? matched + 1 : b == '\r' ? 1 : 0;
+    }
+    String[] lines = head.toString(StandardCharsets.ISO_8859_1).split("\r\n");
+    for (String line : lines) {
+      if (line.regionMatches(true, 0, "Content-Length:", 0, 15)) in.readNBytes(Integer.parseInt(line.substring(15).trim()));
+    }
+    String target = lines[0].split(" ")[1];
+    int query = target.indexOf('?');
+    return query < 0 ? target : target.substring(0, query);
+  }
 
   @BeforeEach void start() throws IOException {
     server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -254,9 +417,10 @@ class AdminGrantRepeatedMemberNameTest {
     server.start();
   }
 
-  @AfterEach void stop() {
+  @AfterEach void stop() throws IOException {
     server.stop(0);
     handlers.shutdownNow();
+    if (raw != null) raw.close();
   }
 
   private void handle(HttpExchange ex) throws IOException {
@@ -282,7 +446,8 @@ class AdminGrantRepeatedMemberNameTest {
   }
 
   private AdminClient admin() {
-    return new AdminClient(KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + server.getAddress().getPort())
+    int port = raw != null ? raw.port() : server.getAddress().getPort();
+    return new AdminClient(KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + port)
         .realm("r").clientId("app").clientSecret(SECRET.toCharArray())
         .connectTimeout(Duration.ofSeconds(5)).readTimeout(Duration.ofSeconds(5)).build());
   }
@@ -396,6 +561,23 @@ class AdminGrantRepeatedMemberNameTest {
 
   @Test void anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap() {
     assertCells("id_token cap", ID_TOKEN_CAP_CELLS);
+  }
+
+  /** 묶음 t N — 0x00 바이트를 품은 본문(값 뒤 · 문자열 안 · BOM 없는 UTF-16LE · BE)은 JSON 이 아니다(200 · 400). */
+  @Test void aNulByteMakesTheBodyNotJsonAndSendsNoAdminRequest() {
+    assertCells("nul_byte", NUL_BYTE);
+  }
+
+  /** 묶음 t C1 — 여러 줄 · 쉼표를 품은 Content-Type 은 application/json 이 아니다 — D3 과 같은 거부, admin 요청 0. */
+  @Test void aDuplicateContentTypeIsNotApplicationJsonAndSendsNoAdminRequest() throws IOException {
+    raw = new RawIdp();
+    assertCells("duplicate_content_type", DUPLICATE_CONTENT_TYPE);
+  }
+
+  /** 묶음 t JVM admin — RESTEasy 가 해석하지 못하는 Content-Type 도 판정이 먼저다(전송 실패가 아니다). */
+  @Test void anUnparsedContentTypeIsJudgedBeforeRestEasyReadsIt_duplicateContentType() throws IOException {
+    raw = new RawIdp();
+    assertCells("duplicate_content_type unparsed", UNPARSED_MEDIA_TYPE);
   }
 
   /**
