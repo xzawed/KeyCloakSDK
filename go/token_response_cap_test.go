@@ -215,6 +215,7 @@ type capShape struct {
 	total  int    // > 0 이면 (푼 뒤의) 본문 길이를 정확히 이 값으로 — JSON 뒤를 공백으로 채운다
 	enc    string // "" = chunked, "cl" = Content-Length, "gzip" = Content-Encoding: gzip
 	over   bool   // 상한을 넘는다 — 실패해야 한다
+	ctype  string // empty means application/json
 }
 
 var capShapes = []capShape{
@@ -227,6 +228,8 @@ var capShapes = []capShape{
 	{name: "cap+1-cl", tokLen: 900, total: capTestLimit + 1, enc: "cl", over: true},
 	{name: "cap+1-gzip", tokLen: 900, total: capTestLimit + 1, enc: "gzip", over: true},
 	{name: "16MiB", tokLen: 900, total: 16 << 20, over: true},
+	// Non-JSON: the grant keeps the body, and that copy has to stay inside capAllocBound.
+	{name: "16MiB-text", tokLen: 900, total: 16 << 20, over: true, ctype: "text/plain"},
 }
 
 type capIdP struct {
@@ -300,7 +303,11 @@ func (p *capIdP) serve(w http.ResponseWriter, s capShape, obj string) {
 	if s.total > len(obj) {
 		pad = s.total - len(obj)
 	}
-	w.Header().Set("Content-Type", "application/json")
+	ctype := "application/json"
+	if s.ctype != "" {
+		ctype = s.ctype
+	}
+	w.Header().Set("Content-Type", ctype)
 	var dst io.Writer = w
 	switch s.enc {
 	case "cl":

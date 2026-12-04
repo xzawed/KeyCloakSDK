@@ -145,8 +145,8 @@ func checkOAuthError(t *testing.T, label string, c *Client, call func(context.Co
 	}
 }
 
-// Every row, through every grant, for 400, 401 and an error-carrying 200 (x/oauth2 fails a 2xx that carries an error),
-// JSON and form-encoded.
+// Every row, through every grant, for 400, 401 and an error-carrying 200, JSON and form-encoded. A 200 form body is
+// not a JSON object, so it is not a token: no code, and the message is the non-JSON Content-Type refusal (C-T3).
 func TestOAuthErrorCarriesOnlyACodeShapedValue(t *testing.T) {
 	p := newOAuthErrIdP(t)
 	c, err := New(Config{ServerURL: p.srv.URL, Realm: "r", ClientID: "c", ClientSecret: grammarSecret})
@@ -160,10 +160,32 @@ func TestOAuthErrorCarriesOnlyACodeShapedValue(t *testing.T) {
 				p.serve(t, status, form, r.val)
 				for _, call := range oauthErrCalls {
 					label := fmt.Sprintf("%s · HTTP %d · form=%v · %s", r.name, status, form, call.name)
+					if status == http.StatusOK && form {
+						checkForm200Refused(t, label, c, call.run)
+						continue
+					}
 					checkOAuthError(t, label, c, call.run, r.val)
 				}
 			}
 		}
+	}
+}
+
+// checkForm200Refused is a 200 whose body is a form, not a JSON object: auth error, no code, the Content-Type suffix.
+func checkForm200Refused(t *testing.T, label string, c *Client, call func(context.Context, *AuthClient) error) {
+	t.Helper()
+	err := call(context.Background(), c.Auth)
+	var ae *AuthError
+	if !errors.As(err, &ae) {
+		t.Errorf("%s: want *AuthError, got %T: %v", label, err, err)
+		return
+	}
+	if ae.OAuthError != "" {
+		t.Errorf("%s: OAuthError = %.60q, want none", label, ae.OAuthError)
+	}
+	const suffix = "token response Content-Type is not application/json"
+	if !strings.HasSuffix(err.Error(), suffix) {
+		t.Errorf("%s: message %q does not end with %q", label, err.Error(), suffix)
 	}
 }
 

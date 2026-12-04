@@ -54,6 +54,7 @@ func (a *AuthClient) oauthCtx(ctx context.Context) (context.Context, *atomic.Boo
 	ctx, capped := withTokenCap(ctx)
 	ctx, refused := withStrictBody(ctx)
 	ctx, below := withBelowHTTP(ctx)
+	below.watch = true // this call posts to the token endpoint; at200 reads that response's type and body
 	return context.WithValue(ctx, oauth2.HTTPClient, a.client), capped, refused, below
 }
 
