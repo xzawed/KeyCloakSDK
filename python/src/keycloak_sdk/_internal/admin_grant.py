@@ -189,8 +189,13 @@ def _unusable(exc: Exception, answered: Answered) -> KeycloakAuthError | None:
     """그랜트에서 빠져나온 python-keycloak 의 비-`KeycloakError` 실패 — 전송 실패는
     python-keycloak 이 전부 `KeycloakConnectionError` 로 감싸므로 이것은 끝까지 온 응답을 못
     쓴 것이고, auth 레인과 같은 판정이다(`unusable_answer` — 2xx 가 아닌 응답이었으면 그 상태).
-    python-keycloak 밖의 예외(우리 코드)는 `None` — 그대로 다시 던진다."""
-    return unusable_answer(exc, answered) if is_lower_failure(exc) else None
+    단 `application/json` 이 아닌 200 은 본문이 무엇이든 Content-Type 의 거부다
+    (`lower.non_json_token` — auth 레인의 그랜트와 같은 순서, 예전에는 `text/plain` `not json` 이
+    「unusable response (TypeError)」였다, 실측 main aa0a5339). python-keycloak 밖의 예외(우리
+    코드)는 `None` — 그대로 다시 던진다."""
+    if not is_lower_failure(exc):
+        return None
+    return non_json_token(answered) or unusable_answer(exc, answered)
 
 
 def _checked(grant: _Grant, owner: object) -> _Grant:

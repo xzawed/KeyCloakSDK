@@ -466,13 +466,13 @@ async def test_a_redirect_error_status_carries_the_oauth_error_and_is_never_foll
 # --- residual divergences (registry token-response-residual-divergence) ---------------------------
 # The targets: (A) a 200 whose `error` is present and neither null nor "" fails like a 400 carrying
 # it — the lane's error class, no code unless a string the echo filter lets through, nothing in the
-# body used (A1-A4 · B2); null and "" still succeed (A5 · A6). (C) a 2xx other than 200 gets the
+# body used (A1-A4); null and "" still succeed (A5 · A6). (C) a 2xx other than 200 gets the
 # verdict the lane gives a 400 with the same body — class and code; the message may differ only by
-# the status number (C1 ~ C2 · C3 ~ C4). Never asserted: which duplicated `error` an error status
-# echoes (B1 · B3 · B4 — RFC 8259 §4 leaves it open) and B5 (a 200 whose duplicated `error` is a
-# code, then "" — a parser differential the registry holds; `-s` prints its outcome class). The lane
-# is `<sync|aio>/<surface>`. The fake answers with the cell's exact bytes — no serializer, so a
-# duplicated key and an invalid UTF-8 sequence survive (a plain client reads them back first).
+# the status number (C1 ~ C2 · C3 ~ C4). (B) a body naming `error` twice cannot be used (RFC 7493
+# §2.3 — `test_repeated_member_name.py`): at 400 it carries no code (B1 · B3 · B4), at 200 it fails
+# with no code and nothing used (B2 · B5); a body that is not UTF-8 carries none either (C1 · C2).
+# The lane is `<sync|aio>/<surface>`. The fake answers with the cell's exact bytes — no serializer,
+# so a duplicated key and an invalid UTF-8 sequence survive (a plain client reads them back first).
 
 _TOKEN_OK = b'"access_token":"AT-ok","token_type":"Bearer","expires_in":300'
 # 0xC3 opens a two-byte UTF-8 sequence that 0x28 cannot end
@@ -521,9 +521,11 @@ RESIDUAL_CELLS: dict[str, _Cell] = {
 
 #: (A) the cells a token or introspection lane takes as success — no `error`, a null one, ""
 _SUCCEEDS = ("A0", "A5", "A6")
-#: (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated string
-#: one: the lane's error class; the code is pinned empty for the non-strings only
-_NAMES_AN_ERROR = ("A1", "A2", "A3", "A4", "B2")
+#: (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) one naming `error`
+#: twice: the lane's error class, no code
+_NAMES_AN_ERROR = ("A1", "A2", "A3", "A4", "B2", "B5")
+#: (B · C) an error status whose body cannot be used — `error` named twice, not UTF-8: no code
+_NO_CODE = ("B1", "B3", "B4", "C1", "C2")
 #: (C) a 2xx other than 200 beside the 400 with the same body
 _SAME_BODY = (("C1", "C2"), ("C3", "C4"))
 #: logout is no token or introspection response (python-keycloak takes 204 alone) — printed only
@@ -676,7 +678,7 @@ def _status_blind(message: str, status: int) -> str:
 
 
 def _residual_wrong(lane: str, rows: dict[str, _Row]) -> list[str]:
-    """Each cell of one lane that misses its target (A · B2 · C) — none: the lane meets them."""
+    """Each cell of one lane that misses its target (A · B · C) — none: the lane meets them."""
     wrong = [
         f"{lane} {cell}: {rows[cell]} -- wants SUCCESS"
         for cell in _SUCCEEDS
@@ -684,7 +686,11 @@ def _residual_wrong(lane: str, rows: dict[str, _Row]) -> list[str]:
     ]
     for cell in _NAMES_AN_ERROR:
         outcome, code, _ = rows[cell]
-        if outcome != "KeycloakAuthError" or (cell != "B2" and code != "null"):
+        if outcome != "KeycloakAuthError" or code != "null":
+            wrong.append(f"{lane} {cell}: {rows[cell]} -- wants KeycloakAuthError, no code")
+    for cell in _NO_CODE:
+        outcome, code, _ = rows[cell]
+        if outcome != "KeycloakAuthError" or code != "null":
             wrong.append(f"{lane} {cell}: {rows[cell]} -- wants KeycloakAuthError, no code")
     for created, refused in _SAME_BODY:
         got, want = rows[created], rows[refused]
@@ -696,14 +702,12 @@ def _residual_wrong(lane: str, rows: dict[str, _Row]) -> list[str]:
 
 @pytest.mark.parametrize("lane", LANES)
 async def test_residual_divergence_cells_meet_their_targets(lane: str) -> None:
-    """Holds every asserted surface to (A) · (B2) · (C) above — a token or introspection lane, and
+    """Holds every asserted surface to (A) · (B) · (C) above — a token or introspection lane, and
     the admin self-grant (no admin request unless it succeeds). The cells' text is the assertion's
-    message alone; only B5 prints — its outcome class and whether anything in the body was used,
-    never a code or a message (CodeQL's clear-text-logging heuristic flags a line built from
+    message alone — nothing prints (CodeQL's clear-text-logging heuristic flags a line built from
     `KeycloakAuthError.error`)."""
     surfaces = [*((name, act) for name, (act, _) in SURFACES.items()), ("admin", _admin_get)]
     wrong: list[str] = []
-    b5: list[str] = []
     with _cell_idp() as idp:
         for cell, answer in RESIDUAL_CELLS.items():
             with idp.lock:
@@ -721,12 +725,6 @@ async def test_residual_divergence_cells_meet_their_targets(lane: str) -> None:
                     idp.admin_requests = 0
                 result, err = await _recorded(lane, idp.url, act)
                 rows[cell] = _residual_row(surface, idp, result, err)
-                if cell == "B5":
-                    with idp.lock:
-                        used = idp.admin_requests > 0 if surface == "admin" else err is None
-                    shown = "SUCCESS" if used else "NO-ERROR" if err is None else _class_of(err)
-                    b5.append(f"B5|python|{lane}/{surface}|{shown}|used={used}")
             if surface not in _UNASSERTED_SURFACES:
                 wrong += _residual_wrong(f"{lane}/{surface}", rows)
-    print("", *b5, sep="\n", flush=True)
     assert not wrong, f"{len(wrong)} cells:\n" + "\n".join(wrong)

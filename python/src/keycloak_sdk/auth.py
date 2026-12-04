@@ -160,8 +160,9 @@ class AuthClient:
         204 도 오류 상태의 판정이다(`non_200_success`). logout 은 그 규칙 밖이다
         (`token_response=False` — python-keycloak 이 204 만 받는다). 그랜트(`grant=True`)의 200 은
         그 뒤에 Content-Type 이 `application/json` 이어야 한다(`non_json_token`). introspection
-        (`introspection=True`)도 같다(`non_json_introspection`) — 단 python-keycloak 이 JSON 이
-        아닌 200 본문에 던진 실패보다도 먼저다(본문을 읽기 전의 판정).
+        (`introspection=True`)도 같다(`non_json_introspection`). 둘 다 python-keycloak 이 JSON 이
+        아닌 200 본문에 던진 실패보다도 먼저다(본문을 읽기 전의 판정 — 예전에는 그랜트의
+        `text/plain` `not json` 이 「unusable response (TypeError)」였다, 실측 main aa0a5339).
         """
         answered = Answered()  # 그 호출이 받은 마지막 응답의 상태(`token_cap.py`)
         sent_secrets = (self._config.client_secret, *sent)
@@ -173,8 +174,10 @@ class AuthClient:
         except Exception as exc:
             if not is_lower_failure(exc):
                 raise
-            error = (non_json_introspection(answered) if introspection else None) or auth_failure(
-                exc, sent=sent_secrets, answered=answered
+            error = (
+                (non_json_token(answered) if grant else None)
+                or (non_json_introspection(answered) if introspection else None)
+                or auth_failure(exc, sent=sent_secrets, answered=answered)
             )
             cause = summarize(exc)
         else:

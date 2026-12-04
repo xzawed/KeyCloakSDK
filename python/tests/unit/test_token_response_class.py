@@ -221,7 +221,9 @@ def _auth(message: str, error: str | None = None) -> _Verdict:
 S1: dict[str, _Verdict] = {
     "ok": OK,
     "r1 503 HTML": _auth(f"{_HTTP} 503"),
-    "r2 200 HTML": _auth(f"{_UNUSABLE} (TypeError)"),
+    # A 200 that is not `application/json` is refused for its label, whatever the body (the
+    # Content-Type rule — `test_repeated_member_name.py` R4); it was the parse failure before.
+    "r2 200 HTML": _auth("token response Content-Type is not application/json"),
     "r2j 200 HTML typed as JSON": _auth(f"{_UNUSABLE} (TypeError)"),
     "r4 200 JSON without access_token": _auth("token response has no usable access_token"),
     "r8 400 HTML": _auth(f"{_HTTP} 400"),
@@ -799,7 +801,7 @@ _UNPAIRED_SCAN: dict[bytes, bool] = {
 
 
 def test_the_unpaired_surrogate_scan_judges_escapes_not_text() -> None:
-    from keycloak_sdk._internal.token_cap import holds_unpaired_surrogate
+    from keycloak_sdk._internal.json_text import holds_unpaired_surrogate
 
     assert {json: holds_unpaired_surrogate(json) for json in _UNPAIRED_SCAN} == _UNPAIRED_SCAN
 
