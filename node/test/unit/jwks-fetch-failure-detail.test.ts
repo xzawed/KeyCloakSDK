@@ -4,7 +4,7 @@
  * 그 문구는 접두로 남고(소비자가 그것으로 맞출 수 있다) 뒤에 `(HTTP <상태>)` 가 붙는다. 오류 타입과 원인 사슬의 모양 —
  * `KeycloakTokenValidationError` 에 jose 의 `JOSEError`(code `ERR_JOSE_GENERIC`)의 사본 — 은 그대로다.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { generateKeyPair, SignJWT, errors as joseErrors } from 'jose'
@@ -80,6 +80,35 @@ describe('jwks fetch failure detail', () => {
   it('a 302 (not followed) reports (HTTP 302)', async () => {
     const refused = await refusalAt(302)
     expect(refused.message).toContain(`${JOSE_NOT_200} (HTTP 302)`)
+  })
+
+  // 본문이 없는 응답(204 · 205 · 304 — fetch 의 `body` 가 null 이다)도 번호를 싣는다 — 상태를 본문보다 먼저 본다.
+  it('a 204 (no body) reports (HTTP 204)', async () => {
+    const refused = await refusalAt(204)
+    expect(refused.message).toContain(`${JOSE_NOT_200} (HTTP 204)`)
+  })
+
+  // 비-200 의 본문은 읽지 않고 취소한다. 이미 오류 난 본문(본문 도중 끊긴 503 — 실측 `TypeError: terminated`)의 `cancel()`
+  // 은 거부하므로, 그 거부가 상태 번호 오류를 가리면 안 된다. 실제 끊김은 시점이 갈려 `fetch` 를 갈아 끼워 결정적으로 만든다.
+  it('a 503 whose body already errored still reports (HTTP 503), not the cancel rejection', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.error(new TypeError('terminated'))
+            },
+          }),
+          { status: 503 },
+        ),
+    )
+    try {
+      const refused = await refusalAt(503)
+      expect(refused.message).toBe(`JWT validation failed: ${JOSE_NOT_200} (HTTP 503)`)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('two different statuses no longer share one message', async () => {
