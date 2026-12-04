@@ -915,8 +915,11 @@ async fn duplicate_content_type_oauth_error_still_counts_on_every_lane() {
 // unescaped in a string, and none between the tokens of a UTF-16 text), and at any other status it carries no code.
 // Measured before these tests were added: main f8b514c6 already did both.
 
-/// The 0x00 cells — each a transformation of a body that is otherwise usable.
-fn nul_byte_bodies() -> [(&'static str, fn(&[u8]) -> Vec<u8>); 4] {
+/// What a 0x00 cell does to a body that is otherwise usable.
+type NulByteBody = fn(&[u8]) -> Vec<u8>;
+
+/// The 0x00 cells.
+fn nul_byte_bodies() -> [(&'static str, NulByteBody); 4] {
     [
         ("a 0x00 after the JSON value", |b| [b, &[0x00]].concat()),
         ("an unescaped 0x00 inside a string value", |b| {
