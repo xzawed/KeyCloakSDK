@@ -10,7 +10,14 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=8269 -->
+<!-- doc-budget: max-bytes=8535 -->
+<!-- 8269 → 8535 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 쓸 수 없는 본문에 앞머리 BOM
+     (EF BB BF)을 넣었고, 토큰 상한 절에 id_token 상한(E1)을 넣었다. 둘 다 아홉 언어 시험이 잰다 — 이름이 `leading.?bom` ·
+     `id.?token.?cap` 에 맞는 것. 수정 전 main 1b6ac8b8 에서 레인마다 RED 칸이 있었다(등록부 token-response-lenience-divergent ·
+     exchange-id-token-preparsed, #1301 – #1304). **교환** — 이 변경으로 거짓이 된 것: 쓸 수 없는 본문의 목록을 전부로 읽으면 BOM
+     본문이 빠져 거짓이었고, java · kotlin · node · rust README 의 「id_token 은 디코드 전에는 상한을 지키지 않는다」는 E1 로 거짓이
+     되어 같은 커밋이 고쳤다. 0x00 · BOM 없는 UTF-16 본문은 적지 않았다 — 그 시험이 다섯 레인(node · go · .NET · php · rust)에
+     없다(등록부 body-nul-tests-unpinned). -->
 <!-- 7976 → 8269 (2026-12-04): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 「OAuth error code」 에 쓸 수 없는
      본문(UTF-8 아님 · 짝 없는 서러게이트 · 한 객체에서 같은 이름 두 번)의 규칙을 넣었고, 아홉 언어 시험이 잰다 — 이름이
      `repeated.?member.?name` 에 맞는 것. 수정 전 main aa0a5339 에서 레인마다 RED 칸이 있었다(등록부
@@ -136,7 +143,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## Inbound token cap
 
-⚠️ **Validators reject a token over 256,000 bytes in all nine, before any decode or JWKS load** — the libraries decode before the signature (up to ≈203 B per input byte, measured 2026-10-27); the value is Microsoft.IdentityModel's default. Guard: axis 1f.
+⚠️ **Validators reject a token over 256,000 bytes in all nine, before any decode or JWKS load** — the libraries decode before the signature (up to ≈203 B per input byte, measured 2026-10-27); the value is Microsoft.IdentityModel's default. Guard: axis 1f. **A 200 token response whose `id_token` string is over that many UTF-8 bytes is refused before anything decodes it, nonce or not — no code, ending `token response id_token exceeds 256000 bytes`.** Tests: `id.?token.?cap`.
 
 ## Admin bearer grammar
 
@@ -152,7 +159,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## OAuth error code
 
-⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A body not UTF-8, with an unpaired surrogate escape, or naming a member twice in one object (unescaped) is unusable: no code at any status, refused at 200 `application/json`, a repeat ending `<token|introspection> response names a member more than once`.** **A 200 token or introspection response whose usable body's `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none counts — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four, that `error` counts at any Content-Type; any other 200 is used only as media type `application/json`** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (php VT residual: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type` · `repeated.?member.?name`.
+⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A body not UTF-8, starting with EF BB BF, with an unpaired surrogate escape, or naming a member twice in one object (unescaped) is unusable: no code at any status, refused at 200 `application/json`, a repeat ending `<token|introspection> response names a member more than once`.** **A 200 token or introspection response whose usable body's `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none counts — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four, that `error` counts at any Content-Type; any other 200 is used only as media type `application/json`** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (php VT residual: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type` · `repeated.?member.?name` · `leading.?bom`.
 
 ## Token kind
 
