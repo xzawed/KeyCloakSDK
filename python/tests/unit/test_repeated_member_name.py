@@ -338,6 +338,118 @@ async def test_repeated_member_name_control_a_usable_error_still_comes_first(
     assert sent == [], sent
 
 
+# --- a leading BOM is unusable (family: not UTF-8 → leading BOM → surrogate → repeat) -------------
+
+#: the UTF-8 byte order mark — built from numbers, no escape involved
+BOM = bytes([0xEF, 0xBB, 0xBF])
+#: the lane's ending for a 200 `application/json` body that is no JSON text
+#: (`test_token_response_class` r12 — a BOM-less UTF-16 body)
+NOT_JSON_TEXT = "is not valid JSON"
+
+#: cell → the 200 `application/json` body for a surface, BOM first. Measured on main 1b6ac8b8: aio
+#: used L1 (json.loads(bytes) reads utf-8-sig and drops the BOM), sync refused it only because
+#: requests' text kept the BOM and python-keycloak then broke ("unusable response (TypeError)").
+LEADING_BOM_200_CELLS: dict[str, Callable[[str], bytes]] = {
+    "L1 a usable body": lambda s: BOM + b"{" + _base(s) + b"}",
+    "L2 the lane's own member named twice": lambda s: BOM + b"{" + _own_twice(s) + b"}",
+    "L2 a planted name twice": lambda s: (
+        BOM + b"{" + _base(s) + b',"zq9name":"zq9value","zq9name":2}'
+    ),
+    "an error": lambda s: BOM + b'{"error":"invalid_grant"}',
+}
+
+
+@pytest.mark.parametrize("cell", list(LEADING_BOM_200_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_at_200_json_is_refused_as_not_json(
+    lane: str, surface: str, cell: str
+) -> None:
+    """N2 — refused like a body that is no JSON text: `KeycloakAuthError`, no code, nothing used,
+    no admin request; never the repeated-name ending, never the `error` behind the BOM."""
+    _, err, sent = await _run(lane, surface, 200, JSON, LEADING_BOM_200_CELLS[cell](surface))
+    _refused(err, sent, f"{SURFACES[surface][1]} response {NOT_JSON_TEXT}")
+
+
+@pytest.mark.parametrize("status", [400, 201])
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_at_an_error_status_carries_no_code(
+    lane: str, surface: str, status: int
+) -> None:
+    """L3 · N3 — the status decides the verdict as for a body that is not UTF-8; only the code
+    goes. Measured on main 1b6ac8b8: both mirrors carried `invalid_grant` at 400."""
+    _, err, sent = await _run(lane, surface, status, JSON, BOM + b'{"error":"invalid_grant"}')
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error is None, (err.error, str(err))
+    assert str(err) == f"Keycloak request failed: HTTP {status}", str(err)
+    assert sent == [], sent
+
+
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_at_200_text_plain_gets_the_content_type_ending(
+    lane: str, surface: str
+) -> None:
+    """L4 · N4 — a BOM body has no `error` that counts, so the label decides."""
+    _, err, sent = await _run(lane, surface, 200, "text/plain", BOM + b'{"error":"invalid_grant"}')
+    _refused(err, sent, f"{SURFACES[surface][1]} response Content-Type is not application/json")
+
+
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_comes_after_utf8(lane: str, surface: str) -> None:
+    """L5 — not UTF-8 is judged before the BOM."""
+    body = BOM + b"{" + _base(surface) + b',"x":"' + BAD + b'"}'
+    _, err, sent = await _run(lane, surface, 200, JSON, body)
+    _refused(err, sent, f"{SURFACES[surface][1]} response is not valid UTF-8")
+
+
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_control_a_bom_inside_a_string_is_used(lane: str, surface: str) -> None:
+    """Control (main too) — only a BOM at byte 0 counts; U+FEFF inside a string is JSON text."""
+    body = b"{" + _base(surface) + b',"x":"' + BOM + b'"}'
+    result, err, sent = await _run(lane, surface, 200, JSON, body)
+    _succeeded(surface, result, err, sent)
+
+
+#: body → why a 200 cannot use it, or None — the BOM's place in the family
+LEADING_BOM_UNUSABLE: dict[bytes, str | None] = {
+    BOM + b'{"a":1}': NOT_JSON_TEXT,
+    BOM + b'{"a":1,"a":2}': NOT_JSON_TEXT,
+    BOM + b'{"a":"' + U + b'dc00"}': NOT_JSON_TEXT,
+    BOM + b'{"a":"' + BAD + b'"}': "is not valid UTF-8",
+    BOM: NOT_JSON_TEXT,
+    BOM + BOM + b'{"a":1}': NOT_JSON_TEXT,
+    # only byte 0 counts — a BOM further in is a JSON verdict, not this family's
+    b'{"a":"' + BOM + b'"}': None,
+    b" " + BOM + b'{"a":1}': None,
+    BOM[:2] + b'{"a":1}': "is not valid UTF-8",
+}
+
+#: error-status body (bytes, or text as python-keycloak may hand it) → the code read from it
+LEADING_BOM_ERROR_MEMBER: dict[bytes | str, object] = {
+    BOM + b'{"error":"invalid_grant"}': None,
+    chr(0xFEFF) + '{"error":"invalid_grant"}': None,
+    b'{"error":"invalid_grant","x":"' + BOM + b'"}': "invalid_grant",
+}
+
+
+@pytest.mark.parametrize("body", list(LEADING_BOM_UNUSABLE), ids=lambda b: b[:24].hex())
+def test_leading_bom_judgement(body: bytes) -> None:
+    from keycloak_sdk._internal.json_text import unusable
+
+    assert unusable(body) == LEADING_BOM_UNUSABLE[body]
+
+
+@pytest.mark.parametrize("body", list(LEADING_BOM_ERROR_MEMBER), ids=["bytes", "text", "inside"])
+def test_leading_bom_error_member_reads_no_code(body: bytes | str) -> None:
+    from keycloak_sdk._internal.lower import error_member
+
+    assert error_member(body) == LEADING_BOM_ERROR_MEMBER[body]
+
+
 # --- the judgement itself (`_internal/json_text.py`) ----------------------------------------------
 
 #: JSON text → does some object in it name a member twice

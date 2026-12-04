@@ -360,6 +360,95 @@ final class RepeatedMemberNameTest extends TestCase
         self::assertSame([], $sent);
     }
 
+    // --- a leading BOM: unusable (family order: not UTF-8 → leading BOM → unpaired surrogate → repeated name) ---------------
+
+    /** The UTF-8 byte order mark (EF BB BF) — built from numbers, never typed as an escape. */
+    private static function bom(): string
+    {
+        return \chr(0xEF) . \chr(0xBB) . \chr(0xBF);
+    }
+
+    /**
+     * Each BOM body fails exactly as a reference body without a BOM fails on the same surface — measured, not written down:
+     * at 200 `application/json` the lane's not-JSON refusal (a body `not json`) whatever follows the BOM (a usable body, a
+     * repeated name, an `error`); at an error status the not-UTF-8 error body's verdict (status as before, no code); a BOM
+     * before a body that is not UTF-8 is that body's refusal.
+     *
+     * @return array<string, array{int, string, string}> cell → [status, the BOM body, the reference body] (`application/json`)
+     */
+    private static function leadingBomCells(string $surface): array
+    {
+        $bom = self::bom();
+        $base = self::base($surface);
+        $own = $surface === 'introspect'
+            ? '"active":false,"sub":"u1","active":true'
+            : '"access_token":"JA","token_type":"Bearer","expires_in":300,"access_token":"' . self::JWT . '"';
+        $notUtf8Error = '{"error":"invalid_grant","error_description":"' . self::BAD . '"}';
+
+        return [
+            'L1 a usable body' => [200, $bom . '{' . $base . '}', 'not json'],
+            "L2 the lane's own member named twice" => [200, $bom . '{' . $own . '}', 'not json'],
+            'L2 a planted name twice' => [200, $bom . '{' . $base . ',"zq9name":"zq9value","zq9name":2}', 'not json'],
+            'an error at 200' => [200, $bom . '{"error":"invalid_grant"}', 'not json'],
+            'L3 an error at 400' => [400, $bom . '{"error":"invalid_grant"}', $notUtf8Error],
+            'L3 an error at 201' => [201, $bom . '{"error":"invalid_grant"}', $notUtf8Error],
+            'L5 not UTF-8 after the BOM' => [200, $bom . '{' . $base . ',"x":"' . self::BAD . '"}', '{' . $base . ',"x":"' . self::BAD . '"}'],
+        ];
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function leadingBomRows(): array
+    {
+        return self::bySurface(self::leadingBomCells(...));
+    }
+
+    /** L1 · L2 · L3 · L5 — the same class, message and (empty) code as the reference body; nothing used, nothing quoted. */
+    #[DataProvider('leadingBomRows')]
+    public function testLeadingBomFailsAsTheReferenceBodyDoes(string $surface, string $cell): void
+    {
+        [$status, $body, $reference] = self::leadingBomCells($surface)[$cell];
+        [, $want, $wantSent] = self::attempt($surface, $status, 'application/json', $reference);
+        [, $got, $sent] = self::attempt($surface, $status, 'application/json', $body);
+        self::assertInstanceOf(KeycloakAuthError::class, $want, $want === null ? 'no exception' : $want::class . ': ' . $want->getMessage());
+        self::assertInstanceOf(KeycloakAuthError::class, $got, $got === null ? 'no exception' : $got::class . ': ' . $got->getMessage());
+        self::assertSame([$want->getMessage(), null], [$got->getMessage(), $got->oauthError]);
+        self::assertNull($want->oauthError, $want->getMessage());
+        self::assertStringEndsNotWith(self::SURFACES[$surface] . ' response names a member more than once', $got->getMessage());
+        self::assertSame([[], []], [$wantSent, $sent], 'a refused grant sends no admin request');
+        self::assertNotRendered($got, self::PLANTED);
+        self::assertNotRendered($got, 'zq9value');
+    }
+
+    /** L4 — a 200 not labelled `application/json`: a BOM body names no `error` that counts, so the label decides. */
+    #[DataProvider('surfaceRows')]
+    public function testLeadingBomAt200TextPlainGetsTheContentTypeEnding(string $surface): void
+    {
+        [, $error, $sent] = self::attempt($surface, 200, 'text/plain', self::bom() . '{"error":"invalid_grant"}');
+        self::assertRefused($error, $sent, self::SURFACES[$surface] . ' response Content-Type is not application/json');
+    }
+
+    /** Control — only a BOM at byte 0 counts: U+FEFF inside a string is JSON text, and the body is used. */
+    #[DataProvider('surfaceRows')]
+    public function testLeadingBomControlABomInsideAStringIsUsed(string $surface): void
+    {
+        [$result, $error, $sent] = self::attempt($surface, 200, 'application/json', '{' . self::base($surface) . ',"x":"' . self::bom() . '"}');
+        self::assertNull($error, $error === null ? '' : $error::class . ': ' . $error->getMessage());
+        if ($surface === 'admin') {
+            self::assertSame(0, $result);
+            self::assertContains('/admin/realms/r/users', $sent, 'the admin request went out');
+        } else {
+            self::assertSame($surface === 'introspect' ? true : self::JWT, $result);
+        }
+    }
+
+    /** The judgement — the error-status reader finds no member behind a BOM, and the repeat scan sees no JSON there. */
+    public function testLeadingBomJudgement(): void
+    {
+        self::assertNull(JsonMembers::decode(self::bom() . '{"error":"invalid_grant"}'));
+        self::assertFalse(JsonMembers::namesAMemberTwice(self::bom() . '{"a":1,"a":2}'));
+        self::assertSame(['error' => 'invalid_grant', 'x' => self::bom()], JsonMembers::decode('{"error":"invalid_grant","x":"' . self::bom() . '"}'));
+    }
+
     // --- the judgement itself (`Internal\JsonMembers`) ---------------------------------------------------------------------
 
     /** @return array<string, array{string, bool}> JSON text → does some object in it name a member twice */

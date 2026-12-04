@@ -89,10 +89,12 @@ def error_member(body: bytes | str | None) -> object:
     오류 상태의 판정(`oauth_error`)과 200 이 아닌 2xx 의 판정(`non_200_success`)이 같은 바이트를
     같은 길로 읽는다.
 
-    ⚠️ **쓸 수 없는 본문은 `error` 가 없다** — UTF-8 이 아니다 · 짝 없는 서로게이트 이스케이프를
-    품는다 · 어느 객체가 같은 이름을 두 번 싣는다(`json_text` — 200 의 거부와 같은 판정). 예전에는
+    ⚠️ **쓸 수 없는 본문은 `error` 가 없다** — UTF-8 이 아니다 · 0 번 바이트에 BOM 이 있다 · 짝
+    없는 서로게이트 이스케이프를 품는다 · 어느 객체가 같은 이름을 두 번 싣는다(`json_text` — 200 의
+    거부와 같은 판정. BOM 은 `parsed` 가 `NOT_JSON` 으로 낸다). 예전에는
     `{"error":"invalid_grant","error":"temporarily_unavailable"}` 의 뒤의 값과, `"\\ud800"` 옆의
-    `error` 를 코드로 실었다(실측 main aa0a5339). 상태의 판정은 그대로다 — 코드만 비운다."""
+    `error` 를, BOM 뒤의 `error` 를 코드로 실었다(실측 main aa0a5339 · 1b6ac8b8). 상태의 판정은
+    그대로다 — 코드만 비운다."""
     raw = body.encode("utf-8", "surrogatepass") if isinstance(body, str) else body
     if not raw:
         return None
