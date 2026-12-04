@@ -8,9 +8,14 @@ import com.nimbusds.oauth2.sdk.TokenIntrospectionResponse;
 import com.nimbusds.oauth2.sdk.TokenResponse;
 import com.nimbusds.oauth2.sdk.http.HTTPResponse;
 import com.nimbusds.oauth2.sdk.util.JSONObjectUtils;
+import com.nimbusds.oauth2.sdk.util.JSONUtils;
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponseParser;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 토큰(세 그랜트) · introspection 응답의 해석 — Nimbus 의 파서 그대로이되, 성공 상태(200 — Nimbus 가 성공으로 읽는 유일한 상태)의
@@ -68,6 +73,10 @@ final class TokenResponses {
    */
   static ErrorObject tokenError(HTTPResponse response) {
     int status = response.getStatusCode();
+    // 쓸 수 없는 본문(CappedResponseSender.unusable — 묶음 r 계약)의 error 는 세지 않는다: 200 이면 오류 응답이 아니고(다음은 미디어 타입의
+    // 거부다 — application/json 이면 송신이 이미 거부했다), 그 밖의 상태면 코드가 없다(판정 · 계급은 상태가 정한다, 설명은 지금처럼)
+    boolean usable = !(response instanceof CappedResponseSender.Judged judged) || judged.usable();
+    if (status == HTTPResponse.SC_OK && !usable) return null;
     ErrorObject withoutBody = status == HTTPResponse.SC_OK ? null : new ErrorObject(null, null, status);
     String text = response.getBody(); // 빈 본문은 null 이다(CappedResponseSender.asNimbusReadsIt)
     if (text == null) return withoutBody;
@@ -75,10 +84,71 @@ final class TokenResponses {
       var body = JSONObjectUtils.parse(text);
       if (status == HTTPResponse.SC_OK && !namesError(body)) return null;
       ErrorObject parsed = ErrorObject.parse(body);
-      return new ErrorObject(parsed.getCode(), parsed.getDescription(), status, parsed.getURI(), parsed.getCustomParams());
+      return new ErrorObject(usable ? parsed.getCode() : null, parsed.getDescription(), status, parsed.getURI(),
+          parsed.getCustomParams());
     } catch (ParseException notAJsonObject) {
       return withoutBody;
     }
+  }
+
+  /** 200 토큰 · introspection 응답의 본문이 이름을 두 번 쓸 때 메시지의 끝(앞에 「token response 」 · 「introspection response 」). */
+  static final String REPEATED_NAME = "names a member more than once";
+
+  /**
+   * JSON 텍스트의 어느 객체가 — 어느 깊이에서든, 배열 안도 — 같은 멤버 이름을 두 번 쓰는가. 이름은 JSON 이스케이프를 푼 뒤 비교한다(RFC
+   * 7493 §2.3 — <code>"&#92;u0061ctive"</code> 는 {@code "active"} 다). 서로 다른 객체의 같은 이름은 반복이 아니다.
+   *
+   * <p>Nimbus 의 파서({@code JSONUtils.parseJSON} — json-smart, 같은 이름은 마지막 값을 쓴다)가 해석하는 텍스트만 판정한다 — 해석되지
+   * 않으면 거짓이다(그 본문은 이 판정의 몫이 아니다 — 지금처럼 해석이 거부한다). 판정은 해석된 텍스트를 훑는 토크나이저다: 열린 객체의
+   * 쌓임을 알고, 뒤에 (공백을 건너) {@code :} 가 오는 문자열이 이름이다 — 가장 안쪽의 열린 객체의 이름 집합에 넣는다(배열은 이름을 갖지
+   * 않고, 배열 안의 객체는 제 집합을 연다). ⚠️ 맵으로 해석한 뒤 보지 않는다 — 맵은 이미 하나로 접혔다. 정규식도 아니다 — 문자열 안의
+   * {@code "x":1,"x":2} 는 멤버가 아니다.
+   *
+   * <p>⚠️ 이스케이프를 품은 이름은 <b>json-smart 가</b> 푼다(그 이름을 홀로 해석한다) — RFC 8259 의 규칙으로 풀면 틀린다: json-smart 는
+   * 모르는 이스케이프({@code \U} · {@code \z} 등)를 그 글자째 버리고 {@code \x} 뒤의 16진 둘을 받는다. 그래서 {@code "\Uab"} 와
+   * {@code "ab"} 는 json-smart 에게 같은 이름이고 마지막 값이 이겼다(실측 json-smart 2.6.0 · Nimbus 11.39 — 표준 디코더로는 반복을
+   * 못 본다). 어느 쪽이든 해석기가 읽는 이름으로 비교한다.
+   */
+  static boolean namesAMemberTwice(String text) {
+    if (text == null) return false;
+    try {
+      JSONUtils.parseJSON(text);
+      Deque<Set<String>> objects = new ArrayDeque<>();
+      for (int i = 0; i < text.length(); i++) {
+        char c = text.charAt(i);
+        if (c == '{') {
+          objects.push(new HashSet<>());
+        } else if (c == '}') {
+          objects.pop();
+        } else if (c == '"') {
+          int end = closingQuote(text, i + 1);
+          if (colonAfter(text, end + 1) && !objects.element().add(name(text.substring(i + 1, end)))) return true;
+          i = end;
+        }
+      }
+      return false;
+    } catch (ParseException notJson) {
+      return false; // 그 메시지는 본문을 인용할 수 있다 — 버린다
+    }
+  }
+
+  /** 여는 따옴표 뒤 {@code from} 에서 시작한 문자열의 닫는 따옴표 자리 — 역슬래시는 다음 한 글자와 함께 건너뛴다(해석된 텍스트다). */
+  private static int closingQuote(String text, int from) {
+    int i = from;
+    while (text.charAt(i) != '"') i += text.charAt(i) == '\\' ? 2 : 1;
+    return i;
+  }
+
+  /** {@code from} 부터 공백(json-smart 가 건너뛰는 0x20 이하)을 건너 {@code :} 가 오는가 — 해석된 텍스트에서 그런 문자열은 이름뿐이다. */
+  private static boolean colonAfter(String text, int from) {
+    int i = from;
+    while (i < text.length() && text.charAt(i) <= ' ') i++;
+    return i < text.length() && text.charAt(i) == ':';
+  }
+
+  /** 따옴표 안의 이름 그대로를 해석기가 읽는 이름으로 — 이스케이프가 없으면 그대로, 있으면 json-smart 가 그 문자열을 홀로 해석한 값. */
+  private static String name(String raw) throws ParseException {
+    return raw.indexOf('\\') < 0 ? raw : (String) JSONUtils.parseJSON('"' + raw + '"');
   }
 
   /** 오류 응답이 아닌 200 은 미디어 타입이 {@code application/json} 일 때만 읽는다({@link #isJsonMediaType}) — 아니면 코드 없는 인증 오류. */

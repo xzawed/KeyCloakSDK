@@ -79,13 +79,15 @@ final class AdminExceptions {
    * 않는다 — 다시 부여도 실패해야 온다. (3) {@link TokenResponseGuard.OAuthErrorResponse} 는 오류 상태처럼 실패하는 2xx 다(200 의 OAuth
    * 오류 응답 · 200 이 아닌 2xx) — 4xx 와 같은 꼴이고, 그 코드는 {@link #grantCode} 가 싣는다. (4) {@link TokenResponseGuard.NotJson} 은
    * 미디어 타입이 {@code application/json} 이 아닌 200 이다 — 코드 없이 「admin token request failed: {@value
-   * TokenResponseGuard#NOT_JSON}」(auth 레인과 같은 끝).
+   * TokenResponseGuard#NOT_JSON}」(auth 레인과 같은 끝). (5) {@link TokenResponseGuard.RepeatedName} 은 같은 멤버 이름을 두 번 쓴
+   * 객체를 실은 200 이다 — 코드 없이 「admin token request failed: {@value TokenResponseGuard#REPEATED_NAME}」(묶음 r 계약 R1).
    */
   static String grantFailure(ProcessingException e) {
     Throwable t = e.getCause();
     for (int depth = 0; t != null && depth < MAX_DEPTH; depth++, t = t.getCause()) {
       if (t instanceof TokenResponseGuard.OAuthErrorResponse error) return grantFailed(error.status());
       if (t instanceof TokenResponseGuard.NotJson) return GRANT_FAILED + TokenResponseGuard.NOT_JSON;
+      if (t instanceof TokenResponseGuard.RepeatedName) return GRANT_FAILED + TokenResponseGuard.REPEATED_NAME;
       if (t instanceof TokenResponseGuard.Unusable unusable) {
         return grantFailed(unusable.status()) + " (unusable token response)";
       }

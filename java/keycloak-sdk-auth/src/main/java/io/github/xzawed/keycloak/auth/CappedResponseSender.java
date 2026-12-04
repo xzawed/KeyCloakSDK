@@ -66,17 +66,24 @@ final class CappedResponseSender {
   }
 
   /**
-   * {@link #send} 와 같되 <b>200 본문은 UTF-8 이어야 한다</b> — 아니면 {@link NotUtf8}(끝까지 온 응답을 쓸 수 없다 — 호출부가 그 레인의
-   * 인증 오류로 바꾼다). 토큰(세 그랜트)·introspection 이 이것을 지난다 — 그 200 본문은 JSON 이고 RFC 8259 §8.1 은 UTF-8 이다.
-   * ⚠️ Nimbus 와 같은 디코딩({@link #asNimbusReadsIt})은 잘못된 바이트를 U+FFFD 로 바꿔 <b>받아들였다</b> — IdP 가 내지 않은 토큰
-   * (ok · U+FFFD 둘 · vc)·바뀐 클레임이 성공으로 나갔다(실측 — {@code TokenResponseClassTest}). 오류 상태의 본문은 보지 않는다
-   * (판정은 상태가 한다 — 사유 문구는 지금처럼 읽는다). 200 이 아닌 2xx 도 오류 상태다(토큰 응답의 성공은 200 하나 — 등록부
-   * token-success-status-range-divergent): 같은 본문의 400 과 같은 판정이다(등록부 token-response-residual-divergence C — 예전에는
-   * 201 의 잘못된 UTF-8 이 「not valid UTF-8」 이고 400 은 그 본문의 코드를 실었다). 선언된 charset 도 보지 않는다(RFC 8259 §11 —
-   * application/json 에는 효과가 없다). logout 은 본문을 쓰지 않으므로 {@link #send} 다. 유효한 UTF-8 은 지금과 같은 문자열이다.
+   * {@link #send} 와 같되 본문을 <b>쓸 수 있는가</b>를 판정한다({@link #unusable} — UTF-8 이 아니다 · 짝 없는 서로게이트의 이스케이프 ·
+   * 같은 멤버 이름을 두 번 쓴 객체). 미디어 타입이 {@code application/json} 인 200 의 쓸 수 없는 본문은 {@link NotUtf8}(끝까지 온 응답을
+   * 쓸 수 없다 — 호출부가 그 레인의 인증 오류로 바꾼다)이고, 그 밖의 응답은 판정을 실은 {@link Judged} 다 — 다른 미디어 타입의 200 은
+   * {@link TokenResponses} 가 Content-Type 으로 거부하고(본문이 무엇이든 — 묶음 r 계약 R3), 오류 상태의 쓸 수 없는 본문은 코드를 싣지
+   * 않는다(R2 — 판정은 상태가 한다, 사유 문구는 지금처럼 읽는다). 토큰(세 그랜트)·introspection 이 이것을 지난다 — 그 200 본문은 JSON 이고
+   * RFC 8259 §8.1 은 UTF-8 이다. ⚠️ Nimbus 와 같은 디코딩({@link #asNimbusReadsIt})은 잘못된 바이트를 U+FFFD 로 바꿔 <b>받아들였다</b> —
+   * IdP 가 내지 않은 토큰(ok · U+FFFD 둘 · vc)·바뀐 클레임이 성공으로 나갔다(실측 — {@code TokenResponseClassTest}). 이름을 두 번 쓴
+   * 본문은 json-smart 가 마지막 값을 써 받아들였고, 그 400 은 마지막 {@code error} 를 코드로 실었다(main aa0a5339 —
+   * {@code RepeatedMemberNameTest}). 200 이 아닌 2xx 도 오류 상태다(토큰 응답의 성공은 200 하나 — 등록부
+   * token-success-status-range-divergent): 같은 본문의 400 과 같은 판정이다(등록부 token-response-residual-divergence C). 선언된
+   * charset 도 보지 않는다(RFC 8259 §11 — application/json 에는 효과가 없다). logout 은 본문을 쓰지 않으므로 {@link #send} 다. 유효한
+   * UTF-8 은 지금과 같은 문자열이다.
+   *
+   * <p>⚠️ Nimbus 의 {@code HTTPRequest.send(HTTPRequestSender)} 를 지나지 않는다 — 그것은 송신의 응답을 새 {@link HTTPResponse} 에
+   * 옮겨(상태 · 메시지 · 헤더 · 본문) {@link Judged} 의 판정을 잃는다. 옮기는 값은 {@link #toNimbus} 가 이미 그대로 담은 것이다.
    */
   static HTTPResponse sendStrict(HTTPRequest request, String what) throws IOException {
-    return request.send(sameRequest -> receive(request, what, true));
+    return receive(request, what, true);
   }
 
   private static HTTPResponse receive(HTTPRequest request, String what, boolean strict) throws IOException {
@@ -126,17 +133,31 @@ final class CappedResponseSender {
     byte[] body = readWithinCap(in);
     if (body == null) throw new TooLarge(what);
     int status = head.getStatusLine().getStatusCode();
-    if (strict && status == HTTPResponse.SC_OK && !isUtf8(body)) throw new NotUtf8(what);
-    if (strict && status == HTTPResponse.SC_OK && holdsUnpairedSurrogate(body)) {
-      throw new NotUtf8(what, "holds an unpaired surrogate escape");
-    }
-    HTTPResponse response = new HTTPResponse(status);
+    String text = asNimbusReadsIt(body);
+    String unusable = strict ? unusable(body, text) : null;
+    HTTPResponse response = strict ? new Judged(status, unusable == null) : new HTTPResponse(status);
     response.setStatusMessage(head.getStatusLine().getReasonPhrase());
     for (Map.Entry<String, List<String>> header : BoundedTransport.grouped(head).entrySet()) {
       response.setHeader(header.getKey(), header.getValue().toArray(new String[0]));
     }
-    response.setBody(asNimbusReadsIt(body));
+    if (unusable != null && status == HTTPResponse.SC_OK
+        && TokenResponses.isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+      throw new NotUtf8(what, unusable);
+    }
+    response.setBody(text);
     return response;
+  }
+
+  /**
+   * 본문을 쓸 수 없는 까닭(메시지의 끝 — 본문을 인용하지 않는다), 쓸 수 있으면 null. 순서가 정해져 있다 — 둘에 걸리면 앞의 것이다: UTF-8
+   * 이 아니다 → 짝 없는 서로게이트의 이스케이프({@link #holdsUnpairedSurrogate}) → 같은 멤버 이름을 두 번 쓴 객체
+   * ({@link TokenResponses#namesAMemberTwice} — {@code text} 는 Nimbus 가 해석할 바로 그 문자열이다).
+   */
+  static String unusable(byte[] body, String text) {
+    if (!isUtf8(body)) return "is not valid UTF-8";
+    if (holdsUnpairedSurrogate(body)) return "holds an unpaired surrogate escape";
+    if (TokenResponses.namesAMemberTwice(text)) return TokenResponses.REPEATED_NAME;
+    return null;
   }
 
   /**
@@ -251,8 +272,26 @@ final class CappedResponseSender {
   }
 
   /**
-   * 끝까지 왔으나 2xx 본문이 UTF-8 이 아니거나 UTF-8 로 보낼 수 없는 값({@link #holdsUnpairedSurrogate})을 품은 응답({@link #sendStrict})
-   * — 전송 실패가 아니다(그 레인의 인증 오류다). 메시지는 무엇이 왜 쓸 수 없는지만 말한다(응답을 인용하지 않는다).
+   * {@link #sendStrict} 의 응답 — 본문을 쓸 수 있는가({@link #unusable})를 싣는다. 쓸 수 없는 본문의 {@code error} 는 세지 않는다
+   * ({@link TokenResponses#tokenError} — 200 이면 오류 응답이 아니고 그 밖의 상태면 코드가 없다).
+   */
+  static final class Judged extends HTTPResponse {
+    private final boolean usable;
+
+    Judged(int status, boolean usable) {
+      super(status);
+      this.usable = usable;
+    }
+
+    boolean usable() {
+      return usable;
+    }
+  }
+
+  /**
+   * 끝까지 왔으나 미디어 타입이 {@code application/json} 인 200 의 본문을 쓸 수 없는 응답({@link #sendStrict} · {@link #unusable} — 이름이
+   * 남은 까닭은 UTF-8 이 첫 판정이었기 때문이다) — 전송 실패가 아니다(그 레인의 인증 오류다). 메시지는 무엇이 왜 쓸 수 없는지만 말한다(응답을
+   * 인용하지 않는다).
    */
   static final class NotUtf8 extends IOException {
     private static final long serialVersionUID = 1L;

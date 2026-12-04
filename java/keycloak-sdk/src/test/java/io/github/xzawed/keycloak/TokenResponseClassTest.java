@@ -413,12 +413,13 @@ class TokenResponseClassTest {
     introspectReply = typed(200, UNKNOWN_CHARSET, utf8("{\"active\":true,\"username\":\"sévc\",\"client_id\":\"app\"}"));
     Outcome valid = call(IN);
     if (!"sévc".equals(valid.value())) wrong.add("IN 모르는 charset · 유효한 비 ASCII: 그대로여야 한다 — " + valid);
-    // 오류 본문의 잘못된 UTF-8 — 판정은 상태가 한다(인증 오류 · OAuth 코드 그대로)
+    // 오류 본문의 잘못된 UTF-8 — 판정은 상태가 한다(인증 오류). 그 본문은 쓸 수 없으니 OAuth 코드는 없다(묶음 r 계약 R2 — 전에는
+    // invalid_grant 를 실었다 · RepeatedMemberNameTest r3)
     tokens(typed(400, "application/json",
         concat(utf8("{\"error\":\"invalid_grant\",\"error_description\":\"bad "), INVALID, utf8("\"}"))));
     Outcome errorBody = call(CC);
-    if (!(errorBody.thrown() instanceof KeycloakAuthException e) || !"invalid_grant".equals(e.getError())) {
-      wrong.add("S1 400 오류 본문의 잘못된 UTF-8: invalid_grant 인증 오류여야 한다 — " + errorBody);
+    if (!(errorBody.thrown() instanceof KeycloakAuthException e) || e.getError() != null) {
+      wrong.add("S1 400 오류 본문의 잘못된 UTF-8: 코드 없는 인증 오류여야 한다 — " + errorBody);
     }
     // logout 의 성공은 204 뿐이다 — 그 밖의 상태(다른 2xx · 3xx · 4xx · 5xx)는 본문이 무엇이든 상태를 실은 auth 실패다(등록부
     // logout-2xx-html-false-success, 2026-11-12 판정 — 전에는 2xx 를 모두 받아 가로챈 200 로그인 페이지도 성공이었다). 본문은 판정에

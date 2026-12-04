@@ -401,11 +401,12 @@ class OAuthErrorCodeEchoTest {
 
   // ---- Residual divergences (registry token-response-residual-divergence) — the cells' text is the assertion's message,
   // the targets: (A) a 200 whose error is present and neither null nor "" fails like a 400 carrying it — the lane's error class,
-  // no code unless a string the echo filter lets through, nothing in the body used (A1–A4 · B2); null and "" still succeed
-  // (A5 · A6). (C) a 2xx other than 200 gets the verdict the lane gives a 400 with the same body — class and code; the
-  // message may differ only by the status number (C1 ~ C2 · C3 ~ C4). Printed, never asserted: which duplicated error an
-  // error status echoes (B1 · B3 · B4 — RFC 8259 §4 leaves it open) and B5 (a 200 whose duplicated error is a code, then
-  // "" — a parser differential the registry holds). ----
+  // no code unless a string the echo filter lets through, nothing in the body used (A1–A4); null and "" still succeed
+  // (A5 · A6). (B) a body that names error twice cannot be used (batch r — a repeated member name): the lane's error class
+  // and no code at any status (B1 · B3 · B4 at 400), and at 200 nothing in it used, the message ending "<token|introspection>
+  // response names a member more than once" (B2 · B5). (C) a 2xx other than 200 gets the verdict the lane gives a 400 with
+  // the same body — class and code; the message may differ only by the status number (C1 ~ C2 · C3 ~ C4) — and C1 · C2's
+  // body is not UTF-8, so neither carries a code. ----
 
   private static byte[] ascii(String s) {
     return s.getBytes(StandardCharsets.US_ASCII);
@@ -479,13 +480,11 @@ class OAuthErrorCodeEchoTest {
   }
 
   /**
-   * One lane × cell's outcome — {@code row} is {outcome, code, message} (the assertions' text), {@code shown} the outcome class
-   * alone and {@code used} whether anything in the body was used (a token returned, active read, an admin request sent).
+   * One lane × cell's outcome — {outcome, code, message} (the assertions' text). Never throws: a failure of any type is the
+   * recorded outcome. Anything in the body used is an outcome other than a failure (a token returned, active read, an admin
+   * request sent).
    */
-  private record Recorded(List<String> row, String shown, boolean used) {}
-
-  /** One lane × cell. Never throws: a failure of any type is the recorded outcome. */
-  private Recorded recordCell(String lane, List<String> adminAuthorizations) {
+  private List<String> recordCell(String lane, List<String> adminAuthorizations) {
     KeycloakConfig config = KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + server.getAddress().getPort())
         .realm(REALM).clientId("app").clientSecret(SECRET.toCharArray())
         .connectTimeout(Duration.ofSeconds(5)).readTimeout(Duration.ofSeconds(5)).build();
@@ -528,32 +527,40 @@ class OAuthErrorCodeEchoTest {
       }
       message = failure.getMessage();
     }
-    boolean used = "admin".equals(lane) ? !authorizations.isEmpty() : failure == null;
-    return new Recorded(List.of(outcome, code, printable(message)),
-        used || failure == null ? "SUCCESS" : outcomeOf(failure), used);
+    return List.of(outcome, code, printable(message));
   }
 
   /** (A) the cells a token or introspection lane takes as success — no error, a null one, "". */
   private static final List<String> SUCCEEDS = List.of("A0", "A5", "A6");
-  /** (A) a 200 whose error is a number, an object, an array, a boolean — and (B) a duplicated string one. */
-  private static final List<String> NAMES_AN_ERROR = List.of("A1", "A2", "A3", "A4", "B2");
+  /**
+   * (A) a 200 whose error is a number, an object, an array, a boolean — and (B) every duplicated error, at 200 and 400 — and
+   * (C) C2, whose body is not UTF-8: the lane's error class, no code.
+   */
+  private static final List<String> NO_CODE = List.of("A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "B5", "C2");
+  /** (B) at 200 — nothing in the body used, and the message says why. */
+  private static final List<String> REPEATED_AT_200 = List.of("B2", "B5");
 
   /** The message with its status number named alike — (C) lets the message differ by it alone. */
   private static String statusBlind(String message, int status) {
     return message.replace("HTTP " + status, "HTTP <status>");
   }
 
-  /** Each cell of one lane that misses its target (A · B2 · C) — none means the lane meets them. */
+  /** Each cell of one lane that misses its target (A · B · C) — none means the lane meets them. */
   private static List<String> residualWrong(String lane, Map<String, String[]> rows) {
     List<String> wrong = new ArrayList<>();
     for (String cell : SUCCEEDS) {
       if (!"SUCCESS".equals(rows.get(cell)[0])) wrong.add(lane + " " + cell + ": " + String.join("|", rows.get(cell)) + " -- wants SUCCESS");
     }
-    for (String cell : NAMES_AN_ERROR) {
+    for (String cell : NO_CODE) {
       String[] row = rows.get(cell);
-      if (!"KeycloakAuthException".equals(row[0]) || (!"B2".equals(cell) && !"null".equals(row[1]))) {
+      if (!"KeycloakAuthException".equals(row[0]) || !"null".equals(row[1])) {
         wrong.add(lane + " " + cell + ": " + String.join("|", row) + " -- wants KeycloakAuthException, no code");
       }
+    }
+    String repeated = ("introspect".equals(lane) ? "introspection" : "token") + " response names a member more than once";
+    for (String cell : REPEATED_AT_200) {
+      String[] row = rows.get(cell);
+      if (!row[2].endsWith(repeated)) wrong.add(lane + " " + cell + ": " + String.join("|", row) + " -- wants a message ending " + repeated);
     }
     for (String[] pair : new String[][] {{"C1", "C2"}, {"C3", "C4"}}) {
       String[] got = rows.get(pair[0]);
@@ -630,22 +637,18 @@ class OAuthErrorCodeEchoTest {
       String differs = wireDiffers(server.getAddress().getPort(), cell, (Integer) c[0], (byte[]) c[1]);
       if (differs != null) wrong.add(differs);
     }
-    // Only B5 prints — its outcome class and whether anything in the body was used, never a code or a message (the cells'
-    // text is the assertion's message alone: CodeQL's clear-text-logging heuristic flags a line built from the OAuth code).
-    List<String> b5 = new ArrayList<>();
+    // Nothing prints — the cells' text is the assertion's message alone (CodeQL's clear-text-logging heuristic flags a line
+    // built from the OAuth code).
     for (String lane : SURFACES.keySet()) {
       Map<String, String[]> rows = new LinkedHashMap<>();
       for (Map.Entry<String, Object[]> cell : cells.entrySet()) {
         Object[] c = cell.getValue();
         answer.set(new Object[] {c[0], "introspect".equals(lane) ? c[2] : c[1]});
         adminAuthorizations.clear();
-        Recorded recorded = recordCell(lane, adminAuthorizations);
-        rows.put(cell.getKey(), recorded.row().toArray(String[]::new));
-        if ("B5".equals(cell.getKey())) b5.add("B5|java|" + lane + "|" + recorded.shown() + "|used=" + recorded.used());
+        rows.put(cell.getKey(), recordCell(lane, adminAuthorizations).toArray(String[]::new));
       }
       wrong.addAll(residualWrong(lane, rows));
     }
-    System.out.println(String.join("\n", b5));
     assertTrue(wrong.isEmpty(), () -> wrong.size() + " cells:\n" + String.join("\n", wrong));
   }
 }

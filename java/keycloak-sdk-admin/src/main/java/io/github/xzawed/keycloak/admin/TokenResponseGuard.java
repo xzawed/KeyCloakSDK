@@ -25,8 +25,11 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -120,6 +123,8 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   static final String TOO_LARGE = "token endpoint response exceeds " + ResponseLimits.MAX_TOKEN_RESPONSE_BYTES + " bytes";
   /** 오류가 아닌 200 의 미디어 타입이 {@code application/json} 이 아니다({@link NotJson}) — auth 레인 {@code TokenResponses.NOT_JSON} 과 같은 문장. */
   static final String NOT_JSON = "token response Content-Type is not application/json";
+  /** 200 토큰 응답의 객체가 같은 멤버 이름을 두 번 쓸 때 메시지의 끝 — auth 레인과 같은 말이다. */
+  static final String REPEATED_NAME = "token response names a member more than once";
   private static final String ACCESS_TOKEN = "access_token";
   private static final String ERROR = "error";
   private static final String JSON_MEDIA_TYPE = "application/json";
@@ -144,7 +149,7 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       InputStream in = response.getEntityStream();
       if (in != null) {
         byte[] body = withinCapOrReject(in, exchange);
-        String code = OAuthErrorCode.carried(oauthError(body), sentValues(request));
+        String code = errorStatusCode(body, sentValues(request));
         if (code != null) request.setProperty(CODE, code);
         response.setEntityStream(new ByteArrayInputStream(body));
       }
@@ -160,7 +165,7 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       InputStream in = response.getEntityStream();
       byte[] body = in == null ? new byte[0] : withinCapOrReject(in, exchange);
       release(in, exchange);
-      throw new OAuthErrorResponse(status, OAuthErrorCode.carried(oauthError(body), sentValues(request)));
+      throw new OAuthErrorResponse(status, errorStatusCode(body, sentValues(request)));
     }
     if (response.getMediaType() != null) {
       request.setProperty(JUDGE_ENTITY, Boolean.TRUE); // 결합이 읽는 바이트(해제 뒤)는 aroundReadFrom 이 판정한다
@@ -171,10 +176,19 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
     }
     // 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 — auth
     // 레인 TokenResponses)이다. 수정 전에는 「(unusable token response)」 였다(UNBOUND — 결합이 읽지 않는다, 등록부
-    // token-response-class-residue). 판정(상한 · UTF-8 · error)은 먼저 한다 — error 를 실은 본문은 Content-Type 과 무관하게 그 코드로
-    // 실패한다(묶음 q 계약 C-G).
+    // token-response-class-residue). 판정(상한 · 쓸 수 있는 본문의 error)은 먼저 한다 — error 를 실은 쓸 수 있는 본문은 Content-Type 과
+    // 무관하게 그 코드로 실패한다(묶음 q 계약 C-G · 묶음 r R3). 쓸 수 없는 본문이어도 이 거부다(Content-Type 이 본문보다 먼저다).
     judged(response.getEntityStream(), exchange, status, sentValues(request));
     throw new NotJson();
+  }
+
+  /**
+   * 오류 상태(200 이 아닌 2xx 도)의 코드 — 보낸 비밀에 대어 {@link OAuthErrorCode#carried} 가 허락한 {@code error}, 다만 <b>쓸 수 없는
+   * 본문</b>({@link #cannotBeUsed})은 코드가 없다(묶음 r 계약 R2 — 판정 · 계급은 상태가 정한다). 수정 전에는 이름을 두 번 쓴 본문 · UTF-8
+   * 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 {@code error} 를 코드로 실었다(main aa0a5339 — {@code AdminGrantRepeatedMemberNameTest}).
+   */
+  private static String errorStatusCode(byte[] body, List<String> sent) {
+    return cannotBeUsed(body) ? null : OAuthErrorCode.carried(oauthError(body), sent);
   }
 
   /**
@@ -255,8 +269,9 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * {@link #judged} 를 지난 본문을 토큰으로 쓸 수 있는가 — 미디어 타입이 {@code application/json} 이 아니면({@code json} 이 거짓)
-   * {@link NotJson}, 쓸 수 있는 access_token 이 없으면 {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다. 순서는 auth 레인
-   * {@code TokenResponses.token} 과 같다 — error · Content-Type · 토큰.
+   * {@link NotJson}(본문이 무엇이든), 본문을 쓸 수 없으면 그 거부({@link #unusable}), 쓸 수 있는 access_token 이 없으면
+   * {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다. 순서는 auth 레인 {@code TokenResponses.token} 과 같다 — error · Content-Type
+   * · 쓸 수 없는 본문 · 토큰(묶음 r 계약 R3).
    */
   private static ByteArrayInputStream usableOrReject(InputStream in, Object exchange, int status, List<String> sent,
       boolean json) throws IOException {
@@ -264,6 +279,11 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
     if (!json) {
       release(in, exchange);
       throw new NotJson();
+    }
+    IOException unusable = unusable(status, body);
+    if (unusable != null) {
+      release(in, exchange);
+      throw unusable;
     }
     if (!carriesUsableAccessToken(body)) {
       release(in, exchange);
@@ -273,8 +293,57 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   }
 
   /**
-   * 상한+1 바이트까지만 읽는다(넘침을 알아챌 한 바이트) — 넘치면 상한의 거부(전송 실패), UTF-8 이 아니면 {@link Unusable}, OAuth
-   * {@code error} 를 실었으면 {@link OAuthErrorResponse}(Content-Type 과 무관하게), 통과하면 읽은 바이트를 돌려준다.
+   * 200 본문을 쓸 수 없으면 그 거부, 쓸 수 있으면 null. 순서가 정해져 있다 — 둘에 걸리면 앞의 것이다: UTF-8 이 아니다
+   * ({@link #NOT_UTF8}) → 짝 없는 서로게이트({@link #UNPAIRED_SURROGATE}) → 0x00 바이트({@link #holdsNul} — {@link #REJECTED}) →
+   * 같은 멤버 이름을 두 번 쓴 객체({@link RepeatedName}).
+   */
+  private static IOException unusable(int status, byte[] body) {
+    if (!isUtf8(body)) return new Unusable(status, NOT_UTF8, null);
+    if (holdsUnpairedSurrogate(body)) return new Unusable(status, UNPAIRED_SURROGATE, null);
+    if (holdsNul(body)) return new Unusable(status, REJECTED, null);
+    if (namesAMemberTwice(body)) return new RepeatedName();
+    return null;
+  }
+
+  /** 묶음 r 계약의 「쓸 수 없는 본문」 — UTF-8 이 아니다 · 짝 없는 서로게이트 · 같은 멤버 이름을 두 번 쓴 객체. 그 {@code error} 는 세지 않는다. */
+  static boolean cannotBeUsed(byte[] body) {
+    return !isUtf8(body) || holdsUnpairedSurrogate(body) || namesAMemberTwice(body);
+  }
+
+  /**
+   * JSON 본문의 어느 객체가 — 어느 깊이에서든, 배열 안도 — 같은 멤버 이름을 두 번 쓰는가. 이름은 Jackson 이 푼 그대로 비교한다
+   * (<code>"&#92;u0061ccess_token"</code> 은 {@code "access_token"} 이다 — RFC 7493 §2.3). 서로 다른 객체의 같은 이름은 반복이 아니다.
+   * 결합(Jackson — 같은 이름은 마지막 값을 쓴다)이 읽는 첫 값만 본다: 그 값이 끝나면 멈추고(결합은 뒤를 읽지 않는다), 그 안이 형식이
+   * 틀리면 거짓이다(그 본문은 아래 판정 · 결합이 거부한다). ⚠️ 맵으로 결합한 뒤 보지 않는다 — 맵은 이미 하나로 접혔다. 스트리밍 파서라
+   * 데이터 결합 · 다형 타입이 없다(보안 불변식 — {@code .claude/rules/java.md}).
+   */
+  static boolean namesAMemberTwice(byte[] body) {
+    try (JsonParser p = JSON.createParser(body)) {
+      Deque<Set<String>> open = new ArrayDeque<>();
+      boolean repeated = false;
+      for (JsonToken t = p.nextToken(); t != null; t = p.nextToken()) {
+        switch (t) {
+          case START_OBJECT -> open.push(new HashSet<>());
+          case START_ARRAY -> open.push(IN_ARRAY);
+          case END_OBJECT, END_ARRAY -> open.pop();
+          case FIELD_NAME -> repeated |= !open.peek().add(p.currentName());
+          default -> { } // 스칼라 값
+        }
+        if (open.isEmpty()) return repeated; // 첫 값이 끝났다
+      }
+      return false; // 첫 값이 끝나지 않았다 — 형식이 틀리다
+    } catch (IOException malformed) {
+      return false; // 파서 메시지는 본문을 인용할 수 있다 — 버린다
+    }
+  }
+
+  /** 배열의 자리 — 이름이 오지 않는다(쓰지 않는 빈 집합 — 표식일 뿐이다). */
+  private static final Set<String> IN_ARRAY = Set.of();
+
+  /**
+   * 상한+1 바이트까지만 읽는다(넘침을 알아챌 한 바이트) — 넘치면 상한의 거부(전송 실패), <b>쓸 수 있는</b> 본문({@link #cannotBeUsed}
+   * 가 아니고 0x00 이 없다 — {@link #unusable} 이 null 인 본문)이 OAuth {@code error} 를 실었으면 {@link OAuthErrorResponse}(Content-Type
+   * 과 무관하게 — 묶음 r 계약 R3 (1)), 아니면 읽은 바이트를 돌려준다(쓸 수 없는 본문의 판정은 미디어 타입 뒤다 — {@link #usableOrReject}).
    */
   private static byte[] judged(InputStream in, Object exchange, int status, List<String> sent) throws IOException {
     byte[] body;
@@ -290,19 +359,7 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       release(in, exchange);
       throw new IOException(TOO_LARGE);
     }
-    if (!isUtf8(body)) {
-      release(in, exchange);
-      throw new Unusable(status, NOT_UTF8, null);
-    }
-    if (holdsUnpairedSurrogate(body)) {
-      release(in, exchange);
-      throw new Unusable(status, UNPAIRED_SURROGATE, null);
-    }
-    if (holdsNul(body)) {
-      release(in, exchange);
-      throw new Unusable(status, REJECTED, null);
-    }
-    if (namesAnError(body)) {
+    if (namesAnError(body) && !cannotBeUsed(body) && !holdsNul(body)) {
       release(in, exchange);
       throw new OAuthErrorResponse(status, OAuthErrorCode.carried(oauthError(body), sent));
     }
@@ -596,6 +653,20 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
     NotJson() {
       super(NOT_JSON);
+    }
+  }
+
+  /**
+   * 미디어 타입이 {@code application/json} 인 200 토큰 응답의 어느 객체가 같은 멤버 이름을 두 번 쓴다({@link #namesAMemberTwice} — 묶음 r
+   * 계약 R1). {@link AdminExceptions} 가 코드 없는 「admin token request failed: {@value #REPEATED_NAME}」 로 바꾼다 — admin 요청은
+   * 나가지 않는다. 메시지는 상수다(본문의 이름도 값도 싣지 않는다). 수정 전에는 결합(Jackson)이 마지막 값을 써 그 토큰으로 admin 요청이
+   * 나갔고, {@code error} 를 두 번 쓴 본문은 첫 값을 코드로 실었다(main aa0a5339 — {@code AdminGrantRepeatedMemberNameTest}).
+   */
+  static final class RepeatedName extends IOException {
+    private static final long serialVersionUID = 1L;
+
+    RepeatedName() {
+      super(REPEATED_NAME);
     }
   }
 
