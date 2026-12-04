@@ -177,13 +177,14 @@ public sealed class TokenResponseClassTests
         string Coded(string reason, string code) => Auth($"{p}: {reason}", code);
         return cell switch
         {
-            "ok" or "bom 200 UTF-8 BOM (control)" or "r10 200 unknown charset" or "r10q 200 unknown quoted charset"
+            "ok" or "r10 200 unknown charset" or "r10q 200 unknown quoted charset"
                 or "e1 200 expires_in a word" or "e2 200 expires_in a fraction" or "e3 200 expires_in past Int64" => Ok(lane.Success),
             "r1 503 HTML" => Auth($"{p}: Service Unavailable", "Service Unavailable"),
             // The label is judged before the body. r2j stays the parse error: its label is JSON.
             "r2 200 HTML" => Auth($"{p}: token response Content-Type is not application/json"),
             "r2j 200 HTML typed as JSON" or "r2d 200 JSON nested past the parser's depth"
-                or "r10u 200 UTF-16 body labelled utf-16" or "c close-delimited body cut short" => Auth($"{p}: {NotJson} (HTTP 200)"),
+                or "r10u 200 UTF-16 body labelled utf-16" or "c close-delimited body cut short"
+                or "bom 200 UTF-8 BOM (control)" => Auth($"{p}: {NotJson} (HTTP 200)"),
             "r4 200 JSON without access_token" => Auth("token response missing access_token"),
             "r8 400 HTML" or "r8j 400 HTML typed as JSON" or "r10w 400 UTF-16 error body labelled utf-16" => Auth($"{p}: {NotJson} (HTTP 400)"),
             "r8u 400 invalid UTF-8 in the error body" => Auth($"{p}: error value withheld"),

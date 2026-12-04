@@ -39,8 +39,9 @@ type rmCell struct {
 	ok          bool
 	tokenSuffix string
 	introSuffix string
-	hide        []string // absent from the message and every reachable field
-	notUTF8Word bool     // the not-UTF-8 sentence must not win over the Content-Type gate
+	hide        []string          // absent from the message and every reachable field
+	notUTF8Word bool              // the not-UTF-8 sentence must not win over the Content-Type gate
+	piece       map[string]string // lane → text the rendering must contain
 }
 
 func rmTok(extra string) []byte {
@@ -277,6 +278,9 @@ func rmCheck(cell rmCell, lane rmLane, used string, err error, admin int) string
 		return fmt.Sprintf("message %q does not end with %q", err.Error(), suffix)
 	}
 	text := rmRendering(err)
+	if want := cell.piece[lane.name]; want != "" && !strings.Contains(text, want) {
+		return fmt.Sprintf("rendering does not contain %q: %s", want, err.Error())
+	}
 	if cell.notUTF8Word && strings.Contains(text, "not valid UTF-8") {
 		return "message uses the not-UTF-8 sentence: " + err.Error()
 	}
@@ -316,6 +320,50 @@ func runRepeatedMemberName(t *testing.T, cells []rmCell) {
 
 func TestRepeatedMemberNameRefused(t *testing.T) {
 	runRepeatedMemberName(t, rmRefusalCells())
+}
+
+// A leading BOM is the three bytes EF BB BF at byte 0. These cells pin what main already does: a 200
+// application/json body is the lane's existing not-JSON refusal (a repeated name behind the BOM does not
+// win), a 400 carries no OAuth code, a 200 text/plain ends with the Content-Type sentence, and invalid
+// UTF-8 later still wins.
+func TestLeadingBom(t *testing.T) {
+	runRepeatedMemberName(t, rmLeadingBomCells())
+}
+
+func rmBOM(body []byte) []byte {
+	return append([]byte{0xEF, 0xBB, 0xBF}, body...)
+}
+
+func rmLeadingBomPiece() map[string]string {
+	return map[string]string{
+		"ClientCredentials": "oauth2: cannot parse json",
+		"Refresh":           "oauth2: cannot parse json",
+		"ExchangeCode":      "oauth2: cannot parse json",
+		"provider":          "oauth2: cannot parse json",
+		"admin":             "unusable token response (body withheld)",
+		"Introspect":        "introspection response parse failed",
+	}
+}
+
+func rmLeadingBomCells() []rmCell {
+	notRepeated := []string{"names a member more than once"}
+	top := `,"zq9name":"zq9value","zq9name":"zq9other"`
+	errBody := rmBOM([]byte(`{"error":"invalid_grant"}`))
+	return []rmCell{
+		{name: "leading_bom_l1_usable", status: 200, ctype: "application/json",
+			token: rmBOM(rmTok("")), intro: rmBOM(rmIntro("")),
+			hide: []string{ictAdminToken}, piece: rmLeadingBomPiece()},
+		{name: "leading_bom_l2_repeated", status: 200, ctype: "application/json",
+			token: rmBOM(rmTok(top)), intro: rmBOM(rmIntro(top)),
+			hide: append([]string{rmPlant, rmValue, rmOther}, notRepeated...), piece: rmLeadingBomPiece()},
+		rmBoth("leading_bom_l3_400_error", 400, errBody, "", "", []string{"invalid_grant"}),
+		{name: "leading_bom_l4_text_plain", status: 200, ctype: "text/plain", token: errBody, intro: errBody,
+			tokenSuffix: ctSuffix, introSuffix: ictSuffix, hide: []string{"invalid_grant"}, notUTF8Word: true},
+		{name: "leading_bom_l5_invalid_utf8", status: 200, ctype: "application/json",
+			token:       rmBOM(rmNotUTF8(`{"access_token":"`+ictAdminToken+`","token_type":"Bearer","expires_in":300,"x":"`, `"}`)),
+			intro:       rmBOM(rmNotUTF8(`{"active":true,"x":"`, `"}`)),
+			tokenSuffix: rmNotUTF8Tok, introSuffix: rmNotUTF8Int, hide: []string{rmPlant}},
+	}
 }
 
 func TestRepeatedMemberNameControlsStillSucceed(t *testing.T) {
