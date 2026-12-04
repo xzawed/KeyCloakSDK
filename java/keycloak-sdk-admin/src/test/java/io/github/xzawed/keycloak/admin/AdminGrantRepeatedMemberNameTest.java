@@ -190,6 +190,38 @@ class AdminGrantRepeatedMemberNameTest {
       new Cell("id_token_cap an array holding an over-cap string (control)", 200, JSON,
           bytes("{", TOKF, ",\"id_token\":[\"" + OVER_CAP + "\"]}"), false, null, NOT_JSON_BODY));
 
+  private static final String ERROR_BODY = "{\"error\":\"invalid_grant\"}";
+
+  /** 오류 상태의 메시지 — 코드가 없어도 바뀌지 않는다. */
+  private static String failedWith(int status) {
+    return "admin token request failed: HTTP " + status;
+  }
+
+  /**
+   * BOM 없는 UTF-16(LE · BE) — ASCII 글자마다 곁에 0x00 이 오고, 그 바이트는 모두 UTF-8 로 유효하다(UTF-8 판정을 지난다). 토큰 응답은
+   * UTF-8 글로 읽고 인코딩을 짐작하지 않는다: U+0000 을 품은 본문은 JSON 이 아니다 — 오류 상태는 코드가 없고(상태의 메시지는 그대로),
+   * 200 application/json 은 JSON 이 아닌 본문의 거부, 다른 미디어 타입의 200 은 Content-Type 의 거부다. 첫 칸은 대조군(같은 오류의 UTF-8).
+   * 수정 전(main 1b6ac8b8)에는 Jackson 의 바이트 자동 판별({@code ByteSourceJsonBootstrapper})이 0x00 의 무늬로 UTF-16 을 짐작해 400 ·
+   * 201 이 invalid_grant 를 코드로 실었다. 200 은 0x00 판정이 이미 거부했다.
+   */
+  private static final List<Cell> UTF16 = List.of(
+      new Cell("utf16 control: the same error in UTF-8 at 400", 400, JSON, bytes(ERROR_BODY), false, "invalid_grant", failedWith(400)),
+      new Cell("utf16le 400", 400, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE), false, null, failedWith(400)),
+      new Cell("utf16be 400", 400, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE), false, null, failedWith(400)),
+      new Cell("utf16le 201", 201, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE), false, null, failedWith(201)),
+      new Cell("utf16be 201", 201, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE), false, null, failedWith(201)),
+      new Cell("utf16 U+0000 after the object at 400", 400, JSON, bytes(ERROR_BODY, new byte[] {0}), false, null, failedWith(400)),
+      new Cell("utf16 U+0000 inside a later string at 400", 400, JSON,
+          bytes("{\"error\":\"invalid_grant\",\"error_description\":\"a", new byte[] {0}, "b\"}"), false, null, failedWith(400)),
+      new Cell("utf16le 200 error", 200, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE), false, null, NOT_JSON_BODY),
+      new Cell("utf16be 200 error", 200, JSON, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE), false, null, NOT_JSON_BODY),
+      new Cell("utf16le 200 usable token", 200, JSON, ("{" + TOKF + "}").getBytes(StandardCharsets.UTF_16LE), false, null,
+          NOT_JSON_BODY),
+      new Cell("utf16be 200 usable token", 200, JSON, ("{" + TOKF + "}").getBytes(StandardCharsets.UTF_16BE), false, null,
+          NOT_JSON_BODY),
+      new Cell("utf16le 200 text/plain error", 200, "text/plain", ERROR_BODY.getBytes(StandardCharsets.UTF_16LE), false, null,
+          NOT_JSON));
+
   private HttpServer server;
   private ExecutorService handlers;
   private volatile Cell reply;
@@ -321,6 +353,11 @@ class AdminGrantRepeatedMemberNameTest {
   }
 
   /** 묶음 s — E1(X1 · X2 · X4 · X5, admin 에는 nonce 가 없다). */
+  /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
+  @Test void aUtf16BodyIsNotJsonAndCarriesNoCode() {
+    assertCells("utf16", UTF16);
+  }
+
   @Test void anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap() {
     assertCells("id_token cap", ID_TOKEN_CAP_CELLS);
   }

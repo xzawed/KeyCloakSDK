@@ -9,6 +9,7 @@ import java.io.StringWriter
 import java.lang.reflect.Modifier
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.nio.charset.Charset
 import java.time.Duration
 import java.util.concurrent.Executors
 import kotlin.test.AfterTest
@@ -213,6 +214,10 @@ class RepeatedMemberNameTest {
     /** 묶음 s — 맨 앞 BOM(L1–L5). */
     @Test
     fun aLeadingBomMakesTheBodyUnusable() = assertCells("leading BOM", LEADING_BOM)
+
+    /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
+    @Test
+    fun aUtf16BodyIsNotJsonAndCarriesNoCode() = assertCells("utf16", UTF16)
 
     /**
      * 판정 함수 [namesAMemberTwice] · [unusableBody] 를 바로 — 이스케이프 · 이름과 `:` 사이의 공백 · 배열 속 배열 · 맨 위 값이 문자열이나
@@ -425,6 +430,42 @@ class RepeatedMemberNameTest {
                 same("L4b leading_bom no Content-Type", 200, null, Want.CONTENT_TYPE, null, BOM, ERROR_BODY),
                 tailAfterBom("L5 leading_bom then not UTF-8", JSON, Want.NOT_UTF8, ",\"x\":\"", NOT_UTF8, "\""),
                 tail("leading_bom inside a string (control)", JSON, Want.OK, ",\"x\":\"", BOM, "\""),
+            )
+
+        /** BOM 없는 UTF-16 으로 쓴 200 칸 — 토큰 레인은 `{TOKF}`, introspection 레인은 `{ACT}`. */
+        fun utf16(
+            id: String,
+            charset: Charset,
+        ): Cell = Cell(id, 200, JSON, "{$TOKF}".toByteArray(charset), "{$ACT}".toByteArray(charset), Want.NOT_JSON_BODY, null)
+
+        /**
+         * BOM 없는 UTF-16(LE · BE) · U+0000 — 토큰 · introspection 응답은 UTF-8 글로 읽고 인코딩을 짐작하지 않는다: U+0000 을 품은 본문은
+         * JSON 이 아니다. 오류 상태는 코드가 없고, 200 application/json 은 JSON 이 아닌 본문의 거부, 다른 미디어 타입의 200 은
+         * Content-Type 의 거부다. 첫 칸은 대조군(같은 오류의 UTF-8). auth 레인은 수정 전(main 1b6ac8b8)에도 이렇다 — 고정이다(admin 자기
+         * 부여는 `AdminGrantRepeatedMemberNameTest` 의 같은 칸). Java 의 같은 칸.
+         */
+        val UTF16 =
+            listOf(
+                same("utf16 control: the same error in UTF-8 at 400", 400, JSON, Want.CODE, "invalid_grant", ERROR_BODY),
+                same("utf16le 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.toByteArray(Charsets.UTF_16LE)),
+                same("utf16be 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.toByteArray(Charsets.UTF_16BE)),
+                same("utf16le 201", 201, JSON, Want.NO_CODE, null, ERROR_BODY.toByteArray(Charsets.UTF_16LE)),
+                same("utf16be 201", 201, JSON, Want.NO_CODE, null, ERROR_BODY.toByteArray(Charsets.UTF_16BE)),
+                same(
+                    "utf16 U+0000 inside a later string at 400",
+                    400,
+                    JSON,
+                    Want.NO_CODE,
+                    null,
+                    "{\"error\":\"invalid_grant\",\"error_description\":\"a",
+                    byteArrayOf(0),
+                    "b\"}",
+                ),
+                same("utf16le 200 error", 200, JSON, Want.NOT_JSON_BODY, null, ERROR_BODY.toByteArray(Charsets.UTF_16LE)),
+                same("utf16be 200 error", 200, JSON, Want.NOT_JSON_BODY, null, ERROR_BODY.toByteArray(Charsets.UTF_16BE)),
+                utf16("utf16le 200 usable body", Charsets.UTF_16LE),
+                utf16("utf16be 200 usable body", Charsets.UTF_16BE),
+                same("utf16le 200 text/plain error", 200, "text/plain", Want.CONTENT_TYPE, null, ERROR_BODY.toByteArray(Charsets.UTF_16LE)),
             )
     }
 }

@@ -165,6 +165,34 @@ class RepeatedMemberNameTest {
       tailAfterBom("L5 leading_bom then not UTF-8", JSON, Want.NOT_UTF8, ",\"x\":\"", NOT_UTF8, "\""),
       tail("leading_bom inside a string (control)", JSON, Want.OK, ",\"x\":\"", BOM, "\""));
 
+  private static final String ERROR_BODY = "{\"error\":\"invalid_grant\"}";
+
+  /** BOM 없는 UTF-16 으로 쓴 200 칸 — 토큰 레인은 {@code {TOKF}}, introspection 레인은 {@code {ACT}}. */
+  private static Cell utf16(String id, java.nio.charset.Charset cs) {
+    return new Cell(id, 200, JSON, ("{" + TOKF + "}").getBytes(cs), ("{" + ACT + "}").getBytes(cs), Want.NOT_JSON_BODY, null);
+  }
+
+  /**
+   * BOM 없는 UTF-16(LE · BE) · U+0000 — 토큰 · introspection 응답은 UTF-8 글로 읽고 인코딩을 짐작하지 않는다: U+0000 을 품은 본문은
+   * JSON 이 아니다. 오류 상태는 코드가 없고, 200 application/json 은 JSON 이 아닌 본문의 거부, 다른 미디어 타입의 200 은 Content-Type 의
+   * 거부다. 첫 칸은 대조군(같은 오류의 UTF-8). auth 레인은 수정 전(main 1b6ac8b8)에도 이렇다 — 고정이다(admin 자기 부여는
+   * {@code AdminGrantRepeatedMemberNameTest} 의 같은 칸).
+   */
+  private static final List<Cell> UTF16 = List.of(
+      same("utf16 control: the same error in UTF-8 at 400", 400, JSON, Want.CODE, "invalid_grant", ERROR_BODY),
+      same("utf16le 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE)),
+      same("utf16be 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE)),
+      same("utf16le 201", 201, JSON, Want.NO_CODE, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE)),
+      same("utf16be 201", 201, JSON, Want.NO_CODE, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE)),
+      same("utf16 U+0000 inside a later string at 400", 400, JSON, Want.NO_CODE, null,
+          "{\"error\":\"invalid_grant\",\"error_description\":\"a", new byte[] {0}, "b\"}"),
+      same("utf16le 200 error", 200, JSON, Want.NOT_JSON_BODY, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE)),
+      same("utf16be 200 error", 200, JSON, Want.NOT_JSON_BODY, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE)),
+      utf16("utf16le 200 usable body", StandardCharsets.UTF_16LE),
+      utf16("utf16be 200 usable body", StandardCharsets.UTF_16BE),
+      same("utf16le 200 text/plain error", 200, "text/plain", Want.CONTENT_TYPE, null,
+          ERROR_BODY.getBytes(StandardCharsets.UTF_16LE)));
+
   /** {@link #tail} 의 본문 앞에 BOM 을 단 200 칸. */
   private static Cell tailAfterBom(String id, String type, Want want, Object... tail) {
     return new Cell(id, 200, type, bytes(BOM, "{", TOKF, bytes(tail), "}"), bytes(BOM, "{", ACT, bytes(tail), "}"), want, null);
@@ -329,6 +357,11 @@ class RepeatedMemberNameTest {
 
   @Test void theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() {
     assertCells("R3", CONTENT_TYPE_FIRST);
+  }
+
+  /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
+  @Test void aUtf16BodyIsNotJsonAndCarriesNoCode() {
+    assertCells("utf16", UTF16);
   }
 
   /** 묶음 s — 맨 앞 BOM(L1–L5). auth 레인은 수정 전(main 1b6ac8b8)에도 이렇다 — 고정이다. */

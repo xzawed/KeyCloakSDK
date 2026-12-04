@@ -191,12 +191,25 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   }
 
   /**
-   * 오류 상태(200 이 아닌 2xx 도)의 코드 — 보낸 비밀에 대어 {@link OAuthErrorCode#carried} 가 허락한 {@code error}, 다만 <b>쓸 수 없는
-   * 본문</b>({@link #cannotBeUsed})은 코드가 없다(묶음 r 계약 R2 — 판정 · 계급은 상태가 정한다). 수정 전에는 이름을 두 번 쓴 본문 · UTF-8
-   * 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 {@code error} 를 코드로 실었다(main aa0a5339 — {@code AdminGrantRepeatedMemberNameTest}).
+   * 오류 상태(200 이 아닌 2xx 도)의 코드 — 보낸 비밀에 대어 {@link OAuthErrorCode#carried} 가 허락한 {@code error}. 본문은 UTF-8 글로
+   * 읽는다({@link #usableText}) — <b>쓸 수 없는 본문</b>은 코드가 없다(묶음 r 계약 R2 — 판정 · 계급은 상태가 정한다). 수정 전에는 이름을
+   * 두 번 쓴 본문 · UTF-8 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 {@code error} 를 코드로 실었고(main aa0a5339), BOM 없는 UTF-16
+   * 본문도 그랬다(main 1b6ac8b8 — {@code AdminGrantRepeatedMemberNameTest} 의 utf16 칸).
    */
   private static String errorStatusCode(byte[] body, List<String> sent) {
-    return cannotBeUsed(body) ? null : OAuthErrorCode.carried(oauthError(body), sent);
+    String text = usableText(body);
+    return text == null ? null : OAuthErrorCode.carried(oauthError(text), sent);
+  }
+
+  /**
+   * 오류 본문의 UTF-8 글 — 쓸 수 있는 본문이면 그 글, 아니면 null. 토큰 응답은 UTF-8 글로 읽고 인코딩을 짐작하지 않는다: U+0000 을 품은
+   * 본문({@link #holdsNul} — UTF-8 에서 U+0000 은 0x00 바이트뿐이고 0x00 은 U+0000 뿐이다)은 JSON 이 아니고, {@link #cannotBeUsed} 도 쓸 수
+   * 없다. ⚠️ 0x00 판정이 먼저다 — 그 본문을 Jackson 의 바이트 파서에 주면 자동 판별({@code ByteSourceJsonBootstrapper})이 0x00 의 무늬로
+   * BOM 없는 UTF-16 을 짐작해 읽었다(main 1b6ac8b8 — 400 · 201 의 UTF-16 본문이 {@code invalid_grant} 를 코드로 실었다). 0x00 · BOM ·
+   * UTF-8 아님을 거른 바이트는 UTF-8 로만 읽힌다. 200 은 같은 판정({@link #judged} — 0x00 이 먼저)이 오류 응답을 가른다.
+   */
+  static String usableText(byte[] body) {
+    return holdsNul(body) || cannotBeUsed(body) ? null : new String(body, StandardCharsets.UTF_8);
   }
 
   /**
@@ -386,9 +399,10 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       release(in, exchange);
       throw new IOException(TOO_LARGE);
     }
-    if (namesAnError(body) && !cannotBeUsed(body) && !holdsNul(body)) {
+    // 0x00 판정이 먼저다 — 그 뒤의 파서는 UTF-8 로만 읽는다(인코딩을 짐작하지 않는다 — usableText). 코드는 UTF-8 글에서 읽는다.
+    if (!holdsNul(body) && namesAnError(body) && !cannotBeUsed(body)) {
       release(in, exchange);
-      throw new OAuthErrorResponse(status, OAuthErrorCode.carried(oauthError(body), sent));
+      throw new OAuthErrorResponse(status, OAuthErrorCode.carried(oauthError(new String(body, StandardCharsets.UTF_8)), sent));
     }
     return body;
   }
@@ -418,11 +432,12 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * 최상위가 JSON 객체이고 그 {@code error} 하나라도 비어 있지 않은 JSON 문자열이면 그 값(중복 키는 그 첫 것), 아니면 null — 그 응답이
-   * 싣는 OAuth 코드의 후보다(성공 상태는 {@link #namesAnError} 가 판정한 뒤, 오류 상태는 그대로). 코드로 싣는 것은
-   * {@link OAuthErrorCode#carried} 가 허락한 것뿐이다. 형식이 틀리면 null — 그 본문은 아래 판정이 거부한다.
+   * 싣는 OAuth 코드의 후보다(성공 상태는 {@link #namesAnError} 가 판정한 뒤, 오류 상태는 {@link #usableText} 를 지난 뒤). 코드로 싣는 것은
+   * {@link OAuthErrorCode#carried} 가 허락한 것뿐이다. 형식이 틀리면 null — 그 본문은 아래 판정이 거부한다. 글({@code text} — UTF-8 로 푼
+   * 본문)을 읽는다 — 바이트를 주면 Jackson 이 인코딩을 짐작한다.
    */
-  static String oauthError(byte[] body) {
-    try (JsonParser p = JSON.createParser(body)) {
+  static String oauthError(String text) {
+    try (JsonParser p = JSON.createParser(text)) {
       if (p.nextToken() != JsonToken.START_OBJECT) return null;
       while (p.nextToken() == JsonToken.FIELD_NAME) {
         boolean error = ERROR.equals(p.currentName());

@@ -162,10 +162,11 @@ internal fun judgedTokenBody(
         release()
         throw ResponseTooLargeException("token response")
     }
-    // 쓸 수 있는 본문(묶음 r 계약 — 쓸 수 없는 본문 [cannotBeUsed] 이 아니고 0x00 이 없다)의 error 만 센다 — Content-Type 보다 먼저다(R3 (1))
-    if (namesOAuthError(body) && !cannotBeUsed(body) && !holdsNul(body)) {
+    // 쓸 수 있는 본문(묶음 r 계약 — 0x00 이 없고 쓸 수 없는 본문 [cannotBeUsed] 이 아니다)의 error 만 센다 — Content-Type 보다 먼저다(R3 (1)).
+    // 0x00 판정이 먼저다 — 그 뒤의 파서는 UTF-8 로만 읽는다(인코딩을 짐작하지 않는다 — [usableText]). 코드는 UTF-8 글에서 읽는다.
+    if (!holdsNul(body) && namesOAuthError(body) && !cannotBeUsed(body)) {
         release()
-        throw OAuthErrorTokenResponse(status, OAuthErrorCode.carried(oauthErrorValue(body), sent))
+        throw OAuthErrorTokenResponse(status, OAuthErrorCode.carried(oauthErrorValue(String(body, Charsets.UTF_8)), sent))
     }
     if (!json) {
         release()
@@ -191,8 +192,8 @@ internal fun judgedTokenBody(
     return ByteArrayInputStream(body)
 }
 
-// 0x00 바이트를 품는가 — UTF-8 JSON 에는 없다(BOM 없는 UTF-16 을 Jackson 이 짐작해 받아들였다).
-private fun holdsNul(body: ByteArray): Boolean = body.any { it.toInt() == 0 }
+// 0x00 바이트를 품는가 — UTF-8 JSON 에는 없다(BOM 없는 UTF-16 을 Jackson 이 짐작해 받아들였다). UTF-8 에서 U+0000 은 0x00 뿐이다.
+internal fun holdsNul(body: ByteArray): Boolean = body.any { it.toInt() == 0 }
 
 /**
  * 해제기 바깥의 판정 — resteasy.allowGzip 의 GZIPDecodingInterceptor 는 스트림을 감쌀 때 gzip 머리를 읽어, 거기서 난 [ZipException](gzip 이

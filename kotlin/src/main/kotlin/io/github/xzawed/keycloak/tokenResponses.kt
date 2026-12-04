@@ -309,11 +309,12 @@ internal fun namesOAuthError(body: ByteArray): Boolean {
 }
 
 // 최상위가 JSON 객체이고 그 error 하나라도 비어 있지 않은 JSON 문자열이면 그 값(중복 키는 그 첫 것), 아니면 null — 그 응답이 싣는 OAuth
-// 코드의 후보다(성공 상태는 [namesOAuthError] 가 판정한 뒤, 오류 상태는 그대로 — [errorStatusCode]). 형식이 틀리면 null — 그 본문은
-// 가드의 다음 판정이 거부한다. 코드로 싣는 것은 [OAuthErrorCode] 가 허락한 것뿐이다. 스트리밍 파서다(결합 · 자체 ObjectMapper 가 없다).
-internal fun oauthErrorValue(body: ByteArray): String? {
+// 코드의 후보다(성공 상태는 [namesOAuthError] 가 판정한 뒤, 오류 상태는 [usableText] 를 지난 뒤 — [errorStatusCode]). 형식이 틀리면 null —
+// 그 본문은 가드의 다음 판정이 거부한다. 코드로 싣는 것은 [OAuthErrorCode] 가 허락한 것뿐이다. 스트리밍 파서다(결합 · 자체 ObjectMapper 가
+// 없다). 글([text] — UTF-8 로 푼 본문)을 읽는다 — 바이트를 주면 Jackson 이 인코딩을 짐작한다.
+internal fun oauthErrorValue(text: String): String? {
     try {
-        OAUTH_ERROR_JSON.createParser(body).use { p ->
+        OAUTH_ERROR_JSON.createParser(text).use { p ->
             if (p.nextToken() != JsonToken.START_OBJECT) return null
             while (p.nextToken() == JsonToken.FIELD_NAME) {
                 val error = p.currentName() == "error"
@@ -361,13 +362,23 @@ internal fun adminSentValues(
 // admin 그랜트의 오류 상태 본문이 실은 OAuth 코드 — [oauthErrorValue] 의 error 가운데 그 그랜트가 보낸 비밀(sent — [adminSentValues])과
 // 겹치지 않는 코드 모양의 값([OAuthErrorCode]), 아니면 null(등록부 oauth-error-code-surface-divergent — 예전에는 그 상태에서 싣지 않았다).
 // 가드가 오류 상태를 넘기기 전에 판정해 그 교환의 속성([GRANT_CODE])에 달고, [judgedGrantCode] 가 실패의 응답에서 읽는다(Java
-// `TokenResponseGuard.codeOf` 동형). 쓸 수 없는 본문([cannotBeUsed])은 코드가 없다(묶음 r 계약 R2 — 판정 · 계급은 상태가 정한다). 수정
-// 전에는 이름을 두 번 쓴 본문 · UTF-8 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 error 를 코드로 실었다(main aa0a5339 —
-// `AdminGrantRepeatedMemberNameTest`).
+// `TokenResponseGuard.codeOf` 동형). 본문은 UTF-8 글로 읽는다([usableText]) — 쓸 수 없는 본문은 코드가 없다(묶음 r 계약 R2 — 판정 ·
+// 계급은 상태가 정한다). 수정 전에는 이름을 두 번 쓴 본문 · UTF-8 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 error 를 코드로
+// 실었고(main aa0a5339), BOM 없는 UTF-16 본문도 그랬다(main 1b6ac8b8 — `AdminGrantRepeatedMemberNameTest` 의 utf16 칸).
 internal fun errorStatusCode(
     body: ByteArray,
     sent: List<String>,
-): String? = if (cannotBeUsed(body)) null else OAuthErrorCode.carried(oauthErrorValue(body), sent)
+): String? = usableText(body)?.let { OAuthErrorCode.carried(oauthErrorValue(it), sent) }
+
+/**
+ * admin 그랜트 오류 본문의 UTF-8 글 — 쓸 수 있는 본문이면 그 글, 아니면 null. 토큰 응답은 UTF-8 글로 읽고 인코딩을 짐작하지 않는다:
+ * U+0000 을 품은 본문([holdsNul] — UTF-8 에서 U+0000 은 0x00 바이트뿐이고 0x00 은 U+0000 뿐이다)은 JSON 이 아니고, [cannotBeUsed] 도 쓸
+ * 수 없다. ⚠️ 0x00 판정이 먼저다 — 그 본문을 Jackson 의 바이트 파서에 주면 자동 판별(`ByteSourceJsonBootstrapper`)이 0x00 의 무늬로
+ * BOM 없는 UTF-16 을 짐작해 읽었다(main 1b6ac8b8 — 400 · 201 의 UTF-16 본문이 invalid_grant 를 코드로 실었다). 0x00 · BOM · UTF-8 아님을
+ * 거른 바이트는 UTF-8 로만 읽힌다. 200 은 같은 판정([judgedTokenBody] — 0x00 이 먼저)이 오류 응답을 가른다. Java
+ * `TokenResponseGuard.usableText` 동형.
+ */
+internal fun usableText(body: ByteArray): String? = if (holdsNul(body) || cannotBeUsed(body)) null else String(body, Charsets.UTF_8)
 
 // 가드가 오류 상태의 토큰 응답에 달아 둔 코드([errorStatusCode]) — 그 응답이 가드가 판정한 것이 아니면(손으로 지은 Response) null.
 // RESTEasy 는 응답의 속성을 그 교환의 요청 속성과 같은 맵으로 잇는다(ClientInvocation.filterResponse — 가드의 JUDGE_ENTITY 가

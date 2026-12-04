@@ -15,6 +15,7 @@ import java.io.StringWriter
 import java.lang.reflect.Modifier
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.nio.charset.Charset
 import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -196,6 +197,10 @@ class AdminGrantRepeatedMemberNameTest {
     /** 묶음 s — E1(X1 · X2 · X4 · X5, admin 에는 nonce 가 없다). */
     @Test
     fun anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap() = assertCells("id_token cap", ID_TOKEN_CAP_CELLS)
+
+    /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
+    @Test
+    fun aUtf16BodyIsNotJsonAndCarriesNoCode() = assertCells("utf16", UTF16)
 
     /**
      * 맨 앞 BOM 의 판정을 바로 — [cannotBeUsed](오류 상태의 코드 · 200 의 error 를 세지 않는 자리)는 맨 앞 BOM 을 쓸 수 없다고 하고 맨 앞이
@@ -524,6 +529,59 @@ class AdminGrantRepeatedMemberNameTest {
                     null,
                     NOT_JSON_BODY,
                 ),
+            )
+
+        const val ERROR_BODY = "{\"error\":\"invalid_grant\"}"
+
+        /** 오류 상태의 메시지 — 코드가 없어도 바뀌지 않는다. */
+        fun failedWith(status: Int): String = "Admin token request failed: HTTP $status"
+
+        fun utf16(
+            id: String,
+            status: Int,
+            type: String?,
+            text: String,
+            charset: Charset,
+            suffix: String,
+        ): Cell = Cell(id, status, type, text.toByteArray(charset), false, null, suffix)
+
+        /**
+         * BOM 없는 UTF-16(LE · BE) — ASCII 글자마다 곁에 0x00 이 오고, 그 바이트는 모두 UTF-8 로 유효하다(UTF-8 판정을 지난다). 토큰 응답은
+         * UTF-8 글로 읽고 인코딩을 짐작하지 않는다: U+0000 을 품은 본문은 JSON 이 아니다 — 오류 상태는 코드가 없고(상태의 메시지는
+         * 그대로), 200 application/json 은 JSON 이 아닌 본문의 거부, 다른 미디어 타입의 200 은 Content-Type 의 거부다. 첫 칸은 대조군(같은
+         * 오류의 UTF-8). 수정 전(main 1b6ac8b8)에는 Jackson 의 바이트 자동 판별(`ByteSourceJsonBootstrapper`)이 0x00 의 무늬로 UTF-16 을
+         * 짐작해 400 · 201 이 invalid_grant 를 코드로 실었다. 200 은 0x00 판정이 이미 거부했다. Java 의 같은 칸.
+         */
+        val UTF16 =
+            listOf(
+                Cell(
+                    "utf16 control: the same error in UTF-8 at 400",
+                    400,
+                    JSON,
+                    bytes(ERROR_BODY),
+                    false,
+                    "invalid_grant",
+                    failedWith(400),
+                ),
+                utf16("utf16le 400", 400, JSON, ERROR_BODY, Charsets.UTF_16LE, failedWith(400)),
+                utf16("utf16be 400", 400, JSON, ERROR_BODY, Charsets.UTF_16BE, failedWith(400)),
+                utf16("utf16le 201", 201, JSON, ERROR_BODY, Charsets.UTF_16LE, failedWith(201)),
+                utf16("utf16be 201", 201, JSON, ERROR_BODY, Charsets.UTF_16BE, failedWith(201)),
+                Cell("utf16 U+0000 after the object at 400", 400, JSON, bytes(ERROR_BODY, byteArrayOf(0)), false, null, failedWith(400)),
+                Cell(
+                    "utf16 U+0000 inside a later string at 400",
+                    400,
+                    JSON,
+                    bytes("{\"error\":\"invalid_grant\",\"error_description\":\"a", byteArrayOf(0), "b\"}"),
+                    false,
+                    null,
+                    failedWith(400),
+                ),
+                utf16("utf16le 200 error", 200, JSON, ERROR_BODY, Charsets.UTF_16LE, NOT_JSON_BODY),
+                utf16("utf16be 200 error", 200, JSON, ERROR_BODY, Charsets.UTF_16BE, NOT_JSON_BODY),
+                utf16("utf16le 200 usable token", 200, JSON, "{$TOKF}", Charsets.UTF_16LE, NOT_JSON_BODY),
+                utf16("utf16be 200 usable token", 200, JSON, "{$TOKF}", Charsets.UTF_16BE, NOT_JSON_BODY),
+                utf16("utf16le 200 text/plain error", 200, "text/plain", ERROR_BODY, Charsets.UTF_16LE, NOT_JSON),
             )
     }
 }
