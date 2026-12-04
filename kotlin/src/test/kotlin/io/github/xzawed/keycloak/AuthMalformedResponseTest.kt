@@ -116,7 +116,8 @@ private data class MalVariant(
 
 // 변형이 **어느 단계에서** 호출을 실패시켜야 하는가 — 흐름 대조가 타입만 보면, 무력해진 변형이 다른 이유로 같은
 // 타입의 실패를 내도(정상 응답인데 id_token 이 없어 nonce 경로가 실패) 통과한다(변이로 실측).
-private enum class MalFailure { MALFORMED, ID_TOKEN, OAUTH_ERROR }
+// NOT_JSON — 오류가 아닌 200 토큰 응답의 미디어 타입이 application/json 이 아니다(TokenContentTypeTest — 본문을 읽기 전에 거부한다).
+private enum class MalFailure { MALFORMED, ID_TOKEN, OAUTH_ERROR, NOT_JSON }
 
 private fun expectedPrefix(
     failure: MalFailure,
@@ -125,6 +126,8 @@ private fun expectedPrefix(
     when {
         call == MalCall.ADMIN -> "Admin token request failed: HTTP "
         failure == MalFailure.ID_TOKEN -> "Authorization code exchange failed: invalid id_token"
+        failure == MalFailure.NOT_JSON ->
+            expectedPrefix(MalFailure.OAUTH_ERROR, call) + "token response Content-Type is not application/json"
         failure == MalFailure.MALFORMED && call == MalCall.INTROSPECT -> "Malformed introspection response"
         failure == MalFailure.MALFORMED -> "Malformed auth response"
         else ->
@@ -286,6 +289,7 @@ private fun variants(
             mapOf("BODY" to "D3BODYLEAK-plain"),
             ALL_TOKEN_CALLS,
             contentType = "text/plain",
+            failure = MalFailure.NOT_JSON,
         ),
         MalVariant(
             "d4 200 JSON string body",

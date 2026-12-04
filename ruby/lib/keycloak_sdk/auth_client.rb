@@ -195,7 +195,7 @@ module KeycloakSdk
       pair = [@config.client_id, @config.client_secret].map { |v| URI.encode_www_form_component(v) }.join(":")
       basic = { "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }
       # 보내다 · 읽다 난 하위 예외는 `TokenResponse.read` 가 TransportError 로 바꾼다(응답이 오지 않았다).
-      TokenResponse.decode(TokenResponse.read(@http, @endpoints.token, body: form, headers: basic), what: "token")
+      TokenResponse.decode_token(TokenResponse.read(@http, @endpoints.token, body: form, headers: basic))
     end
 
     # rack-oauth2 의 응답 규칙(`Client#handle_response` — 2.3.0 client.rb:205-240)을 SDK 가 읽은 본문에 그대로 건다:

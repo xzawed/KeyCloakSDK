@@ -9,6 +9,7 @@ import com.nimbusds.oauth2.sdk.TokenIntrospectionErrorResponse
 import com.nimbusds.oauth2.sdk.TokenIntrospectionResponse
 import com.nimbusds.oauth2.sdk.TokenResponse
 import com.nimbusds.oauth2.sdk.http.HTTPResponse
+import com.nimbusds.oauth2.sdk.util.JSONObjectUtils
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponseParser
 import jakarta.ws.rs.core.Response
 import org.jboss.resteasy.client.jaxrs.internal.ClientResponse
@@ -25,16 +26,63 @@ import java.util.Base64
 // 아닌 2xx([refuseUnlessOk])도 여기 있다. ⚠️ auth.kt · admin/ 에 두지 않는 까닭: 그 파일들은 통합 실행으로 재는 경계 파일이고
 // (scripts/integration-coverage.json) 이 갈래는 실 Keycloak 이 닿지 않는다 — 여기 두면 단위 게이트(Kover)가 잰다.
 
-// client_credentials · refresh · 코드 교환(oidc — id_token 을 보존하는 파서)의 응답. 성공 상태의 OAuth error 는 오류 응답이다.
+// 200 토큰 응답의 미디어 타입이 application/json 이 아닐 때 메시지의 끝 — 받은 값은 싣지 않는다.
+internal const val NOT_JSON_TOKEN_RESPONSE = "token response Content-Type is not application/json"
+
+private const val JSON_MEDIA_TYPE = "application/json"
+
+// client_credentials · refresh · 코드 교환(oidc — id_token 을 보존하는 파서)의 응답. [tokenError] 가 오류 응답을 가르고, 그 밖의 200 은
+// 미디어 타입이 application/json 일 때만 읽는다([isJsonMediaType] — 아니면 "<failureMessage>: [NOT_JSON_TOKEN_RESPONSE]", 코드 없음).
 internal fun tokenResponse(
     response: HTTPResponse,
     oidc: Boolean,
-): TokenResponse =
-    when {
-        carriesOAuthError(response) -> TokenErrorResponse(ErrorObject.parse(response))
-        oidc -> OIDCTokenResponseParser.parse(response)
-        else -> TokenResponse.parse(response)
+    failureMessage: String,
+): TokenResponse {
+    tokenError(response)?.let { return TokenErrorResponse(it) }
+    if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+        throw KeycloakAuthException("$failureMessage: $NOT_JSON_TOKEN_RESPONSE")
     }
+    return if (oidc) OIDCTokenResponseParser.parse(response) else TokenResponse.parse(response)
+}
+
+// 토큰 엔드포인트의 응답이 오류 응답이면 그 ErrorObject, 아니면 null — 본문은 **Content-Type 과 무관하게** JSON 객체로 읽는다(헤더가
+// 없어도). 200 이 아닌 상태는 언제나 오류 응답이고, 본문이 JSON 객체면 그 error · 설명이 실린다(코드 판정은 호출부의
+// [OAuthErrorCode.carried]). 200 은 그 error 가 있고 null 도 "" 도 아닐 때만 오류 응답이다. ⚠️ Nimbus 의
+// `ErrorObject.parse(HTTPResponse)` 는 application/json 이 아닌 본문을 읽지 않고 코드 없는 오류를 만든다 — text/plain · 헤더 없는
+// 400 · 201 · 503 과 200 의 invalid_grant 가 코드 칸에 실리지 않았다(실측 main 9b1b097d — `TokenContentTypeTest`). 그래서 본문을 직접
+// 읽고 Nimbus 가 하는 일(`ErrorObject.parse(JSONObject)` 에 상태를 단다)을 한다. JSON 객체가 아닌 본문 · 빈 본문(송신기가 null 로
+// 둔다)은 Nimbus 와 같이 코드도 설명도 없는 그 상태의 오류다. 파서 예외는 버린다 — 그 메시지는 응답을 인용할 수 있다. Java
+// `TokenResponses.tokenError` 동형.
+internal fun tokenError(response: HTTPResponse): ErrorObject? {
+    val status = response.statusCode
+    val withoutBody = if (status == HTTPResponse.SC_OK) null else ErrorObject(null, null, status)
+    val text = response.body ?: return withoutBody
+    val body =
+        try {
+            JSONObjectUtils.parse(text)
+        } catch (notAJsonObject: ParseException) {
+            return withoutBody
+        }
+    if (status == HTTPResponse.SC_OK && !namesError(body)) return null
+    val parsed = ErrorObject.parse(body)
+    return ErrorObject(parsed.code, parsed.description, status, parsed.uri, parsed.customParams)
+}
+
+// Content-Type 값의 미디어 타입(첫 `;` 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 application/json 인가 — 헤더가
+// 없으면(null) 아니다. ⚠️ `equals(ignoreCase = true)` · `trim()` 을 쓰지 않는다 — 유니코드 접기는 `ı`(U+0131) · `ſ`(U+017F) 를 i · s 로
+// 맞추고, `trim()` 은 VT 같은 다른 공백도 뺀다(세 레인이 같은 판정이어야 한다). Java `TokenResponses.isJsonMediaType` 동형.
+internal fun isJsonMediaType(contentType: String?): Boolean {
+    if (contentType == null) return false
+    val media = contentType.substringBefore(';').trim { it == ' ' || it == '\t' }
+    return media.length == JSON_MEDIA_TYPE.length &&
+        media.indices.all { i -> media[i].let { if (it in 'A'..'Z') it + ('a' - 'A') else it } == JSON_MEDIA_TYPE[i] }
+}
+
+// 본문의 error 가 있고 null 도 "" 도 아닌가(JSON null 은 파서가 null 로 둔다) — 문자열이 아니어도 오류를 이름한다.
+private fun namesError(body: Map<String, Any?>): Boolean {
+    val error = body["error"]
+    return error != null && error != ""
+}
 
 // introspection 의 응답. 성공 상태의 OAuth error 는 오류 응답이다(활성으로 읽지 않는다).
 internal fun introspectionResponse(response: HTTPResponse): TokenIntrospectionResponse =
@@ -44,11 +92,11 @@ internal fun introspectionResponse(response: HTTPResponse): TokenIntrospectionRe
         TokenIntrospectionResponse.parse(response)
     }
 
-// 성공 상태(200 — Nimbus 가 성공으로 읽는 유일한 상태)의 본문이 JSON 객체이고 그 error 가 있고 null 도 "" 도 아닌가(JSON null 은 파서가
-// null 로 둔다). 그 밖의 상태는 Nimbus 가 이미 오류 응답으로 읽는다 — 상태의 수용 범위는 바꾸지 않는다. 본문은 성공 파서가 읽는 그대로
-// 읽는다(JSON 이 아닌 Content-Type · JSON 객체가 아닌 본문은 판정하지 않고 성공 파서가 지금처럼 거부한다). ⚠️ Nimbus 의
-// `TokenErrorResponse.parse` · `TokenIntrospectionErrorResponse.parse` 는 200 을 거부하므로(ensureStatusCodeNotOK) 위 둘은 그것들이 하는
-// 일(ErrorObject.parse — 문자열이 아닌 error 는 코드 없이 둔다)을 직접 한다.
+// introspection 의 판정 — 성공 상태(200 — Nimbus 가 성공으로 읽는 유일한 상태)의 본문이 JSON 객체이고 그 error 가 있고 null 도 "" 도
+// 아닌가(JSON null 은 파서가 null 로 둔다). 그 밖의 상태는 Nimbus 가 이미 오류 응답으로 읽는다 — 상태의 수용 범위는 바꾸지 않는다. 본문은
+// 성공 파서가 읽는 그대로 읽는다(JSON 이 아닌 Content-Type · JSON 객체가 아닌 본문은 판정하지 않고 성공 파서가 지금처럼 거부한다 — 토큰
+// 응답은 [tokenError] 가 Content-Type 과 무관하게 읽는다). ⚠️ Nimbus 의 `TokenIntrospectionErrorResponse.parse` 는 200 을 거부하므로
+// (ensureStatusCodeNotOK) 위는 그것이 하는 일(ErrorObject.parse — 문자열이 아닌 error 는 코드 없이 둔다)을 직접 한다.
 internal fun carriesOAuthError(response: HTTPResponse): Boolean {
     if (response.statusCode != HTTPResponse.SC_OK) return false
     val body =
@@ -57,8 +105,7 @@ internal fun carriesOAuthError(response: HTTPResponse): Boolean {
         } catch (notAJsonObject: ParseException) {
             return false // 성공 파서가 지금처럼 거부한다 — 이 예외의 메시지는 응답을 인용할 수 있어 버린다
         }
-    val error = body["error"]
-    return error != null && error != ""
+    return namesError(body)
 }
 
 private val OAUTH_ERROR_JSON = JsonFactory()
