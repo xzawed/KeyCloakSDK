@@ -33,6 +33,8 @@ module RepeatedMemberNameSpec
   TOKF = '"access_token":"AT-ok","token_type":"Bearer","expires_in":300'
   ACT = '"active":true,"sub":"u1"'
   BAD = [0xC3, 0x28].pack("C*").freeze # not UTF-8
+  BOM = [0xEF, 0xBB, 0xBF].pack("C*").freeze # the UTF-8 byte order mark (batch s)
+  BOM_ERROR = "#{BOM}{\"error\":\"invalid_grant\"}".b.freeze
 
   def self.token(rest) = "{#{TOKF},#{rest}}"
   def self.intro(rest) = "{#{ACT},#{rest}}"
@@ -169,6 +171,28 @@ module RepeatedMemberNameScans
   ].freeze
 end
 
+# Not UTF-8 comes first whatever else is wrong with the body — [cell, body built around a lane's head members]. The
+# backslash of the unpaired surrogate escape is built from its byte, never typed as an escape.
+module NotUtf8FirstCells
+  FF = 0xFF.chr # never valid in UTF-8
+  NUL = 0x00.chr
+  BACKSLASH = 0x5C.chr
+
+  # What json 2.x makes of an unpaired low surrogate escape: a String that is not valid UTF-8 (ED B0 80).
+  LONE_LOW = [0xED, 0xB0, 0x80].pack("C*").force_encoding(Encoding::UTF_8).freeze
+
+  def self.bytes(*parts) = parts.map(&:b).join
+  def self.low_escape = "#{BACKSLASH}udc00"
+
+  CELLS = {
+    "not UTF-8 then a trailing 0x00" => ->(head) { bytes("{#{head},\"x\":\"", FF, '"}', NUL) },
+    "FF 00" => ->(_) { bytes(FF, NUL) },
+    "{ then FF" => ->(_) { bytes("{", FF) },
+    "not UTF-8 beside an unpaired surrogate escape" =>
+      ->(head) { bytes("{#{head},\"x\":\"", FF, "\",\"y\":\"#{BACKSLASH}ud800\"}") }
+  }.freeze
+end
+
 RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
   let(:spec) { RepeatedMemberNameSpec }
 
@@ -279,6 +303,100 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
             expect_no_admin_request
           end
         end
+
+        # Batch s (N1–N4) — a body whose first three bytes are the UTF-8 BOM (EF BB BF) cannot be used. At 200
+        # application/json it is refused exactly like a body that is not JSON, whatever follows the BOM (L1 · L2 · L2e);
+        # at any other status it carries no code (L3); a 200 under another media type gets the Content-Type suffix (L4).
+        # Family order: not UTF-8 → leading BOM → unpaired surrogate → repeated name (L5). Only byte 0 counts (control).
+        # Ruby met these on main 1b6ac8b8 — json refuses the BOM, so the body is unreadable — this pins it.
+        {
+          "L1 a usable body" => ->(head) { "{#{head}}" },
+          "L2 a repeated name" => ->(head) { "{#{head},\"zq9name\":\"zq9value\",\"zq9name\":1}" },
+          "L2e an error" => ->(_) { '{"error":"invalid_grant"}' }
+        }.each do |cell, build|
+          it "refuses a leading BOM before #{cell} at 200 like a body that is not JSON on #{lane}" do
+            stub_lane(lane, status: 200, body: "not json")
+            not_json = failure(lane).message
+            stub_lane(lane, status: 200, body: spec.bytes(spec::BOM, build.call(head(lane))))
+            err = failure(lane)
+            expect(err.message).to eq(not_json)
+            expect(err.oauth_error).to be_nil
+            expect_no_admin_request
+            expect_nothing_planted(err)
+          end
+        end
+
+        [400, 201].each do |status|
+          it "carries no code for a leading BOM before an error at #{status} on #{lane} (L3)" do
+            stub_lane(lane, status: status, body: spec::BOM_ERROR)
+            err = failure(lane)
+            expect(err.oauth_error).to be_nil
+            expect(err.message).to include("HTTP #{status}")
+            expect_no_admin_request
+          end
+        end
+
+        { "text/plain" => "text/plain", "no Content-Type" => nil }.each do |shape, type|
+          it "refuses a leading BOM before an error at 200 under #{shape} with the Content-Type suffix on #{lane}" do
+            stub_lane(lane, status: 200, body: spec::BOM_ERROR, type: type)
+            err = failure(lane)
+            expect(err.message).to end_with(content_type_suffix(lane))
+            expect(err.oauth_error).to be_nil
+            expect_no_admin_request
+          end
+        end
+
+        # L5 failed on main 1b6ac8b8 (12 examples · both parsers · every lane): Ruby parsed before it checked UTF-8 and
+        # json refuses the BOM, so the body got the leading-BOM result ("… response is not valid JSON").
+        it "names not UTF-8 before a leading BOM at 200 on #{lane} (L5 — family order)" do
+          stub_lane(lane, status: 200, body: spec.bytes(spec::BOM, "{#{head(lane)},\"x\":\"", spec::BAD, '"}'))
+          expect(failure(lane).message).to end_with("#{what(lane)} response is not valid UTF-8")
+        end
+
+        it "still accepts a BOM that is not at byte 0 (leading BOM control) on #{lane}" do
+          stub_lane(lane, status: 200, body: spec.bytes("{#{head(lane)},\"x\":\"", spec::BOM, '"}'))
+          expect(spec.call(lane)).to be_truthy
+        end
+
+        # Not UTF-8 comes first whatever else is wrong with the body — a 0x00, an unpaired surrogate escape, a body that
+        # does not parse (contract order: not UTF-8 → leading BOM → 0x00 → unpaired surrogate → repeated name), judged
+        # from the raw bytes. On 644f4c11 (and main 1b6ac8b8) each of these was "… response is not valid JSON": the
+        # parser failed before the UTF-8 check ran.
+        NotUtf8FirstCells::CELLS.each do |cell, build|
+          it "names not UTF-8 first for #{cell} at 200 on #{lane}: no code, no admin request" do
+            stub_lane(lane, status: 200, body: build.call(head(lane)))
+            err = failure(lane)
+            expect(err.message).to end_with("#{what(lane)} response is not valid UTF-8")
+            expect(err.oauth_error).to be_nil
+            expect_no_admin_request
+          end
+        end
+      end
+    end
+  end
+
+  # The parsed-string check stays after the raw-bytes one (`Http.utf8?`): json 2.x decodes an unpaired low surrogate
+  # escape — raw bytes that are UTF-8 — into a String that is not. The locked json 3 refuses that escape, so the
+  # json 2.x result is simulated here (a pin: 644f4c11 gave the same verdict).
+  describe "a parser that decodes an unpaired low surrogate escape into invalid UTF-8 (json 2.x)" do
+    let(:cells) { NotUtf8FirstCells }
+
+    before do
+      allow(JSON).to receive(:parse).and_wrap_original do |original, text, *args, **kwargs|
+        next original.call(text, *args, **kwargs) unless text.to_s.include?(cells.low_escape)
+
+        parsed = original.call(text.sub(cells.low_escape, "zq9low"), *args, **kwargs)
+        parsed.transform_values { |v| v == "zq9low" ? cells::LONE_LOW : v }
+      end
+    end
+
+    RepeatedMemberNameSpec::LANES.each_key do |lane|
+      it "names not UTF-8 at 200 on #{lane}: no code, no admin request" do
+        stub_lane(lane, status: 200, body: "{#{head(lane)},\"x\":\"#{cells.low_escape}\"}")
+        err = failure(lane)
+        expect(err.message).to end_with("#{what(lane)} response is not valid UTF-8")
+        expect(err.oauth_error).to be_nil
+        expect_no_admin_request
       end
     end
   end

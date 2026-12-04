@@ -125,6 +125,14 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   static final String NOT_JSON = "token response Content-Type is not application/json";
   /** 200 토큰 응답의 객체가 같은 멤버 이름을 두 번 쓸 때 메시지의 끝 — auth 레인과 같은 말이다. */
   static final String REPEATED_NAME = "token response names a member more than once";
+  /**
+   * 받는 토큰의 길이 상한 — auth 레인 {@code JwtValidator.JWT_MAX_BYTES} 의 쌍둥이다(두 모듈은 서로를 모르고 — §4 — core 에 두면 공개
+   * API 가 된다). 같음은 둘을 함께 보는 {@code keycloak-sdk} 모듈의 {@code IdTokenCapTwinTest} 가 잰다.
+   */
+  static final int ID_TOKEN_MAX_BYTES = 256_000;
+  /** 200 토큰 응답의 id_token 이 {@link #ID_TOKEN_MAX_BYTES} 를 넘을 때 메시지의 끝({@link IdTokenTooLarge}) — auth 레인과 같은 말이다. */
+  static final String ID_TOKEN_TOO_LARGE = "token response id_token exceeds " + ID_TOKEN_MAX_BYTES + " bytes";
+  private static final String ID_TOKEN = "id_token";
   private static final String ACCESS_TOKEN = "access_token";
   private static final String ERROR = "error";
   private static final String JSON_MEDIA_TYPE = "application/json";
@@ -183,12 +191,25 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   }
 
   /**
-   * 오류 상태(200 이 아닌 2xx 도)의 코드 — 보낸 비밀에 대어 {@link OAuthErrorCode#carried} 가 허락한 {@code error}, 다만 <b>쓸 수 없는
-   * 본문</b>({@link #cannotBeUsed})은 코드가 없다(묶음 r 계약 R2 — 판정 · 계급은 상태가 정한다). 수정 전에는 이름을 두 번 쓴 본문 · UTF-8
-   * 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 {@code error} 를 코드로 실었다(main aa0a5339 — {@code AdminGrantRepeatedMemberNameTest}).
+   * 오류 상태(200 이 아닌 2xx 도)의 코드 — 보낸 비밀에 대어 {@link OAuthErrorCode#carried} 가 허락한 {@code error}. 본문은 UTF-8 글로
+   * 읽는다({@link #usableText}) — <b>쓸 수 없는 본문</b>은 코드가 없다(묶음 r 계약 R2 — 판정 · 계급은 상태가 정한다). 수정 전에는 이름을
+   * 두 번 쓴 본문 · UTF-8 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 {@code error} 를 코드로 실었고(main aa0a5339), BOM 없는 UTF-16
+   * 본문도 그랬다(main 1b6ac8b8 — {@code AdminGrantRepeatedMemberNameTest} 의 utf16 칸).
    */
   private static String errorStatusCode(byte[] body, List<String> sent) {
-    return cannotBeUsed(body) ? null : OAuthErrorCode.carried(oauthError(body), sent);
+    String text = usableText(body);
+    return text == null ? null : OAuthErrorCode.carried(oauthError(text), sent);
+  }
+
+  /**
+   * 오류 본문의 UTF-8 글 — 쓸 수 있는 본문이면 그 글, 아니면 null. 토큰 응답은 UTF-8 글로 읽고 인코딩을 짐작하지 않는다: U+0000 을 품은
+   * 본문({@link #holdsNul} — UTF-8 에서 U+0000 은 0x00 바이트뿐이고 0x00 은 U+0000 뿐이다)은 JSON 이 아니고, {@link #cannotBeUsed} 도 쓸 수
+   * 없다. ⚠️ 0x00 판정이 먼저다 — 그 본문을 Jackson 의 바이트 파서에 주면 자동 판별({@code ByteSourceJsonBootstrapper})이 0x00 의 무늬로
+   * BOM 없는 UTF-16 을 짐작해 읽었다(main 1b6ac8b8 — 400 · 201 의 UTF-16 본문이 {@code invalid_grant} 를 코드로 실었다). 0x00 · BOM ·
+   * UTF-8 아님을 거른 바이트는 UTF-8 로만 읽힌다. 200 은 같은 판정({@link #judged} — 0x00 이 먼저)이 오류 응답을 가른다.
+   */
+  static String usableText(byte[] body) {
+    return holdsNul(body) || cannotBeUsed(body) ? null : new String(body, StandardCharsets.UTF_8);
   }
 
   /**
@@ -269,9 +290,9 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * {@link #judged} 를 지난 본문을 토큰으로 쓸 수 있는가 — 미디어 타입이 {@code application/json} 이 아니면({@code json} 이 거짓)
-   * {@link NotJson}(본문이 무엇이든), 본문을 쓸 수 없으면 그 거부({@link #unusable}), 쓸 수 있는 access_token 이 없으면
-   * {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다. 순서는 auth 레인 {@code TokenResponses.token} 과 같다 — error · Content-Type
-   * · 쓸 수 없는 본문 · 토큰(묶음 r 계약 R3).
+   * {@link NotJson}(본문이 무엇이든), 본문을 쓸 수 없으면 그 거부({@link #unusable}), id_token 이 상한을 넘으면 {@link IdTokenTooLarge},
+   * 쓸 수 있는 access_token 이 없으면 {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다. 순서는 auth 레인
+   * {@code TokenResponses.token} 과 같다 — error · Content-Type · 쓸 수 없는 본문 · id_token 의 상한 · 토큰(묶음 r 계약 R3 · 묶음 s E1).
    */
   private static ByteArrayInputStream usableOrReject(InputStream in, Object exchange, int status, List<String> sent,
       boolean json) throws IOException {
@@ -285,6 +306,10 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       release(in, exchange);
       throw unusable;
     }
+    if (carriesOverCapIdToken(body)) {
+      release(in, exchange);
+      throw new IdTokenTooLarge();
+    }
     if (!carriesUsableAccessToken(body)) {
       release(in, exchange);
       throw new Unusable(status, REJECTED, null);
@@ -294,20 +319,36 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * 200 본문을 쓸 수 없으면 그 거부, 쓸 수 있으면 null. 순서가 정해져 있다 — 둘에 걸리면 앞의 것이다: UTF-8 이 아니다
-   * ({@link #NOT_UTF8}) → 짝 없는 서로게이트({@link #UNPAIRED_SURROGATE}) → 0x00 바이트({@link #holdsNul} — {@link #REJECTED}) →
-   * 같은 멤버 이름을 두 번 쓴 객체({@link RepeatedName}).
+   * ({@link #NOT_UTF8}) → 맨 앞 BOM({@link #startsWithBom} — JSON 이 아닌 본문과 같은 {@link #REJECTED}, 묶음 s 계약 N2) → 0x00
+   * 바이트({@link #holdsNul} — {@link #REJECTED}) → 짝 없는 서로게이트({@link #UNPAIRED_SURROGATE}) → 같은 멤버 이름을 두 번 쓴
+   * 객체({@link RepeatedName}). 테스트가 순서를 바로 본다(공개 메시지는 UTF-8 아님 · BOM · 0x00 · 서로게이트가 같다). ⚠️ bdddb41d 까지는
+   * 서로게이트가 0x00 보다 먼저였다(계약의 순서와 어긋남 — {@code AdminGrantRepeatedMemberNameTest} 의 nul order 칸).
    */
-  private static IOException unusable(int status, byte[] body) {
+  static IOException unusable(int status, byte[] body) {
     if (!isUtf8(body)) return new Unusable(status, NOT_UTF8, null);
-    if (holdsUnpairedSurrogate(body)) return new Unusable(status, UNPAIRED_SURROGATE, null);
+    if (startsWithBom(body)) return new Unusable(status, REJECTED, null);
     if (holdsNul(body)) return new Unusable(status, REJECTED, null);
+    if (holdsUnpairedSurrogate(body)) return new Unusable(status, UNPAIRED_SURROGATE, null);
     if (namesAMemberTwice(body)) return new RepeatedName();
     return null;
   }
 
-  /** 묶음 r 계약의 「쓸 수 없는 본문」 — UTF-8 이 아니다 · 짝 없는 서로게이트 · 같은 멤버 이름을 두 번 쓴 객체. 그 {@code error} 는 세지 않는다. */
+  /**
+   * 묶음 r · s 계약의 「쓸 수 없는 본문」 — UTF-8 이 아니다 · 맨 앞 BOM · 짝 없는 서로게이트 · 같은 멤버 이름을 두 번 쓴 객체. 그
+   * {@code error} 는 세지 않는다.
+   */
   static boolean cannotBeUsed(byte[] body) {
-    return !isUtf8(body) || holdsUnpairedSurrogate(body) || namesAMemberTwice(body);
+    return !isUtf8(body) || startsWithBom(body) || holdsUnpairedSurrogate(body) || namesAMemberTwice(body);
+  }
+
+  /**
+   * 맨 앞 세 바이트가 UTF-8 BOM({@code EF BB BF})인가 — 그 본문은 쓸 수 없다(묶음 s 계약 N1 — 맨 앞의 것만 센다). ⚠️ 판정은 결합이 읽을
+   * 바이트로 한다: Jackson 의 바이트 자동 판별({@code ByteSourceJsonBootstrapper})이 맨 앞 BOM 을 조용히 떼어, 이 검사 없이는 BOM 뒤의
+   * 토큰으로 admin 요청이 나갔고(L1) 400 의 BOM 본문이 {@code invalid_grant} 를 코드로 실었다(L3 — main 1b6ac8b8 실측,
+   * {@code AdminGrantRepeatedMemberNameTest}). auth 레인은 json-smart 가 BOM 을 JSON 으로 읽지 않아 이미 그렇다.
+   */
+  static boolean startsWithBom(byte[] body) {
+    return body.length >= 3 && body[0] == (byte) 0xEF && body[1] == (byte) 0xBB && body[2] == (byte) 0xBF;
   }
 
   /**
@@ -359,9 +400,10 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       release(in, exchange);
       throw new IOException(TOO_LARGE);
     }
-    if (namesAnError(body) && !cannotBeUsed(body) && !holdsNul(body)) {
+    // 0x00 판정이 먼저다 — 그 뒤의 파서는 UTF-8 로만 읽는다(인코딩을 짐작하지 않는다 — usableText). 코드는 UTF-8 글에서 읽는다.
+    if (!holdsNul(body) && namesAnError(body) && !cannotBeUsed(body)) {
       release(in, exchange);
-      throw new OAuthErrorResponse(status, OAuthErrorCode.carried(oauthError(body), sent));
+      throw new OAuthErrorResponse(status, OAuthErrorCode.carried(oauthError(new String(body, StandardCharsets.UTF_8)), sent));
     }
     return body;
   }
@@ -391,11 +433,12 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * 최상위가 JSON 객체이고 그 {@code error} 하나라도 비어 있지 않은 JSON 문자열이면 그 값(중복 키는 그 첫 것), 아니면 null — 그 응답이
-   * 싣는 OAuth 코드의 후보다(성공 상태는 {@link #namesAnError} 가 판정한 뒤, 오류 상태는 그대로). 코드로 싣는 것은
-   * {@link OAuthErrorCode#carried} 가 허락한 것뿐이다. 형식이 틀리면 null — 그 본문은 아래 판정이 거부한다.
+   * 싣는 OAuth 코드의 후보다(성공 상태는 {@link #namesAnError} 가 판정한 뒤, 오류 상태는 {@link #usableText} 를 지난 뒤). 코드로 싣는 것은
+   * {@link OAuthErrorCode#carried} 가 허락한 것뿐이다. 형식이 틀리면 null — 그 본문은 아래 판정이 거부한다. 글({@code text} — UTF-8 로 푼
+   * 본문)을 읽는다 — 바이트를 주면 Jackson 이 인코딩을 짐작한다.
    */
-  static String oauthError(byte[] body) {
-    try (JsonParser p = JSON.createParser(body)) {
+  static String oauthError(String text) {
+    try (JsonParser p = JSON.createParser(text)) {
       if (p.nextToken() != JsonToken.START_OBJECT) return null;
       while (p.nextToken() == JsonToken.FIELD_NAME) {
         boolean error = ERROR.equals(p.currentName());
@@ -610,6 +653,30 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   }
 
   /**
+   * 묶음 s 계약 E1(등록부 exchange-id-token-preparsed) — 최상위가 JSON 객체이고 그 {@code id_token} 이 JSON 문자열이며 그 값의 UTF-8
+   * 바이트가 {@link #ID_TOKEN_MAX_BYTES} 를 넘는다(검증기와 같은 {@code >}). 결합(AccessTokenResponse)은 그 문자열을 쥐고 TokenManager 는
+   * 보지 않는다 — 수정 전에는 그 응답의 토큰으로 admin 요청이 나갔다(실측 — {@code AdminGrantRepeatedMemberNameTest}). 이 판정은 그
+   * 값을 base64 로 풀지 않는다. 없거나 null 이거나 문자열이 아니면 false(이 규칙이 아니다), 형식이 틀리면 false — 결합이 거부한다. 이름
+   * 반복은 {@link #unusable} 이 먼저 거부하므로 첫 {@code id_token} 이 유일하다.
+   */
+  static boolean carriesOverCapIdToken(byte[] body) {
+    try (JsonParser p = JSON.createParser(body)) {
+      if (p.nextToken() != JsonToken.START_OBJECT) return false;
+      while (p.nextToken() == JsonToken.FIELD_NAME) {
+        boolean idToken = ID_TOKEN.equals(p.currentName());
+        JsonToken value = p.nextToken();
+        if (idToken && value == JsonToken.VALUE_STRING) {
+          return p.getText().getBytes(StandardCharsets.UTF_8).length > ID_TOKEN_MAX_BYTES;
+        }
+        p.skipChildren();
+      }
+      return false;
+    } catch (IOException malformed) {
+      return false; // 파서 메시지는 본문을 인용할 수 있다 — 버린다(결합이 같은 본문을 거부한다)
+    }
+  }
+
+  /**
    * 그대로 보낼 수 있는 bearer 인가 — 아홉 언어 공통 규칙(등록부 {@code bearer-token-grammar-divergent}, 2026-10-29)의 <b>받는 자리
    * 갈래</b>: 비어 있지 않은 RFC 6750 {@code b64token}({@code [A-Za-z0-9\-._~+/]+=*}, ASCII — {@code =} 는 끝의 채움으로만)이다.
    * 규칙은 앞뒤의 SP·HTAB·CR·LF 를 떼고 남은 것을 보내지만, 여기서는 그 값을 보낼 수 없다 — admin 요청의 헤더는 keycloak-admin-client 의
@@ -667,6 +734,19 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
     RepeatedName() {
       super(REPEATED_NAME);
+    }
+  }
+
+  /**
+   * 미디어 타입이 {@code application/json} 인 쓸 수 있는 200 토큰 응답의 id_token 이 받는 토큰의 길이 상한을 넘는다
+   * ({@link #carriesOverCapIdToken} — 묶음 s 계약 E1). {@link AdminExceptions} 가 코드 없는 「admin token request failed: {@value
+   * #ID_TOKEN_TOO_LARGE}」 로 바꾼다 — admin 요청은 나가지 않는다. 메시지는 상수다(값을 싣지 않는다).
+   */
+  static final class IdTokenTooLarge extends IOException {
+    private static final long serialVersionUID = 1L;
+
+    IdTokenTooLarge() {
+      super(ID_TOKEN_TOO_LARGE);
     }
   }
 

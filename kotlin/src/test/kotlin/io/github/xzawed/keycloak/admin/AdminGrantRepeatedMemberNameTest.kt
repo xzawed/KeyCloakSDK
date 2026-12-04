@@ -6,14 +6,18 @@ import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.bindingNamesAMemberTwice
 import io.github.xzawed.keycloak.cannotBeUsed
+import io.github.xzawed.keycloak.judgedTokenBody
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.lang.reflect.Modifier
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.nio.charset.Charset
 import java.time.Duration
+import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
@@ -186,6 +190,78 @@ class AdminGrantRepeatedMemberNameTest {
     @Test
     fun theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() = assertCells("R3", ORDER)
 
+    /** 묶음 s — 맨 앞 BOM(L1–L5). */
+    @Test
+    fun aLeadingBomMakesTheBodyUnusable() = assertCells("leading BOM", LEADING_BOM)
+
+    /** 묶음 s — E1(X1 · X2 · X4 · X5, admin 에는 nonce 가 없다). */
+    @Test
+    fun anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap() = assertCells("id_token cap", ID_TOKEN_CAP_CELLS)
+
+    /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
+    @Test
+    fun aUtf16BodyIsNotJsonAndCarriesNoCode() = assertCells("utf16", UTF16)
+
+    /** 0x00 · 맨 앞 BOM 은 짝 없는 서로게이트보다 먼저다 — 공개 거부(코드 없음 · admin 요청 0)와 가드의 판정(JSON 이 아닌 본문의 REJECTED). */
+    @Test
+    fun aNulOrALeadingBomIsJudgedBeforeAnUnpairedSurrogate() {
+        assertCells("nul order", NUL_ORDER)
+        val table = mutableListOf<String>()
+        val wrong = mutableListOf<String>()
+        for (cell in NUL_ORDER) {
+            val got =
+                try {
+                    judgedTokenBody(200, { cell.body }, { true }, emptyList(), json = true) {}
+                } catch (e: IOException) {
+                    e
+                }
+            val line = "${cell.id} → " + (got?.let { "${it.javaClass.simpleName}(${(it as? Throwable)?.message})" } ?: "null")
+            table += line
+            if (got !is UnusableTokenResponse || got.message != TokenResponseGuard.REJECTED) {
+                wrong += "$line — UnusableTokenResponse(${TokenResponseGuard.REJECTED}) 이어야 한다"
+            }
+        }
+        println("[AdminGrantRepeatedMemberNameTest nul order — guard]\n  " + table.joinToString("\n  "))
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
+    /**
+     * 맨 앞 BOM 의 판정을 바로 — [cannotBeUsed](오류 상태의 코드 · 200 의 error 를 세지 않는 자리)는 맨 앞 BOM 을 쓸 수 없다고 하고 맨 앞이
+     * 아닌 BOM 은 아니다. [judgedTokenBody] 의 순서는 UTF-8 아님 → 맨 앞 BOM(JSON 이 아닌 본문의 거부) → 짝 없는 서로게이트 → 이름 반복이다
+     * — 공개 메시지는 UTF-8 아님과 BOM 이 같아(「(unusable token response)」) 순서는 여기서만 보인다. Java 의 같은 칸.
+     */
+    @Test
+    fun aLeadingBomIsJudgedAfterUtf8AndBeforeTheRestOfTheFamily() {
+        val wrong = mutableListOf<String>()
+        if (!cannotBeUsed(bytes(BOM, "{\"a\":1}"))) wrong += "맨 앞 BOM 은 쓸 수 없다"
+        if (!cannotBeUsed(BOM)) wrong += "BOM 하나뿐인 본문도 쓸 수 없다"
+        if (cannotBeUsed(bytes("{\"a\":\"", BOM, "\"}"))) wrong += "맨 앞이 아닌 BOM 은 세지 않는다"
+        if (cannotBeUsed(bytes(" ", BOM, "{\"a\":1}"))) wrong += "공백 뒤의 BOM 은 맨 앞이 아니다"
+        val nearMisses =
+            mapOf(
+                "EF BB BE(U+FEFE)" to byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBE.toByte()),
+                "EF BF BB(U+FFFB)" to byteArrayOf(0xEF.toByte(), 0xBF.toByte(), 0xBB.toByte()),
+            )
+        for ((id, lead) in nearMisses) if (cannotBeUsed(bytes(lead, "{\"a\":1}"))) wrong += "$id 는 BOM 이 아니다"
+        val order =
+            listOf(
+                Triple("not UTF-8 before BOM", bytes(BOM, "{\"a\":\"", NOT_UTF8, "\"}"), TokenResponseGuard.NOT_UTF8),
+                Triple("BOM before the surrogate", bytes(BOM, "{\"a\":\"${BS}ud800\"}"), TokenResponseGuard.REJECTED),
+                Triple("BOM before the repeated name", bytes(BOM, "{\"a\":1,\"a\":2}"), TokenResponseGuard.REJECTED),
+                Triple("BOM before a usable token", bytes(BOM, "{", TOKF, "}"), TokenResponseGuard.REJECTED),
+            )
+        for ((id, body, message) in order) {
+            val got =
+                try {
+                    judgedTokenBody(200, { body }, { true }, emptyList(), json = true) {}
+                } catch (e: IOException) {
+                    e
+                }
+            if (got !is UnusableTokenResponse || got.message != message) wrong += "$id: UnusableTokenResponse($message) 이어야 한다 — $got"
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
     /**
      * 판정 함수 [bindingNamesAMemberTwice] · [cannotBeUsed] 를 바로 — 이스케이프 · 배열 속 배열 · 맨 위 값이 스칼라 · 빈 본문 · 첫 값 뒤의
      * 꼬리(결합은 첫 값만 읽는다) · 형식이 틀린 본문. 거짓인 칸이 대조군이다(main 에는 이 함수들이 없다). Java 의 같은 칸.
@@ -346,6 +422,215 @@ class AdminGrantRepeatedMemberNameTest {
                 // 미디어 타입이면 본문이 무엇이든 Content-Type 의 거부다(R3 — 수정 전에는 그것도 「(unusable token response)」 였다)
                 Cell("nul-and-error", 200, JSON, NUL_AND_ERROR, false, null, "HTTP 200 (unusable token response)"),
                 Cell("nul-and-error-text", 200, "text/plain", NUL_AND_ERROR, false, null, NOT_JSON),
+            )
+
+        /** UTF-8 BOM(EF BB BF) — 숫자로 짓는다. */
+        val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+
+        /** 이 레인이 JSON 이 아닌 200 application/json 본문에 내는 메시지 — 첫 칸(대조군)이 지금도 그렇다는 것을 잰다. */
+        const val NOT_JSON_BODY = "Admin token request failed: HTTP 200 (unusable token response)"
+
+        val BOM_ERROR = bytes(BOM, "{\"error\":\"invalid_grant\"}")
+
+        /**
+         * 묶음 s N1–N4 — 맨 앞 세 바이트가 UTF-8 BOM 인 본문은 쓸 수 없다(순서: UTF-8 아님 → 맨 앞 BOM → 짝 없는 서로게이트 → 이름 반복).
+         * 200 · application/json 은 JSON 이 아닌 본문과 같은 거부이고 admin 요청은 0(N2 — 그 뒤가 이름을 두 번 쓰거나 error 를 실어도), 그
+         * 밖의 상태는 코드가 없고(N3), 다른 미디어 타입의 200 은 Content-Type 의 거부다(N4). 맨 앞이 아닌 BOM 은 세지 않는다(대조군). 수정
+         * 전(main 1b6ac8b8)에는 Jackson 의 바이트 자동 판별이 BOM 을 떼어 L1 이 admin 요청을 보냈고 L3 이 invalid_grant 를 실었다.
+         */
+        val LEADING_BOM =
+            listOf(
+                Cell("not-json (control)", 200, JSON, bytes("not json"), false, null, NOT_JSON_BODY),
+                Cell("L1 leading_bom usable body", 200, JSON, bytes(BOM, "{", TOKF, "}"), false, null, NOT_JSON_BODY),
+                Cell(
+                    "L2 leading_bom repeated name",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, ",\"$PLANTED\":\"$PLANTED_VALUE\",\"$PLANTED\":1}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
+                Cell("L2e leading_bom error", 200, JSON, BOM_ERROR, false, null, NOT_JSON_BODY),
+                status("L3 leading_bom 400", 400, JSON, null, BOM_ERROR),
+                status("L3b leading_bom 201", 201, JSON, null, BOM_ERROR),
+                Cell("L4 leading_bom text/plain", 200, "text/plain", BOM_ERROR, false, null, NOT_JSON),
+                Cell("L4b leading_bom no Content-Type", 200, null, BOM_ERROR, false, null, NOT_JSON),
+                Cell(
+                    "L5 leading_bom then not UTF-8",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, ",\"x\":\"", NOT_UTF8, "\"}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
+                ok("leading_bom inside a string (control)", ",\"x\":\"", BOM, "\""),
+            )
+
+        /** 묶음 s 계약 E1 의 메시지 끝 — 계약이 고정한 문장이다. */
+        const val ID_TOKEN_CAP = "token response id_token exceeds 256000 bytes"
+
+        /** JWT 모양(헤더 · 페이로드는 해석되는 base64url JSON, 서명은 base64url)의 정확히 [length] 글자. */
+        fun jwtOfLength(length: Int): String {
+            val b64 = Base64.getUrlEncoder().withoutPadding()
+            val header = b64.encodeToString(bytes("{\"alg\":\"RS256\",\"kid\":\"k1\"}"))
+            val payload = b64.encodeToString(bytes("{\"sub\":\"u\",\"pad\":\"" + "x".repeat(length * 3 / 4 - 200) + "\"}"))
+            val jwt = header + "." + payload + "." + "A".repeat(length - header.length - payload.length - 2)
+            check(jwt.length == length) { "fixture ${jwt.length}" }
+            return jwt
+        }
+
+        val OVER_CAP = jwtOfLength(256_001)
+        val E_ACUTE = 0xE9.toChar().toString() // UTF-8 두 바이트
+
+        /**
+         * 묶음 s 계약 E1(등록부 exchange-id-token-preparsed) — 쓸 수 있는 200 토큰 응답의 id_token 이 JSON 문자열이고 그 UTF-8 바이트가 받는
+         * 토큰의 길이 상한(256,000 — 검증기의 `>`)을 넘으면 코드 없는 인증 오류 「… [ID_TOKEN_CAP]」 이고 admin 요청은 0 이다. 순서: 쓸 수
+         * 없는 본문 · 쓸 수 있는 error(400 처럼) · Content-Type → E1 → 토큰 판정(access_token 이 없어도 E1). 없거나 null 이거나 문자열이
+         * 아닌 id_token 은 이 규칙이 아니다(대조군). Java 의 같은 칸.
+         */
+        val ID_TOKEN_CAP_CELLS =
+            listOf(
+                refused("X1 id_token_cap JWT-shaped 256,001 bytes", ID_TOKEN_CAP, ",\"id_token\":\"$OVER_CAP\""),
+                refused(
+                    "X1u id_token_cap 128,001 x U+00E9 = 256,002 UTF-8 bytes",
+                    ID_TOKEN_CAP,
+                    ",\"id_token\":\"${E_ACUTE.repeat(128_001)}\"",
+                ),
+                refused(
+                    "X2 id_token_cap first segment not base64url",
+                    ID_TOKEN_CAP,
+                    ",\"id_token\":\"!${"a".repeat(256_000 - 4)}.b.c\"",
+                ),
+                Cell(
+                    "X1 id_token_cap without an access_token",
+                    200,
+                    JSON,
+                    bytes("{\"id_token\":\"$OVER_CAP\"}"),
+                    false,
+                    null,
+                    ID_TOKEN_CAP,
+                ),
+                ok("X4 id_token_cap exactly 256,000 bytes", ",\"id_token\":\"${jwtOfLength(256_000)}\""),
+                ok("X4u id_token_cap 128,000 x U+00E9 = 256,000 UTF-8 bytes", ",\"id_token\":\"${E_ACUTE.repeat(128_000)}\""),
+                Cell(
+                    "X5 id_token_cap usable error beside an over-cap id_token",
+                    200,
+                    JSON,
+                    bytes("{\"error\":\"invalid_grant\",\"id_token\":\"$OVER_CAP\"}"),
+                    false,
+                    "invalid_grant",
+                    "HTTP 200",
+                ),
+                Cell(
+                    "id_token_cap after the Content-Type (text/plain)",
+                    200,
+                    "text/plain",
+                    bytes("{", TOKF, ",\"id_token\":\"$OVER_CAP\"}"),
+                    false,
+                    null,
+                    NOT_JSON,
+                ),
+                refused("id_token_cap after a repeated name", REPEATED, ",\"id_token\":\"$OVER_CAP\",\"x\":1,\"x\":2"),
+                Cell(
+                    "id_token_cap after a leading BOM",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, ",\"id_token\":\"$OVER_CAP\"}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
+                ok("id_token_cap null (control)", ",\"id_token\":null"),
+                Cell(
+                    "id_token_cap an array holding an over-cap string (control)",
+                    200,
+                    JSON,
+                    bytes("{", TOKF, ",\"id_token\":[\"$OVER_CAP\"]}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
+            )
+
+        const val ERROR_BODY = "{\"error\":\"invalid_grant\"}"
+
+        /** 오류 상태의 메시지 — 코드가 없어도 바뀌지 않는다. */
+        fun failedWith(status: Int): String = "Admin token request failed: HTTP $status"
+
+        fun utf16(
+            id: String,
+            status: Int,
+            type: String?,
+            text: String,
+            charset: Charset,
+            suffix: String,
+        ): Cell = Cell(id, status, type, text.toByteArray(charset), false, null, suffix)
+
+        /**
+         * BOM 없는 UTF-16(LE · BE) — ASCII 글자마다 곁에 0x00 이 오고, 그 바이트는 모두 UTF-8 로 유효하다(UTF-8 판정을 지난다). 토큰 응답은
+         * UTF-8 글로 읽고 인코딩을 짐작하지 않는다: U+0000 을 품은 본문은 JSON 이 아니다 — 오류 상태는 코드가 없고(상태의 메시지는
+         * 그대로), 200 application/json 은 JSON 이 아닌 본문의 거부, 다른 미디어 타입의 200 은 Content-Type 의 거부다. 첫 칸은 대조군(같은
+         * 오류의 UTF-8). 수정 전(main 1b6ac8b8)에는 Jackson 의 바이트 자동 판별(`ByteSourceJsonBootstrapper`)이 0x00 의 무늬로 UTF-16 을
+         * 짐작해 400 · 201 이 invalid_grant 를 코드로 실었다. 200 은 0x00 판정이 이미 거부했다. Java 의 같은 칸.
+         */
+        val UTF16 =
+            listOf(
+                Cell(
+                    "utf16 control: the same error in UTF-8 at 400",
+                    400,
+                    JSON,
+                    bytes(ERROR_BODY),
+                    false,
+                    "invalid_grant",
+                    failedWith(400),
+                ),
+                utf16("utf16le 400", 400, JSON, ERROR_BODY, Charsets.UTF_16LE, failedWith(400)),
+                utf16("utf16be 400", 400, JSON, ERROR_BODY, Charsets.UTF_16BE, failedWith(400)),
+                utf16("utf16le 201", 201, JSON, ERROR_BODY, Charsets.UTF_16LE, failedWith(201)),
+                utf16("utf16be 201", 201, JSON, ERROR_BODY, Charsets.UTF_16BE, failedWith(201)),
+                Cell("utf16 U+0000 after the object at 400", 400, JSON, bytes(ERROR_BODY, byteArrayOf(0)), false, null, failedWith(400)),
+                Cell(
+                    "utf16 U+0000 inside a later string at 400",
+                    400,
+                    JSON,
+                    bytes("{\"error\":\"invalid_grant\",\"error_description\":\"a", byteArrayOf(0), "b\"}"),
+                    false,
+                    null,
+                    failedWith(400),
+                ),
+                utf16("utf16le 200 error", 200, JSON, ERROR_BODY, Charsets.UTF_16LE, NOT_JSON_BODY),
+                utf16("utf16be 200 error", 200, JSON, ERROR_BODY, Charsets.UTF_16BE, NOT_JSON_BODY),
+                utf16("utf16le 200 usable token", 200, JSON, "{$TOKF}", Charsets.UTF_16LE, NOT_JSON_BODY),
+                utf16("utf16be 200 usable token", 200, JSON, "{$TOKF}", Charsets.UTF_16BE, NOT_JSON_BODY),
+                utf16("utf16le 200 text/plain error", 200, "text/plain", ERROR_BODY, Charsets.UTF_16LE, NOT_JSON),
+            )
+
+        /** 0x00 바이트 하나 — 숫자로 짓는다. */
+        val NUL = byteArrayOf(0)
+
+        /** JSON 의 역슬래시-u 이스케이프 — 역슬래시는 글자 번호(92)로 짓는다. */
+        fun jsonEscape(hex4: String): String = Char(92).toString() + "u" + hex4
+
+        /**
+         * 계약의 순서(UTF-8 아님 → 맨 앞 BOM → 0x00 → 짝 없는 서로게이트 → 이름 반복) — 짝 없는 서로게이트의 이스케이프와 함께 0x00(본문
+         * 안의 두 순서) · 맨 앞 BOM 을 실은 200 application/json 은 JSON 이 아닌 본문의 거부다(코드 없음 · admin 요청 0). 공개 메시지는 그
+         * 판정들이 같아(「(unusable token response)」) 순서는 가드의 판정([judgedTokenBody])에서 본다. Java 의 같은 칸.
+         */
+        val NUL_ORDER =
+            listOf(
+                refused("nul before an unpaired surrogate", NOT_JSON_BODY, ",", NUL, "\"x\":\"" + jsonEscape("dc00") + "\""),
+                refused("nul after an unpaired surrogate", NOT_JSON_BODY, ",\"x\":\"" + jsonEscape("dc00") + "\",", NUL, "\"y\":1"),
+                Cell(
+                    "nul family order: leading BOM with an unpaired surrogate",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, ",\"x\":\"" + jsonEscape("dc00") + "\"}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
             )
     }
 }

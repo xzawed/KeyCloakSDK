@@ -1,0 +1,4 @@
+langs: java kotlin ruby
+section: Fixed
+---
+Java·Kotlin·Ruby 에서 200 토큰 응답의 id_token 이 문자열이고 그 UTF-8 바이트가 검증기의 토큰 길이 상한(256,000 바이트)을 넘으면, 무엇이 그것을 풀기 전에 코드 없는 인증 오류로 거부합니다(메시지 끝 token response id_token exceeds 256000 bytes). 모든 그랜트·토큰 공급자·관리자 자기 부여에서 기대 nonce 가 있든 없든 그렇고, 토큰도 관리자 요청도 JWKS 요청도 나가지 않습니다. 전에는 nonce 없는 그랜트가 그 응답의 토큰을 돌려줬고(공급자는 캐시했고 관리자는 요청을 보냈습니다) nonce 가 있는 교환은 검증기의 상한 오류였습니다. Java·Kotlin 의 코드 교환은 id_token 의 첫 조각이 base64url 이 아니면 그것을 먼저 풀어 형식 오류였습니다. 쓸 수 없는 본문·error·Content-Type 판정이 먼저이고, id_token 이 없거나 null 이거나 문자열이 아니면 이 규칙이 아닙니다.

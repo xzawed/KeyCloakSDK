@@ -151,10 +151,16 @@ class FacadeDumpTest {
           + " 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 WithheldCauses 사본이라 SDK 뿌리에서 닿지 않는다(raw() 하위"
           + " 예외의 사슬에만 산다). 상태는 Throwable 의 것뿐이고 메시지는 상수다(본문의 이름도 값도 싣지 않는다 —"
           + " AdminGrantRepeatedMemberNameTest 의 zq9name · zq9value 검사)",
+      "io.github.xzawed.keycloak.admin.TokenResponseGuard$IdTokenTooLarge",
+      "admin 자기 그랜트의 id_token 상한 거부(application/json 200 의 id_token 이 받는 토큰의 길이 상한을 넘음 — 묶음 s 계약 E1) —"
+          + " RepeatedName 과 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 WithheldCauses 사본이라 SDK 뿌리에서 닿지"
+          + " 않는다(raw() 하위 예외의 사슬에만 산다). 상태는 Throwable 의 것뿐이고 메시지는 상수다(id_token 을 싣지 않는다 —"
+          + " AdminGrantRepeatedMemberNameTest.anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap)",
       "io.github.xzawed.keycloak.auth.CappedResponseSender$Judged",
       "토큰 · introspection 송신(CappedResponseSender.sendStrict)이 돌려주는 판정을 실은 Nimbus HTTPResponse — 호출부"
           + "(TokenResponses · AuthClient)가 읽는 동안 스택에만 산다: 이 걷기는 토큰을 받은 클라이언트 · 거부 예외 · 공급자 뿌리에서"
-          + " 그 인스턴스에 닿지 않는다. 상태는 HTTPResponse 의 것(상태 · 헤더 · 본문)과 판정 하나이고, HTTPResponse · HTTPMessage 는"
+          + " 그 인스턴스에 닿지 않는다. 상태는 HTTPResponse 의 것(상태 · 헤더 · 본문)과 판정 둘(쓸 수 있는가 · JSON 텍스트가 아닌가)이고,"
+          + " HTTPResponse · HTTPMessage 는"
           + " toString 을 선언하지 않아 문자열 표현은 Object 의 것(클래스 이름 · 정체 해시)이다(javap — oauth2-oidc-sdk 11.39)");
 
   /**

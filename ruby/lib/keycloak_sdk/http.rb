@@ -592,9 +592,17 @@ module KeycloakSdk
     # UTF-8 이 아니거나, 어느 객체가(어느 깊이든 · 배열 안도) 같은 멤버 이름을 두 번 이상 쓰면(`repeated_member_name?` —
     # 이스케이프를 푼 이름으로 비교) 날 바이트로 되돌린다: 그래서 어느 상태에서든 그 본문의 `error` 는 코드도 오류 응답의
     # 표시도 아니다(r5 · y3 · x1 · r3 — 400 은 상태가 판정하고 코드 칸은 빈다). 200 은 Content-Type 을 먼저 보고(R3) 그다음
-    # 그 순서대로 거부한다 — `… response is not valid JSON` · `… is not valid UTF-8` · `… names a member more than once`(이름도
-    # 값도 싣지 않는다). ⚠️ 수정 전에는 반복된 이름의 200 을 lockfile 의 json 3.2.0 이 우연히 거부했을 뿐이다(그 메시지는
-    # 「not valid JSON」 이었고 json 2.x 에서는 마지막 값의 토큰 · `active` 를 썼다 — main aa0a5339 실측 · lane-cells r1 r2 s2 v1).
+    # `unreadable` 의 순서대로 거부한다 — 날 바이트가 UTF-8 이 아니면 무엇이 더 틀렸든 `… response is not valid UTF-8`, 그다음
+    # `… is not valid JSON` · `… names a member more than once`(이름도 값도 싣지 않는다). ⚠️ 수정 전에는 반복된 이름의
+    # 200 을 lockfile 의 json 3.2.0 이 우연히 거부했을 뿐이다(그 메시지는 「not valid JSON」 이었고 json 2.x 에서는
+    # 마지막 값의 토큰 · `active` 를 썼다 — main aa0a5339 실측 · lane-cells r1 r2 s2 v1).
+    #
+    # ⚠️ **id_token 의 상한**(묶음 s 계약 E1 · 등록부 exchange-id-token-preparsed) — 토큰 응답(`what: "token"` — 세 그랜트 ·
+    # 공급자 · admin 의 자기 그랜트, introspection 은 아니다)의 그 밖의 200 이 실은 `id_token` 이 문자열이고 그 바이트가 검증기의
+    # 상한(`JwtValidator::JWT_MAX_BYTES` — 같은 `bytesize >`)을 넘으면 코드 없는 `AuthError`(「token response id_token exceeds
+    # 256000 bytes」)다 — 기대 nonce 가 있든 없든, 토큰을 쓰거나 검증기가 그것을 풀기 전에. 없거나 null 이거나 문자열이 아니면
+    # 이 규칙이 아니다. 수정 전에는 nonce 없는 그랜트가 그 응답의 토큰을 돌려줬고(공급자는 캐시했고 admin 은 요청을 보냈다), nonce
+    # 가 있는 교환은 검증기의 「invalid id_token: … token exceeds 256000 bytes」 였다(실측 — `id_token_cap_spec.rb`).
     def decode_token(resp, what: "token")
       raw = resp.body
       tail, lower = unreadable(resp)
@@ -603,8 +611,23 @@ module KeycloakSdk
       raise AuthError, "#{what} #{NOT_JSON_TYPE}" unless json_typed?(resp)
       raise AuthError, "#{what} response #{tail}", cause: lower && RedactedCause.new(lower) if tail
 
+      refuse_over_cap_id_token!(resp.body, what)
       resp
     end
+
+    # 해석한 토큰 응답(`what: "token"` — introspection 은 아니다)의 `id_token` 이 문자열이고 그 바이트가 `id_token_cap` 을
+    # 넘으면 코드 없는 AuthError(E1) — 값을 풀지 않는다.
+    def refuse_over_cap_id_token!(body, what)
+      return unless what == "token"
+
+      id_token = body["id_token"] if body.is_a?(Hash)
+      return unless id_token.is_a?(String) && id_token.bytesize > id_token_cap
+
+      raise AuthError, "token response id_token exceeds #{id_token_cap} bytes"
+    end
+
+    # 검증기의 상한 그 상수(비공개 상수라 공개 표면을 늘리지 않고 읽는다 — `jwt_validator.rb` 는 이 파일 뒤에 읽힌다).
+    def id_token_cap = JwtValidator.const_get(:JWT_MAX_BYTES)
 
     # 200 의 미디어 타입 판정 — net-http 가 다듬은 값과, SDK 소켓이 읽은 머리의 Content-Type 줄 하나하나의 날 값
     # (`Http.read_capped` 가 env 에 단다 — 없으면 nil)이 **모두** `json_type?` 여야 한다(R5: VT · FF · NUL · CR 은 다듬지 않는다).
@@ -661,23 +684,31 @@ module KeycloakSdk
     # 반복된 멤버 이름의 거부 메시지 끝(앞에 "token response " · "introspection response ") — 이름도 값도 싣지 않는다.
     REPEATED_NAME = "names a member more than once"
 
-    # 못 쓰는 까닭(메시지의 끝) — nil(쓸 수 있다) · ["is not valid JSON", 해석 실패] · ["is not valid UTF-8", nil] ·
-    # [REPEATED_NAME, nil]. 이 순서가 판정의 순서다(아홉 언어의 「UTF-8 → 서로게이트 → 반복된 이름」 — Ruby 는 서로게이트를
-    # 파서가 가른다: json 은 짝 없는 high 를 모든 판에서, low 를 3.x 에서 거부하고 2.x 는 잘못된 UTF-8 문자열로 둔다 — 실측).
-    # 반복된 이름은 해석 **전에** 날 바이트에서 본다 — 파서가 중복을 어떻게 다루는지와 무관하다.
-    # ⚠️ UTF-8 은 해석한 문자열과 **날 바이트** 둘 다 본다 — 파서는 반복된 이름의 앞 값을 버리므로 `{"x":"<C3 28>","x":1}` 의
-    # 잘못된 바이트는 해석한 값에 남지 않는다(그러면 그 본문이 「UTF-8 → 반복된 이름」 순서를 어기고 반복된 이름으로 거부됐다).
+    # 못 쓰는 까닭(메시지의 끝) — nil(쓸 수 있다) · ["is not valid UTF-8", nil] · ["is not valid JSON", 해석 실패 또는 nil] ·
+    # [REPEATED_NAME, nil]. 이 순서가 판정의 순서다(아홉 언어의 「UTF-8 → 맨 앞 BOM → 0x00 → 서로게이트 → 반복된 이름」 — Ruby 는
+    # 0x00 과 서로게이트를 파서가 가른다: json 은 날 0x00 과 짝 없는 high 를 모든 판에서, low 를 3.x 에서 거부하고 2.x 는 low 를
+    # 잘못된 UTF-8 문자열로 둔다 — 실측). 반복된 이름은 해석 **전에** 날 바이트에서 본다 — 파서가 중복을 어떻게 다루는지와 무관하다.
+    # ⚠️ UTF-8 은 **날 바이트**를 맨 먼저 본다 — 선언된 charset 이 아니라 바이트다. 해석을 먼저 하면 그 실패(0x00 · 서로게이트 ·
+    # 깨진 문법 · 맨 앞 BOM)가 UTF-8 판정을 가려 UTF-8 이 아닌 200 이 「not valid JSON」 이었다(644f4c11 · main 1b6ac8b8 실측 —
+    # `repeated_member_name_spec.rb` 의 「names not UTF-8 first」 48 칸 · 묶음 s L5 12 칸). 해석한 문자열도 본다(`Http.utf8?`) —
+    # json 2.x 는 날 바이트가 UTF-8 인 짝 없는 low 서로게이트 이스케이프를 잘못된 문자열로 푼다.
     def unreadable(resp)
       raw = resp.body.to_s
+      return ["is not valid UTF-8", nil] unless raw.b.force_encoding(Encoding::UTF_8).valid_encoding?
+      return ["is not valid JSON", nil] if raw.b.start_with?(UTF8_BOM) # 맨 앞 BOM — JSON 이 아닌 본문과 같다(묶음 s N1 · N2)
+
       repeated = repeated_member_name?(raw)
       Http.decode_json(resp, check_utf8: false, any_type: true)
-      utf8 = Http.utf8?(resp.body) && raw.b.force_encoding(Encoding::UTF_8).valid_encoding?
-      return ["is not valid UTF-8", nil] unless utf8
+      return ["is not valid UTF-8", nil] unless Http.utf8?(resp.body)
 
       [REPEATED_NAME, nil] if repeated
     rescue Faraday::ParsingError => e
       ["is not valid JSON", e]
     end
+
+    # UTF-8 의 바이트 순서 표시 — 본문의 맨 앞에 있으면 쓸 수 없다(`unreadable`). BOM 뒤가 이름을 두 번 쓰거나 `error` 를
+    # 실어도 그렇다. json 판이 BOM 을 떼게 바뀌어도 그대로다.
+    UTF8_BOM = [0xEF, 0xBB, 0xBF].pack("C*").freeze
 
     # 본문 전체가 JSON 값 하나이고 그 안의 어느 객체가(어느 깊이든 · 배열 안도) 같은 멤버 이름을 두 번 이상 쓰는가 — 이름은
     # JSON 이스케이프를 푼 뒤 비교한다(`a` 를 유니코드 이스케이프로 적은 `active` 도 `active` 다). 다른 객체의 같은 이름은

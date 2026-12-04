@@ -596,7 +596,8 @@ private const val GRANT_CAUSE_DEPTH = 16
  * 갱신 400 의 복구(TokenManager 가 `BadRequestException` 을 잡아 다시 부여한다)는 여기 오지 않는다 — 다시 부여도 실패해야 온다. (3)
  * [OAuthErrorTokenResponse] 는 오류 상태처럼 실패하는 2xx 다(200 의 OAuth 오류 응답 · 200 이 아닌 2xx) — 4xx 와 같은 꼴이고, 그 코드는
  * [grantCode] 가 싣는다. (4) [RefusedTokenResponse] 는 상태가 아닌 까닭으로 거부한 200 이다 — 미디어 타입이 application/json 이 아니다
- * · 같은 멤버 이름을 두 번 쓴 객체(묶음 r 계약 R1). 코드 없이 그 [RefusedTokenResponse.grantMessage].
+ * · 같은 멤버 이름을 두 번 쓴 객체(묶음 r 계약 R1) · 받는 토큰의 길이 상한을 넘는 id_token(묶음 s 계약 E1). 코드 없이 그
+ * [RefusedTokenResponse.grantMessage].
  */
 internal fun grantFailure(e: ProcessingException): String? {
     for (t in generateSequence(e.cause) { it.cause }.take(GRANT_CAUSE_DEPTH)) {
