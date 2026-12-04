@@ -22,8 +22,12 @@
  * it produces ({@link fetchTokenEndpointBounded}).
  *
  * At 3xx and 5xx it keeps that `error` for the boundary instead ({@link errorStatusOAuthError}).
+ *
+ * And it refuses a usable 200 token response whose `id_token` is over the validator's cap ({@link idTokenOverCap}) before
+ * oauth4webapi decodes it.
  */
 import { ResponseBodyError } from 'openid-client'
+import { JWT_MAX_BYTES } from './jwt.js'
 
 /**
  * The cap — 16 times the longest Bearer that Keycloak 26.6 accepts with its default settings (65,459 bytes,
@@ -172,9 +176,12 @@ function hex4(json: Uint8Array, at: number): number {
 function utf8Kind(url: string): string | undefined {
   const path = new URL(url).pathname.replace(/\/+$/, '')
   if (path.endsWith('/token/introspect')) return 'introspection response'
-  if (path.endsWith('/token')) return 'token response'
+  if (path.endsWith('/token')) return TOKEN_RESPONSE
   return undefined
 }
+
+/** The token endpoint's `kind` — the one whose 200 can carry an `id_token`. */
+const TOKEN_RESPONSE = 'token response'
 
 function isUtf8(body: Uint8Array): boolean {
   try {
@@ -283,6 +290,26 @@ const unusableErrorBodies = new WeakSet<Response>()
  */
 export function errorBodyUnusable(response: unknown): boolean {
   return response instanceof Response && unusableErrorBodies.has(response)
+}
+
+/**
+ * Whether a usable token response body is a JSON object whose `id_token` is a string over `JWT_MAX_BYTES` UTF-8 bytes —
+ * the validator's cap with the validator's `>` (`jwt.ts`; batch s E1). oauth4webapi splits and base64url- and
+ * JSON-decodes the `id_token` of every grant it is handed (`processGenericAccessTokenResponse`), so the validator's own
+ * check ran only after that, and only when a nonce was expected. This reads the member with `JSON.parse` (linear) and
+ * never decodes the token. An `id_token` that is absent, null or not a string is not this rule, nor is a body that does
+ * not parse (what parses it judges it).
+ */
+export function idTokenOverCap(body: Uint8Array): boolean {
+  let json: unknown
+  try {
+    json = JSON.parse(new TextDecoder().decode(body))
+  } catch {
+    return false
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return false
+  const idToken = (json as Record<string, unknown>)['id_token']
+  return typeof idToken === 'string' && Buffer.byteLength(idToken, 'utf8') > JWT_MAX_BYTES
 }
 
 /** The body {@link ResponseBodyError} carries — oauth4webapi's `OAuth2Error`, which openid-client does not export. */
@@ -528,6 +555,9 @@ export async function fetchTokenEndpointBounded(
     if (!jsonMedia(ctype))
       throw new ResponseUnusableError(`${kind} Content-Type is not application/json`)
     if (unusable !== undefined) throw unusable
+    // (4) then a token response's `id_token` over the validator's cap — before oauth4webapi decodes it (batch s E1).
+    if (kind === TOKEN_RESPONSE && idTokenOverCap(body))
+      throw new ResponseUnusableError(`${kind} id_token exceeds ${JWT_MAX_BYTES} bytes`)
     return bounded
   }
   // Any other status is an error status: its body is read as a 400's is, and one that cannot be used carries no code —

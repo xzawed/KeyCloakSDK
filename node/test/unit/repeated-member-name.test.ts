@@ -148,8 +148,19 @@ const LANES: Readonly<Record<string, Lane>> = {
 }
 const NAMES = Object.keys(LANES)
 
+/** Lanes only the id token cap cells drive — the code exchange with an expected nonce (X3). */
+const NONCE = 'nonce-x3'
+const EXTRA_LANES: Readonly<Record<string, Lane>> = {
+  exchangeCodeWithNonce: {
+    kind: 'token',
+    prefix: 'Authorization code exchange failed',
+    run: async (kc) =>
+      (await kc.auth.exchangeCode('code', 'https://app.example/cb', 'verifier', NONCE)).accessToken,
+  },
+}
+
 function lane(name: string): Lane {
-  const l = LANES[name]
+  const l = LANES[name] ?? EXTRA_LANES[name]
   if (l === undefined) throw new Error(`no lane ${name}`)
   return l
 }
@@ -463,4 +474,102 @@ describe('leading BOM — other 200s keep their ending', () => {
     expect(e.message).toBe(`${lane(name).prefix}: ${tail(lane(name).kind)}`)
     expect(adminHits).toBe(0)
   })
+})
+
+/**
+ * Id token cap (batch s E1). A usable 200 token response whose `id_token` is a string over 256,000 UTF-8 bytes is refused
+ * before anything decodes it — with or without an expected nonce, on every grant, the provider and admin's own grant.
+ * oauth4webapi splits and base64url- and JSON-decodes every `id_token` it is handed (`processGenericAccessTokenResponse`),
+ * so on main the SDK's cap (the validator's) ran only after that, and only with a nonce.
+ */
+const ID_TOKEN_CAP = 256_000
+const ID_TOKEN_CAP_ENDING = 'token response id_token exceeds 256000 bytes'
+const b64url = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url')
+
+/**
+ * An id_token of exactly `bytes` bytes shaped like a JWT whose claims openid-client accepts for this realm (and `nonce`
+ * when given). Unsigned: the third segment is filler — openid-client verifies no signature on a token-endpoint id_token.
+ */
+function jwtShaped(bytes: number, nonce?: string): string {
+  const now = Math.floor(Date.now() / 1000)
+  const head = b64url({ alg: 'RS256', typ: 'JWT' })
+  const claims = {
+    iss: `${origin}/realms/r`,
+    aud: 'app',
+    sub: 'u1',
+    iat: now,
+    exp: now + 300,
+    ...(nonce === undefined ? {} : { nonce }),
+  }
+  const bare = `${head}.${b64url({ ...claims, pad: '' })}.`
+  const pad = 'x'.repeat(Math.floor(((bytes - bare.length - 64) * 3) / 4))
+  const front = `${head}.${b64url({ ...claims, pad })}.`
+  const token = front + 'A'.repeat(bytes - front.length)
+  expect(Buffer.byteLength(token)).toBe(bytes)
+  return token
+}
+
+/** The token answer carrying `idToken` (and `extra` before it); introspection stays usable. */
+const withIdToken = (idToken: string, extra = ''): Answer => ({
+  status: 200,
+  token: tokenBody(`${extra},"id_token":"${idToken}"`),
+  introspect: GOOD.introspect,
+})
+
+/** Every lane that reads a token response — introspection carries no id_token. */
+const ID_TOKEN_LANES = NAMES.filter((n) => lane(n).kind === 'token')
+
+describe('id token cap — an id_token over 256000 bytes is refused before anything decodes it', () => {
+  const cells: ReadonlyArray<readonly [string, string, () => string]> = [
+    ...ID_TOKEN_LANES.map(
+      (n) =>
+        [n, 'X1 a JWT-shaped id_token of 256001 bytes', () => jwtShaped(ID_TOKEN_CAP + 1)] as const,
+    ),
+    ...ID_TOKEN_LANES.map(
+      (n) =>
+        [
+          n,
+          'X2 256001 bytes whose first segment is not base64url',
+          () => `${'!'.repeat(ID_TOKEN_CAP - 1)}..`,
+        ] as const,
+    ),
+    [
+      'exchangeCodeWithNonce',
+      'X3 a JWT-shaped id_token of 256001 bytes, a nonce expected',
+      () => jwtShaped(ID_TOKEN_CAP + 1, NONCE),
+    ],
+  ]
+  it.each(cells)('%s — %s', async (name, _cell, make) => {
+    const idToken = make()
+    expect(Buffer.byteLength(idToken)).toBe(ID_TOKEN_CAP + 1)
+    const e = await authError(name, withIdToken(idToken))
+    expect(e.oauthError).toBeUndefined()
+    expect(e.message).toBe(`${lane(name).prefix}: ${ID_TOKEN_CAP_ENDING}`)
+    for (const text of renderings(e)) expect(text.includes(idToken.slice(0, 64)), text).toBe(false)
+    expect(adminHits).toBe(0)
+  })
+
+  it.each(ID_TOKEN_LANES)(
+    '%s — X4 an id_token of exactly 256000 bytes is not refused by the id token cap',
+    async (name) => {
+      const got = await outcome(name, withIdToken(jwtShaped(ID_TOKEN_CAP)))
+      if (!got.ok) expect(String(got.error)).not.toContain(ID_TOKEN_CAP_ENDING)
+      expect(got).toEqual({ ok: true, value: name === 'admin' ? 'alice' : 'JA' })
+    },
+  )
+
+  it.each(ID_TOKEN_LANES)(
+    '%s — X5 a usable `error` beside an over-cap id_token fails like a 400 carrying it (id token cap after R3)',
+    async (name) => {
+      const control = await authError(name, same(400, Buffer.from('{"error":"invalid_grant"}')))
+      expect(control.oauthError).toBe('invalid_grant')
+      const e = await authError(
+        name,
+        withIdToken(jwtShaped(ID_TOKEN_CAP + 1), ',"error":"invalid_grant"'),
+      )
+      expect(e.oauthError).toBe('invalid_grant')
+      expect(verdict(e)).toBe(verdict(control))
+      expect(adminHits).toBe(0)
+    },
+  )
 })

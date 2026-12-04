@@ -15,10 +15,13 @@
 //! the last of two `error`s; oauth2 skips an unknown member unread, so not UTF-8 or a lone surrogate escape there did not
 //! withhold the code either.
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use keycloak_sdk::{
     AuthClient, ClientCredentialsTokenProvider, KeycloakClient, KeycloakConfig, KeycloakError,
     TokenProvider, reqwest,
 };
+use serde_json::json;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -134,6 +137,11 @@ async fn run(
             .map(|t| t.access_token),
         "exchange_code_with_redirect" => auth
             .exchange_code_with_redirect("code", VERIFIER, "http://localhost/cb", None)
+            .await
+            .map(|t| t.access_token),
+        // Only the id token cap cells drive it (X3) — the other cells' bodies carry no id_token.
+        NONCE_LANE => auth
+            .exchange_code("code", VERIFIER, Some(NONCE))
             .await
             .map(|t| t.access_token),
         "AuthClient as TokenProvider" => TokenProvider::access_token(auth).await,
@@ -702,6 +710,155 @@ async fn leading_bom_other_200s_keep_their_verdict_on_every_lane() {
             other => wrong.push(format!(
                 "{lane} · leading BOM before not UTF-8: got {other:?}"
             )),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// Id token cap (batch s E1). A usable 200 token response whose `id_token` is a string over 256,000 UTF-8 bytes is refused
+// before anything decodes it — with or without an expected nonce, on every grant, the provider and admin's own grant.
+// openidconnect deserialises (splits and base64url-decodes) the id_token of every grant, so on main the SDK's cap (the
+// validator's) ran only after that, and only with a nonce; the provider did not look at the id_token at all.
+
+const ID_TOKEN_CAP: usize = 256_000;
+const ID_TOKEN_CAP_ENDING: &str = "token response id_token exceeds 256000 bytes";
+/// The code exchange with an expected nonce — X3 only.
+const NONCE_LANE: &str = "exchange_code with a nonce";
+const NONCE: &str = "nonce-x3";
+
+/// Every lane that reads a token response — introspection carries no id_token.
+fn id_token_lanes() -> Vec<(&'static str, Family)> {
+    LANES
+        .into_iter()
+        .filter(|(_, family)| *family != Family::Introspection)
+        .collect()
+}
+
+/// The lane's whole message for an id_token over the cap.
+fn id_token_cap_message(family: Family) -> String {
+    let request = match family {
+        Family::Provider => "client-credentials failed",
+        _ => "token request failed",
+    };
+    format!("{request}: {ID_TOKEN_CAP_ENDING}")
+}
+
+fn b64url(value: &serde_json::Value) -> String {
+    URL_SAFE_NO_PAD.encode(value.to_string())
+}
+
+/// An id_token of exactly `bytes` bytes shaped like a JWT with the claims openidconnect needs to deserialise one (and
+/// `nonce` when given). Unsigned: the third segment is filler, of a length base64url can decode.
+fn jwt_shaped(bytes: usize, nonce: Option<&str>) -> String {
+    let head = b64url(&json!({"alg": "RS256", "typ": "JWT"}));
+    let mut claims = json!({
+        "iss": "http://idp.invalid/realms/r", "aud": "c", "sub": "u1", "iat": 1, "exp": 4_102_444_800u64,
+    });
+    if let Some(nonce) = nonce {
+        claims["nonce"] = json!(nonce);
+    }
+    let mut pad = (bytes - 600) * 3 / 4;
+    loop {
+        claims["pad"] = json!("x".repeat(pad));
+        let front = format!("{head}.{}.", b64url(&claims));
+        let filler = bytes.saturating_sub(front.len());
+        if front.len() + 64 <= bytes && filler % 4 != 1 {
+            return format!("{front}{}", "A".repeat(filler));
+        }
+        pad -= 1;
+    }
+}
+
+/// The token answer carrying `id_token` (and `extra` before it); introspection stays usable.
+fn with_id_token(id_token: &str, extra: &str) -> Answer {
+    Answer {
+        status: 200,
+        token: format!(r#"{{{TOKEN_FIELDS}{extra},"id_token":"{id_token}"}}"#).into_bytes(),
+        introspection: good().introspection,
+    }
+}
+
+/// X1 · X2 · X3: an id_token of 256,001 bytes is refused — shaped like a JWT, not base64url at all (so no decode ran
+/// first), and with a nonce expected — with the lane's `Auth`, no code, nothing used, no admin request.
+#[tokio::test]
+async fn id_token_cap_refuses_an_over_cap_id_token_on_every_grant() {
+    let not_base64url = format!("{}..", "!".repeat(ID_TOKEN_CAP - 1));
+    let shaped = jwt_shaped(ID_TOKEN_CAP + 1, None);
+    let with_nonce = jwt_shaped(ID_TOKEN_CAP + 1, Some(NONCE));
+    let mut cells: Vec<(&str, Family, &str, &str)> = Vec::new();
+    for (lane, family) in id_token_lanes() {
+        cells.push((lane, family, "X1 a JWT-shaped id_token", &shaped));
+        cells.push((
+            lane,
+            family,
+            "X2 a first segment not base64url",
+            &not_base64url,
+        ));
+    }
+    cells.push((
+        NONCE_LANE,
+        Family::Grant,
+        "X3 a nonce expected",
+        &with_nonce,
+    ));
+    let mut wrong = Vec::new();
+    for (lane, family, cell, id_token) in cells {
+        assert_eq!(id_token.len(), ID_TOKEN_CAP + 1, "{cell}");
+        let (got, admin_requests) = outcome(lane, &with_id_token(id_token, "")).await;
+        let why = match &got {
+            Ok(value) => Some(format!("used the body: {value:?}")),
+            Err(e) => mismatch(e, &id_token_cap_message(family)).or_else(|| {
+                renderings(e)
+                    .iter()
+                    .any(|text| text.contains(&id_token[..64]))
+                    .then(|| "shows the id_token".to_string())
+            }),
+        };
+        if let Some(why) = why {
+            wrong.push(format!("{lane} · {cell}: {why}"));
+        }
+        if admin_requests != 0 {
+            wrong.push(format!("{lane} · {cell}: {admin_requests} admin requests"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// X4: an id_token of exactly 256,000 bytes is not refused by the id token cap — every lane uses the answer.
+#[tokio::test]
+async fn id_token_cap_lets_an_id_token_of_exactly_256000_bytes_through() {
+    let at_cap = jwt_shaped(ID_TOKEN_CAP, None);
+    assert_eq!(at_cap.len(), ID_TOKEN_CAP);
+    let mut wrong = Vec::new();
+    for (lane, family) in id_token_lanes() {
+        let want = success_value(family, lane);
+        match outcome(lane, &with_id_token(&at_cap, "")).await {
+            (Ok(value), _) if value == want => {}
+            (Err(e), _) if e.to_string().contains(ID_TOKEN_CAP_ENDING) => {
+                wrong.push(format!("{lane}: refused by the id token cap: {e:?}"));
+            }
+            other => wrong.push(format!("{lane}: want {want:?}, got {other:?}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// X5: a usable `error` beside an over-cap id_token fails like a 400 carrying it — the id token cap comes after R3.
+#[tokio::test]
+async fn id_token_cap_comes_after_a_usable_error_on_every_grant() {
+    let over = jwt_shaped(ID_TOKEN_CAP + 1, None);
+    let answer = with_id_token(&over, r#","error":"invalid_grant""#);
+    let mut wrong = Vec::new();
+    for (lane, family) in id_token_lanes() {
+        match outcome(lane, &answer).await {
+            (
+                Err(KeycloakError::Auth {
+                    message,
+                    oauth_error: Some(code),
+                }),
+                0,
+            ) if message == rejected_message(family) && code == "invalid_grant" => {}
+            other => wrong.push(format!("{lane}: got {other:?}")),
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

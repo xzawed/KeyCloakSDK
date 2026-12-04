@@ -114,11 +114,17 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
             if carried {
                 builder = builder.status(reqwest::StatusCode::BAD_REQUEST);
             }
-            // 그 밖의 200 은 [`answer_refusal`] 이 R3 의 순서로 정한다 — Content-Type(본문과 무관하게), 그다음 한 이름 두 번.
-            // 아래 꼬리 검사(해석)보다 먼저다. 받은 값도 본문의 이름 · 값도 싣지 않는다.
-            if let Some(refused) =
-                answer_refusal(self.grant, status, carried, json_labelled, unusable)
-            {
+            // 그 밖의 200 은 [`answer_refusal`] 이 R3 의 순서로 정한다 — Content-Type(본문과 무관하게), 그다음 한 이름 두 번,
+            // 그다음 그랜트의 상한 넘은 `id_token`(batch s E1 — openidconnect 가 그것을 풀기 전이다). 아래 꼬리 검사(해석)보다
+            // 먼저다. 받은 값도 본문의 이름 · 값도 싣지 않는다.
+            if let Some(refused) = answer_refusal(
+                self.grant,
+                status,
+                carried,
+                json_labelled,
+                unusable,
+                value.as_ref(),
+            ) {
                 return Err(HttpClientError::Other(refused.into()));
             }
             // ⚠️ **본문은 JSON 값 하나다** — oauth2 5.0 은 값 하나만 읽고 `end()` 를 부르지 않아(`endpoint.rs` 의
@@ -2237,10 +2243,11 @@ mod tests {
     }
 
     /// 코드 교환의 id_token 도 길이 상한(`JWT_MAX_BYTES`)을 지난다 — 진짜로 서명된 상한 초과 id_token 은 상한이 없으면
-    /// 검증을 통과했을 것이다. 콜드 검증기라 이 거부는 JWKS 요청을 하나도 보내지 않는다.
-    /// ⚠️ 쓰레기가 아니라 진짜 토큰을 싣는 이유: openidconnect 가 토큰 응답을 역직렬화하며 id_token 을 먼저 디코드한다
-    /// (`CoreTokenResponse` 의 `IdToken`) — 쓰레기는 거기서 응답 파싱 실패로 떨어져 상한까지 오지 않는다. 그 디코드의
-    /// 크기는 토큰 응답 상한(`TOKEN_RESPONSE_MAX_BYTES`)이 막는다.
+    /// 검증을 통과했을 것이다. 이 거부는 JWKS 요청을 하나도 보내지 않는다.
+    /// batch s E1 부터 그 상한은 검증기가 아니라 `CappedHttp` 가 먼저 건다([`answer_refusal`]) — openidconnect 가 토큰 응답을
+    /// 역직렬화하며 id_token 을 디코드하기(`CoreTokenResponse` 의 `IdToken`) 전이다. 그래서 문구는 토큰 응답의 끝말이다(전에는
+    /// `invalid id_token: token validation error: token exceeds 256000 bytes`). 진짜 토큰을 싣는 것은 그대로다 — 상한이
+    /// 없으면 이 교환이 통과한다는 대조를 지킨다(쓰레기는 openidconnect 의 파싱이 먼저 거부했다).
     #[tokio::test]
     async fn exchange_code_refuses_an_over_cap_id_token_before_any_jwks_request() {
         let fx = exchange_fixture_with(ExchangeSpec::default(), |t| {
@@ -2256,12 +2263,20 @@ mod tests {
             }
         })
         .await;
-        assert_auth_err(
-            fx.auth
-                .exchange_code("c", "v", Some("expected-nonce"))
-                .await,
-            "invalid id_token: token validation error: token exceeds 256000 bytes",
-        );
+        match fx
+            .auth
+            .exchange_code("c", "v", Some("expected-nonce"))
+            .await
+        {
+            Err(KeycloakError::Auth {
+                message,
+                oauth_error: None,
+            }) => assert_eq!(
+                message,
+                "token request failed: token response id_token exceeds 256000 bytes"
+            ),
+            other => panic!("{other:?}"),
+        }
         assert_eq!(
             fx.jwks_fetches().await,
             0,
