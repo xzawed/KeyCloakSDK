@@ -71,6 +71,13 @@ private class AtrExpected(
                 KeycloakAuthException::class.java,
                 "Admin token request failed: token response Content-Type is not application/json",
             )
+
+        // 같은 멤버 이름을 두 번 쓴 200 — 코드 없이 토큰 판정 전에(묶음 r 계약 R1 · `AdminGrantRepeatedMemberNameTest`).
+        val REPEATED =
+            AtrExpected(
+                KeycloakAuthException::class.java,
+                "Admin token request failed: token response names a member more than once",
+            )
     }
 }
 
@@ -329,11 +336,13 @@ internal class AdminTokenResponseTest {
         runTest {
             val table = mutableListOf<String>()
             val wrong = mutableListOf<String>()
-            // 마지막 행은 중복 키 — 결합은 마지막 값(숫자)을 쓴다(첫 값만 보는 검사는 여기서 Bearer 12345 로 나아간다).
+            // 마지막 행은 중복 키 — 결합은 마지막 값(숫자)을 쓴다(첫 값만 보는 검사는 여기서 Bearer 12345 로 나아간다). 그 본문은 이름을 두
+            // 번 쓴다 — 토큰 판정 전에 그 거부다(묶음 r 계약 R1 — 전에는 「(unusable token response)」).
             val shapes = listOf("12345", "true", "\"\"", "null", """{"v":"x"}""", """["x"]""", ATR_MISSING, "\"AT\",\"access_token\":12345")
             for (raw in shapes) {
                 reset(Reply(200, atrTokenBody(raw, ",\"refresh_token\":\"$ATR_RT_CANARY\"")))
-                table += callExpectingRejection("access_token $raw", wrong, AtrExpected.unusable(200))
+                val expected = if (raw == shapes.last()) AtrExpected.REPEATED else AtrExpected.unusable(200)
+                table += callExpectingRejection("access_token $raw", wrong, expected)
             }
             println("[AdminTokenResponseTest]\n  " + table.joinToString("\n  "))
             assertTrue(wrong.isEmpty(), "${wrong.size} 건:\n" + wrong.joinToString("\n"))

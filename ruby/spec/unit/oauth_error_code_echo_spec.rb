@@ -432,11 +432,13 @@ RSpec.describe "OAuth error code echo" do # rubocop:disable RSpec/DescribeClass
   # Registry `token-response-residual-divergence`. (A) a 200 whose `error` is not a non-empty String, (B) a duplicated
   # `error` key, (C) a non-200 2xx next to a 400 with the same unreadable body. The targets: (A) a 200 whose `error` is
   # present and neither null nor "" fails like a 400 carrying it — the lane's error class, no code unless a String the
-  # echo filter lets through, nothing in the body used (A1–A4 · B2); null and "" still succeed (A5 · A6). (C) a 2xx
+  # echo filter lets through, nothing in the body used (A1–A4); null and "" still succeed (A5 · A6). (B) a body that
+  # names `error` more than once cannot be used (batch r — `repeated_member_name_spec`): at 400 (B1 · B3 · B4) the
+  # status decides and no code is carried; at 200 (B2 · B5) the lane's error class, no code, nothing used. (C) a 2xx
   # other than 200 gets the verdict the lane gives a 400 with the same body — class and code; the message may differ
-  # only by the status number (C1 ~ C2 · C3 ~ C4). Never asserted: which duplicated `error` an error status echoes (B1 ·
-  # B3 · B4 — RFC 8259 §4 leaves it open) and B5 (a 200 whose duplicated `error` is a code, then "" — a parser
-  # differential the registry holds). The SDK's own capped read first checks each cell's bytes come off the stub as
+  # only by the status number (C1 ~ C2 · C3 ~ C4) — and a body that is not UTF-8 carries no code (C1 · C2). Every cell
+  # runs with the locked json and with a parser that keeps the last value (json 2.x), so the verdict cannot rest on
+  # json 3 raising at a duplicate key. The SDK's own capped read first checks each cell's bytes come off the stub as
   # written — bytes, never a serializer: the duplicate keys and the invalid UTF-8 (0xC3 0x28) arrive as written.
   describe "residual divergence cells" do
     def residual_cells
@@ -541,7 +543,7 @@ RSpec.describe "OAuth error code echo" do # rubocop:disable RSpec/DescribeClass
       "fake #{cell}: status #{resp.status}, bytes #{same ? 'equal' : 'differ'}" unless resp.status == status && same
     end
 
-    # Each cell of one lane that misses its target (A · B2 · C) — none means the lane meets them.
+    # Each cell of one lane that misses its target (A · B · C) — none means the lane meets them.
     def residual_wrong(lane, rows)
       residual_success_misses(lane, rows) + residual_error_misses(lane, rows) + residual_status_misses(lane, rows)
     end
@@ -552,46 +554,48 @@ RSpec.describe "OAuth error code echo" do # rubocop:disable RSpec/DescribeClass
                   .map { |cell| "#{lane} #{cell}: #{rows[cell].join('|')} -- wants SUCCESS" }
     end
 
-    # (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated String one
+    # (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated `error`, at 400 (B1 ·
+    # B3 · B4) and at 200 (B2 · B5): the lane's error class and no code (an admin request sent is a miss too)
     def residual_error_misses(lane, rows)
-      %w[A1 A2 A3 A4 B2].filter_map do |cell|
+      %w[A1 A2 A3 A4 B1 B2 B3 B4 B5].filter_map do |cell|
         outcome, code, = rows[cell]
-        next if outcome == "KeycloakSdk::AuthError" && (cell == "B2" || code == "null")
+        next if outcome == "KeycloakSdk::AuthError" && code == "null"
 
         "#{lane} #{cell}: #{rows[cell].join('|')} -- wants KeycloakSdk::AuthError, no code"
       end
     end
 
-    # (C) a 2xx other than 200 beside the 400 with the same body — class, code, the message but for the status
+    # (C) a 2xx other than 200 beside the 400 with the same body — class, code, the message but for the status — and
+    # the body that is not UTF-8 (C1 · C2) carries no code
     def residual_status_misses(lane, rows)
       [%w[C1 C2], %w[C3 C4]].filter_map do |created, refused|
         got, want = rows.values_at(created, refused)
-        next if got[0, 2] == want[0, 2] &&
+        next if got[0, 2] == want[0, 2] && (created != "C1" || got[1] == "null") &&
                 got[2].gsub("HTTP 201", "HTTP <status>") == want[2].gsub("HTTP 400", "HTTP <status>")
 
         "#{lane} #{created} #{got.join('|')} != #{refused} #{want.join('|')}"
       end
     end
 
-    # Only B5 prints — its outcome class and whether anything in the body was used, never a code or a message (the
-    # cells' text is the expectation's message alone: CodeQL's clear-text-logging heuristic flags a line built from the
-    # OAuth code).
-    it "meets the residual divergence targets" do
-      wrong = residual_cells.filter_map { |cell, status, token, _| cell_probe(cell, status, token) }
-      b5 = []
-      %w[client_credentials refresh exchange_code provider admin introspect].each do |lane|
-        rows = {}
-        residual_cells.each do |cell, status, token, introspection|
-          seen = cell_stub(lane, status, lane == "introspect" ? introspection : token)
-          outcome, code, message = cell_outcome(lane, seen)
-          rows[cell] = [outcome, code, cell_text(message)]
+    { "the locked json" => false, "a parser that keeps the last value (json 2.x)" => true }.each do |parser, last|
+      it "meets the residual divergence targets with #{parser}" do
+        if last
+          allow(JSON).to receive(:parse).and_wrap_original do |original, *args, **kwargs|
+            original.call(*args, **kwargs, allow_duplicate_key: true)
+          end
         end
-        used = %w[SUCCESS ADMIN_SENT_WITH_OTHER_AUTHORIZATION].include?(rows["B5"][0])
-        b5 << "B5|ruby|#{lane}|#{rows['B5'][0]}|used=#{used}"
-        wrong.concat(residual_wrong(lane, rows))
+        wrong = residual_cells.filter_map { |cell, status, token, _| cell_probe(cell, status, token) }
+        %w[client_credentials refresh exchange_code provider admin introspect].each do |lane|
+          rows = {}
+          residual_cells.each do |cell, status, token, introspection|
+            seen = cell_stub(lane, status, lane == "introspect" ? introspection : token)
+            outcome, code, message = cell_outcome(lane, seen)
+            rows[cell] = [outcome, code, cell_text(message)]
+          end
+          wrong.concat(residual_wrong(lane, rows))
+        end
+        expect(wrong).to be_empty, "#{wrong.size} cells:\n#{wrong.join("\n")}"
       end
-      puts("", b5) # rubocop:disable RSpec/Output -- B5 is the record-only cell
-      expect(wrong).to be_empty, "#{wrong.size} cells:\n#{wrong.join("\n")}"
     end
   end
 end

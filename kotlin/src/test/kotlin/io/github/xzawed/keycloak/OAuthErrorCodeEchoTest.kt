@@ -402,11 +402,12 @@ class OAuthErrorCodeEchoTest {
 
     // ---- Residual divergences (registry token-response-residual-divergence) — the cells' text is the assertion's message,
     // the targets: (A) a 200 whose error is present and neither null nor "" fails like a 400 carrying it — the lane's error
-    // class, no code unless a string the echo filter lets through, nothing in the body used (A1–A4 · B2); null and "" still
-    // succeed (A5 · A6). (C) a 2xx other than 200 gets the verdict the lane gives a 400 with the same body — class and code;
-    // the message may differ only by the status number (C1 ~ C2 · C3 ~ C4). Printed, never asserted: which duplicated error
-    // an error status echoes (B1 · B3 · B4 — RFC 8259 §4 leaves it open) and B5 (a 200 whose duplicated error is a code,
-    // then "" — a parser differential the registry holds). ----
+    // class, no code unless a string the echo filter lets through, nothing in the body used (A1–A4); null and "" still
+    // succeed (A5 · A6). (B) a body that names error twice cannot be used (batch r — a repeated member name): the lane's
+    // error class and no code at any status (B1 · B3 · B4 at 400), and at 200 nothing in it used, the message ending
+    // "<token|introspection> response names a member more than once" (B2 · B5). (C) a 2xx other than 200 gets the verdict
+    // the lane gives a 400 with the same body — class and code; the message may differ only by the status number (C1 ~ C2 ·
+    // C3 ~ C4) — and C1 · C2's body is not UTF-8, so neither carries a code. ----
 
     private fun ascii(s: String): ByteArray = s.toByteArray(Charsets.US_ASCII)
 
@@ -480,11 +481,15 @@ class OAuthErrorCodeEchoTest {
     private fun outcomeOf(t: Throwable): String =
         if (t.javaClass.name.startsWith("io.github.xzawed.keycloak.")) t::class.simpleName.toString() else t.javaClass.name
 
-    /** One lane × cell. Never throws: a failure of any type is the recorded outcome. */
+    /**
+     * One lane × cell's outcome — (outcome, code, message) (the assertions' text). Never throws: a failure of any type is the
+     * recorded outcome. Anything in the body used is an outcome other than a failure (a token returned, active read, an admin
+     * request sent).
+     */
     private fun recordCell(
         lane: String,
         adminAuthorizations: MutableList<String>,
-    ): Recorded {
+    ): List<String> {
         val cfg =
             KeycloakConfig(
                 serverUrl = "http://127.0.0.1:${server.address.port}",
@@ -532,19 +537,8 @@ class OAuthErrorCodeEchoTest {
                 }
             message = failed.message
         }
-        val used = if (lane == "admin") authorizations.isNotEmpty() else failed == null
-        return Recorded(listOf(outcome, code, printable(message)), if (used || failed == null) "SUCCESS" else outcomeOf(failed), used)
+        return listOf(outcome, code, printable(message))
     }
-
-    /**
-     * One lane × cell's outcome — [row] is (outcome, code, message) (the assertions' text), [shown] the outcome class alone and
-     * [used] whether anything in the body was used (a token returned, active read, an admin request sent).
-     */
-    private class Recorded(
-        val row: List<String>,
-        val shown: String,
-        val used: Boolean,
-    )
 
     /** The message with its status number named alike — (C) lets the message differ by it alone. */
     private fun statusBlind(
@@ -552,7 +546,7 @@ class OAuthErrorCodeEchoTest {
         status: Int,
     ): String = message.replace("HTTP $status", "HTTP <status>")
 
-    /** Each cell of one lane that misses its target (A · B2 · C) — none means the lane meets them. */
+    /** Each cell of one lane that misses its target (A · B · C) — none means the lane meets them. */
     private fun residualWrong(
         lane: String,
         rows: Map<String, List<String>>,
@@ -562,12 +556,19 @@ class OAuthErrorCodeEchoTest {
         for (cell in listOf("A0", "A5", "A6")) {
             if (rows.getValue(cell)[0] != "SUCCESS") wrong += "$lane $cell: ${rows.getValue(cell).joinToString("|")} -- wants SUCCESS"
         }
-        // (A) a 200 whose error is a number, an object, an array, a boolean — and (B) a duplicated string one
-        for (cell in listOf("A1", "A2", "A3", "A4", "B2")) {
+        // (A) a 200 whose error is a number, an object, an array, a boolean — and (B) every duplicated error, at 200 and 400 —
+        // and (C) C2, whose body is not UTF-8: the lane's error class, no code
+        for (cell in listOf("A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "B5", "C2")) {
             val (outcome, code) = rows.getValue(cell)
-            if (outcome != "KeycloakAuthException" || (cell != "B2" && code != "null")) {
+            if (outcome != "KeycloakAuthException" || code != "null") {
                 wrong += "$lane $cell: ${rows.getValue(cell).joinToString("|")} -- wants KeycloakAuthException, no code"
             }
+        }
+        // (B) at 200 — nothing in the body used, and the message says why
+        val repeated = (if (lane == "introspect") "introspection" else "token") + " response names a member more than once"
+        for (cell in listOf("B2", "B5")) {
+            val row = rows.getValue(cell)
+            if (!row[2].endsWith(repeated)) wrong += "$lane $cell: ${row.joinToString("|")} -- wants a message ending $repeated"
         }
         for ((created, refused) in listOf("C1" to "C2", "C3" to "C4")) {
             val got = rows.getValue(created)
@@ -639,21 +640,17 @@ class OAuthErrorCodeEchoTest {
             answer.set(status to tokenBody)
             wireDiffers(cell, status, tokenBody)?.let { wrong += it }
         }
-        // Only B5 prints — its outcome class and whether anything in the body was used, never a code or a message (the cells'
-        // text is the assertion's message alone: CodeQL's clear-text-logging heuristic flags a line built from the OAuth code).
-        val b5 = mutableListOf<String>()
+        // Nothing prints — the cells' text is the assertion's message alone (CodeQL's clear-text-logging heuristic flags a line
+        // built from the OAuth code).
         for (lane in surfaces.keys) {
             val rows = linkedMapOf<String, List<String>>()
             for ((cell, c) in cells) {
                 answer.set(c.first to (if (lane == "introspect") c.third else c.second))
                 synchronized(adminAuthorizations) { adminAuthorizations.clear() }
-                val recorded = recordCell(lane, adminAuthorizations)
-                rows[cell] = recorded.row
-                if (cell == "B5") b5 += "B5|kotlin|$lane|${recorded.shown}|used=${recorded.used}"
+                rows[cell] = recordCell(lane, adminAuthorizations)
             }
             wrong += residualWrong(lane, rows)
         }
-        println(b5.joinToString("\n"))
         assertTrue(wrong.isEmpty(), "${wrong.size} cells:\n" + wrong.joinToString("\n"))
     }
 

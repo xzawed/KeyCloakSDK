@@ -1,0 +1,433 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+require_relative "../support/framing_server"
+
+# Repeated member name (batch r) — a token or introspection body in which some JSON object, at any depth (inside arrays
+# too), names a member more than once cannot be used: which value a parser keeps is open (RFC 8259 §4 · RFC 7493
+# §2.3), so two readers of the same bytes disagree. Names are compared after JSON unescaping ("\u0061ctive" is
+# "active"); the same name in two different objects is fine.
+#
+#   · 200 (application/json): refused like a 200 that is not UTF-8 — `AuthError`, no OAuth code, nothing used (no token,
+#     no `active`, the admin self-grant sends no admin request). The message ends with
+#     `token response names a member more than once` (grants · provider · admin self-grant) or
+#     `introspection response names a member more than once`, and never quotes a name or value.
+#   · any other status: an unusable body (repeated name · not UTF-8 · unpaired surrogate) carries no OAuth code — the
+#     status still decides the verdict and the class.
+#   · at 200 the Content-Type gate comes first: a media type that is not exactly application/json (trimmed of SP · HTAB
+#     only) is refused with the Content-Type suffix whatever the body is.
+#
+# ⚠️ main's Ruby lane refused the repeated-name 200s only because the dev lockfile has json 3.2.0, which raises on a
+# duplicate key (quoting it); `json` is not a gemspec dependency and json 2.x keeps the last value. So every cell runs
+# twice: with the locked parser and with one that keeps the last value (json 2.x semantics — `allow_duplicate_key`),
+# and the verdict must not move. The scanner itself is pinned directly below (it never consults the parser's view of
+# duplicates).
+module RepeatedMemberNameSpec
+  TOKEN_URL = "https://kc.example.com/realms/demo/protocol/openid-connect/token"
+  INTROSPECT_URL = "#{TOKEN_URL}/introspect".freeze
+  USER_URL = "https://kc.example.com/admin/realms/demo/users/u1"
+  VERIFIER = "#{'ocelotverifier' * 3}xx".freeze
+  TOKEN_PHRASE = "token response names a member more than once"
+  INTROSPECTION_PHRASE = "introspection response names a member more than once"
+  PLANTED = %w[zq9name zq9value].freeze
+  TOKF = '"access_token":"AT-ok","token_type":"Bearer","expires_in":300'
+  ACT = '"active":true,"sub":"u1"'
+  BAD = [0xC3, 0x28].pack("C*").freeze # not UTF-8
+
+  def self.token(rest) = "{#{TOKF},#{rest}}"
+  def self.intro(rest) = "{#{ACT},#{rest}}"
+  def self.bytes(*parts) = parts.map(&:b).join
+
+  # 200 application/json — refused, no code, the pinned phrase.
+  TOKEN_REPEATED = {
+    "r2 a repeated access_token" => '{"access_token":"JA","token_type":"Bearer","expires_in":60,"access_token":"JB"}',
+    "r1 a repeated error (a code, then empty)" => token('"error":"invalid_grant","error":""'),
+    "w3 a repeated error (empty, then a code)" => token('"error":"","error":"invalid_grant"'),
+    "r6 a repeated name in a nested object" => token('"o":{"a":1,"a":2}'),
+    "a repeated name in an object inside an array" => token('"q":[{"a":1},{"b":1,"b":2}]'),
+    "a repeated name three levels down" => token('"q":[[{"o":{"a":[],"a":{}}}]]'),
+    "w2 an escaped repeat of access_token" =>
+      '{"access_token":"JA","token_type":"Bearer","expires_in":60,"\u0061ccess_token":"JB"}',
+    "an escaped repeat of error" => token('"error":"invalid_grant","\u0065rror":"temporarily_unavailable"'),
+    "a non-ASCII name escaped on one side" => token('"\u00e9":1,"é":2'),
+    "the planted name" => token('"zq9name":"zq9value","zq9name":"zq9value"')
+  }.freeze
+
+  INTRO_REPEATED = {
+    "s2 active false, then true" => '{"active":false,"sub":"u1","active":true}',
+    "v1 active true, then false" => '{"active":true,"sub":"u1","active":false}',
+    "v2 an escaped repeat of active" => '{"active":false,"sub":"u1","\u0061ctive":true}',
+    "s1 a repeated error (a code, then empty)" => intro('"error":"invalid_grant","error":""'),
+    "v3 a repeated error (empty, then a code)" => intro('"error":"","error":"invalid_grant"'),
+    "s6 a repeated name in a nested object" => intro('"o":{"a":1,"a":2}'),
+    "a repeated name in an object inside an array" => intro('"q":[{"a":1},{"b":1,"b":2}]'),
+    "an escaped repeat of error" => intro('"error":"invalid_grant","\u0065rror":"temporarily_unavailable"'),
+    "the planted name" => intro('"zq9name":"zq9value","zq9name":"zq9value"')
+  }.freeze
+
+  # 200 application/json — still a success (controls: they pass on main too).
+  TOKEN_CONTROLS = {
+    "y4 the same name in different objects" => token('"p":{"a":1},"q":[{"a":2},{"a":3}]'),
+    "a member named like its parent's" => token('"a":{"a":1}'),
+    "a value that spells a repeated member" => token('"x":"\"x\":1,\"x\":2"'),
+    "an escaped name that differs" => token('"\u0061":1,"b":2')
+  }.freeze
+
+  INTRO_CONTROLS = {
+    "z4 the same name in different objects" => intro('"p":{"a":1},"q":[{"a":2},{"a":3}]'),
+    "a member named like its parent's" => intro('"a":{"a":1}')
+  }.freeze
+
+  # An error status whose body cannot be used — no code; the status still decides.
+  ERROR_BODIES = {
+    "r5 a repeated error" => '{"error":"invalid_grant","error":"temporarily_unavailable"}',
+    "an escaped repeat of error" => '{"error":"invalid_grant","\u0065rror":"temporarily_unavailable"}',
+    "y3 a unique error beside a repeated member" => '{"error":"invalid_grant","x":1,"x":2}',
+    "a unique error beside a repeat inside an array" => '{"error":"invalid_grant","o":[{"x":1,"x":2}]}',
+    "r3 a body that is not UTF-8" => bytes('{"error":"invalid_grant","error_description":"', BAD, '"}'),
+    "x1 an unpaired surrogate escape" => '{"error":"invalid_grant","error_description":"\ud800"}',
+    "the planted name" => '{"error":"invalid_grant","zq9name":"zq9value","zq9name":"zq9value"}'
+  }.freeze
+  ERROR_CONTROL = '{"error":"invalid_grant","error_description":"d"}'
+
+  LANES = {
+    "client_credentials" => :token, "refresh" => :token, "exchange_code" => :token, "provider" => :token,
+    "admin self-grant" => :token, "introspect" => :introspection
+  }.freeze
+
+  # The second parser: json 2.x keeps the last value of a repeated name — so does json 3 given `allow_duplicate_key`.
+  PARSERS = { "the locked json" => false, "a parser that keeps the last value (json 2.x)" => true }.freeze
+
+  module_function
+
+  def scanner = KeycloakSdk.const_get(:TokenResponse)
+
+  def config(url = "https://kc.example.com")
+    KeycloakSdk::Config.new(server_url: url, realm: "demo", client_id: "svc", client_secret: "zebrasecretjk")
+  end
+
+  def provider(cfg)
+    http = KeycloakSdk::Http.build(cfg) do |f|
+      f.request :url_encoded
+      f.response :json, content_type: /\bjson$/
+    end
+    KeycloakSdk::ClientCredentialsTokenProvider.new(config: cfg, http: http)
+  end
+
+  # One lane on a fresh client (no token cache carries over) — the value it returns.
+  def call(lane, cfg = config)
+    kc = KeycloakSdk::KeycloakClient.new(cfg)
+    return provider(cfg).access_token if lane == "provider"
+    return kc.admin.users.get("u1") if lane == "admin self-grant"
+    return kc.auth.introspect("tok").active if lane == "introspect"
+
+    grant(kc.auth, lane).access_token
+  end
+
+  def grant(auth, lane)
+    case lane
+    when "client_credentials" then auth.client_credentials_token
+    when "refresh" then auth.refresh(refresh_token: "rt-value")
+    else auth.exchange_code(code: "code-value", code_verifier: VERIFIER, redirect_uri: "http://localhost/cb")
+    end
+  end
+
+  # Every text an error renders — its own and its cause chain's (message · inspect · ivars), and the full message.
+  def renderings(err)
+    out = [err.full_message(highlight: false)]
+    node = err
+    while node
+      ivars = node.instance_variables.map { |v| node.instance_variable_get(v).inspect }.join
+      out << node.message << node.inspect << ivars
+      node = node.cause
+    end
+    out
+  end
+end
+
+# The scanner on its own — [body, repeated?]. Only a whole, well-formed JSON text with a repeat is true.
+module RepeatedMemberNameScans
+  SCANS = [
+    ['{"a":1,"a":2}', true], ['{"a":1,"b":2}', false], ['{"a":{"a":1}}', false],
+    ['{"p":{"a":1},"q":[{"a":2},{"a":3}]}', false], ['[{"a":1,"a":2}]', true], ['[[{"o":{"a":[],"a":{}}}]]', true],
+    ['{"\u0061":1,"a":2}', true], ['{"\u00e9":1,"é":2}', true], ['{"\u00E9":1,"\u00e9":2}', true],
+    ['{"a\u0062":1,"ab":2}', true], ['{"x":"\"a\":1,\"a\":2"}', false], ['{"a":"\\\\","a":1}', true],
+    ['{"a":"\\","a":1}', false],
+    ['{"a\\"b":1,"a\\"b":2}', true], ['{"a\\\\":1,"a\\\\":2}', true], ['{"a\\\\":1,"a":2}', false],
+    [%({"a":1 , "a" : 2}), true], [%({"a":1,\r\n\t"a":2}), true], [%( {"a":1,"a":2} ), true],
+    ['{"a":1/*,"a":2*/}', false], ['{"a":1,/*x*/"a":2}', true], [%({"a":1,// x\n"a":2}), true],
+    ['/*x*/{"a":1,"a":2}', true], ['{"a":1,"a":2}// x', true], ['{"a":1,"a":2}/x', false],
+    ['{"a":[1,true,null,-1.5e3,"s"],"a":2}', true], ['{"":1,"":2}', true], ['{"":1,"a":2}', false],
+    ['{"a":1,"a":2', false], ['{"a":1,"a":2}}', false], ['{"a":1,"a":2} x', false], ['{"a":1,"a":2,}', false],
+    ['{"a" 1,"a":2}', false], ['{"a":1 "a":2}', false], ['{"a":1,"a":2]', false], ['["a":1]', false],
+    ['{"a":1,"a":"x}', false], ['{"a":1,"a":2/*}', false], ['{"a":1,"a":2}/', false], ['{"a":1,"a":}', false],
+    ['{"a":1,2:3}', false], ['{"a":\\,"a":1}', false], [%({"a":1,"a":2}\u0000), false], ["", false],
+    ["not json", false], ['"x"', false], ["1", false], ["[]", false], ["{}", false], ["{\"a\":1,\"\\", false],
+    ["1,2", false], ["[}", false], ["{]", false], ['[{"a":1,"a":2}}', false],
+    ['{"\ud800":1,"\ud800":2}', false], [%(\xEF\xBB\xBF{"a":1,"a":2}), false],
+    ["#{'[' * 90}{\"a\":1,\"a\":2}#{']' * 90}", true], ["#{'[' * 200}{\"a\":1,\"a\":2}#{']' * 200}", false]
+  ].freeze
+end
+
+RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
+  let(:spec) { RepeatedMemberNameSpec }
+
+  def stub_lane(lane, status:, body:, type: "application/json")
+    url = lane == "introspect" ? spec::INTROSPECT_URL : spec::TOKEN_URL
+    stub_request(:post, url).to_return(status: status, body: body.b, headers: { "Content-Type" => type }.compact)
+    stub_request(:get, spec::USER_URL)
+      .to_return(status: 200, body: '{"id":"u1","username":"u1"}', headers: { "Content-Type" => "application/json" })
+  end
+
+  def failure(lane)
+    value = spec.call(lane)
+    raise "no error — the lane returned #{value.inspect}"
+  rescue KeycloakSdk::AuthError => e
+    e
+  end
+
+  def phrase(lane) = lane == "introspect" ? spec::INTROSPECTION_PHRASE : spec::TOKEN_PHRASE
+
+  def what(lane) = lane == "introspect" ? "introspection" : "token"
+
+  def head(lane) = lane == "introspect" ? spec::ACT : spec::TOKF
+
+  def content_type_suffix(lane) = "#{what(lane)} response Content-Type is not application/json"
+
+  def expect_no_admin_request
+    expect(a_request(:get, spec::USER_URL)).not_to have_been_made
+  end
+
+  def expect_nothing_planted(err)
+    spec.renderings(err).each { |text| spec::PLANTED.each { |planted| expect(text).not_to include(planted) } }
+  end
+
+  RepeatedMemberNameSpec::PARSERS.each do |parser, keeps_last|
+    context "with #{parser}" do
+      if keeps_last
+        before do
+          allow(JSON).to receive(:parse).and_wrap_original do |original, *args, **kwargs|
+            original.call(*args, **kwargs, allow_duplicate_key: true)
+          end
+        end
+      end
+
+      RepeatedMemberNameSpec::LANES.each do |lane, kind|
+        token = kind == :token
+        repeated = token ? RepeatedMemberNameSpec::TOKEN_REPEATED : RepeatedMemberNameSpec::INTRO_REPEATED
+        controls = token ? RepeatedMemberNameSpec::TOKEN_CONTROLS : RepeatedMemberNameSpec::INTRO_CONTROLS
+
+        repeated.each do |cell, body|
+          it "refuses #{cell} at 200 on #{lane}: no code, nothing used, the pinned phrase" do
+            stub_lane(lane, status: 200, body: body)
+            err = failure(lane)
+            expect(err.message).to end_with(phrase(lane))
+            expect(err.oauth_error).to be_nil
+            expect_no_admin_request
+            expect_nothing_planted(err)
+          end
+        end
+
+        controls.each do |cell, body|
+          it "still accepts #{cell} on #{lane} (control)" do
+            stub_lane(lane, status: 200, body: body)
+            expect(spec.call(lane)).to be_truthy
+          end
+        end
+
+        RepeatedMemberNameSpec::ERROR_BODIES.each do |cell, body|
+          [400, 201].each do |status|
+            it "carries no code for #{cell} at #{status} on #{lane}; the status still decides" do
+              stub_lane(lane, status: status, body: body)
+              err = failure(lane)
+              expect(err.oauth_error).to be_nil
+              expect(err.message).to include("HTTP #{status}")
+              expect_no_admin_request
+              expect_nothing_planted(err)
+            end
+          end
+        end
+
+        it "still carries the code of a usable error body at 400 and 201 on #{lane} (control)" do
+          [400, 201].each do |status|
+            stub_lane(lane, status: status, body: spec::ERROR_CONTROL)
+            expect(failure(lane).oauth_error).to eq("invalid_grant")
+          end
+        end
+
+        # The family's order: not UTF-8 → unpaired surrogate → repeated name. Ruby's parser is the surrogate check —
+        # json raises on "\ud800" in every version, so that body keeps the lane's parse wording.
+        it "names the first failing check when a 200 body fails two (family order) on #{lane}" do
+          stub_lane(lane, status: 200, body: spec.bytes("{#{head(lane)},\"x\":\"", spec::BAD, '","x":1}'))
+          expect(failure(lane).message).to end_with("#{what(lane)} response is not valid UTF-8")
+          stub_lane(lane, status: 200, body: "{#{head(lane)},\"x\":\"\\ud800\",\"x\":1}")
+          expect(failure(lane).message).to end_with("#{what(lane)} response is not valid JSON")
+        end
+
+        # R3 — the Content-Type gate comes before the body is judged (y1 y2 · z1 z2 and the repeated error).
+        {
+          "y1 a body that is not UTF-8" => [RepeatedMemberNameSpec::BAD],
+          "y2 a repeated name" => ['","o":{"a":1,"a":2},"z":"'],
+          "w3 a repeated error (empty, then a code)" => ['","error":"","error":"invalid_grant","z":"']
+        }.each do |cell, middle|
+          it "refuses #{cell} under text/plain at 200 with the Content-Type suffix on #{lane}" do
+            stub_lane(lane, status: 200, body: spec.bytes("{#{head(lane)},\"x\":\"", *middle, '"}'),
+                            type: "text/plain")
+            err = failure(lane)
+            expect(err.message).to end_with(content_type_suffix(lane))
+            expect(err.oauth_error).to be_nil
+            expect_no_admin_request
+          end
+        end
+      end
+    end
+  end
+
+  describe "the scanner (json-version independent — it never asks the parser about duplicates)" do
+    RepeatedMemberNameScans::SCANS.each do |body, want|
+      it "#{want ? 'finds' : 'finds no'} a repeated member name in #{body.b.inspect[0, 60]}" do
+        expect(spec.scanner.repeated_member_name?(body.b)).to be(want)
+      end
+    end
+
+    it "takes the lane cells' bodies as the contract says, with no parser involved" do
+      allow(JSON).to receive(:parse).and_raise("the scanner asked the parser") # plain names need no decoder
+      expect(spec.scanner.repeated_member_name?(spec::TOKEN_REPEATED["r6 a repeated name in a nested object"]))
+        .to be(true)
+      expect(spec.scanner.repeated_member_name?(spec::TOKEN_CONTROLS["y4 the same name in different objects"]))
+        .to be(false)
+    end
+
+    # One scan's seconds on the monotonic clock (a GC first, so no earlier garbage is collected inside it) and its
+    # verdict.
+    def scan_seconds(body, want)
+      GC.start
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      found = spec.scanner.repeated_member_name?(body)
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      expect(found).to be(want)
+      elapsed
+    end
+
+    # The best of up to three scans, stopping at the first under `limit` (a linear scanner needs one).
+    def best_seconds(body, want, limit = 0.0)
+      best = Float::INFINITY
+      3.times do
+        best = [best, scan_seconds(body, want)].min
+        break if best < limit
+      end
+      best
+    end
+
+    # Linear in the body (it is capped at 1 MiB): a long run of escapes inside one string, many short strings, many
+    # escaped quotes. ⚠️ Not a wall-clock budget — the linear scanner took 1.08 s against a 1.0 s bound on a shared
+    # runner (Ruby 4.0, CI run 47338165473). Each shape is scanned at n and at 16n units and the two times compared: a
+    # linear scanner takes ≈ 16× as long, a quadratic one up to 256×. The bound is 48×. Each time is the best of three,
+    # so a runner that is slow, or slowed for a moment, slows both sizes alike. 16n, not 4n: at 4n the bound has to sit
+    # between 4× and 16×, and under SimpleCov (which slows the linear part only) a cache-defeating mutant of
+    # `MemberNameScan#string_end` measured 9.9× against a bound of 8× (2026-12-04 — PR #1297). The short strings are 16
+    # bytes, so the body at 16n (3.8 MB — past the cap on purpose) is long enough that a search re-reading the rest of
+    # it for every string dominates (with 1-byte strings that mutant measured 68× against 48×).
+    {
+      "escapes in one string" => [25_000, true, ->(n) { ['{"a":"', "\\\\" * n, '","a":1}'].join }],
+      "short strings" => [12_500, false, ->(n) { "[#{(['"xxxxxxxxxxxxxxxx"'] * n).join(',')}]" }],
+      "escaped quotes" => [12_500, true, ->(n) { ['{"a":"', '\\"' * n, '","a":1}'].join }]
+    }.each do |shape, (n, want, build)|
+      it "scans 16× as many #{shape} in under 48× the time (linear ≈ 16×, a quadratic scanner up to 256×)" do
+        small = best_seconds(build.call(n).b, want)
+        large = best_seconds(build.call(16 * n).b, want, 48 * small)
+        expect(large / small).to be < 48, "#{n} units #{small.round(5)} s, #{16 * n} units #{large.round(5)} s"
+      end
+    end
+  end
+
+  # R5 — the media type is trimmed of SP and HTAB only. net-http itself drops VT · FF (and NUL · CR) around a header
+  # value before the SDK sees it (`line.strip` · `split(/\s*:\s*/)`), so these four cells run on a real socket: the SDK
+  # reads the raw Content-Type line at its own framing hook. WebMock never reaches that hook.
+  describe "the Content-Type line as sent (t1 t2 · u1 u2, real socket)" do
+    around do |example|
+      WebMock.disable!
+      example.run
+    ensure
+      WebMock.enable!
+    end
+
+    let(:server) { FramingServer.new }
+    let(:oidc) { "/realms/demo/protocol/openid-connect" }
+
+    after { server.close }
+
+    def reply(head_lines, body, status: "200 OK")
+      ["HTTP/1.1 #{status}\r\n#{head_lines}Content-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n", body]
+    end
+
+    def lane_with(lane, head_lines)
+      body = "{#{head(lane)}}"
+      server.route(lane == "introspect" ? "#{oidc}/token/introspect" : "#{oidc}/token") { reply(head_lines, body) }
+      server.route("/admin/realms/demo/users/u1") { reply("Content-Type: application/json\r\n", '{"id":"u1"}') }
+      spec.call(lane, spec.config(server.url))
+    end
+
+    def admin_requests = server.requests.count { |r| r.path.start_with?("/admin/") }
+
+    {
+      "t1/u1 a VT after the media type" => "Content-Type: application/json\v\r\n",
+      "t2/u2 an FF before the media type" => "Content-Type: \fapplication/json\r\n",
+      "a NUL after the media type" => "Content-Type: application/json\u0000\r\n",
+      "a CR after the media type" => "Content-Type: application/json\r\r\n",
+      "a VT on a folded continuation line" => "Content-Type: application/json\r\n \v\r\n",
+      "a second Content-Type line with a VT" => "Content-Type: application/json\r\nContent-Type: application/json\v\r\n"
+    }.each do |shape, head_lines|
+      ["client_credentials", "provider", "admin self-grant", "introspect"].each do |lane|
+        it "refuses #{shape} on #{lane} with the Content-Type suffix" do
+          err = begin
+            lane_with(lane, head_lines)
+            nil
+          rescue KeycloakSdk::AuthError => e
+            e
+          end
+          expect(err).to be_a(KeycloakSdk::AuthError)
+          expect(err.message).to end_with(content_type_suffix(lane))
+          expect(err.oauth_error).to be_nil
+          expect(admin_requests).to eq(0)
+        end
+      end
+    end
+
+    # Controls — they pass on main too: SP · HTAB padding, parameters, a legal fold, a VT in another header.
+    {
+      "SP and HTAB padding" => "Content-Type: \t application/json \t\r\n",
+      "a charset parameter" => "Content-Type: application/json; charset=utf-8\r\n",
+      "a folded parameter" => "Content-Type: application/json\r\n ;charset=utf-8\r\n",
+      "a VT in another header" => "X-Other: a\vb\r\nContent-Type: application/json\r\n"
+    }.each do |shape, head_lines|
+      %w[client_credentials introspect].each do |lane|
+        it "accepts #{shape} on #{lane} (control)" do
+          expect(lane_with(lane, head_lines)).to be_truthy
+        end
+      end
+    end
+
+    # Controls: the head is the final response's — an interim 1xx head and a chunked trailer are not.
+    it "judges the final response's Content-Type, not an interim 1xx head's (control)" do
+      interim = "HTTP/1.1 100 Continue\r\nContent-Type: text/plain\v\r\n\r\n"
+      server.route("#{oidc}/token") { [interim, *reply("Content-Type: application/json\r\n", "{#{spec::TOKF}}")] }
+      expect(spec.call("client_credentials", spec.config(server.url))).to eq("AT-ok")
+    end
+
+    it "judges no trailer line as the Content-Type (control)" do
+      body = "{#{spec::TOKF}}"
+      server.route("#{oidc}/token") do
+        ["HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n",
+         "#{body.bytesize.to_s(16)}\r\n#{body}\r\n0\r\nContent-Type: text/plain\v\r\n\r\n"]
+      end
+      expect(spec.call("client_credentials", spec.config(server.url))).to eq("AT-ok")
+    end
+
+    it "leaves logout alone — it reads no Content-Type (control)" do
+      server.route("#{oidc}/logout") { ["HTTP/1.1 204 No Content\r\nContent-Type: application/json\v\r\n\r\n"] }
+      kc = KeycloakSdk::KeycloakClient.new(spec.config(server.url))
+      expect { kc.auth.logout(refresh_token: "rt") }.not_to raise_error
+    end
+  end
+end

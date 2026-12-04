@@ -106,8 +106,8 @@ internal class TokenResponseGuard :
             return
         }
         // 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 — auth
-        // 레인 tokenResponse)이다. 판정(상한 · UTF-8 · error)은 먼저 한다 — error 를 실은 본문은 Content-Type 과 무관하게 그 코드로
-        // 실패한다(묶음 q 계약 C-G). json = false 의 판정은 통과하면 null 이다 — 그 뒤 여기서 던진다. 수정 전: UNBOUND. Java 동형.
+        // 레인 tokenResponse)이다. 판정(상한 · 쓸 수 있는 본문의 error)은 먼저 한다 — 그 본문은 Content-Type 과 무관하게 그 코드로 실패한다
+        // (묶음 q 계약 C-G · 묶음 r R3). json = false 의 판정은 통과하면 null 이다 — 그 뒤 여기서 던진다. 수정 전: UNBOUND. Java 동형.
         usableOrReject(response.entityStream, exchange, response.status, sentBy(request), json = false)
         throw NotJsonTokenResponse()
     }

@@ -1,0 +1,320 @@
+package io.github.xzawed.keycloak.auth;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import io.github.xzawed.keycloak.core.KeycloakConfig;
+import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 토큰 · introspection 응답의 JSON 객체가 — 어느 깊이에서든(배열 안도) — 멤버 이름을 두 번 쓰면 그 본문은 <b>쓸 수 없다</b>(RFC 7493
+ * §2.3 — 이름은 JSON 이스케이프를 푼 뒤 비교한다, <code>"&#92;u0061ctive"</code> 는 {@code "active"} 다). 묶음 r 계약:
+ *
+ * <ul>
+ *   <li>R1 200 · {@code application/json}: 코드 없는 인증 오류, 메시지는 「&lt;token|introspection&gt; response names a member more
+ *       than once」 로 끝나고 본문의 이름 · 값은 어디에도 싣지 않는다 — 토큰도 {@code active} 도 쓰지 않는다. 판정 순서는 UTF-8 →
+ *       짝 없는 서로게이트 → 이름 반복.
+ *   <li>R2 그 밖의 상태: 쓸 수 없는 본문(이름 반복 · UTF-8 아님 · 짝 없는 서로게이트)은 코드를 싣지 않는다 — 판정과 계급은 상태가 정한다.
+ *   <li>R3 200 의 순서: 쓸 수 있는 본문의 {@code error} → 미디어 타입({@code application/json} 이 아니면 본문이 무엇이든 그 거부) →
+ *       위의 판정 → 해석.
+ * </ul>
+ *
+ * <p>같은 이름이 서로 다른 객체에 있는 것은 반복이 아니다(대조군). 경로: P1 {@code clientCredentialsToken} · P2
+ * {@link ClientCredentialsTokenProvider} · P3 {@code refresh} · P4 {@code exchangeCode} · P5 {@code introspect}. 수정 전(main aa0a5339)
+ * 실측: 200 의 이름 반복은 Nimbus(json-smart)가 마지막 값을 써 받아들였고, 그 400 은 마지막 {@code error} 를 코드로 실었다.
+ */
+class RepeatedMemberNameTest {
+  private static final String PLANTED = "zq9name";
+  private static final String PLANTED_VALUE = "zq9value";
+  private static final String TOKF = "\"access_token\":\"AT-ok\",\"token_type\":\"Bearer\",\"expires_in\":300";
+  private static final String ACT = "\"active\":true,\"sub\":\"u1\"";
+  private static final String VERIFIER = "ocelotverifier".repeat(3) + "xx";
+
+  /** 기대 — OK 는 성공(토큰 AT-ok · active=true), CODE 는 그 코드의 인증 오류, 나머지는 코드 없는 인증 오류와 그 메시지의 끝. */
+  private enum Want { OK, REPEATED, CONTENT_TYPE, NOT_UTF8, SURROGATE, NO_CODE, CODE }
+
+  /** 칸 하나 — 토큰 레인과 introspection 레인의 본문(바이트 그대로 — 직렬화기를 지나지 않는다). */
+  private record Cell(String id, int status, String type, byte[] token, byte[] intro, Want want, String code) {}
+
+  private static byte[] bytes(Object... parts) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    for (Object p : parts) out.writeBytes(p instanceof byte[] b ? b : String.valueOf(p).getBytes(StandardCharsets.UTF_8));
+    return out.toByteArray();
+  }
+
+  private static final byte[] NOT_UTF8 = {(byte) 0xC3, 0x28};
+
+  /** 토큰 필드 · introspection 필드 뒤에 같은 꼬리를 붙인 200 칸. */
+  private static Cell tail(String id, String type, Want want, Object... tail) {
+    return new Cell(id, 200, type, bytes("{", TOKF, bytes(tail), "}"), bytes("{", ACT, bytes(tail), "}"), want, null);
+  }
+
+  private static Cell same(String id, int status, String type, Want want, String code, Object... body) {
+    byte[] b = bytes(body);
+    return new Cell(id, status, type, b, b, want, code);
+  }
+
+  private static final String JSON = "application/json";
+
+  /** R1 — 200 · application/json 의 이름 반복. */
+  private static final List<Cell> REPEATED_AT_200 = List.of(
+      tail("top", JSON, Want.REPEATED, ",\"" + PLANTED + "\":\"" + PLANTED_VALUE + "\",\"" + PLANTED + "\":\"" + PLANTED_VALUE + "\""),
+      new Cell("r2", 200, JSON, bytes("{\"access_token\":\"JA\",\"token_type\":\"Bearer\",\"expires_in\":300,\"access_token\":\"AT-ok\"}"),
+          bytes("{\"active\":false,\"sub\":\"u1\",\"active\":true}"), Want.REPEATED, null),
+      tail("r1", JSON, Want.REPEATED, ",\"error\":\"invalid_grant\",\"error\":\"\""),
+      tail("w3", JSON, Want.REPEATED, ",\"error\":\"\",\"error\":\"invalid_grant\""),
+      tail("nested", JSON, Want.REPEATED, ",\"o\":{\"" + PLANTED + "\":1,\"" + PLANTED + "\":2}"),
+      tail("array", JSON, Want.REPEATED, ",\"q\":[{\"a\":1},{\"" + PLANTED + "\":1,\"" + PLANTED + "\":2}]"),
+      tail("deep", JSON, Want.REPEATED, ",\"q\":[[{\"o\":{\"" + PLANTED + "\":[],\"" + PLANTED + "\":{}}}]]"),
+      new Cell("w2", 200, JSON,
+          bytes("{\"access_token\":\"JA\",\"token_type\":\"Bearer\",\"expires_in\":300,\"\\u0061ccess_token\":\"AT-ok\"}"),
+          bytes("{\"active\":false,\"sub\":\"u1\",\"\\u0061ctive\":true}"), Want.REPEATED, null),
+      tail("escaped-error", JSON, Want.REPEATED, ",\"\\u0065rror\":\"invalid_grant\",\"error\":\"\""),
+      tail("both-escaped", JSON, Want.REPEATED, ",\"\\u007aq9name\":1,\"zq9n\\u0061me\":2"),
+      tail("escaped-quote", JSON, Want.REPEATED, ",\"a\\\"b\":1,\"a\\u0022b\":2"),
+      // json-smart 의 이스케이프 — 모르는 이스케이프(\U)는 그 글자째 버리고 \x 뒤의 16진 둘을 받는다: 해석기에게 같은 이름이다
+      tail("smart-dropped-escape", JSON, Want.REPEATED, ",\"\\U" + PLANTED + "\":1,\"" + PLANTED + "\":2"),
+      tail("smart-hex-escape", JSON, Want.REPEATED, ",\"\\x7aq9name\":1,\"" + PLANTED + "\":2"));
+
+  /** 대조군 — 서로 다른 객체의 같은 이름 · 이스케이프를 풀어도 다른 이름 · 문자열 안의 중복은 반복이 아니다(지금도 성공). */
+  private static final List<Cell> CONTROLS = List.of(
+      tail("y4", JSON, Want.OK, ",\"p\":{\"a\":1},\"q\":[{\"a\":2},{\"a\":3}]"),
+      tail("a-in-a", JSON, Want.OK, ",\"a\":{\"a\":1}"),
+      tail("distinct-escapes", JSON, Want.OK, ",\"\\u0061\":1,\"A\":2,\"a\\\\\":3,\"a\\/\":4"),
+      tail("in-a-string", JSON, Want.OK, ",\"s\":\"{\\\"x\\\":1,\\\"x\\\":2}\",\"t\":\"x\""),
+      tail("name-as-value", JSON, Want.OK, ",\"k\":\"" + PLANTED + "\",\"" + PLANTED + "\":\"k\""));
+
+  /** R2 — 오류 상태의 쓸 수 없는 본문은 코드를 싣지 않는다. 마지막 칸은 대조군(쓸 수 있는 본문은 지금처럼 싣는다). */
+  private static final List<Cell> ERROR_STATUS = List.of(
+      same("r5", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+      same("y3", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"" + PLANTED + "\":1,\"" + PLANTED + "\":2}"),
+      same("r3", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"error_description\":\"", NOT_UTF8, "\"}"),
+      same("x1", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"error_description\":\"\\ud800\"}"),
+      same("escaped-error-400", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"\\u0065rror\":\"invalid_client\"}"),
+      same("nested-400", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"o\":[{\"" + PLANTED + "\":1,\"" + PLANTED + "\":2}]}"),
+      same("r5-201", 201, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+      same("r5-503-text", 503, "text/plain", Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+      same("y4-400", 400, JSON, Want.CODE, "invalid_grant", "{\"error\":\"invalid_grant\",\"p\":{\"a\":1},\"q\":[{\"a\":2},{\"a\":3}]}"));
+
+  /** R1 의 순서 — 두 판정에 걸리는 본문은 앞의 것의 거부다(지금도 그렇다 — 대조군). */
+  private static final List<Cell> FAMILY_ORDER = List.of(
+      tail("utf8-and-repeated", JSON, Want.NOT_UTF8, ",\"" + PLANTED + "\":\"", NOT_UTF8, "\",\"" + PLANTED + "\":1"),
+      tail("surrogate-and-repeated", JSON, Want.SURROGATE, ",\"" + PLANTED + "\":\"\\udc00\",\"" + PLANTED + "\":1"));
+
+  /** R3 — 200 의 미디어 타입이 application/json 이 아니면 본문이 무엇이든 그 거부다. 쓸 수 있는 본문의 error 는 그보다 앞선다. */
+  private static final List<Cell> CONTENT_TYPE_FIRST = List.of(
+      tail("y1", "text/plain", Want.CONTENT_TYPE, ",\"x\":\"", NOT_UTF8, "\""),
+      tail("y2", "text/plain", Want.CONTENT_TYPE, ",\"o\":{\"a\":1,\"a\":2}"),
+      tail("surrogate-text", "text/plain", Want.CONTENT_TYPE, ",\"x\":\"\\ud800\""),
+      same("repeated-error-text", 200, "text/plain", Want.CONTENT_TYPE, null,
+          "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+      same("repeated-error-no-type", 200, null, Want.CONTENT_TYPE, null,
+          "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+      same("r7", 200, "text/plain", Want.CONTENT_TYPE, null, "not json"),
+      same("d1", 200, "text/plain", Want.CODE, "invalid_grant", "{\"error\":\"invalid_grant\"}"));
+
+  private interface Call {
+    Object run(AuthClient auth);
+  }
+
+  private static final Map<String, Call> PATHS = new LinkedHashMap<>();
+
+  static {
+    PATHS.put("P1 clientCredentialsToken", auth -> auth.clientCredentialsToken().getAccessToken());
+    PATHS.put("P2 ClientCredentialsTokenProvider",
+        auth -> new ClientCredentialsTokenProvider(auth, Clock.systemUTC(), Duration.ofSeconds(30)).getAccessToken());
+    PATHS.put("P3 refresh", auth -> auth.refresh("rt-value").getAccessToken());
+    PATHS.put("P4 exchangeCode",
+        auth -> auth.exchangeCode("code-value", URI.create("https://app.example/cb"), VERIFIER).getAccessToken());
+    PATHS.put("P5 introspect", auth -> auth.introspect("tok").isActive());
+  }
+
+  private HttpServer server;
+  private ExecutorService handlers;
+  private volatile Cell reply;
+
+  @BeforeEach void start() throws IOException {
+    server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    handlers = Executors.newCachedThreadPool();
+    server.setExecutor(handlers);
+    server.createContext("/", this::handle);
+    server.start();
+  }
+
+  @AfterEach void stop() {
+    server.stop(0);
+    handlers.shutdownNow();
+  }
+
+  private void handle(HttpExchange ex) throws IOException {
+    ex.getRequestBody().readAllBytes();
+    Cell r = reply;
+    byte[] body = ex.getRequestURI().getPath().endsWith("/introspect") ? r.intro() : r.token();
+    if (r.type() != null) ex.getResponseHeaders().add("Content-Type", r.type());
+    ex.sendResponseHeaders(r.status(), body.length);
+    try (OutputStream out = ex.getResponseBody()) {
+      out.write(body);
+    }
+  }
+
+  private AuthClient auth() {
+    KeycloakConfig c = KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + server.getAddress().getPort())
+        .realm("r").clientId("app").clientSecret("zebrasecretjk".toCharArray())
+        .connectTimeout(Duration.ofSeconds(5)).readTimeout(Duration.ofSeconds(5)).build();
+    return new AuthClient(c, OidcMetadata.forRealm(c));
+  }
+
+  /** 오류가 닿는 모든 표현 — 스택 트레이스(원인 사슬), 사슬의 toString, 사슬의 인스턴스 필드 값. */
+  private static List<String> renderings(Throwable e) {
+    List<String> out = new ArrayList<>();
+    StringWriter trace = new StringWriter();
+    e.printStackTrace(new PrintWriter(trace));
+    out.add(trace.toString());
+    for (Throwable x = e; x != null; x = x.getCause()) {
+      out.add(String.valueOf(x));
+      for (Class<?> c = x.getClass(); c != null && !c.getName().startsWith("java."); c = c.getSuperclass()) {
+        for (Field f : c.getDeclaredFields()) {
+          if (Modifier.isStatic(f.getModifiers())) continue;
+          try {
+            f.setAccessible(true);
+            out.add(String.valueOf(f.get(x)));
+          } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // 닿지 않는 필드는 로거도 닿지 않는다
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  private static String suffix(String path, Want want) {
+    String kind = path.startsWith("P5") ? "introspection" : "token";
+    return switch (want) {
+      case REPEATED -> kind + " response names a member more than once";
+      case CONTENT_TYPE -> kind + " response Content-Type is not application/json";
+      case NOT_UTF8 -> kind + " response is not valid UTF-8";
+      case SURROGATE -> kind + " response holds an unpaired surrogate escape";
+      default -> null;
+    };
+  }
+
+  /** 경로 × 칸 하나의 판정 — 맞으면 null, 아니면 무엇이 틀렸는지. */
+  private static String verdict(String path, Cell cell, Object result, RuntimeException thrown) {
+    if (cell.want() == Want.OK) {
+      Object ok = path.startsWith("P5") ? Boolean.TRUE : "AT-ok";
+      return ok.equals(result) && thrown == null ? null : "성공(" + ok + ")이어야 한다 — " + result + " · " + thrown;
+    }
+    if (!(thrown instanceof KeycloakAuthException e)) return "KeycloakAuthException 이어야 한다 — " + thrown + " · 결과 " + result;
+    if (!Objects.equals(cell.code(), e.getError())) return "코드 " + e.getError() + " ≠ " + cell.code() + " (" + e.getMessage() + ")";
+    String suffix = suffix(path, cell.want());
+    if (suffix != null && (e.getMessage() == null || !e.getMessage().endsWith(suffix))) {
+      return "메시지가 「" + suffix + "」 로 끝나야 한다 — " + e.getMessage();
+    }
+    for (String text : renderings(e)) {
+      if (text.contains(PLANTED) || text.contains(PLANTED_VALUE)) return "본문의 이름 · 값이 오류의 표현에 찍혔다 — " + text;
+    }
+    return null;
+  }
+
+  private void assertCells(String label, List<Cell> cells) {
+    List<String> table = new ArrayList<>();
+    List<String> wrong = new ArrayList<>();
+    for (Map.Entry<String, Call> path : PATHS.entrySet()) {
+      for (Cell cell : cells) {
+        reply = cell;
+        Object result = null;
+        RuntimeException thrown = null;
+        try {
+          result = path.getValue().run(auth());
+        } catch (RuntimeException e) {
+          thrown = e;
+        }
+        String bad = verdict(path.getKey(), cell, result, thrown);
+        table.add(path.getKey() + " " + cell.id() + (bad == null ? " ok" : " WRONG — " + bad));
+        if (bad != null) wrong.add(path.getKey() + " " + cell.id() + ": " + bad);
+      }
+    }
+    System.out.println("[RepeatedMemberNameTest " + label + "]\n  " + String.join("\n  ", table));
+    assertTrue(wrong.isEmpty(), () -> wrong.size() + " cells wrong:\n" + String.join("\n", wrong));
+  }
+
+  @Test void aRepeatedMemberNameAt200IsRefusedWithoutACodeAndNeverQuoted() {
+    assertCells("R1", REPEATED_AT_200);
+  }
+
+  /** 대조군 — 수정 전에도 성공한다(이름 반복 판정이 그것을 거부하지 않는다는 고정). */
+  @Test void theSameNameInDifferentObjectsIsNotARepeatedMemberName() {
+    assertCells("controls", CONTROLS);
+  }
+
+  @Test void anErrorStatusWhoseBodyCannotBeUsedCarriesNoCode() {
+    assertCells("R2", ERROR_STATUS);
+  }
+
+  /** 대조군 — 수정 전에도 앞의 판정이 이긴다(순서의 고정: UTF-8 → 짝 없는 서로게이트 → 이름 반복). */
+  @Test void aBodyFailingTwoChecksGetsTheFirstOnesRefusal() {
+    assertCells("order", FAMILY_ORDER);
+  }
+
+  @Test void theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() {
+    assertCells("R3", CONTENT_TYPE_FIRST);
+  }
+
+  /**
+   * 판정 함수 {@link TokenResponses#namesAMemberTwice} 를 바로 — 이스케이프 · 이름과 {@code :} 사이의 공백 · 배열 속 배열 · 맨 위 값이
+   * 문자열이나 배열인 텍스트 · 해석되지 않는 텍스트. 거짓인 칸이 대조군이다(main 에는 이 함수가 없다).
+   */
+  @Test void theRepeatedMemberNameScannerComparesNamesAsTheParserReadsThem() {
+    String bs = "\\";
+    Map<String, Boolean> cells = new LinkedHashMap<>();
+    cells.put("{\"a\":1,\"a\":2}", true);
+    cells.put("{\"a\" :1 ,\n\t\"a\"\r\n: 2}", true);
+    cells.put("[[{\"a\":1}],[{\"b\":[],\"b\":{}}]]", true);
+    cells.put("{\"a\":\"x" + bs + bs + "\",\"a\":2}", true);
+    cells.put("{\"" + bs + "u0061\":1,\"a\":2}", true);
+    cells.put("{\"" + bs + "b" + bs + "f" + bs + "n" + bs + "r" + bs + "t" + bs + "/" + bs + "\"" + bs + bs + "\":1,\""
+        + bs + "u0008" + bs + "u000c" + bs + "u000a" + bs + "u000d" + bs + "u0009/" + bs + "u0022" + bs + "u005c\":2}", true);
+    cells.put("{\"" + bs + "Ua\":1,\"a\":2}", true);
+    cells.put("{\"a\":{},\"b\":[],\"c\":\"a\",\"d\":[\"a\",\"a\"]}", false);
+    cells.put("{\"a\":{\"a\":{\"a\":1}}}", false);
+    cells.put("{\"" + bs + "u0061\":1,\"" + bs + "u0062\":2}", false);
+    cells.put("{\"a\":\"{" + bs + "\"a" + bs + "\":1," + bs + "\"a" + bs + "\":2}\"}", false);
+    cells.put("\"" + bs + "u0061\"", false);
+    cells.put("\"a\" \n", false);
+    cells.put("[\"a\",\"a\"]", false);
+    cells.put("[{\"a\":[\"a\",{\"a\":1}],\"b\":\"a\"},{\"a\":2}]", false);
+    cells.put("1", false);
+    cells.put("{\"a\":1,\"a\":2", false);
+    cells.put("not json", false);
+    List<String> wrong = new ArrayList<>();
+    cells.forEach((text, want) -> {
+      if (TokenResponses.namesAMemberTwice(text) != want) wrong.add(want + " 이어야 한다 — " + text);
+    });
+    if (TokenResponses.namesAMemberTwice(null)) wrong.add("null 은 거짓이어야 한다");
+    assertTrue(wrong.isEmpty(), () -> String.join("\n", wrong));
+  }
+}

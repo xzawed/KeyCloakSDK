@@ -10,6 +10,7 @@ import com.nimbusds.oauth2.sdk.TokenIntrospectionResponse
 import com.nimbusds.oauth2.sdk.TokenResponse
 import com.nimbusds.oauth2.sdk.http.HTTPResponse
 import com.nimbusds.oauth2.sdk.util.JSONObjectUtils
+import com.nimbusds.oauth2.sdk.util.JSONUtils
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponseParser
 import jakarta.ws.rs.core.Response
 import org.jboss.resteasy.client.jaxrs.internal.ClientResponse
@@ -55,6 +56,10 @@ internal fun tokenResponse(
 // `TokenResponses.tokenError` 동형.
 internal fun tokenError(response: HTTPResponse): ErrorObject? {
     val status = response.statusCode
+    // 쓸 수 없는 본문([unusableBody] — 묶음 r 계약)의 error 는 세지 않는다: 200 이면 오류 응답이 아니고(다음은 미디어 타입의 거부다 —
+    // application/json 이면 송신이 이미 거부했다), 그 밖의 상태면 코드가 없다(판정 · 계급은 상태가 정한다, 설명은 지금처럼)
+    val usable = (response as? JudgedResponse)?.usable ?: true
+    if (status == HTTPResponse.SC_OK && !usable) return null
     val withoutBody = if (status == HTTPResponse.SC_OK) null else ErrorObject(null, null, status)
     val text = response.body ?: return withoutBody
     val body =
@@ -65,8 +70,124 @@ internal fun tokenError(response: HTTPResponse): ErrorObject? {
         }
     if (status == HTTPResponse.SC_OK && !namesError(body)) return null
     val parsed = ErrorObject.parse(body)
-    return ErrorObject(parsed.code, parsed.description, status, parsed.uri, parsed.customParams)
+    return ErrorObject(if (usable) parsed.code else null, parsed.description, status, parsed.uri, parsed.customParams)
 }
+
+// 200 토큰 · introspection 응답의 본문이 이름을 두 번 쓸 때 메시지의 끝(앞에 「token response 」 · 「introspection response 」).
+internal const val REPEATED_NAME = "names a member more than once"
+
+/**
+ * auth 레인의 본문을 쓸 수 없는 까닭(메시지의 끝 — 본문을 인용하지 않는다), 쓸 수 있으면 null(묶음 r 계약). 순서가 정해져 있다 — 둘에
+ * 걸리면 앞의 것이다: UTF-8 이 아니다 → 짝 없는 서로게이트의 이스케이프([holdsUnpairedSurrogate]) → 같은 멤버 이름을 두 번 쓴 객체
+ * ([namesAMemberTwice] — [text] 는 Nimbus 가 해석할 바로 그 문자열이다). Java `CappedResponseSender.unusable` 동형.
+ */
+internal fun unusableBody(
+    body: ByteArray,
+    text: String,
+): String? =
+    when {
+        !isUtf8(body) -> "is not valid UTF-8"
+        holdsUnpairedSurrogate(body) -> "holds an unpaired surrogate escape"
+        namesAMemberTwice(text) -> REPEATED_NAME
+        else -> null
+    }
+
+/**
+ * JSON 텍스트의 어느 객체가 — 어느 깊이에서든, 배열 안도 — 같은 멤버 이름을 두 번 쓰는가(auth 레인 — Nimbus 의 json-smart 가 읽는
+ * 이름으로). 이름은 JSON 이스케이프를 푼 뒤 비교한다(RFC 7493 §2.3). 서로 다른 객체의 같은 이름은 반복이 아니다.
+ *
+ * Nimbus 의 파서(`JSONUtils.parseJSON` — json-smart, 같은 이름은 마지막 값을 쓴다)가 해석하는 텍스트만 판정한다 — 해석되지 않으면
+ * 거짓이다(그 본문은 이 판정의 몫이 아니다 — 지금처럼 해석이 거부한다). 판정은 해석된 텍스트를 훑는 토크나이저다: 열린 객체의 쌓임을
+ * 알고, 뒤에 (공백을 건너) `:` 가 오는 문자열이 이름이다 — 가장 안쪽의 열린 객체의 이름 집합에 넣는다(배열은 이름을 갖지 않고, 배열
+ * 안의 객체는 제 집합을 연다). ⚠️ 맵으로 해석한 뒤 보지 않는다 — 맵은 이미 하나로 접혔다. 정규식도 아니다 — 문자열 안의
+ * `"x":1,"x":2` 는 멤버가 아니다. ⚠️ 이스케이프를 품은 이름은 **json-smart 가** 푼다(그 이름을 홀로 해석한다) — RFC 8259 의 규칙으로
+ * 풀면 틀린다: json-smart 는 모르는 이스케이프(대문자 U · z 등)를 그 글자째 버리고 x 뒤의 16진 둘을 받는다(실측 json-smart 2.6.0 ·
+ * Nimbus 11.39). Java `TokenResponses.namesAMemberTwice` 동형.
+ */
+internal fun namesAMemberTwice(text: String): Boolean {
+    try {
+        JSONUtils.parseJSON(text)
+        val objects = mutableListOf<MutableSet<String>>()
+        var i = 0
+        while (i < text.length) {
+            when (text[i]) {
+                '{' -> objects += HashSet<String>()
+                '}' -> objects.removeAt(objects.lastIndex)
+                '"' -> {
+                    val end = closingQuote(text, i + 1)
+                    if (colonAfter(text, end + 1) && !objects.last().add(smartName(text.substring(i + 1, end)))) return true
+                    i = end
+                }
+            }
+            i++
+        }
+        return false
+    } catch (notJson: ParseException) {
+        return false // 그 메시지는 본문을 인용할 수 있다 — 버린다
+    }
+}
+
+// 여는 따옴표 뒤 [from] 에서 시작한 문자열의 닫는 따옴표 자리 — 역슬래시는 다음 한 글자와 함께 건너뛴다(해석된 텍스트다).
+private fun closingQuote(
+    text: String,
+    from: Int,
+): Int {
+    var i = from
+    while (text[i] != '"') i += if (text[i] == '\\') 2 else 1
+    return i
+}
+
+// [from] 부터 공백(json-smart 가 건너뛰는 0x20 이하)을 건너 `:` 가 오는가 — 해석된 텍스트에서 그런 문자열은 이름뿐이다.
+private fun colonAfter(
+    text: String,
+    from: Int,
+): Boolean {
+    var i = from
+    while (i < text.length && text[i] <= ' ') i++
+    return i < text.length && text[i] == ':'
+}
+
+// 따옴표 안의 이름 그대로를 해석기가 읽는 이름으로 — 이스케이프가 없으면 그대로, 있으면 json-smart 가 그 문자열을 홀로 해석한 값.
+private fun smartName(raw: String): String = if ('\\' !in raw) raw else JSONUtils.parseJSON("\"$raw\"") as String
+
+/**
+ * admin 그랜트 본문의 어느 객체가 — 어느 깊이에서든, 배열 안도 — 같은 멤버 이름을 두 번 쓰는가(admin 레인 — 결합 Jackson 이 읽는
+ * 이름으로, Jackson 이 이스케이프를 푼다). 결합(같은 이름은 마지막 값을 쓴다)이 읽는 첫 값만 본다: 그 값이 끝나면 멈추고(결합은 뒤를
+ * 읽지 않는다), 그 안이 형식이 틀리면 거짓이다(그 본문은 가드의 다음 판정 · 결합이 거부한다). 이름은 늘 가장 안쪽의 열린 객체의 것이라
+ * 객체의 이름 집합만 쌓고, 배열은 깊이로만 센다. 스트리밍 파서다(결합 · 자체 ObjectMapper 가 없다). Java
+ * `TokenResponseGuard.namesAMemberTwice` 동형.
+ */
+internal fun bindingNamesAMemberTwice(body: ByteArray): Boolean {
+    try {
+        OAUTH_ERROR_JSON.createParser(body).use { p ->
+            val objects = mutableListOf<MutableSet<String>>()
+            var arrays = 0
+            var repeated = false
+            var t = p.nextToken()
+            while (t != null) {
+                when (t) {
+                    JsonToken.START_OBJECT -> objects += HashSet<String>()
+                    JsonToken.END_OBJECT -> objects.removeAt(objects.lastIndex)
+                    JsonToken.START_ARRAY -> arrays++
+                    JsonToken.END_ARRAY -> arrays--
+                    JsonToken.FIELD_NAME -> repeated = !objects.last().add(p.currentName()) || repeated
+                    else -> Unit // 스칼라 값
+                }
+                if (objects.isEmpty() && arrays == 0) return repeated // 첫 값이 끝났다
+                t = p.nextToken()
+            }
+            return false // 첫 값이 끝나지 않았다(빈 본문)
+        }
+    } catch (malformed: IOException) {
+        return false // 파서 메시지는 본문을 인용할 수 있다 — 버린다
+    }
+}
+
+/**
+ * admin 그랜트 본문을 쓸 수 없는가(묶음 r 계약의 「쓸 수 없는 본문」) — UTF-8 이 아니다 · 짝 없는 서로게이트 · 같은 멤버 이름을 두 번 쓴
+ * 객체([bindingNamesAMemberTwice]). 그 error 는 세지 않는다 — 오류 상태면 코드가 없고([errorStatusCode]) 200 이면 오류 응답이 아니다.
+ */
+internal fun cannotBeUsed(body: ByteArray): Boolean = !isUtf8(body) || holdsUnpairedSurrogate(body) || bindingNamesAMemberTwice(body)
 
 // Content-Type 값의 미디어 타입(첫 `;` 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 application/json 인가 — 헤더가
 // 없으면(null) 아니다. ⚠️ `equals(ignoreCase = true)` · `trim()` 을 쓰지 않는다 — 유니코드 접기는 `ı`(U+0131) · `ſ`(U+017F) 를 i · s 로
@@ -178,11 +299,13 @@ internal fun adminSentValues(
 // admin 그랜트의 오류 상태 본문이 실은 OAuth 코드 — [oauthErrorValue] 의 error 가운데 그 그랜트가 보낸 비밀(sent — [adminSentValues])과
 // 겹치지 않는 코드 모양의 값([OAuthErrorCode]), 아니면 null(등록부 oauth-error-code-surface-divergent — 예전에는 그 상태에서 싣지 않았다).
 // 가드가 오류 상태를 넘기기 전에 판정해 그 교환의 속성([GRANT_CODE])에 달고, [judgedGrantCode] 가 실패의 응답에서 읽는다(Java
-// `TokenResponseGuard.codeOf` 동형).
+// `TokenResponseGuard.codeOf` 동형). 쓸 수 없는 본문([cannotBeUsed])은 코드가 없다(묶음 r 계약 R2 — 판정 · 계급은 상태가 정한다). 수정
+// 전에는 이름을 두 번 쓴 본문 · UTF-8 이 아닌 본문 · 짝 없는 서로게이트의 본문이 첫 error 를 코드로 실었다(main aa0a5339 —
+// `AdminGrantRepeatedMemberNameTest`).
 internal fun errorStatusCode(
     body: ByteArray,
     sent: List<String>,
-): String? = OAuthErrorCode.carried(oauthErrorValue(body), sent)
+): String? = if (cannotBeUsed(body)) null else OAuthErrorCode.carried(oauthErrorValue(body), sent)
 
 // 가드가 오류 상태의 토큰 응답에 달아 둔 코드([errorStatusCode]) — 그 응답이 가드가 판정한 것이 아니면(손으로 지은 Response) null.
 // RESTEasy 는 응답의 속성을 그 교환의 요청 속성과 같은 맵으로 잇는다(ClientInvocation.filterResponse — 가드의 JUDGE_ENTITY 가
@@ -237,10 +360,27 @@ internal class OAuthErrorTokenResponse(
 /**
  * 오류가 아닌 200 admin 그랜트 토큰 응답의 미디어 타입이 application/json 이 아니다(헤더가 없어도) — 토큰이 아니다(묶음 q 계약 C-G · auth
  * 레인 [tokenResponse] 의 규칙 · Java `TokenResponseGuard.NotJson` 동형). 가드가 [judgedTokenBody] 의 null(error 판정 뒤 · 토큰 판정 전)에 던지고,
- * [io.github.xzawed.keycloak.admin.grantFailure] 가 코드 없는 [NOT_JSON_GRANT] 로 바꾼다. 메시지는 상수다(받은 값을 싣지 않는다). 수정
+ * [io.github.xzawed.keycloak.admin.grantFailure] 가 코드 없는 [grantMessage] 로 바꾼다. 메시지는 상수다(받은 값을 싣지 않는다). 수정
  * 전에는 「(unusable token response)」 였다(실측 main 7d942fe2 — `AdminGrantContentTypeTest` g1 · g2 · g4 · g8).
  */
-internal class NotJsonTokenResponse : IOException(NOT_JSON_TOKEN_RESPONSE)
+internal class NotJsonTokenResponse : RefusedTokenResponse(NOT_JSON_TOKEN_RESPONSE)
 
-// [NotJsonTokenResponse] 의 그랜트 실패 메시지 — admin 그랜트 실패의 머리(「Admin token request failed:」)에 auth 레인과 같은 끝.
-internal const val NOT_JSON_GRANT = "Admin token request failed: $NOT_JSON_TOKEN_RESPONSE"
+/**
+ * 미디어 타입이 application/json 인 200 admin 그랜트 토큰 응답의 어느 객체가 같은 멤버 이름을 두 번 쓴다([bindingNamesAMemberTwice] —
+ * 묶음 r 계약 R1). 가드가 [judgedTokenBody] 에서 던지고 [io.github.xzawed.keycloak.admin.grantFailure] 가 코드 없는 「Admin token request
+ * failed: token response names a member more than once」 로 바꾼다 — admin 요청은 나가지 않는다. 메시지는 상수다(본문의 이름도 값도
+ * 싣지 않는다). 수정 전에는 결합(Jackson)이 마지막 값을 써 그 토큰으로 admin 요청이 나갔고, error 를 두 번 쓴 본문은 첫 값을 코드로
+ * 실었다(main aa0a5339 — `AdminGrantRepeatedMemberNameTest`). Java `TokenResponseGuard.RepeatedName` 동형.
+ */
+internal class RepeatedNameTokenResponse : RefusedTokenResponse("token response $REPEATED_NAME")
+
+/**
+ * 끝까지 온 200 admin 그랜트 토큰 응답을 상태가 아닌 까닭으로 거부한다 — [grantFailure][io.github.xzawed.keycloak.admin.grantFailure] 가
+ * 코드 없는 [grantMessage](admin 그랜트 실패의 머리 「Admin token request failed:」 에 auth 레인과 같은 끝)로 바꾼다. 메시지는 상수다.
+ * ⚠️ [grantMessage] 는 메시지에서 계산한다(필드가 아니다) — 상태는 Throwable 의 것뿐이다(`FacadeDumpTest` 의 면제 이유).
+ */
+internal sealed class RefusedTokenResponse(
+    reason: String,
+) : IOException(reason) {
+    val grantMessage: String get() = "Admin token request failed: $message"
+}

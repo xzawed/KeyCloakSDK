@@ -192,11 +192,13 @@ class AdminTokenResponseTest {
   @Test void unusableAccessToken_sendsNoAdminRequest_andFailsAsAuth() {
     List<String> table = new ArrayList<>();
     List<String> wrong = new ArrayList<>();
-    // 마지막 행은 중복 키 — 결합은 마지막 값(숫자)을 쓴다(첫 값만 보는 검사는 여기서 Bearer 12345 로 나아간다).
-    for (String raw : List.of("12345", "true", "\"\"", "null", "{\"v\":\"x\"}", "[\"x\"]", MISSING,
-        "\"AT\",\"access_token\":12345")) {
+    // 마지막 행은 중복 키 — 결합은 마지막 값(숫자)을 쓴다(첫 값만 보는 검사는 여기서 Bearer 12345 로 나아간다). 그 본문은 이름을 두 번
+    // 쓴다 — 토큰 판정 전에 그 거부다(묶음 r 계약 R1 — 전에는 「(unusable token response)」).
+    String repeated = "\"AT\",\"access_token\":12345";
+    for (String raw : List.of("12345", "true", "\"\"", "null", "{\"v\":\"x\"}", "[\"x\"]", MISSING, repeated)) {
       reset(new Reply(200, tokenBody(raw, ",\"refresh_token\":\"" + RT_CANARY + "\"")));
-      table.add(callExpectingRejection("access_token " + raw, wrong, Expected.unusable(200)));
+      Expected expected = raw.equals(repeated) ? Expected.REPEATED : Expected.unusable(200);
+      table.add(callExpectingRejection("access_token " + raw, wrong, expected));
     }
     System.out.println("[AdminTokenResponseTest]\n  " + String.join("\n  ", table));
     assertTrue(wrong.isEmpty(), () -> wrong.size() + " 건:\n" + String.join("\n", wrong));
@@ -303,6 +305,10 @@ class AdminTokenResponseTest {
     /** 오류가 아닌 200 의 미디어 타입이 {@code application/json} 이 아니다(헤더 없음 포함) — 코드 없이 토큰 판정 전에(묶음 q 계약 C-G). */
     static final Expected NOT_JSON = new Expected(KeycloakAuthException.class,
         "admin token request failed: token response Content-Type is not application/json");
+
+    /** 같은 멤버 이름을 두 번 쓴 200 — 코드 없이 토큰 판정 전에(묶음 r 계약 R1 · {@code AdminGrantRepeatedMemberNameTest}). */
+    static final Expected REPEATED = new Expected(KeycloakAuthException.class,
+        "admin token request failed: token response names a member more than once");
   }
 
   /**

@@ -4,7 +4,6 @@ import com.nimbusds.oauth2.sdk.http.HTTPRequest
 import com.nimbusds.oauth2.sdk.http.HTTPRequestSender
 import com.nimbusds.oauth2.sdk.http.HTTPResponse
 import com.nimbusds.oauth2.sdk.http.ReadOnlyHTTPRequest
-import com.nimbusds.oauth2.sdk.http.ReadOnlyHTTPResponse
 import io.github.xzawed.keycloak.admin.AdminEngine
 import io.github.xzawed.keycloak.admin.TokenResponseGuard
 import io.github.xzawed.keycloak.admin.UnusableTokenResponse
@@ -67,13 +66,23 @@ internal class ResponseTooLargeException(
 ) : IOException("$what exceeds $TOKEN_RESPONSE_MAX_BYTES bytes")
 
 /**
- * 끝까지 왔으나 2xx 본문이 UTF-8 이 아닌 응답([CappedResponseSender] 의 strict) — 전송 실패가 아니다(그 레인의 인증 오류다, 등록부
- * token-response-class-divergent). 메시지는 무엇이 UTF-8 이 아닌지만 말한다(응답을 인용하지 않는다). Java `CappedResponseSender.NotUtf8` 동형.
+ * 끝까지 왔으나 미디어 타입이 application/json 인 200 의 본문을 쓸 수 없는 응답([CappedResponseSender] 의 strict · [unusableBody] — 이름이
+ * 남은 까닭은 UTF-8 이 첫 판정이었기 때문이다) — 전송 실패가 아니다(그 레인의 인증 오류다, 등록부 token-response-class-divergent). 메시지는
+ * 무엇이 왜 쓸 수 없는지만 말한다(응답을 인용하지 않는다). Java `CappedResponseSender.NotUtf8` 동형.
  */
 internal class ResponseNotUtf8Exception(
     what: String,
     why: String = "is not valid UTF-8",
 ) : IOException("$what $why")
+
+/**
+ * [CappedResponseSender] 의 strict 응답 — 본문을 쓸 수 있는가([unusableBody])를 싣는다. 쓸 수 없는 본문의 error 는 세지 않는다
+ * ([tokenError] — 200 이면 오류 응답이 아니고 그 밖의 상태면 코드가 없다). Java `CappedResponseSender.Judged` 동형.
+ */
+internal class JudgedResponse(
+    status: Int,
+    val usable: Boolean,
+) : HTTPResponse(status)
 
 /**
  * JSON 텍스트가 짝 없는 UTF-16 서로게이트의 `\\u` 이스케이프를 품는가 — 문자열 값이든 멤버 이름이든(RFC 8259 §8.2 의 문법은 싣지만 I-JSON
@@ -121,12 +130,14 @@ internal fun holdsUnpairedSurrogate(json: ByteArray): Boolean {
  * 교환을 끊은 뒤 거부한다. [read] 는 상한+1 바이트까지 읽는다(넘치면 null — 다 읽지 않은 응답이라 전송 실패). 끝까지 온 응답을 쓸 수
  * 없는 자리는 [io.github.xzawed.keycloak.admin.UnusableTokenResponse] 다: 해제기(resteasy.allowGzip)가 풀지 못한 content-coding(잘린
  * gzip 의 EOFException 은 끊긴 연결과 가를 수 없어 그대로 전송 실패 — 등록부 판정 Q1) · 엄격한 UTF-8 아님 · 짝 없는 서로게이트 이스케이프
- * · 0x00(UTF-8 JSON 에는 없다 — BOM 없는 UTF-16 을 Jackson 이 짐작해 받아들였다) · 쓸 수 있는 access_token 없음([usable]). 그 사이 —
- * access_token 보다 먼저 — null 도 "" 도 아닌 error 를 실은 본문([namesOAuthError] — 문자열이 아니어도)은 성공 상태의 OAuth 오류 응답이다
+ * · 0x00(UTF-8 JSON 에는 없다 — BOM 없는 UTF-16 을 Jackson 이 짐작해 받아들였다) · 쓸 수 있는 access_token 없음([usable]). 같은 멤버
+ * 이름을 두 번 쓴 객체는 [RepeatedNameTokenResponse] 다(묶음 r 계약 R1). 먼저 — 미디어 타입보다도 — **쓸 수 있는** 본문([cannotBeUsed]
+ * 가 아니고 0x00 이 없다)이 null 도 "" 도 아닌 error 를 실었으면([namesOAuthError] — 문자열이 아니어도) 성공 상태의 OAuth 오류 응답이다
  * ([OAuthErrorTokenResponse] — 함께 실린 토큰은 쓰지 않는다, 코드는 문자열이고 [sent] 와 겹치지 않을 때만 싣는다 — 등록부
- * auth-2xx-error-code-divergent · token-response-residual-divergence A). 그 뒤 — 역시 access_token 보다 먼저 — 미디어 타입이
- * application/json 이 아니면([json] 이 거짓 — 헤더가 없어도) 토큰이 아니다(묶음 q 계약 C-G · auth 레인 [tokenResponse] 의 순서: error ·
- * Content-Type · 토큰) — [release] 뒤 null 을 돌려주고 호출부가 [NotJsonTokenResponse] 를 던진다. ⚠️ 여기서 던지지 않는 까닭: 가드의
+ * auth-2xx-error-code-divergent · token-response-residual-divergence A). 그 뒤 미디어 타입이 application/json 이 아니면([json] 이 거짓 —
+ * 헤더가 없어도) 본문이 무엇이든 토큰이 아니다(묶음 q 계약 C-G · 묶음 r 계약 R3 · auth 레인 [tokenResponse] 의 순서: error ·
+ * Content-Type · 쓸 수 없는 본문 · 토큰) — [release] 뒤 null 을 돌려주고 호출부가 [NotJsonTokenResponse] 를 던진다. 수정 전에는 UTF-8 ·
+ * 서로게이트 · 0x00 판정이 미디어 타입보다 먼저였다(200 text/plain 의 UTF-8 아닌 본문이 「(unusable token response)」). ⚠️ 여기서 던지지 않는 까닭: 가드의
  * 필터에서 미디어 타입 없는 200 은 늘 이 null 이라, 던지는 호출 뒤에는 JaCoCo 프로브가 없어 그 갈래가 단위 미도달로 잡혔다
  * (`integration-coverage.mjs unit kotlin` DRIFT — 실측 2026-12-04).
  * ⚠️ 가드의 파일이 아니라 여기 있는 까닭: 그 파일은 통합 전용 경계 커버리지의 경계 파일이고 이 거부 갈래들은 실 Keycloak 이 닿지 않는다
@@ -151,18 +162,8 @@ internal fun judgedTokenBody(
         release()
         throw ResponseTooLargeException("token response")
     }
-    val unreadable =
-        when {
-            !isUtf8(body) -> TokenResponseGuard.NOT_UTF8
-            holdsUnpairedSurrogate(body) -> TokenResponseGuard.UNPAIRED_SURROGATE
-            body.any { it.toInt() == 0 } -> TokenResponseGuard.REJECTED
-            else -> null
-        }
-    if (unreadable != null) {
-        release()
-        throw UnusableTokenResponse(status, unreadable, null)
-    }
-    if (namesOAuthError(body)) {
+    // 쓸 수 있는 본문(묶음 r 계약 — 쓸 수 없는 본문 [cannotBeUsed] 이 아니고 0x00 이 없다)의 error 만 센다 — Content-Type 보다 먼저다(R3 (1))
+    if (namesOAuthError(body) && !cannotBeUsed(body) && !holdsNul(body)) {
         release()
         throw OAuthErrorTokenResponse(status, OAuthErrorCode.carried(oauthErrorValue(body), sent))
     }
@@ -170,12 +171,25 @@ internal fun judgedTokenBody(
         release()
         return null
     }
-    if (!usable(body)) {
+    // 미디어 타입 뒤의 판정(R3 (3)) — 순서가 정해져 있다: UTF-8 → 짝 없는 서로게이트 → 0x00 → 이름 반복 → 쓸 수 있는 access_token
+    val refused: IOException? =
+        when {
+            !isUtf8(body) -> UnusableTokenResponse(status, TokenResponseGuard.NOT_UTF8, null)
+            holdsUnpairedSurrogate(body) -> UnusableTokenResponse(status, TokenResponseGuard.UNPAIRED_SURROGATE, null)
+            holdsNul(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
+            bindingNamesAMemberTwice(body) -> RepeatedNameTokenResponse()
+            !usable(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
+            else -> null
+        }
+    if (refused != null) {
         release()
-        throw UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
+        throw refused
     }
     return ByteArrayInputStream(body)
 }
+
+// 0x00 바이트를 품는가 — UTF-8 JSON 에는 없다(BOM 없는 UTF-16 을 Jackson 이 짐작해 받아들였다).
+private fun holdsNul(body: ByteArray): Boolean = body.any { it.toInt() == 0 }
 
 /**
  * 해제기 바깥의 판정 — resteasy.allowGzip 의 GZIPDecodingInterceptor 는 스트림을 감쌀 때 gzip 머리를 읽어, 거기서 난 [ZipException](gzip 이
@@ -258,8 +272,8 @@ internal fun readWithinCap(input: InputStream): ByteArray? {
 }
 
 /**
- * Nimbus `HTTPRequest.send()` 와 같은 일을 하되 응답 본문을 [TOKEN_RESPONSE_MAX_BYTES] 까지만 읽는 송신기 — auth 레인의 토큰
- * (세 그랜트)·introspection·logout 요청이 `HTTPRequest.send(HTTPRequestSender)` 로 이것을 부른다.
+ * Nimbus `HTTPRequest.send()` 와 같은 일을 하되 응답 본문을 [TOKEN_RESPONSE_MAX_BYTES] 까지만 읽는 송신기 — auth 레인의 logout 요청은
+ * `HTTPRequest.send(HTTPRequestSender)` 로, 토큰(세 그랜트)·introspection 요청은 판정([JudgedResponse])을 잃지 않게 [send] 를 바로 부른다.
  *
  * 왜: Nimbus 의 `send()` 는 본문을 readLine 고리로 끝까지 담는다(크기 설정이 없다) — 쓸 수 있는 토큰 뒤에 JSON 공백 32 MiB 를 붙인
  * 응답을 다섯 레인이 받아들였고 호출 하나가 약 230 MiB 를 할당했다(실측 — `TokenResponseCapTest`). 오류 상태의 본문도 같은 고리였다.
@@ -280,19 +294,25 @@ internal fun readWithinCap(input: InputStream): ByteArray? {
  * 운송은 내용 코딩을 요청하지도 풀지도 않으므로 센 바이트가 받은 바이트다. 그 본문을 읽는 동안 연결에서 받는 틀(청크 머리·트레일러
  * 포함)은 상한의 8 배까지다(`BoundedTransport.wireBounded`).
  *
- * [strict] 이면 **200 본문은 UTF-8 이어야 한다** — 아니면 [ResponseNotUtf8Exception](끝까지 온 응답을 쓸 수 없다 — 호출부가 그 레인의 인증
- * 오류로 바꾼다). 토큰(세 그랜트)·introspection 이 그렇다 — 그 200 본문은 JSON 이고 RFC 8259 §8.1 은 UTF-8 이다. ⚠️ Nimbus 와 같은
- * 디코딩(`asNimbusReadsIt`)은 잘못된 바이트를 U+FFFD 로 바꿔 **받아들였다** — IdP 가 내지 않은 토큰·바뀐 클레임이 성공으로 나갔다(실측 —
- * `TokenResponseClassTest`). 오류 상태의 본문은 보지 않는다(판정은 상태가 한다) — 200 이 아닌 2xx 도 오류 상태라 같은 본문의 400 과 같은
- * 판정이다(등록부 token-response-residual-divergence C — 예전에는 201 의 잘못된 UTF-8 이 「Malformed auth response」 였고 400 은 그 본문의
- * 코드를 실었다). 선언된 charset 도 보지 않는다(RFC 8259 §11). logout 은 본문을 쓰지 않으므로 strict 가 아니다. 유효한 UTF-8 은 지금과
- * 같은 문자열이다.
+ * [strict] 이면 본문을 **쓸 수 있는가**를 판정한다([unusableBody] — UTF-8 이 아니다 · 짝 없는 서로게이트의 이스케이프 · 같은 멤버 이름을
+ * 두 번 쓴 객체). 미디어 타입이 application/json 인 200 의 쓸 수 없는 본문은 [ResponseNotUtf8Exception](끝까지 온 응답을 쓸 수 없다 —
+ * 호출부가 그 레인의 인증 오류로 바꾼다)이고, 그 밖의 응답은 판정을 실은 [JudgedResponse] 다 — 다른 미디어 타입의 200 은 [tokenResponse]
+ * · [introspectionResponse] 가 Content-Type 으로 거부하고(본문이 무엇이든 — 묶음 r 계약 R3), 오류 상태의 쓸 수 없는 본문은 코드를 싣지
+ * 않는다(R2 — 판정은 상태가 한다, 사유 문구는 지금처럼 읽는다). 토큰(세 그랜트)·introspection 이 그렇다 — 그 200 본문은 JSON 이고 RFC
+ * 8259 §8.1 은 UTF-8 이다. ⚠️ Nimbus 와 같은 디코딩(`asNimbusReadsIt`)은 잘못된 바이트를 U+FFFD 로 바꿔 **받아들였다** — IdP 가 내지 않은
+ * 토큰·바뀐 클레임이 성공으로 나갔다(실측 — `TokenResponseClassTest`). 이름을 두 번 쓴 본문은 json-smart 가 마지막 값을 써 받아들였고, 그
+ * 400 은 마지막 error 를 코드로 실었다(main aa0a5339 — `RepeatedMemberNameTest`). 200 이 아닌 2xx 도 오류 상태라 같은 본문의 400 과 같은
+ * 판정이다(등록부 token-response-residual-divergence C). 선언된 charset 도 보지 않는다(RFC 8259 §11). logout 은 본문을 쓰지 않으므로
+ * strict 가 아니다. 유효한 UTF-8 은 지금과 같은 문자열이다.
  */
 internal class CappedResponseSender(
     private val what: String,
     private val strict: Boolean = false,
 ) : HTTPRequestSender {
-    override fun send(httpRequest: ReadOnlyHTTPRequest): ReadOnlyHTTPResponse {
+    // ⚠️ 돌려주는 타입이 HTTPResponse 다(인터페이스의 ReadOnlyHTTPResponse 보다 좁다) — [strict] 의 판정([JudgedResponse])은 이 응답 자신에
+    // 실려 있어, Nimbus 의 `HTTPRequest.send(HTTPRequestSender)`(응답을 새 HTTPResponse 에 옮긴다)를 지나면 잃는다. 판정을 쓰는 호출부는
+    // `sender.send(request)` 로 바로 부른다.
+    override fun send(httpRequest: ReadOnlyHTTPRequest): HTTPResponse {
         val request = httpRequest as HTTPRequest
         val tls = request.sslSocketFactory ?: HTTPRequest.getDefaultSSLSocketFactory()
         val verifier = request.hostnameVerifier ?: HTTPRequest.getDefaultHostnameVerifier()
@@ -312,14 +332,14 @@ internal class CappedResponseSender(
     ): HTTPResponse {
         val bytes = readWithinCap(body) ?: throw ResponseTooLargeException(what)
         val status = head.statusLine.statusCode
-        if (strict && status == HTTPResponse.SC_OK && !isUtf8(bytes)) throw ResponseNotUtf8Exception(what)
-        if (strict && status == HTTPResponse.SC_OK && holdsUnpairedSurrogate(bytes)) {
-            throw ResponseNotUtf8Exception(what, "holds an unpaired surrogate escape")
-        }
-        val response = HTTPResponse(status)
+        val text = asNimbusReadsIt(bytes)
+        val unusable = if (strict) unusableBody(bytes, text) else null
+        val response = if (strict) JudgedResponse(status, unusable == null) else HTTPResponse(status)
         response.statusMessage = head.statusLine.reasonPhrase
         for ((name, values) in BoundedTransport.grouped(head)) response.setHeader(name, *values.toTypedArray())
-        val text = asNimbusReadsIt(bytes)
+        if (unusable != null && status == HTTPResponse.SC_OK && isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+            throw ResponseNotUtf8Exception(what, unusable)
+        }
         if (text.isNotEmpty()) response.body = text
         return response
     }
