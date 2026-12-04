@@ -147,6 +147,49 @@ class AdminGrantRepeatedMemberNameTest {
           NOT_JSON_BODY),
       ok("leading_bom inside a string (control)", ",\"x\":\"", BOM, "\""));
 
+  /** 묶음 s 계약 E1 의 메시지 끝 — 계약이 고정한 문장이다. */
+  private static final String ID_TOKEN_CAP = "token response id_token exceeds 256000 bytes";
+
+  /** JWT 모양(헤더 · 페이로드는 해석되는 base64url JSON, 서명은 base64url)의 정확히 {@code length} 글자. */
+  private static String jwtOfLength(int length) {
+    java.util.Base64.Encoder b64 = java.util.Base64.getUrlEncoder().withoutPadding();
+    String header = b64.encodeToString(bytes("{\"alg\":\"RS256\",\"kid\":\"k1\"}"));
+    String payload = b64.encodeToString(bytes("{\"sub\":\"u\",\"pad\":\"" + "x".repeat(length * 3 / 4 - 200) + "\"}"));
+    String jwt = header + "." + payload + "." + "A".repeat(length - header.length() - payload.length() - 2);
+    if (jwt.length() != length) throw new AssertionError("fixture " + jwt.length());
+    return jwt;
+  }
+
+  private static final String OVER_CAP = jwtOfLength(256_001);
+  private static final String E_ACUTE = String.valueOf((char) 0xE9); // UTF-8 두 바이트
+
+  /**
+   * 묶음 s 계약 E1(등록부 exchange-id-token-preparsed) — 쓸 수 있는 200 토큰 응답의 id_token 이 JSON 문자열이고 그 UTF-8 바이트가 받는
+   * 토큰의 길이 상한(256,000 — 검증기의 {@code >})을 넘으면 코드 없는 인증 오류 「… {@value #ID_TOKEN_CAP}」 이고 admin 요청은 0 이다.
+   * 순서: 쓸 수 없는 본문 · 쓸 수 있는 error(400 처럼) · Content-Type → E1 → 토큰 판정(access_token 이 없어도 E1). 없거나 null 이거나
+   * 문자열이 아닌 id_token 은 이 규칙이 아니다(대조군).
+   */
+  private static final List<Cell> ID_TOKEN_CAP_CELLS = List.of(
+      refused("X1 id_token_cap JWT-shaped 256,001 bytes", ID_TOKEN_CAP, ",\"id_token\":\"" + OVER_CAP + "\""),
+      refused("X1u id_token_cap 128,001 x U+00E9 = 256,002 UTF-8 bytes", ID_TOKEN_CAP,
+          ",\"id_token\":\"" + E_ACUTE.repeat(128_001) + "\""),
+      refused("X2 id_token_cap first segment not base64url", ID_TOKEN_CAP,
+          ",\"id_token\":\"!" + "a".repeat(256_000 - 4) + ".b.c\""),
+      new Cell("X1 id_token_cap without an access_token", 200, JSON, bytes("{\"id_token\":\"" + OVER_CAP + "\"}"), false, null,
+          ID_TOKEN_CAP),
+      ok("X4 id_token_cap exactly 256,000 bytes", ",\"id_token\":\"" + jwtOfLength(256_000) + "\""),
+      ok("X4u id_token_cap 128,000 x U+00E9 = 256,000 UTF-8 bytes", ",\"id_token\":\"" + E_ACUTE.repeat(128_000) + "\""),
+      new Cell("X5 id_token_cap usable error beside an over-cap id_token", 200, JSON,
+          bytes("{\"error\":\"invalid_grant\",\"id_token\":\"" + OVER_CAP + "\"}"), false, "invalid_grant", "HTTP 200"),
+      new Cell("id_token_cap after the Content-Type (text/plain)", 200, "text/plain",
+          bytes("{", TOKF, ",\"id_token\":\"" + OVER_CAP + "\"}"), false, null, NOT_JSON),
+      refused("id_token_cap after a repeated name", REPEATED, ",\"id_token\":\"" + OVER_CAP + "\",\"x\":1,\"x\":2"),
+      new Cell("id_token_cap after a leading BOM", 200, JSON, bytes(BOM, "{", TOKF, ",\"id_token\":\"" + OVER_CAP + "\"}"),
+          false, null, NOT_JSON_BODY),
+      ok("id_token_cap null (control)", ",\"id_token\":null"),
+      new Cell("id_token_cap an array holding an over-cap string (control)", 200, JSON,
+          bytes("{", TOKF, ",\"id_token\":[\"" + OVER_CAP + "\"]}"), false, null, NOT_JSON_BODY));
+
   private HttpServer server;
   private ExecutorService handlers;
   private volatile Cell reply;
@@ -275,6 +318,11 @@ class AdminGrantRepeatedMemberNameTest {
   /** 묶음 s — 맨 앞 BOM(L1–L5). */
   @Test void aLeadingBomMakesTheBodyUnusable() {
     assertCells("leading BOM", LEADING_BOM);
+  }
+
+  /** 묶음 s — E1(X1 · X2 · X4 · X5, admin 에는 nonce 가 없다). */
+  @Test void anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap() {
+    assertCells("id_token cap", ID_TOKEN_CAP_CELLS);
   }
 
   /**

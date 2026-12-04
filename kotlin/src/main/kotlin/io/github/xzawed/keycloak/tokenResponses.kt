@@ -32,8 +32,13 @@ internal const val NOT_JSON_TOKEN_RESPONSE = "token response Content-Type is not
 
 private const val JSON_MEDIA_TYPE = "application/json"
 
+// 200 토큰 응답의 id_token 이 받는 토큰의 길이 상한을 넘을 때 메시지의 끝([overCapIdToken] · [bindingCarriesOverCapIdToken]) — 값은
+// 싣지 않는다.
+internal const val ID_TOKEN_TOO_LARGE = "token response id_token exceeds $JWT_MAX_BYTES bytes"
+
 // client_credentials · refresh · 코드 교환(oidc — id_token 을 보존하는 파서)의 응답. [tokenError] 가 오류 응답을 가르고, 그 밖의 200 은
 // 미디어 타입이 application/json 일 때만 읽는다([isJsonMediaType] — 아니면 "<failureMessage>: [NOT_JSON_TOKEN_RESPONSE]", 코드 없음).
+// 그다음 id_token 의 상한([overCapIdToken] — 넘으면 "<failureMessage>: [ID_TOKEN_TOO_LARGE]", 코드 없음)이고 그 뒤에 파서가 읽는다.
 internal fun tokenResponse(
     response: HTTPResponse,
     oidc: Boolean,
@@ -43,7 +48,52 @@ internal fun tokenResponse(
     if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
         throw KeycloakAuthException("$failureMessage: $NOT_JSON_TOKEN_RESPONSE")
     }
+    if (overCapIdToken(response.body)) throw KeycloakAuthException("$failureMessage: $ID_TOKEN_TOO_LARGE")
     return if (oidc) OIDCTokenResponseParser.parse(response) else TokenResponse.parse(response)
+}
+
+/**
+ * 묶음 s 계약 E1(등록부 exchange-id-token-preparsed) — 200 토큰 응답(auth 레인 — Nimbus 가 읽을 그 문자열 [text])의 id_token 이 JSON
+ * 문자열이고 그 UTF-8 바이트가 받는 토큰의 길이 상한([JWT_MAX_BYTES] — 검증기와 같은 `>`)을 넘는가. 모든 그랜트 · 토큰 공급자에서, 기대
+ * nonce 가 있든 없든 — 쓸 수 없는 본문 · error · Content-Type 뒤, 토큰을 해석하는 무엇보다 앞이다. 본문은 json-smart 로 읽을 뿐 id_token 을
+ * base64 로 풀지 않는다. 없거나 null 이거나 문자열이 아니면 false(이 규칙이 아니다) — JSON 객체가 아닌 본문(빈 본문은 null)도 false 이고
+ * 다음 파서가 거부한다. ⚠️ 수정 전에는 `OIDCTokenResponseParser` 가 코드 교환의 id_token 을 검증기의 상한보다 먼저 풀었고(X2 는
+ * 「Malformed auth response」 였다), client_credentials · refresh 는 상한을 넘는 id_token 을 실은 응답의 토큰을 돌려줬다(실측 —
+ * `IdTokenCapTest`). Java `TokenResponses.refuseOverCapIdToken` 동형.
+ */
+internal fun overCapIdToken(text: String?): Boolean {
+    if (text == null) return false
+    val idToken =
+        try {
+            JSONObjectUtils.parse(text)["id_token"]
+        } catch (notAJsonObject: ParseException) {
+            return false // 그 메시지는 본문을 인용할 수 있다 — 버린다
+        }
+    return idToken is String && idToken.toByteArray(Charsets.UTF_8).size > JWT_MAX_BYTES
+}
+
+/**
+ * admin 그랜트 본문([judgedTokenBody] — 결합 Jackson 이 읽을 바이트)의 E1 — 최상위가 JSON 객체이고 그 id_token 이 JSON 문자열이며 그
+ * 값의 UTF-8 바이트가 [JWT_MAX_BYTES] 를 넘는다. 결합(AccessTokenResponse)은 그 문자열을 쥐고 TokenManager 는 보지 않는다 — 수정 전에는
+ * 그 응답의 토큰으로 admin 요청이 나갔다(실측 — `AdminGrantRepeatedMemberNameTest`). 값을 base64 로 풀지 않는다. 없거나 null 이거나
+ * 문자열이 아니면 false, 형식이 틀리면 false — 결합이 거부한다. 이름 반복은 가드가 먼저 거부하므로 첫 id_token 이 유일하다. 스트리밍
+ * 파서다(결합 · 자체 ObjectMapper 가 없다). Java `TokenResponseGuard.carriesOverCapIdToken` 동형.
+ */
+internal fun bindingCarriesOverCapIdToken(body: ByteArray): Boolean {
+    try {
+        OAUTH_ERROR_JSON.createParser(body).use { p ->
+            if (p.nextToken() != JsonToken.START_OBJECT) return false
+            while (p.nextToken() == JsonToken.FIELD_NAME) {
+                val idToken = p.currentName() == "id_token"
+                val value = p.nextToken()
+                if (idToken && value == JsonToken.VALUE_STRING) return p.text.toByteArray(Charsets.UTF_8).size > JWT_MAX_BYTES
+                p.skipChildren()
+            }
+            return false
+        }
+    } catch (malformed: IOException) {
+        return false // 파서 메시지는 본문을 인용할 수 있다 — 버린다(결합이 같은 본문을 거부한다)
+    }
 }
 
 // 토큰 엔드포인트의 응답이 오류 응답이면 그 ErrorObject, 아니면 null — 본문은 **Content-Type 과 무관하게** JSON 객체로 읽는다(헤더가
@@ -385,6 +435,14 @@ internal class NotJsonTokenResponse : RefusedTokenResponse(NOT_JSON_TOKEN_RESPON
  * 실었다(main aa0a5339 — `AdminGrantRepeatedMemberNameTest`). Java `TokenResponseGuard.RepeatedName` 동형.
  */
 internal class RepeatedNameTokenResponse : RefusedTokenResponse("token response $REPEATED_NAME")
+
+/**
+ * 미디어 타입이 application/json 인 쓸 수 있는 200 admin 그랜트 토큰 응답의 id_token 이 받는 토큰의 길이 상한을 넘는다
+ * ([bindingCarriesOverCapIdToken] — 묶음 s 계약 E1). 가드가 [judgedTokenBody] 에서 던지고 [io.github.xzawed.keycloak.admin.grantFailure] 가
+ * 코드 없는 「Admin token request failed: [ID_TOKEN_TOO_LARGE]」 로 바꾼다 — admin 요청은 나가지 않는다. 메시지는 상수다(값을 싣지
+ * 않는다). Java `TokenResponseGuard.IdTokenTooLarge` 동형.
+ */
+internal class IdTokenTooLargeTokenResponse : RefusedTokenResponse(ID_TOKEN_TOO_LARGE)
 
 /**
  * 끝까지 온 200 admin 그랜트 토큰 응답을 상태가 아닌 까닭으로 거부한다 — [grantFailure][io.github.xzawed.keycloak.admin.grantFailure] 가

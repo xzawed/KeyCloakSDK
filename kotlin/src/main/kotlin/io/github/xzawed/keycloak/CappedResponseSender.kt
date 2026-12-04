@@ -172,7 +172,7 @@ internal fun judgedTokenBody(
         return null
     }
     // 미디어 타입 뒤의 판정(R3 (3)) — 순서가 정해져 있다: UTF-8 → 맨 앞 BOM(JSON 이 아닌 본문과 같은 거부 — 묶음 s 계약 N2) → 짝 없는
-    // 서로게이트 → 0x00 → 이름 반복 → 쓸 수 있는 access_token
+    // 서로게이트 → 0x00 → 이름 반복 → id_token 의 상한(묶음 s 계약 E1) → 쓸 수 있는 access_token
     val refused: IOException? =
         when {
             !isUtf8(body) -> UnusableTokenResponse(status, TokenResponseGuard.NOT_UTF8, null)
@@ -180,6 +180,7 @@ internal fun judgedTokenBody(
             holdsUnpairedSurrogate(body) -> UnusableTokenResponse(status, TokenResponseGuard.UNPAIRED_SURROGATE, null)
             holdsNul(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
             bindingNamesAMemberTwice(body) -> RepeatedNameTokenResponse()
+            bindingCarriesOverCapIdToken(body) -> IdTokenTooLargeTokenResponse()
             !usable(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
             else -> null
         }

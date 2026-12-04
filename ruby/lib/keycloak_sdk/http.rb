@@ -595,6 +595,13 @@ module KeycloakSdk
     # 그 순서대로 거부한다 — `… response is not valid JSON` · `… is not valid UTF-8` · `… names a member more than once`(이름도
     # 값도 싣지 않는다). ⚠️ 수정 전에는 반복된 이름의 200 을 lockfile 의 json 3.2.0 이 우연히 거부했을 뿐이다(그 메시지는
     # 「not valid JSON」 이었고 json 2.x 에서는 마지막 값의 토큰 · `active` 를 썼다 — main aa0a5339 실측 · lane-cells r1 r2 s2 v1).
+    #
+    # ⚠️ **id_token 의 상한**(묶음 s 계약 E1 · 등록부 exchange-id-token-preparsed) — 토큰 응답(`what: "token"` — 세 그랜트 ·
+    # 공급자 · admin 의 자기 그랜트, introspection 은 아니다)의 그 밖의 200 이 실은 `id_token` 이 문자열이고 그 바이트가 검증기의
+    # 상한(`JwtValidator::JWT_MAX_BYTES` — 같은 `bytesize >`)을 넘으면 코드 없는 `AuthError`(「token response id_token exceeds
+    # 256000 bytes」)다 — 기대 nonce 가 있든 없든, 토큰을 쓰거나 검증기가 그것을 풀기 전에. 없거나 null 이거나 문자열이 아니면
+    # 이 규칙이 아니다. 수정 전에는 nonce 없는 그랜트가 그 응답의 토큰을 돌려줬고(공급자는 캐시했고 admin 은 요청을 보냈다), nonce
+    # 가 있는 교환은 검증기의 「invalid id_token: … token exceeds 256000 bytes」 였다(실측 — `id_token_cap_spec.rb`).
     def decode_token(resp, what: "token")
       raw = resp.body
       tail, lower = unreadable(resp)
@@ -603,8 +610,23 @@ module KeycloakSdk
       raise AuthError, "#{what} #{NOT_JSON_TYPE}" unless json_typed?(resp)
       raise AuthError, "#{what} response #{tail}", cause: lower && RedactedCause.new(lower) if tail
 
+      refuse_over_cap_id_token!(resp.body, what)
       resp
     end
+
+    # 해석한 토큰 응답(`what: "token"` — introspection 은 아니다)의 `id_token` 이 문자열이고 그 바이트가 `id_token_cap` 을
+    # 넘으면 코드 없는 AuthError(E1) — 값을 풀지 않는다.
+    def refuse_over_cap_id_token!(body, what)
+      return unless what == "token"
+
+      id_token = body["id_token"] if body.is_a?(Hash)
+      return unless id_token.is_a?(String) && id_token.bytesize > id_token_cap
+
+      raise AuthError, "token response id_token exceeds #{id_token_cap} bytes"
+    end
+
+    # 검증기의 상한 그 상수(비공개 상수라 공개 표면을 늘리지 않고 읽는다 — `jwt_validator.rb` 는 이 파일 뒤에 읽힌다).
+    def id_token_cap = JwtValidator.const_get(:JWT_MAX_BYTES)
 
     # 200 의 미디어 타입 판정 — net-http 가 다듬은 값과, SDK 소켓이 읽은 머리의 Content-Type 줄 하나하나의 날 값
     # (`Http.read_capped` 가 env 에 단다 — 없으면 nil)이 **모두** `json_type?` 여야 한다(R5: VT · FF · NUL · CR 은 다듬지 않는다).

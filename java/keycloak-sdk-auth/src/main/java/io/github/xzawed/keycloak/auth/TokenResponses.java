@@ -11,6 +11,7 @@ import com.nimbusds.oauth2.sdk.util.JSONObjectUtils;
 import com.nimbusds.oauth2.sdk.util.JSONUtils;
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponseParser;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
@@ -44,11 +45,15 @@ final class TokenResponses {
 
   private static final String JSON_MEDIA_TYPE = "application/json";
 
+  /** 200 토큰 응답의 id_token 이 받는 토큰의 길이 상한을 넘을 때 메시지의 끝({@link #refuseOverCapIdToken}) — 값은 싣지 않는다. */
+  static final String ID_TOKEN_TOO_LARGE = "token response id_token exceeds " + JwtValidator.JWT_MAX_BYTES + " bytes";
+
   /** client_credentials · refresh 의 응답 — {@link #tokenError} 가 오류 응답을 가른 뒤 {@link TokenResponse#parse}. */
   static TokenResponse token(HTTPResponse response, String operation) throws ParseException {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
     requireJsonMediaType(response, operation, NOT_JSON);
+    refuseOverCapIdToken(response, operation);
     return TokenResponse.parse(response);
   }
 
@@ -57,7 +62,30 @@ final class TokenResponses {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
     requireJsonMediaType(response, operation, NOT_JSON);
+    refuseOverCapIdToken(response, operation);
     return OIDCTokenResponseParser.parse(response);
+  }
+
+  /**
+   * 묶음 s 계약 E1(등록부 exchange-id-token-preparsed) — 200 토큰 응답의 {@code id_token} 이 JSON 문자열이고 그 UTF-8 바이트가 받는
+   * 토큰의 길이 상한({@link JwtValidator#JWT_MAX_BYTES} — 검증기와 같은 {@code >})을 넘으면 코드 없는 「&lt;operation&gt; failed:
+   * {@value #ID_TOKEN_TOO_LARGE}」 다. 모든 그랜트 · 토큰 공급자에서, 기대 nonce 가 있든 없든 — 쓸 수 없는 본문 · error · Content-Type
+   * 뒤, 토큰을 해석하는 무엇보다 앞이다. 본문은 Nimbus 가 읽을 그 문자열을 json-smart 로 읽을 뿐 id_token 을 base64 로 풀지 않는다.
+   * 없거나 null 이거나 문자열이 아닌 id_token 은 이 규칙이 아니다(JSON 객체가 아닌 본문도 — 다음 파서가 거부한다). ⚠️ 수정 전에는
+   * {@code OIDCTokenResponseParser} 가 코드 교환의 id_token 을 검증기의 상한보다 먼저 풀었고(X2 는 「request error」 였다),
+   * client_credentials · refresh 는 상한을 넘는 id_token 을 실은 응답의 토큰을 돌려줬다(실측 — {@code IdTokenCapTest}).
+   */
+  private static void refuseOverCapIdToken(HTTPResponse response, String operation) {
+    String text = response.getBody();
+    if (text == null) return;
+    try {
+      if (JSONObjectUtils.parse(text).get("id_token") instanceof String idToken
+          && idToken.getBytes(StandardCharsets.UTF_8).length > JwtValidator.JWT_MAX_BYTES) {
+        throw new KeycloakAuthException(operation + " failed: " + ID_TOKEN_TOO_LARGE, null, null);
+      }
+    } catch (ParseException notAJsonObject) {
+      // 다음 파서가 같은 본문을 거부한다 — 이 메시지는 본문을 인용할 수 있다(버린다)
+    }
   }
 
   /**

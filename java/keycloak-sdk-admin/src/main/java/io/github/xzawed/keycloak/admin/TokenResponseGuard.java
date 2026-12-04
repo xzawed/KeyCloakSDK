@@ -125,6 +125,14 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   static final String NOT_JSON = "token response Content-Type is not application/json";
   /** 200 토큰 응답의 객체가 같은 멤버 이름을 두 번 쓸 때 메시지의 끝 — auth 레인과 같은 말이다. */
   static final String REPEATED_NAME = "token response names a member more than once";
+  /**
+   * 받는 토큰의 길이 상한 — auth 레인 {@code JwtValidator.JWT_MAX_BYTES} 의 쌍둥이다(두 모듈은 서로를 모르고 — §4 — core 에 두면 공개
+   * API 가 된다). 같음은 둘을 함께 보는 {@code keycloak-sdk} 모듈의 {@code IdTokenCapTwinTest} 가 잰다.
+   */
+  static final int ID_TOKEN_MAX_BYTES = 256_000;
+  /** 200 토큰 응답의 id_token 이 {@link #ID_TOKEN_MAX_BYTES} 를 넘을 때 메시지의 끝({@link IdTokenTooLarge}) — auth 레인과 같은 말이다. */
+  static final String ID_TOKEN_TOO_LARGE = "token response id_token exceeds " + ID_TOKEN_MAX_BYTES + " bytes";
+  private static final String ID_TOKEN = "id_token";
   private static final String ACCESS_TOKEN = "access_token";
   private static final String ERROR = "error";
   private static final String JSON_MEDIA_TYPE = "application/json";
@@ -269,9 +277,9 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * {@link #judged} 를 지난 본문을 토큰으로 쓸 수 있는가 — 미디어 타입이 {@code application/json} 이 아니면({@code json} 이 거짓)
-   * {@link NotJson}(본문이 무엇이든), 본문을 쓸 수 없으면 그 거부({@link #unusable}), 쓸 수 있는 access_token 이 없으면
-   * {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다. 순서는 auth 레인 {@code TokenResponses.token} 과 같다 — error · Content-Type
-   * · 쓸 수 없는 본문 · 토큰(묶음 r 계약 R3).
+   * {@link NotJson}(본문이 무엇이든), 본문을 쓸 수 없으면 그 거부({@link #unusable}), id_token 이 상한을 넘으면 {@link IdTokenTooLarge},
+   * 쓸 수 있는 access_token 이 없으면 {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다. 순서는 auth 레인
+   * {@code TokenResponses.token} 과 같다 — error · Content-Type · 쓸 수 없는 본문 · id_token 의 상한 · 토큰(묶음 r 계약 R3 · 묶음 s E1).
    */
   private static ByteArrayInputStream usableOrReject(InputStream in, Object exchange, int status, List<String> sent,
       boolean json) throws IOException {
@@ -284,6 +292,10 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
     if (unusable != null) {
       release(in, exchange);
       throw unusable;
+    }
+    if (carriesOverCapIdToken(body)) {
+      release(in, exchange);
+      throw new IdTokenTooLarge();
     }
     if (!carriesUsableAccessToken(body)) {
       release(in, exchange);
@@ -625,6 +637,30 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   }
 
   /**
+   * 묶음 s 계약 E1(등록부 exchange-id-token-preparsed) — 최상위가 JSON 객체이고 그 {@code id_token} 이 JSON 문자열이며 그 값의 UTF-8
+   * 바이트가 {@link #ID_TOKEN_MAX_BYTES} 를 넘는다(검증기와 같은 {@code >}). 결합(AccessTokenResponse)은 그 문자열을 쥐고 TokenManager 는
+   * 보지 않는다 — 수정 전에는 그 응답의 토큰으로 admin 요청이 나갔다(실측 — {@code AdminGrantRepeatedMemberNameTest}). 이 판정은 그
+   * 값을 base64 로 풀지 않는다. 없거나 null 이거나 문자열이 아니면 false(이 규칙이 아니다), 형식이 틀리면 false — 결합이 거부한다. 이름
+   * 반복은 {@link #unusable} 이 먼저 거부하므로 첫 {@code id_token} 이 유일하다.
+   */
+  static boolean carriesOverCapIdToken(byte[] body) {
+    try (JsonParser p = JSON.createParser(body)) {
+      if (p.nextToken() != JsonToken.START_OBJECT) return false;
+      while (p.nextToken() == JsonToken.FIELD_NAME) {
+        boolean idToken = ID_TOKEN.equals(p.currentName());
+        JsonToken value = p.nextToken();
+        if (idToken && value == JsonToken.VALUE_STRING) {
+          return p.getText().getBytes(StandardCharsets.UTF_8).length > ID_TOKEN_MAX_BYTES;
+        }
+        p.skipChildren();
+      }
+      return false;
+    } catch (IOException malformed) {
+      return false; // 파서 메시지는 본문을 인용할 수 있다 — 버린다(결합이 같은 본문을 거부한다)
+    }
+  }
+
+  /**
    * 그대로 보낼 수 있는 bearer 인가 — 아홉 언어 공통 규칙(등록부 {@code bearer-token-grammar-divergent}, 2026-10-29)의 <b>받는 자리
    * 갈래</b>: 비어 있지 않은 RFC 6750 {@code b64token}({@code [A-Za-z0-9\-._~+/]+=*}, ASCII — {@code =} 는 끝의 채움으로만)이다.
    * 규칙은 앞뒤의 SP·HTAB·CR·LF 를 떼고 남은 것을 보내지만, 여기서는 그 값을 보낼 수 없다 — admin 요청의 헤더는 keycloak-admin-client 의
@@ -682,6 +718,19 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
     RepeatedName() {
       super(REPEATED_NAME);
+    }
+  }
+
+  /**
+   * 미디어 타입이 {@code application/json} 인 쓸 수 있는 200 토큰 응답의 id_token 이 받는 토큰의 길이 상한을 넘는다
+   * ({@link #carriesOverCapIdToken} — 묶음 s 계약 E1). {@link AdminExceptions} 가 코드 없는 「admin token request failed: {@value
+   * #ID_TOKEN_TOO_LARGE}」 로 바꾼다 — admin 요청은 나가지 않는다. 메시지는 상수다(값을 싣지 않는다).
+   */
+  static final class IdTokenTooLarge extends IOException {
+    private static final long serialVersionUID = 1L;
+
+    IdTokenTooLarge() {
+      super(ID_TOKEN_TOO_LARGE);
     }
   }
 
