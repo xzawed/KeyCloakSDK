@@ -87,9 +87,9 @@ module KeycloakSdk
     # oauth-error-code-surface-divergent: it was nil there).
     def introspect(token)
       form = form!("introspection", token: token, client_id: @config.client_id, client_secret: @config.client_secret)
-      resp = TokenResponse.decode(Http.read_capped(@http, :post, @endpoints.introspection,
-                                                   body: form, max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES,
-                                                   what: "introspection"), what: "introspection")
+      resp = TokenResponse.decode_token(Http.read_capped(@http, :post, @endpoints.introspection,
+                                                         body: form, max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES,
+                                                         what: "introspection"), what: "introspection")
       code = OAuthErrorCode.carried(TokenResponse.oauth_error(resp.body), [@config.client_secret, token])
       failed = TokenResponse.names_error?(resp.body) || resp.status != 200
       raise AuthError.new("introspection failed: HTTP #{resp.status}", oauth_error: code) if failed

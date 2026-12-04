@@ -124,6 +124,9 @@ private fun expectedPrefix(
     call: MalCall,
 ): String =
     when {
+        // admin 의 자기 그랜트도 같은 Content-Type 규칙이다(AdminGrantContentTypeTest — 전: 「… HTTP 200 (unusable token response)」)
+        call == MalCall.ADMIN && failure == MalFailure.NOT_JSON ->
+            "Admin token request failed: token response Content-Type is not application/json"
         call == MalCall.ADMIN -> "Admin token request failed: HTTP "
         failure == MalFailure.ID_TOKEN -> "Authorization code exchange failed: invalid id_token"
         failure == MalFailure.NOT_JSON ->

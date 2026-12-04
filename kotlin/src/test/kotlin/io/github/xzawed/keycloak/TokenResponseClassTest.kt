@@ -167,6 +167,9 @@ private fun trxExpect(
 private fun trxAdminAuth(status: Int): String =
     "Admin token request failed: HTTP $status" + if (status / 100 == 2) " (unusable token response)" else ""
 
+// 오류가 아닌 200 의 미디어 타입이 application/json 이 아니다(헤더 없음 포함) — 코드 없이(묶음 q 계약 C-G · AdminGrantContentTypeTest).
+private const val TRX_ADMIN_NOT_JSON = "Admin token request failed: token response Content-Type is not application/json"
+
 // 성공 상태의 본문(등록부 auth-2xx-error-code-divergent) — B1 은 error 와 설명뿐, B2 는 error 와 쓸 수 있어 보이는 JWT 모양의 토큰이다.
 // IN_ 은 introspection 의 둘 — error 뿐 · error 와 active:true.
 private const val TRX_SUCCESS_STATUS_AT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXZhbHVl"
@@ -517,7 +520,8 @@ internal class TokenResponseClassTest {
             val cells =
                 listOf(
                     Triple("503 HTML", TrxReply(503, "text/html", "<html>503 $TRX_SECRET</html>".toByteArray()), 503),
-                    Triple("200 HTML", TrxReply(200, "text/html", "<html>ok $TRX_RT_CANARY</html>".toByteArray()), 200),
+                    // 미디어 타입이 application/json 이 아닌 200 — 토큰 판정 전에 Content-Type 으로 거부한다(전: trxAdminAuth(200))
+                    Triple("200 HTML", TrxReply(200, "text/html", "<html>ok $TRX_RT_CANARY</html>".toByteArray()), TRX_ADMIN_NOT_JSON),
                     Triple(
                         "200 JSON access_token 없음",
                         trxJson(200, """{"token_type":"Bearer","expires_in":300,"refresh_token":"$TRX_RT_CANARY"}"""),
@@ -541,8 +545,9 @@ internal class TokenResponseClassTest {
                     Triple("403 JSON", trxEchoing(403, "access_denied"), 403),
                     Triple("404 JSON", trxEchoing(404, "not_found"), 404),
                     Triple("409 JSON", trxEchoing(409, "conflict"), 409),
-                    // 결합이 아예 읽지 않는 2xx — RESTEasy 의 ResponseProcessingException(200)이 전송 실패로 나갔다(2026-11-11 실측)
-                    Triple("200 Content-Type 없음", TrxReply(200, null, trxToken("good").toByteArray()), 200),
+                    // 결합이 아예 읽지 않는 2xx — RESTEasy 의 ResponseProcessingException(200)이 전송 실패로 나갔다(2026-11-11 실측).
+                    // Content-Type 이 없으니 토큰이 아니다(전: trxAdminAuth(200))
+                    Triple("200 Content-Type 없음", TrxReply(200, null, trxToken("good").toByteArray()), TRX_ADMIN_NOT_JSON),
                     // 모든 바이트가 UTF-8 인 UTF-16 — Jackson 의 바이트 파서가 인코딩을 짐작해 받아들였다(auth 레인은 거부한다)
                     Triple("200 BOM 없는 UTF-16", TrxReply(200, "application/json", trxToken("good").toByteArray(Charsets.UTF_16LE)), 200),
                 ) +
@@ -559,7 +564,7 @@ internal class TokenResponseClassTest {
                 tokens(reply)
                 val o = call(block = admin)
                 table += "$label → $o · grants ${grants()} · admin ${adminHits()}"
-                trxExpect(label, o, KeycloakAuthException::class.java, trxAdminAuth(status), wrong)
+                trxExpect(label, o, KeycloakAuthException::class.java, status as? String ?: trxAdminAuth(status as Int), wrong)
                 if (adminHits() != 0) wrong += "$label: admin 요청이 나갔다 — ${adminHits()}"
                 if (grants().isEmpty()) wrong += "$label: 토큰 엔드포인트에 닿지 않았다"
             }

@@ -2,6 +2,8 @@ package io.github.xzawed.keycloak.admin
 
 import io.github.xzawed.keycloak.GRANT_CODE
 import io.github.xzawed.keycloak.KeycloakConfig
+import io.github.xzawed.keycloak.NOT_JSON_TOKEN_RESPONSE
+import io.github.xzawed.keycloak.NotJsonTokenResponse
 import io.github.xzawed.keycloak.OAuthErrorTokenResponse
 import io.github.xzawed.keycloak.TokenCodingGuard
 import io.github.xzawed.keycloak.holdsUnpairedSurrogate
@@ -15,6 +17,7 @@ import jakarta.ws.rs.Priorities
 import jakarta.ws.rs.client.ClientRequestContext
 import jakarta.ws.rs.client.ClientResponseContext
 import jakarta.ws.rs.client.ClientResponseFilter
+import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ReaderInterceptor
@@ -299,16 +302,16 @@ internal class TokenResponseGuardTest {
 
     // ⚠️ 아래 두 테스트의 응답은 미디어 타입이 없다 — 결합이 아예 읽지 않는 2xx 라 응답 필터가 원시 바이트로 판정하는 자리다
     // (RESTEasy extractResult 는 미디어 타입이 없으면 엔티티를 읽지 않는다 — 200 이면 ResponseProcessingException, 그 밖의 2xx 면
-    // null). 판정을 통과해도 결합이 읽지 않으므로 쓸 수 없는 응답이다(UNBOUND — 등록부 token-response-class-residue, 2026-11-11: 전에는
-    // 바이트를 넘겼고 RESTEasy 가 끝내 전송 실패로 나갔다). 바이트 그대로 넘기는 것은 결합이 읽는 자리(아래 reader 시험)가 잰다.
+    // null). 오류를 싣지 않은 200 은 Content-Type 이 없으니 토큰이 아니다(NotJsonTokenResponse — 묶음 q 계약 C-G, auth 레인의 규칙. 전:
+    // UnusableTokenResponse(UNBOUND) · 쓸 수 없는 본문은 (REJECTED) — 등록부 token-response-class-residue). 바이트 그대로 넘기는 것은
+    // 결합이 읽는 자리(아래 reader 시험)가 잰다.
     @Test
-    fun `usable token response without a media type is unbound`() {
+    fun `usable token response without a media type is not json`() {
         val body = """{"access_token":"AT","expires_in":300,"refresh_token":"RT","x":[1]}"""
         val res = response(Response.Status.OK, bytes(body))
         every { res.status } returns 200
-        val e = assertFailsWith<UnusableTokenResponse> { TokenResponseGuard().filter(request("POST", TRG_TOKEN), res) }
-        assertEquals(TokenResponseGuard.UNBOUND, e.message)
-        assertEquals(200, e.status)
+        val e = assertFailsWith<NotJsonTokenResponse> { TokenResponseGuard().filter(request("POST", TRG_TOKEN), res) }
+        assertEquals(NOT_JSON_TOKEN_RESPONSE, e.message)
         assertNull(e.cause)
         verify(exactly = 0) { res.entityStream = any() }
     }
@@ -359,12 +362,56 @@ internal class TokenResponseGuardTest {
     fun `unusable token response is rejected without quoting it`() {
         for (body in listOf(bytes(TRG_NUMBER), bytes("""{"access_token":""}"""), null)) {
             val res = response(Response.Status.OK, body)
-            // 끝까지 온 응답을 쓸 수 없다 — 그 타입(UnusableTokenResponse)이 계급을 정하고 상태를 싣는다(adminCall 이 인증 오류로 바꾼다)
-            val e = assertFailsWith<UnusableTokenResponse> { TokenResponseGuard().filter(request("POST", TRG_TOKEN), res) }
-            assertEquals("token endpoint response carries no usable access_token", e.message)
-            assertEquals(200, e.status)
+            // 끝까지 온 응답을 쓸 수 없다 — 그 타입이 계급을 정한다(adminCall 이 인증 오류로 바꾼다). 미디어 타입이 없으니 토큰 판정 전에
+            // NotJsonTokenResponse 다(auth 레인의 순서 — error · Content-Type · 토큰. 전: UnusableTokenResponse(REJECTED) — 쓸 수 있는
+            // access_token 이 없다는 거부는 결합이 읽는 자리가 잰다: reader rejects an unusable marked entity without quoting it)
+            val e = assertFailsWith<NotJsonTokenResponse> { TokenResponseGuard().filter(request("POST", TRG_TOKEN), res) }
+            assertEquals(NOT_JSON_TOKEN_RESPONSE, e.message)
             assertNull(e.cause)
             verify(exactly = 0) { res.entityStream = any() }
+        }
+    }
+
+    // 미디어 타입이 있는 200 은 그 Content-Type 의 판정(isJsonMediaType — 원시 헤더로)을 표시와 함께 단다 — ReaderInterceptor 는 원시
+    // 헤더를 모른다. 매개변수 안의 application/json 은 미디어 타입이 아니다.
+    @Test
+    fun `admin grant content type - the filter marks the verdict for the reader`() {
+        for ((type, json) in listOf(
+            "application/json" to true,
+            "application/json; charset=utf-8" to true,
+            "APPLICATION/JSON" to true,
+            "text/plain" to false,
+            "text/plain;charset=application/json" to false,
+            "application/jsonx" to false,
+        )) {
+            val req = request("POST", TRG_TOKEN)
+            val res = response(Response.Status.OK, bytes(TRG_USABLE), MediaType.valueOf(type))
+            every { res.getHeaderString(HttpHeaders.CONTENT_TYPE) } returns type
+            TokenResponseGuard().filter(req, res)
+            verify(exactly = 1) { req.setProperty(TokenResponseGuard.JSON_TYPED, json) }
+            verify(exactly = 0) { res.entityStream }
+        }
+    }
+
+    // 결합이 읽는 자리 — Content-Type 의 판정이 참이 아니면(없으면 아니다) 쓸 수 있는 토큰이어도 NotJsonTokenResponse 이고 결합은 읽지
+    // 않는다. 그 판정은 error 판정 뒤다 — error 를 실은 본문은 Content-Type 과 무관하게 그 코드로 실패한다(묶음 q 계약 C-G — 미디어
+    // 타입 거부를 error 판정 앞으로 옮기지 않는다).
+    @Test
+    fun `admin grant content type - the reader refuses a non-JSON entity after the error check`() {
+        for (typed in listOf(null, false, "true")) {
+            val ctx = readContext(true, bytes(TRG_USABLE))
+            every { ctx.getProperty(TokenResponseGuard.JSON_TYPED) } returns typed
+            val e = assertFailsWith<NotJsonTokenResponse> { TokenResponseGuard().aroundReadFrom(ctx) }
+            assertEquals(NOT_JSON_TOKEN_RESPONSE, e.message)
+            verify(exactly = 0) { ctx.proceed() }
+            verify(exactly = 0) { ctx.inputStream = any() }
+
+            val error = readContext(true, bytes("""{"error":"invalid_client","access_token":"AT"}"""))
+            every { error.getProperty(TokenResponseGuard.JSON_TYPED) } returns typed
+            every { error.getProperty(TokenResponseGuard.STATUS) } returns 200
+            val failed = assertFailsWith<OAuthErrorTokenResponse> { TokenResponseGuard().aroundReadFrom(error) }
+            assertEquals("invalid_client", failed.code)
+            verify(exactly = 0) { error.proceed() }
         }
     }
 
@@ -437,6 +484,8 @@ internal class TokenResponseGuardTest {
         val ctx = mockk<ReaderInterceptorContext>()
         every { ctx.getProperty(any()) } returns null // 엔진의 끊기 손잡이가 없다 — 아래의 판정 표시만 답한다(나중 선언이 이긴다)
         every { ctx.getProperty(TokenResponseGuard.JUDGE_ENTITY) } returns mark
+        // 필터는 표시와 함께 Content-Type 의 판정을 단다 — 여기 응답은 application/json 이다
+        every { ctx.getProperty(TokenResponseGuard.JSON_TYPED) } returns true
         every { ctx.inputStream } returns body
         every { ctx.inputStream = any() } just runs
         every { ctx.proceed() } returns "bound"
@@ -559,9 +608,9 @@ internal class TokenResponseGuardTest {
         val atCap = trgPadded(TRG_CAP)
         val res = response(Response.Status.OK, ByteArrayInputStream(atCap))
         every { res.status } returns 200
-        // 미디어 타입 없는 자리는 상한을 통과한 뒤 결합이 읽지 않아 거부한다 — 상한의 거부가 아니다
+        // 미디어 타입 없는 자리는 상한을 통과한 뒤 Content-Type 으로 거부한다 — 상한의 거부가 아니다(전: UNBOUND)
         val unbound = assertFailsWith<IOException> { TokenResponseGuard().filter(request("POST", TRG_TOKEN), res) }
-        assertEquals(TokenResponseGuard.UNBOUND, unbound.message)
+        assertEquals(NOT_JSON_TOKEN_RESPONSE, unbound.message)
 
         val ctx = readContext(true, ByteArrayInputStream(atCap))
         val read = slot<InputStream>()

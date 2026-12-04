@@ -124,7 +124,11 @@ internal fun holdsUnpairedSurrogate(json: ByteArray): Boolean {
  * · 0x00(UTF-8 JSON 에는 없다 — BOM 없는 UTF-16 을 Jackson 이 짐작해 받아들였다) · 쓸 수 있는 access_token 없음([usable]). 그 사이 —
  * access_token 보다 먼저 — null 도 "" 도 아닌 error 를 실은 본문([namesOAuthError] — 문자열이 아니어도)은 성공 상태의 OAuth 오류 응답이다
  * ([OAuthErrorTokenResponse] — 함께 실린 토큰은 쓰지 않는다, 코드는 문자열이고 [sent] 와 겹치지 않을 때만 싣는다 — 등록부
- * auth-2xx-error-code-divergent · token-response-residual-divergence A).
+ * auth-2xx-error-code-divergent · token-response-residual-divergence A). 그 뒤 — 역시 access_token 보다 먼저 — 미디어 타입이
+ * application/json 이 아니면([json] 이 거짓 — 헤더가 없어도) 토큰이 아니다(묶음 q 계약 C-G · auth 레인 [tokenResponse] 의 순서: error ·
+ * Content-Type · 토큰) — [release] 뒤 null 을 돌려주고 호출부가 [NotJsonTokenResponse] 를 던진다. ⚠️ 여기서 던지지 않는 까닭: 가드의
+ * 필터에서 미디어 타입 없는 200 은 늘 이 null 이라, 던지는 호출 뒤에는 JaCoCo 프로브가 없어 그 갈래가 단위 미도달로 잡혔다
+ * (`integration-coverage.mjs unit kotlin` DRIFT — 실측 2026-12-04).
  * ⚠️ 가드의 파일이 아니라 여기 있는 까닭: 그 파일은 통합 전용 경계 커버리지의 경계 파일이고 이 거부 갈래들은 실 Keycloak 이 닿지 않는다
  * (2026-11-11 — 가드에 두자 bodies 78.7% 로 하한 79.2 아래였다). Java 는 가드 파일이 경계 밖이라 그 자리에 있다.
  */
@@ -133,8 +137,9 @@ internal fun judgedTokenBody(
     read: () -> ByteArray?,
     usable: (ByteArray) -> Boolean,
     sent: List<String>,
+    json: Boolean,
     release: () -> Unit,
-): ByteArrayInputStream {
+): ByteArrayInputStream? {
     val body =
         try {
             read()
@@ -160,6 +165,10 @@ internal fun judgedTokenBody(
     if (namesOAuthError(body)) {
         release()
         throw OAuthErrorTokenResponse(status, OAuthErrorCode.carried(oauthErrorValue(body), sent))
+    }
+    if (!json) {
+        release()
+        return null
     }
     if (!usable(body)) {
         release()
@@ -197,12 +206,6 @@ internal class TokenCodingGuard : ReaderInterceptor {
         internal const val PRIORITY = Priorities.ENTITY_CODER - 1
     }
 }
-
-/** 판정을 통과한 미디어 타입 없는 200 의 거부 — 결합이 읽지 않는다([TokenResponseGuard.UNBOUND]). [judged] 는 판정을 마친 본문이다. */
-internal fun unbound(
-    status: Int,
-    @Suppress("UNUSED_PARAMETER") judged: ByteArrayInputStream,
-): UnusableTokenResponse = UnusableTokenResponse(status, TokenResponseGuard.UNBOUND, null)
 
 // [at] 의 16진 넷(대소문자 무관)의 값, 아니면 -1.
 private fun hex4(

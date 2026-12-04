@@ -467,6 +467,9 @@ class TokenResponseClassTest {
     return "admin token request failed: HTTP " + status + (status / 100 == 2 ? " (unusable token response)" : "");
   }
 
+  /** 오류가 아닌 200 의 미디어 타입이 application/json 이 아니다(헤더 없음 포함) — 코드 없이(묶음 q 계약 C-G · AdminGrantContentTypeTest). */
+  private static final String ADMIN_NOT_JSON = "admin token request failed: token response Content-Type is not application/json";
+
   /**
    * 그랜트가 끝까지 온 응답으로 실패하면 상태와 무관하게 인증 오류다 — 메시지는 상태만 싣고(본문은 시크릿을 되울릴 수 있다) admin
    * 요청은 하나도 나가지 않는다. 수정 전에는 전부 {@code KeycloakTransportException("admin transport failure")} 였다.
@@ -475,7 +478,8 @@ class TokenResponseClassTest {
     List<String> wrong = new ArrayList<>();
     List<Object[]> cells = List.of(
         new Object[] {"503 HTML", typed(503, "text/html", utf8("<html>503 " + SECRET + "</html>")), 503},
-        new Object[] {"200 HTML", typed(200, "text/html", utf8("<html>ok " + RT_CANARY + "</html>")), 200},
+        // 미디어 타입이 application/json 이 아닌 200 — 토큰 판정 전에 Content-Type 으로 거부한다(전: adminAuth(200))
+        new Object[] {"200 HTML", typed(200, "text/html", utf8("<html>ok " + RT_CANARY + "</html>")), ADMIN_NOT_JSON},
         new Object[] {"200 JSON access_token 없음",
             json(200, "{\"token_type\":\"Bearer\",\"expires_in\":300,\"refresh_token\":\"" + RT_CANARY + "\"}"), 200},
         new Object[] {"400 HTML", typed(400, "text/html", utf8("<html>400 " + SECRET + "</html>")), 400},
@@ -491,8 +495,9 @@ class TokenResponseClassTest {
         new Object[] {"403 JSON", echoing(403, "access_denied"), 403},
         new Object[] {"404 JSON", echoing(404, "not_found"), 404},
         new Object[] {"409 JSON", echoing(409, "conflict"), 409},
-        // 결합이 아예 읽지 않는 2xx — RESTEasy 의 ResponseProcessingException(200)이 전송 실패로 나갔다(2026-11-11 실측)
-        new Object[] {"200 Content-Type 없음", new Reply(200, null, utf8(token("good")), 0), 200},
+        // 결합이 아예 읽지 않는 2xx — RESTEasy 의 ResponseProcessingException(200)이 전송 실패로 나갔다(2026-11-11 실측). Content-Type
+        // 이 없으니 토큰이 아니다(전: adminAuth(200))
+        new Object[] {"200 Content-Type 없음", new Reply(200, null, utf8(token("good")), 0), ADMIN_NOT_JSON},
         // 모든 바이트가 UTF-8 인 UTF-16 — Jackson 의 바이트 파서가 인코딩을 짐작해 받아들였다(auth 레인은 거부한다)
         new Object[] {"200 BOM 없는 UTF-16", typed(200, "application/json", token("good").getBytes(StandardCharsets.UTF_16LE)), 200});
     cells = new ArrayList<>(cells);
@@ -506,7 +511,7 @@ class TokenResponseClassTest {
       tokens((Reply) cell[1]);
       Outcome o = call(ADMIN);
       table.add(label + " → " + o + " · grants " + grants() + " · admin " + adminHits());
-      expect(label, o, KeycloakAuthException.class, adminAuth((int) cell[2]), wrong);
+      expect(label, o, KeycloakAuthException.class, cell[2] instanceof String m ? m : adminAuth((int) cell[2]), wrong);
       if (adminHits() != 0) wrong.add(label + ": admin 요청이 나갔다 — " + adminHits());
       if (grants().isEmpty()) wrong.add(label + ": 토큰 엔드포인트에 닿지 않았다");
     }

@@ -3,14 +3,15 @@ package io.github.xzawed.keycloak.admin
 import com.fasterxml.jackson.core.JsonFactory
 import com.fasterxml.jackson.core.JsonToken
 import io.github.xzawed.keycloak.GRANT_CODE
+import io.github.xzawed.keycloak.NotJsonTokenResponse
 import io.github.xzawed.keycloak.ResponseTooLargeException
 import io.github.xzawed.keycloak.TOKEN_RESPONSE_MAX_BYTES
 import io.github.xzawed.keycloak.adminSentValues
 import io.github.xzawed.keycloak.errorStatusCode
+import io.github.xzawed.keycloak.isJsonMediaType
 import io.github.xzawed.keycloak.judgedTokenBody
 import io.github.xzawed.keycloak.readWithinCap
 import io.github.xzawed.keycloak.refuseUnlessOk
-import io.github.xzawed.keycloak.unbound
 import jakarta.ws.rs.HttpMethod
 import jakarta.ws.rs.client.ClientRequestContext
 import jakarta.ws.rs.client.ClientResponseContext
@@ -101,12 +102,14 @@ internal class TokenResponseGuard :
             request.setProperty(JUDGE_ENTITY, true) // 결합이 읽는 바이트(해제 뒤)는 aroundReadFrom 이 판정한다
             request.setProperty(STATUS, response.status)
             request.setProperty(SENT, sentBy(request).toTypedArray())
+            request.setProperty(JSON_TYPED, isJsonMediaType(response.getHeaderString(HttpHeaders.CONTENT_TYPE)))
             return
         }
-        // 미디어 타입이 없는 200 은 결합이 읽지 않는다 — 판정을 통과해도 RESTEasy 가 ResponseProcessingException 으로 끝내 전송 실패로
-        // 나갔다(등록부 token-response-class-residue, 2026-11-11 실측). 끝까지 온 응답을 쓸 수 없다 — auth 레인(Nimbus)도 같은 응답을
-        // 거부한다. 판정(상한 · UTF-8 · access_token)은 먼저 한다 — 그 거부가 더 구체적이다. Java 동형.
-        throw unbound(response.status, usableOrReject(response.entityStream, exchange, response.status, sentBy(request)))
+        // 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 — auth
+        // 레인 tokenResponse)이다. 판정(상한 · UTF-8 · error)은 먼저 한다 — error 를 실은 본문은 Content-Type 과 무관하게 그 코드로
+        // 실패한다(묶음 q 계약 C-G). json = false 의 판정은 통과하면 null 이다 — 그 뒤 여기서 던진다. 수정 전: UNBOUND. Java 동형.
+        usableOrReject(response.entityStream, exchange, response.status, sentBy(request), json = false)
+        throw NotJsonTokenResponse()
     }
 
     // 결합 직전의 판정. 통과한 바이트로 결합을 부르고, 결합이 그것을 쓰지 못하면(Jackson 의 형식 오류 · 결합기 없음)
@@ -115,7 +118,9 @@ internal class TokenResponseGuard :
         if (context.getProperty(JUDGE_ENTITY) != true) return context.proceed()
         val status = context.getProperty(STATUS) as? Int ?: 0
         val sent = (context.getProperty(SENT) as? Array<*>)?.filterIsInstance<String>().orEmpty()
-        context.inputStream = usableOrReject(context.inputStream, context.getProperty(AdminEngine.EXCHANGE), status, sent)
+        val json = context.getProperty(JSON_TYPED) == true // 없으면 아니다(닫는 쪽으로)
+        val judged = usableOrReject(context.inputStream, context.getProperty(AdminEngine.EXCHANGE), status, sent, json)
+        context.inputStream = judged ?: throw NotJsonTokenResponse() // 판정은 통과했지만 application/json 이 아니다
         return try {
             context.proceed()
         } catch (unbound: IOException) {
@@ -146,6 +151,9 @@ internal class TokenResponseGuard :
 
         // [JUDGE_ENTITY] 와 함께 다는 그 응답의 상태 — ReaderInterceptor 는 상태를 모른다([UnusableTokenResponse] 가 싣는다).
         internal val STATUS: String = TokenResponseGuard::class.java.name + ".status"
+
+        // [JUDGE_ENTITY] 와 함께 다는 그 응답의 Content-Type 판정([isJsonMediaType] — 원시 헤더로) — ReaderInterceptor 는 원시 헤더를 모른다.
+        internal val JSON_TYPED: String = TokenResponseGuard::class.java.name + ".jsonTyped"
         internal const val REJECTED = "token endpoint response carries no usable access_token"
 
         // [JUDGE_ENTITY] 와 함께 다는 그 요청이 보낸 비밀(`Array<String>` — [adminSentValues]) — ReaderInterceptor 는 요청을 모른다.
@@ -182,8 +190,9 @@ internal class TokenResponseGuard :
             exchange: Any?,
             status: Int,
             sent: List<String>,
-        ): ByteArrayInputStream =
-            judgedTokenBody(status, { if (input == null) ByteArray(0) else capPlusOne(input) }, ::carriesUsableAccessToken, sent) {
+            json: Boolean,
+        ): ByteArrayInputStream? =
+            judgedTokenBody(status, { if (input == null) ByteArray(0) else capPlusOne(input) }, ::carriesUsableAccessToken, sent, json) {
                 release(input, exchange)
             }
 

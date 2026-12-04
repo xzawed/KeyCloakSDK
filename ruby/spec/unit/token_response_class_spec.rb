@@ -200,7 +200,9 @@ module TokenResponseClassSpec
       "ok" => [:ok, [true, "svc"]],
       "inactive" => [:ok, [false, nil]],
       "r1 503 HTML" => [AUTH, "introspection failed: HTTP 503", nil],
-      "r2 200 HTML" => [AUTH, "introspection response is not a JSON object", nil],
+      # introspection 도 토큰과 같은 Content-Type 규칙이다(`introspection_content_type_spec.rb` — 전: 「introspection response
+      # is not a JSON object」).
+      "r2 200 HTML" => [AUTH, "introspection response Content-Type is not application/json", nil],
       "r2j 200 HTML typed as JSON" => [AUTH, "introspection response is not valid JSON", nil],
       "r4 200 JSON without active" => NO_ACTIVE,
       "d3 active is the string \"false\"" => NO_ACTIVE,

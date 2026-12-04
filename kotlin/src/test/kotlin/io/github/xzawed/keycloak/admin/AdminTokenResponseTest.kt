@@ -64,6 +64,13 @@ private class AtrExpected(
 
         // 200 이 아닌 2xx — 본문을 판정하지 않고 그 상태의 오류 응답처럼 실패한다(토큰 응답의 성공은 200 뿐이다).
         fun notOk(status: Int) = AtrExpected(KeycloakAuthException::class.java, "Admin token request failed: HTTP $status")
+
+        // 오류가 아닌 200 의 미디어 타입이 application/json 이 아니다(헤더 없음 포함) — 코드 없이 토큰 판정 전에(묶음 q 계약 C-G).
+        val NOT_JSON =
+            AtrExpected(
+                KeycloakAuthException::class.java,
+                "Admin token request failed: token response Content-Type is not application/json",
+            )
     }
 }
 
@@ -437,10 +444,11 @@ internal class AdminTokenResponseTest {
             table += "br(평문) \"good\" → admin ${adminHits()}"
             if (adminHits() != good) wrong += "br(평문) \"good\": ${adminHits()}"
             // Content-Type 이 없는 200 — 결합이 아예 읽지 않는다(RESTEasy extractResult 가 스스로 ResponseProcessingException 을
-            // 던진다). 판정은 응답 필터가 원시 바이트로 한다. 200 이 아닌 2xx(201)는 판정 없이 그 상태의 오류 응답이다 — 그 자리에서도
+            // 던진다). 판정은 응답 필터가 원시 바이트로 한다 — 오류를 싣지 않은 200 은 Content-Type 이 없어 토큰이 아니다(묶음 q 계약
+            // C-G. 전: AtrExpected.unusable(200)). 200 이 아닌 2xx(201)는 판정 없이 그 상태의 오류 응답이다 — 그 자리에서도
             // 원인 사슬에 ProcessingException 이 그대로 달리지 않는다(§4 — 전에는 이 행이 판정이 빠진 응답 필터를 잡았다). Java 동형.
             reset(Reply(200, atrTokenBody("12345", canary).toByteArray(), typed = false))
-            table += callExpectingRejection("Content-Type 없음 200 12345", wrong, AtrExpected.unusable(200))
+            table += callExpectingRejection("Content-Type 없음 200 12345", wrong, AtrExpected.NOT_JSON)
             reset(Reply(201, atrTokenBody("12345", canary).toByteArray(), typed = false))
             table += callExpectingRejection("Content-Type 없음 201 12345", wrong, AtrExpected.notOk(201))
             // 본문이 없는 2xx(204 · 205)는 미디어 타입이 붙어도 결합이 읽지 않는다 — TokenManager 가 null 로 NPE 를 내 전송 실패로

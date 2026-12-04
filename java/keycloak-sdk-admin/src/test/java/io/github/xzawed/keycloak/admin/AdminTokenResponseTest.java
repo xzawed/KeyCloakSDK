@@ -299,6 +299,10 @@ class AdminTokenResponseTest {
     static Expected notOk(int status) {
       return new Expected(KeycloakAuthException.class, "admin token request failed: HTTP " + status);
     }
+
+    /** 오류가 아닌 200 의 미디어 타입이 {@code application/json} 이 아니다(헤더 없음 포함) — 코드 없이 토큰 판정 전에(묶음 q 계약 C-G). */
+    static final Expected NOT_JSON = new Expected(KeycloakAuthException.class,
+        "admin token request failed: token response Content-Type is not application/json");
   }
 
   /**
@@ -688,10 +692,11 @@ class AdminTokenResponseTest {
     table.add("br(평문) \"good\" → admin " + adminHits());
     if (!adminHits().equals(List.of("GET /admin/realms/r/users/x · Bearer good"))) wrong.add("br(평문) \"good\": " + adminHits());
     // Content-Type 이 없는 200 — 결합이 아예 읽지 않는다(RESTEasy extractResult 가 스스로 ResponseProcessingException 을 던진다).
-    // 판정은 응답 필터가 원시 바이트로 한다. 200 이 아닌 2xx(201)는 판정 없이 그 상태의 오류 응답이다 — 그 자리에서도 원인 사슬에
+    // 판정은 응답 필터가 원시 바이트로 한다 — 오류를 싣지 않은 200 은 Content-Type 이 없어 토큰이 아니다(묶음 q 계약 C-G. 전:
+    // Expected.unusable(200)). 200 이 아닌 2xx(201)는 판정 없이 그 상태의 오류 응답이다 — 그 자리에서도 원인 사슬에
     // ProcessingException 이 그대로 달리지 않는다(§4 — 전에는 이 행이 판정이 빠진 응답 필터를 잡았다).
     reset(new Reply(200, tokenBody("12345", canary).getBytes(StandardCharsets.UTF_8), null, false));
-    table.add(callExpectingRejection("Content-Type 없음 200 12345", wrong, Expected.unusable(200)));
+    table.add(callExpectingRejection("Content-Type 없음 200 12345", wrong, Expected.NOT_JSON));
     reset(new Reply(201, tokenBody("12345", canary).getBytes(StandardCharsets.UTF_8), null, false));
     table.add(callExpectingRejection("Content-Type 없음 201 12345", wrong, Expected.notOk(201)));
     // 본문이 없는 2xx(204 · 205)는 미디어 타입이 붙어도 결합이 읽지 않는다 — TokenManager 가 null 로 NPE 를 내 전송 실패로
