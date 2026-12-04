@@ -163,9 +163,9 @@ function hex4(json: Uint8Array, at: number): number {
 
 /**
  * Whose body is judged — the token and introspection responses: a 200 body must be UTF-8, hold no unpaired surrogate
- * escape and carry no OAuth `error` (another 2xx no string one), and no body's content coding may fail to decode. Discovery and
- * logout keep what they had: an error status is judged by its status, and logout only drains its body
- * ({@link drainCapped}).
+ * escape, carry no OAuth `error` (another 2xx no string one) and be labelled application/json, and no body's content
+ * coding may fail to decode. Discovery and logout keep what they had: an error status is judged by its status, and
+ * logout only drains its body ({@link drainCapped}).
  */
 function utf8Kind(url: string): string | undefined {
   const path = new URL(url).pathname.replace(/\/+$/, '')
@@ -429,19 +429,20 @@ export async function fetchTokenEndpointBounded(
       : undefined
   if (error !== undefined)
     throw new ResponseBodyError(BODY_ERROR, { cause: error, response: bounded })
-  // Token endpoint only — introspection and discovery keep the media type they had. Checked after the OAuth `error`
-  // above: a 200 whose body names one fails as that error, whatever the Content-Type. Any other 200 is a token only
-  // when the media type is application/json. The message does not echo the received value.
+  // Token and introspection responses — discovery keeps the media type it had. Checked after the OAuth `error` above:
+  // a 200 whose body names one fails as that error, whatever the Content-Type. Any other 200 is a token or an
+  // introspection result only when the media type is application/json, a missing header refused. The message does not
+  // echo the received value.
   const ctype = response.headers.get('content-type')
-  if (kind === 'token response' && response.status === 200 && !jsonMedia(ctype)) {
-    throw new ResponseUnusableError('token response Content-Type is not application/json')
+  if (kind !== undefined && response.status === 200 && !jsonMedia(ctype)) {
+    throw new ResponseUnusableError(`${kind} Content-Type is not application/json`)
   }
   // A 4xx is where oauth4webapi reads an error body, and it refuses to read one whose media type is not
   // application/json — the code was dropped for text/plain and for no header. When the body is a JSON object with a
   // string `error`, hand it back as application/json so that parser (and WWW-Authenticate, which it still checks
   // first) applies. A body that is not such an object is left as it arrived.
   if (
-    kind === 'token response' &&
+    kind !== undefined &&
     response.status >= 400 &&
     response.status <= 499 &&
     !jsonMedia(ctype) &&

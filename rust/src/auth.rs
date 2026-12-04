@@ -6,9 +6,8 @@
 //! hardened `JwtValidator` instead of openidconnect's own validator, so the `JsonWebKeySet` is left empty.
 use crate::config::KeycloakConfig;
 use crate::error::{
-    KeycloakError, Result, TOKEN_CONTENT_TYPE_REFUSED, names_oauth_error, oauth_error_code,
-    token_content_type_error, token_content_type_is_json, token_content_type_refused,
-    token_http_error,
+    KeycloakError, Result, content_type_error, content_type_refusal, is_content_type_refusal,
+    names_oauth_error, oauth_error_code, token_content_type_is_json, token_http_error,
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
@@ -59,8 +58,8 @@ struct CappedHttp<'a> {
     http: &'a reqwest::Client,
     /// 상한 초과 문구의 주어 — `"token response"` · `"introspection response"`.
     what: &'static str,
-    /// 그랜트(토큰 엔드포인트)의 응답인가 — 그 200 만 Content-Type 을 본다([`token_content_type_refused`]).
-    /// introspection 은 이 규칙 밖이다.
+    /// 그랜트(토큰 엔드포인트)의 응답인가 — 그 200 의 Content-Type 규칙을 고른다([`content_type_refusal`]: 그랜트는 토큰
+    /// 규칙, 아니면 introspection 규칙).
     grant: bool,
 }
 
@@ -107,17 +106,19 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
             if carried {
                 builder = builder.status(reqwest::StatusCode::BAD_REQUEST);
             }
+            // 200 의 Content-Type 은 [`content_type_refusal`] 이 정한다(그랜트는 토큰 규칙, introspection 은 본문 모양과
+            // 무관하게) — 아래 꼬리 검사(해석)보다 먼저다. 그랜트에는 이 순서가 중립이다: 값 뒤 바이트가 붙은 본문은 `value` 가
+            // `None` 이라 토큰 규칙이 거부하지 않고 꼬리 검사가 정한다. 받은 값은 싣지 않는다.
+            if let Some(refused) =
+                content_type_refusal(self.grant, status, carried, json_labelled, value.as_ref())
+            {
+                return Err(HttpClientError::Other(refused.into()));
+            }
             // ⚠️ **본문은 JSON 값 하나다** — oauth2 5.0 은 값 하나만 읽고 `end()` 를 부르지 않아(`endpoint.rs` 의
             // `endpoint_response`·`check_response_status`) `{…}garbage` 를 받았다. admin provider·JWKS·admin 파사드는
             // `from_slice` 라 거부한다 — 그 답에 맞춘다. 상태와 무관하다(오류 본문도). 분류는 다른 형식 오류와 같다.
             if trails_json_value(&body) {
                 return Err(HttpClientError::Other(TRAILING_BYTES.into()));
-            }
-            // 그랜트의 200 토큰 응답 Content-Type 은 [`token_content_type_refused`] 가 정한다. 받은 값은 싣지 않는다.
-            if self.grant
-                && token_content_type_refused(status, carried, json_labelled, value.as_ref())
-            {
-                return Err(HttpClientError::Other(TOKEN_CONTENT_TYPE_REFUSED.into()));
             }
             builder.body(body).map_err(HttpClientError::Http)
         })
@@ -126,7 +127,7 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
 
 /// `CappedHttp` 가 JSON 값 뒤 꼬리를 거부할 때 `HttpClientError::Other` 에 싣는 표식 — `map_token_err` 가 같음으로 알아보고
 /// 그 요청의 형식 오류 문구(`Endpoint::unparsable`)로 바꾼다. 사용자에게 닿지 않는다(`CappedHttp` 의 `Other` 는 이것과 상한
-/// 초과 · [`TOKEN_CONTENT_TYPE_REFUSED`]뿐이다).
+/// 초과 · [`content_type_refusal`] 의 Content-Type 표식 둘뿐이다).
 const TRAILING_BYTES: &str = "response carries bytes after its JSON value";
 
 /// 오류 문구가 대는 엔드포인트 — 그랜트 셋은 토큰 엔드포인트, `introspect` 는 introspection 엔드포인트다. introspection 의
@@ -601,15 +602,15 @@ fn map_token_err(
         },
         // `Other` 는 `CappedHttp` 만 만든다 — 값 뒤 바이트(표식 [`TRAILING_BYTES`])는 끝까지 온 쓸 수 없는 응답이라 아래
         // `Parse` 와 같은 `Auth` · 같은 문구다. 상한 초과는 다 받지 않은 응답이라 `Transport` 이고 `CappedHttp` 의 고정 문구 그대로다
-        // (admin 레인과 같다). 셋째 표식은 Content-Type 거부다(아래).
+        // (admin 레인과 같다). 셋째 · 넷째 표식은 Content-Type 거부다(아래).
         RTE::Request(HttpClientError::Other(msg)) if msg == TRAILING_BYTES => KeycloakError::Auth {
             message: endpoint.unparsable.into(),
             oauth_error: None,
         },
-        // `application/json` 이 아닌 그랜트의 200 토큰 응답(`CappedHttp` — 표식이 곧 문구의 끝)도 끝까지 온 쓸 수 없는
-        // 응답이라 코드 없는 `Auth` 다.
-        RTE::Request(HttpClientError::Other(msg)) if msg == TOKEN_CONTENT_TYPE_REFUSED => {
-            token_content_type_error(endpoint.request)
+        // `application/json` 이 아닌 200 토큰 · introspection 응답(`CappedHttp` — 표식이 곧 문구의 끝)도 끝까지 온 쓸 수
+        // 없는 응답이라 코드 없는 `Auth` 다.
+        RTE::Request(HttpClientError::Other(msg)) if is_content_type_refusal(&msg) => {
+            content_type_error(endpoint.request, &msg)
         }
         RTE::Request(HttpClientError::Other(msg)) => KeycloakError::Transport(msg),
         // reqwest 오류의 계급은 provider 와 한 함수다(`token_http_error` — 리다이렉트 실패만 온 응답이라 `Auth`).
@@ -2489,39 +2490,52 @@ mod tests {
     }
 
     /// 끝까지 온 쓸 수 없는 응답의 문구도 그 요청을 댄다 — introspection 에서 「token request …」 였다(등록부
-    /// `auth-error-message-misnames`). 칸: oauth2 `Parse`(JSON 아님) · `CappedHttp` 의 꼬리 거부(값 뒤 바이트) · oauth2
-    /// `Other`(JSON 아닌 Content-Type). 그랜트는 대조군이다 — 문구 그대로, 계급은 둘 다 `Auth` 그대로.
+    /// `auth-error-message-misnames`). 칸: oauth2 `Parse`(JSON 아님) · `CappedHttp` 의 꼬리 거부(값 뒤 바이트) · JSON 아닌
+    /// Content-Type(introspection 은 `CappedHttp` 의 거부 — [`content_type_refusal`], 그랜트는 oauth2 `Other`).
+    /// 그랜트는 대조군이다 — 문구 그대로, 계급은 둘 다 `Auth` 그대로.
     #[tokio::test]
     async fn unusable_answers_name_the_request_that_got_them() {
         let html: &[u8] = b"<html><body>oops</body></html>";
         let parse = "failed: Failed to parse server response";
         let content_type = "failed: Other error: unexpected response Content-Type (value withheld), \
                             should be `application/json`";
-        let cells: [(&str, &str, &[u8], &str); 3] = [
-            ("200 not JSON", "application/json", html, parse),
+        let introspection_content_type =
+            "failed: introspection response Content-Type is not application/json";
+        // (cell, mime, body, introspection tail, token tail)
+        let cells: [(&str, &str, &[u8], &str, &str); 3] = [
+            ("200 not JSON", "application/json", html, parse, parse),
             (
                 "200 a JSON value then bytes",
                 "application/json",
                 br#"{"active":true}x"#,
                 parse,
+                parse,
             ),
-            ("200 text/html", "text/html", html, content_type),
+            (
+                "200 text/html",
+                "text/html",
+                html,
+                introspection_content_type,
+                content_type,
+            ),
         ];
         let mut wrong = Vec::new();
-        for (cell, mime, body, tail) in cells {
+        for (cell, mime, body, introspection_tail, token_tail) in cells {
             let server = MockServer::start().await;
             Mock::given(method("POST"))
                 .respond_with(ResponseTemplate::new(200).set_body_raw(body, mime))
                 .mount(&server)
                 .await;
             let auth = auth_at(&server);
-            for (request, result) in [
+            for (request, tail, result) in [
                 (
                     "introspection request",
+                    introspection_tail,
                     auth.introspect("t").await.map(|_| ()),
                 ),
                 (
                     "token request",
+                    token_tail,
                     auth.client_credentials_token().await.map(|_| ()),
                 ),
             ] {

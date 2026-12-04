@@ -100,7 +100,8 @@ pub(crate) const TOKEN_CONTENT_TYPE_REFUSED: &str =
     "token response Content-Type is not application/json";
 
 /// 토큰 응답의 미디어 타입이 `application/json` 인가(RFC 6749 §5.1) — 첫 `;` 앞을 SP·HTAB 만 떼고 ASCII 대소문자를 무시해
-/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 이 답을 언제 쓰는지는 [`token_content_type_refused`] 가 정한다.
+/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 이 답을 언제 쓰는지는 [`token_content_type_refused`] 와
+/// (introspection) [`introspection_content_type_refused`] 가 정한다.
 pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -> bool {
     headers
         .get(reqwest::header::CONTENT_TYPE)
@@ -135,10 +136,59 @@ pub(crate) fn token_content_type_refused(
 
 /// Content-Type 거부의 `Auth` — `{request} failed:` 뒤에 [`TOKEN_CONTENT_TYPE_REFUSED`] 를 붙이고 `oauth_error` 는 없다.
 pub(crate) fn token_content_type_error(request: &str) -> KeycloakError {
+    content_type_error(request, TOKEN_CONTENT_TYPE_REFUSED)
+}
+
+/// 200 introspection 응답이 `application/json` 이 아닐 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다(받은 값은 싣지 않는다).
+pub(crate) const INTROSPECTION_CONTENT_TYPE_REFUSED: &str =
+    "introspection response Content-Type is not application/json";
+
+/// introspection 의 200 을 Content-Type 때문에 거부하는가 — 200 이고 `error` 를 싣지 않고(`carries_error`) JSON 으로 이름
+/// 붙지 않았을 때다(헤더 없음 포함 — [`token_content_type_is_json`]). [`token_content_type_refused`] 와 달리 본문 모양을 보지
+/// 않는다 — JSON 객체가 아닌 200 도 이 끝말로 거부하고, 본문 해석보다 먼저다(계약 I3 · I4). oauth2 5.0 은 헤더가 **있을
+/// 때만** 보고 `application/jsonx` 를 받아, 헤더 없는 200 과 `application/jsonx` 200 이 introspection 결과였다(실측 main
+/// 7d942fe2, `tests/introspection_content_type.rs`). 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과 무관하게
+/// 그 코드를 싣는다.
+pub(crate) fn introspection_content_type_refused(
+    status: reqwest::StatusCode,
+    carries_error: bool,
+    json_labelled: bool,
+) -> bool {
+    status == reqwest::StatusCode::OK && !carries_error && !json_labelled
+}
+
+/// Content-Type 거부의 `Auth` — `{request} failed: {refused}`, `oauth_error` 는 없다(`refused` 는 끝말 상수 하나).
+pub(crate) fn content_type_error(request: &str, refused: &str) -> KeycloakError {
     KeycloakError::Auth {
-        message: format!("{request} failed: {TOKEN_CONTENT_TYPE_REFUSED}"),
+        message: format!("{request} failed: {refused}"),
         oauth_error: None,
     }
+}
+
+/// 상한 클라이언트(`auth.rs` 의 `CappedHttp`)가 200 을 Content-Type 때문에 거부하는가 — 거부면 그 끝말(표식이자 문구의 끝),
+/// 아니면 `None`. 그랜트(`grant`)는 [`token_content_type_refused`] · [`TOKEN_CONTENT_TYPE_REFUSED`], introspection 은
+/// [`introspection_content_type_refused`] · [`INTROSPECTION_CONTENT_TYPE_REFUSED`] 다. 판정이 여기 있는 이유: `auth.rs` 는 통합
+/// 전용 경계라 실서버가 닿지 않는 거부 갈래를 거기 두면 통합 커버리지 하한이 깎인다(단위 시험이 이 함수를 잰다).
+pub(crate) fn content_type_refusal(
+    grant: bool,
+    status: reqwest::StatusCode,
+    carries_error: bool,
+    json_labelled: bool,
+    body: Option<&serde_json::Value>,
+) -> Option<&'static str> {
+    if grant {
+        token_content_type_refused(status, carries_error, json_labelled, body)
+            .then_some(TOKEN_CONTENT_TYPE_REFUSED)
+    } else {
+        introspection_content_type_refused(status, carries_error, json_labelled)
+            .then_some(INTROSPECTION_CONTENT_TYPE_REFUSED)
+    }
+}
+
+/// `CappedHttp` 의 `HttpClientError::Other` 가 [`content_type_refusal`] 의 표식인가 — 그 표식이 곧 문구의 끝이다
+/// ([`content_type_error`]).
+pub(crate) fn is_content_type_refusal(marker: &str) -> bool {
+    marker == TOKEN_CONTENT_TYPE_REFUSED || marker == INTROSPECTION_CONTENT_TYPE_REFUSED
 }
 
 /// 토큰·introspection 레인의 reqwest 오류 → 계급(auth 와 provider 두 경로 공용). 리다이렉트 실패(소비자가 준 클라이언트가
@@ -474,6 +524,144 @@ mod tests {
             .map(|row| row.name)
             .collect();
         assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// [`introspection_content_type_refused`] — 참인 줄 하나, 각 연언을 하나만 뒤집은 거짓 줄.
+    #[test]
+    fn introspection_content_type_refused_truth_table() {
+        let ok = reqwest::StatusCode::OK;
+        let created = reqwest::StatusCode::CREATED;
+        // (name, status, carries_error, json_labelled, want)
+        let rows = [
+            ("true: 200, no error, unlabelled", ok, false, false, true),
+            ("status 201", created, false, false, false),
+            ("carries_error", ok, true, false, false),
+            ("json_labelled", ok, false, true, false),
+        ];
+        let wrong: Vec<&str> = rows
+            .iter()
+            .filter(|(_, status, carries, labelled, want)| {
+                introspection_content_type_refused(*status, *carries, *labelled) != *want
+            })
+            .map(|row| row.0)
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// [`content_type_refusal`] — each lane's rule with its own marker. The rows that tell the two apart: a 200 whose body
+    /// is not a JSON object (only introspection refuses it) and a 200 whose body is absent (the same).
+    #[test]
+    fn content_type_refusal_picks_the_rule_and_marker_of_its_lane() {
+        let object = serde_json::json!({});
+        let not_object = serde_json::json!(1);
+        let ok = reqwest::StatusCode::OK;
+        let bad = reqwest::StatusCode::BAD_REQUEST;
+        const T: Option<&str> = Some(TOKEN_CONTENT_TYPE_REFUSED);
+        const I: Option<&str> = Some(INTROSPECTION_CONTENT_TYPE_REFUSED);
+        /// (name, status, carries_error, json_labelled, body, grant want, introspection want)
+        type Row<'a> = (
+            &'a str,
+            reqwest::StatusCode,
+            bool,
+            bool,
+            Option<&'a serde_json::Value>,
+            Option<&'a str>,
+            Option<&'a str>,
+        );
+        let rows: [Row<'_>; 6] = [
+            (
+                "200 unlabelled object",
+                ok,
+                false,
+                false,
+                Some(&object),
+                T,
+                I,
+            ),
+            (
+                "200 unlabelled not an object",
+                ok,
+                false,
+                false,
+                Some(&not_object),
+                None,
+                I,
+            ),
+            ("200 unlabelled no JSON", ok, false, false, None, None, I),
+            (
+                "200 labelled object",
+                ok,
+                false,
+                true,
+                Some(&object),
+                None,
+                None,
+            ),
+            (
+                "200 carrying error",
+                ok,
+                true,
+                false,
+                Some(&object),
+                None,
+                None,
+            ),
+            (
+                "400 unlabelled object",
+                bad,
+                false,
+                false,
+                Some(&object),
+                None,
+                None,
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (name, status, carries, labelled, body, grant_want, introspection_want) in rows {
+            for (grant, want) in [(true, grant_want), (false, introspection_want)] {
+                let got = content_type_refusal(grant, status, carries, labelled, body);
+                if got != want {
+                    wrong.push(format!(
+                        "{name} · grant={grant}: want {want:?}, got {got:?}"
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// [`is_content_type_refusal`] — the two markers, and nothing else (the other `Other` markers, a prefix, empty).
+    #[test]
+    fn is_content_type_refusal_knows_only_the_two_markers() {
+        assert!(is_content_type_refusal(TOKEN_CONTENT_TYPE_REFUSED));
+        assert!(is_content_type_refusal(INTROSPECTION_CONTENT_TYPE_REFUSED));
+        for other in [
+            "",
+            "response carries bytes after its JSON value",
+            "token response exceeds 1048576 bytes",
+            "token response Content-Type",
+            "introspection response Content-Type is not application/json ",
+        ] {
+            assert!(!is_content_type_refusal(other), "{other:?}");
+        }
+    }
+
+    /// [`content_type_error`] with the introspection suffix — the whole message and no code.
+    #[test]
+    fn introspection_content_type_error_is_request_failed_refusal_without_code() {
+        match content_type_error("introspection request", INTROSPECTION_CONTENT_TYPE_REFUSED) {
+            KeycloakError::Auth {
+                message,
+                oauth_error,
+            } => {
+                assert_eq!(
+                    message,
+                    "introspection request failed: introspection response Content-Type is not application/json"
+                );
+                assert_eq!(oauth_error, None);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     /// [`token_content_type_error`] — 문구 전체(`{request} failed: ` 머리까지)와 코드 없음.
