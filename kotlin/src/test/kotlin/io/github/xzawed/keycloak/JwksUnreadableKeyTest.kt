@@ -3,6 +3,7 @@ package io.github.xzawed.keycloak
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.crypto.RSASSASigner
+import com.nimbusds.jose.jwk.ECKey
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
@@ -31,9 +32,10 @@ import kotlin.test.assertTrue
 /**
  * 못 읽는 원소 하나가 JWKS 전체를 버리면 안 된다(RFC 7517 §5 — 이해 못 하는 kty · 빠진 필수 멤버 · 범위 밖 값의 키는 무시한다).
  *
- * Nimbus 의 `JWKSet.parse` 는 모르는 kty 만 건너뛰고, 그 밖의 못 읽는 원소 하나(지원 밖 곡선 P-192 · `n` 이 빠진 RSA · JWK 가
- * 아닌 원소)로 키셋 전체를 `ParseException` 으로 거부한다 — 같은 키셋의 정상 키로 서명한 토큰까지 거부됐다(등록부
- * jwks-unsupported-key-rejects-set · 아홉 언어 실측은 PR 본문). Java 자매 테스트와 같은 모양이다. 못 읽는 원소를 **앞**에 둔다.
+ * Nimbus 의 `JWKSet.parse` 는 모르는 kty 만 건너뛰고, 그 밖의 못 읽는 원소 하나(지원 밖 곡선(P-192 — 10.10 까지는 `JWKSet.parse`
+ * 가 키셋째 거부했고, 10.11 부터는 읽되 쓸 수 없는 키다) · `n` 이 빠진 RSA · JWK 가 아닌 원소)로 키셋 전체를 `ParseException` 으로
+ * 거부한다 — 같은 키셋의 정상 키로 서명한 토큰까지 거부됐다(등록부 jwks-unsupported-key-rejects-set · 아홉 언어 실측은 PR 본문).
+ * Java 자매 테스트와 같은 모양이다. 못 읽는 원소를 **앞**에 둔다.
  */
 internal class JwksUnreadableKeyTest {
     @ParameterizedTest(name = "{0}")
@@ -47,7 +49,18 @@ internal class JwksUnreadableKeyTest {
             val set = "{\"keys\":[$bad,${k1.toPublicJWK().toJSONString()}]}"
             // 전제 — Nimbus 자신은 이 키셋을 통째로 읽지 못한다(아니면 이 칸은 아무것도 재지 않는다). 던지는 것은 대개
             // ParseException 이지만 oth 칸은 NPE 다.
-            assertFailsWith<Exception>("$name 가 든 키셋을 Nimbus 가 읽는다") { JWKSet.parse(set) }
+            // 10.11 부터 Nimbus 가 P-192 원소를 읽는다(쓸 수는 없다).
+            val read =
+                try {
+                    JWKSet.parse(set)
+                } catch (_: Exception) {
+                    null
+                }
+            val first = read?.keys?.firstOrNull()
+            assertTrue(
+                read == null || (first is ECKey && !ECKey.SUPPORTED_CURVES.contains(first.curve)),
+                "$name 가 든 키셋을 Nimbus 가 읽는다",
+            )
 
             val server = serve(AtomicReference(set.toByteArray(StandardCharsets.UTF_8)), AtomicInteger())
             try {
@@ -201,7 +214,7 @@ internal class JwksUnreadableKeyTest {
         @JvmStatic
         fun unusableOnly(): List<Arguments> =
             listOf(
-                Arguments.of("Nimbus 도 못 읽는 원소만", "{\"keys\":[${UNREADABLE.joinToString(",") { it.second }}]}"),
+                Arguments.of("Nimbus 가 못 읽거나 못 쓰는 원소만", "{\"keys\":[${UNREADABLE.joinToString(",") { it.second }}]}"),
                 // ⚠️ Nimbus 가 **스스로 건너뛰는** 원소만 — 그대로 넘기면 Nimbus 는 빈 집합을 파싱해 좋은 캐시를 덮는다.
                 Arguments.of("모르는 kty 만", "{\"keys\":[{\"kty\":\"XYZ\",\"kid\":\"future\"}]}"),
             )

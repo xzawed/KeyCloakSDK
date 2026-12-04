@@ -1,5 +1,6 @@
 package io.github.xzawed.keycloak
 
+import com.nimbusds.jose.jwk.ECKey
 import com.nimbusds.jose.jwk.JWK
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.OctetSequenceKey
@@ -126,9 +127,10 @@ internal class NoRedirectResourceRetriever(
         /**
          * Nimbus 에 넘길 키셋 — 읽을 수 있는 원소만 남긴다. Java 자매(`NoRedirectResourceRetriever.usableKeysOnly`)와 같은 판정이다.
          *
-         * ⚠️ **못 읽는 원소는 건너뛴다**(RFC 7517 §5). Nimbus 의 `JWKSet.parse` 는 모르는 kty 만 건너뛰고, 지원 밖 곡선(P-192) · 빠진
-         * 멤버 · JWK 가 아닌 원소 하나로 키셋 전체를 거부해 같은 키셋의 정상 키로 서명한 토큰까지 거부했다(`JwksUnreadableKeyTest`).
-         * 그래서 원소를 하나씩 `JWK.parse` 하고 읽은 것만 넘긴다 — 전부 읽히면 응답을 그대로 넘긴다.
+         * ⚠️ **못 읽는 원소는 건너뛴다**(RFC 7517 §5). Nimbus 의 `JWKSet.parse` 는 모르는 kty 만 건너뛰고, 지원 밖 곡선(P-192 — 10.10
+         * 까지는 `JWKSet.parse` 가 키셋째 거부했고, 10.11 부터는 읽되 쓸 수 없는 키다) · 빠진 멤버 · JWK 가 아닌 원소 하나로 키셋 전체를
+         * 거부해 같은 키셋의 정상 키로 서명한 토큰까지 거부했다(`JwksUnreadableKeyTest`). 그래서 원소를 하나씩 `JWK.parse` 하고 읽은
+         * 것만 넘긴다 — 전부 읽히면 응답을 그대로 넘긴다.
          *
          * ⚠️ **남은 집합이 비면 조회 실패다.** Nimbus 캐시는 파싱에 성공한 집합이면 빈 것도 올려 좋은 키를 덮는다
          * (`JwksEmptyKeysetTest`) — 빈 키셋과 전부 못 읽는 키셋이 같다. 문서 자체가 기형이면(JSON 아님 · `keys` 가 배열 아님)
@@ -159,18 +161,23 @@ internal class NoRedirectResourceRetriever(
         }
 
         /**
-         * 원소 하나 — 객체가 아니거나 Nimbus 가 읽지 못하면 null(그 원소 하나의 문제다). ⚠️ `RuntimeException` 도 잡는다 — 빈
-         * `oth` 항목을 단 RSA 원소에서 `JWK.parse` 는 `ParseException` 이 아니라 NPE 를 던진다(`OtherPrimesInfo` 의 `requireNonNull`).
+         * 원소 하나 — 객체가 아니거나 Nimbus 가 읽지 못하거나, 읽혀도 지원 밖 곡선의 EC 키면 null(그 원소 하나의 문제다).
+         * ⚠️ `RuntimeException` 도 잡는다 — 빈 `oth` 항목을 단 RSA 원소에서 `JWK.parse` 는 `ParseException` 이 아니라 NPE 를
+         * 던진다(`OtherPrimesInfo` 의 `requireNonNull`).
          */
         private fun parseOrNull(key: Any?): JWK? {
             val map = key as? Map<*, *> ?: return null
-            return try {
-                JWK.parse(map.entries.associate { (k, v) -> k.toString() to v })
-            } catch (_: java.text.ParseException) {
-                null
-            } catch (_: RuntimeException) {
-                null
-            }
+            val jwk =
+                try {
+                    JWK.parse(map.entries.associate { (k, v) -> k.toString() to v })
+                } catch (_: java.text.ParseException) {
+                    return null
+                } catch (_: RuntimeException) {
+                    return null
+                }
+            // 10.11 부터 ECKey 가 지원 밖 곡선 이름을 받는다 — 10.10 의 파싱 시점 거부를 여기서 다시 건다(SUPPORTED_CURVES 는 10.10 에도 있다).
+            // toECPublicKey() 로 재지 않는다 — JCA 공급자에 따라 결과가 갈려 10.10 이 남기던 키를 새로 버릴 수 있다.
+            return if (jwk is ECKey && !ECKey.SUPPORTED_CURVES.contains(jwk.curve)) null else jwk
         }
     }
 }
