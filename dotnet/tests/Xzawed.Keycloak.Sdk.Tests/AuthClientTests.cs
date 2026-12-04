@@ -759,9 +759,10 @@ public class AuthClientTests : IDisposable
         Assert.Equal(2, Hits(CertsPath));
     }
 
-    /// <summary>The id_token the exchange validates meets the inbound length cap (<c>JwtValidator.MaxJwtBytes</c>) too:
-    /// garbage one character over it is refused by the cap — a decoder would refuse it as malformed — and, on a client
-    /// built by <c>KeycloakClient.Create</c> whose key store is still cold, without a discovery or JWKS request.</summary>
+    /// <summary>The id_token on a 200 token response meets <see cref="JwtValidator.MaxJwtBytes"/> before the exchange
+    /// decodes it, nonce or not. Garbage one character over it is an auth error ending with the id_token sentence,
+    /// not a token-validation error, and a client built by <c>KeycloakClient.Create</c> whose key store is still cold
+    /// makes no discovery or JWKS request.</summary>
     [Fact]
     public async Task ExchangeCode_refuses_an_over_cap_id_token_before_any_key_store_request()
     {
@@ -773,9 +774,9 @@ public class AuthClientTests : IDisposable
 
         using var kc = KeycloakClient.Create(cfg);
         var refused = await Assert.ThrowsAsync<KeycloakAuthException>(() => Exchange(kc.Auth));
-        Assert.Equal("id_token validation failed", refused.Message);
-        var validation = Assert.IsType<KeycloakTokenValidationException>(refused.InnerException);
-        Assert.Contains("exceeds 256000 bytes", validation.Message);
+        Assert.EndsWith("token response id_token exceeds 256000 bytes", refused.Message);
+        Assert.Null(refused.OAuthError);
+        Assert.Null(refused.InnerException);
         Assert.Equal(0, Hits(DiscoveryPath));
         Assert.Equal(0, Hits(CertsPath));
 

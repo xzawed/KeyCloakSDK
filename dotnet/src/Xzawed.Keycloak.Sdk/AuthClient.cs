@@ -198,15 +198,20 @@ public sealed class AuthClient : ITokenSource
             // System.Text.Json marker ("System.Text.Json.Rethrowable"), not a contract.
             if (TokenResponseVerdict.NotJsonLabel(arrival, "Token introspection failed", IntroNotJson) is { } refused)
                 throw refused;
+            // A leading BOM is unusable before Duende's read of what follows it (a surrogate, a string root).
+            if (TokenResponseVerdict.LeadingBomAt200(arrival, "Token introspection failed") is { } bom)
+                throw bom;
             throw new KeycloakAuthException("Token introspection failed: response body is not a decodable JSON object", ex) { StatusCode = arrival.Status };
         }
-        catch (Exception ex) when (TokenResponseVerdict.Unconverted(ex, arrival, "Token introspection failed") is { } unusable)
+        catch (Exception ex) when (TokenResponseVerdict.IsUnconverted(ex, arrival))
         {
             // A value Duende could not convert (exp · iat · nbf · a JWT payload). The same label rule: a 200 that is
-            // not application/json is the content-type refusal.
+            // not application/json is the content-type refusal. A leading BOM is judged before that value is mapped.
             if (TokenResponseVerdict.NotJsonLabel(arrival, "Token introspection failed", IntroNotJson) is { } refused)
                 throw refused;
-            throw unusable;
+            if (TokenResponseVerdict.LeadingBomAt200(arrival, "Token introspection failed") is { } bom)
+                throw bom;
+            throw TokenResponseVerdict.Unconverted(ex, arrival, "Token introspection failed")!;
         }
         // A 200 that does not name an OAuth error is a result only when its media type is application/json. When the
         // parser threw, a non-JSON 200 was already refused above. Otherwise the label is judged inside ThrowIfError,
@@ -288,6 +293,20 @@ public sealed class AuthClient : ITokenSource
         // d1 · d2). A body that is no decodable JSON object keeps the verdict ThrowIfError gave it.
         ThrowIfError(resp, failureMessage, $"{failureMessage} (transport)", sent,
             NotJsonContentType, "token response names a member more than once");
+        // The length cap the validator uses (JwtValidator.MaxJwtBytes, strict >), counted as UTF-8 bytes of the
+        // decoded string, before any grant decodes the id_token. Absent, null and non-strings are not this rule.
+        // A usable error and a non-JSON label already returned from ThrowIfError.
+        if (resp.Json is { } idBody
+            && idBody.TryGetProperty("id_token", out var rawId)
+            && rawId.ValueKind == JsonValueKind.String
+            && rawId.GetString() is { } idText
+            && Encoding.UTF8.GetByteCount(idText) > JwtValidator.MaxJwtBytes)
+        {
+            throw new KeycloakAuthException($"{failureMessage}: token response id_token exceeds {JwtValidator.MaxJwtBytes} bytes")
+            {
+                StatusCode = (int)resp.HttpStatusCode,
+            };
+        }
         // ⚠️ **존재 검사는 타입 검사가 아니다 — Duende 는 JSON 값을 강제변환한다.** 실측:
         // `access_token: 12345` → `"12345"`, `{"a":1}` → 그 문자열. 그래서 아래
         // `TokenSet.Create` 의 `IsNullOrEmpty` 검사를 통과하고, 소비자는 쓸 수 없는 토큰을

@@ -555,14 +555,21 @@ func TestExchangeCodeIDTokenChecksUnchangedUnderAnOverride(t *testing.T) {
 	}
 }
 
-// TestExchangeCodeRefusesOverCapIDTokenBeforeAnyWork pins the inbound length cap (jwtMaxBytes) on the id_token the
-// exchange validates: it is refused by the cap before anything decodes it — the garbage would otherwise fail as
-// malformed — and, on a client built by New that has not loaded its key set yet, without a JWKS request.
+// TestExchangeCodeRefusesOverCapIDTokenBeforeAnyWork pins the grant cap (jwtMaxBytes) on a 200 id_token, with a
+// nonce: the auth error ends with the id_token sentence and is not a token-validation error, and a client built
+// by New that has not loaded its key set makes no JWKS request.
 func TestExchangeCodeRefusesOverCapIDTokenBeforeAnyWork(t *testing.T) {
 	p := newAudIdP(t)
 	c := p.client(t)
 	err := p.exchange(c, strings.Repeat("a", jwtMaxBytes-1)+"..", "n")
-	requireIDTokenRefused(t, err, "token exceeds 256000 bytes", "over-cap id_token")
+	var ae *AuthError
+	if !errors.As(err, &ae) || ae.OAuthError != "" || ae.Cause != nil || !strings.HasSuffix(ae.Msg, "token response id_token exceeds 256000 bytes") {
+		t.Fatalf("over-cap id_token: want an AuthError ending with the id_token cap and no cause, got %v", err)
+	}
+	var tve *TokenValidationError
+	if errors.As(err, &tve) {
+		t.Fatalf("over-cap id_token must not be the token-validation class: %v", err)
+	}
 	if n := p.certs.Load(); n != 0 {
 		t.Fatalf("an id_token refused by the cap must not reach the IdP: /certs=%d, want 0", n)
 	}
