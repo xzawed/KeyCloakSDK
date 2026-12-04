@@ -95,30 +95,6 @@ pub(crate) fn names_oauth_error(body: &serde_json::Value) -> bool {
     }
 }
 
-/// 200 토큰 응답이 `application/json` 이 아닐 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다(받은 값은 싣지 않는다).
-pub(crate) const TOKEN_CONTENT_TYPE_REFUSED: &str =
-    "token response Content-Type is not application/json";
-
-/// 토큰 응답의 미디어 타입이 `application/json` 인가(RFC 6749 §5.1) — 첫 `;` 앞을 SP·HTAB 만 떼고 ASCII 대소문자를 무시해
-/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 provider 가 이 함수
-/// 하나를 쓰고, 두 자리 모두 오류 응답(오류 상태 · `error` 를 실은 200 — 코드는 Content-Type 과 무관하게 싣는다)을 판정한
-/// **뒤**, JSON 객체로 풀린 200 에만 묻는다 — 풀리지 않는 본문은 지금의 판정 그대로다. oauth2 5.0 은 헤더가 **있을 때만**
-/// 보고(`check_response_body`) provider 는 보지 않아, 헤더 없는 200 · `text/plain` 200 의 토큰을 썼다(실측 main 9b1b097d,
-/// `tests/token_content_type.rs`).
-pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -> bool {
-    headers
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(';')
-                .next()
-                .unwrap_or_default()
-                .trim_matches([' ', '\t'])
-                .eq_ignore_ascii_case("application/json")
-        })
-}
-
 /// 토큰·introspection 레인의 reqwest 오류 → 계급(auth 와 provider 두 경로 공용). 리다이렉트 실패(소비자가 준 클라이언트가
 /// 따라가다 한도·정책에 걸림)는 3xx 응답들의 머리(상태와 Location)가 왔고 클라이언트가 그만둔 것이라 `Auth` 다 — 공유 클라이언트가
 /// 3xx 를 그대로 받아 `Auth` 로 내는 것과 같다. reqwest 는 따라간 3xx 의 본문을 읽지 않으므로 그 본문이 끊겼어도 같다. 나머지(연결 ·
