@@ -343,13 +343,12 @@ public sealed class OAuthErrorCodeEchoTests : IDisposable
 
     // ---- Residual divergences (registry token-response-residual-divergence) ----
     // The targets, per lane × cell: (A) a 200 whose `error` is present and neither null nor "" fails like a 400 carrying
-    // it — the lane's error class, no code unless a string the echo filter lets through, nothing in the body used (A1–A4 ·
-    // B2); null and "" still succeed (A5 · A6). (C) a 2xx other than 200 gets the verdict the lane gives a 400 with the same
-    // body — class and code; the message may differ only by the status number (C1 ~ C2 · C3 ~ C4). Never asserted: which
-    // duplicated `error` an error status echoes (B1 · B3 · B4 — RFC 8259 §4 leaves it open) and B5 (a 200 whose duplicated
-    // `error` is a code, then "" — a parser differential the registry holds; its outcome class is written). The fake
-    // answers with the cell's exact bytes — no serializer, so a duplicated key and an invalid UTF-8 sequence survive (a
-    // plain HttpClient reads them back first).
+    // it — the lane's error class, no code unless a string the echo filter lets through, nothing in the body used (A1–A4);
+    // null and "" still succeed (A5 · A6). (B) a member named more than once is the lane's error class and no code — B1 ·
+    // B3 · B4 at 400, B2 and B5 at 200. (C) a 2xx other than 200 gets the verdict the lane gives a 400 with the same body —
+    // class and code; the message may differ only by the status number (C1 ~ C2 · C3 ~ C4). C1 and C2 carry no code: the
+    // body is not valid UTF-8. The fake answers with the cell's exact bytes — no serializer, so a duplicated key and an
+    // invalid UTF-8 sequence survive (a plain HttpClient reads them back first).
 
     private sealed record ResidualCell(string Name, int Status, byte[] TokenBody, byte[] IntrospectionBody);
 
@@ -442,10 +441,16 @@ public sealed class OAuthErrorCodeEchoTests : IDisposable
         {
             if (rows[cell][0] != "SUCCESS") wrong.Add($"{lane} {cell}: {string.Join("|", rows[cell])} -- wants SUCCESS");
         }
-        // (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated string one
-        foreach (var cell in new[] { "A1", "A2", "A3", "A4", "B2" })
+        // (A) a 200 whose `error` is a number, an object, an array or a boolean.
+        foreach (var cell in new[] { "A1", "A2", "A3", "A4" })
         {
-            if (rows[cell][0] != "KeycloakAuthException" || (cell != "B2" && rows[cell][1] != "null"))
+            if (rows[cell][0] != "KeycloakAuthException" || rows[cell][1] != "null")
+                wrong.Add($"{lane} {cell}: {string.Join("|", rows[cell])} -- wants KeycloakAuthException, no code");
+        }
+        // (B) a duplicated member. B2's code is pinned empty, the same as B1 · B3 · B4 · B5.
+        foreach (var cell in new[] { "B1", "B2", "B3", "B4", "B5" })
+        {
+            if (rows[cell][0] != "KeycloakAuthException" || rows[cell][1] != "null")
                 wrong.Add($"{lane} {cell}: {string.Join("|", rows[cell])} -- wants KeycloakAuthException, no code");
         }
         foreach (var (created, refused) in new[] { ("C1", "C2"), ("C3", "C4") })
@@ -454,6 +459,8 @@ public sealed class OAuthErrorCodeEchoTests : IDisposable
             if (got[0] != want[0] || got[1] != want[1] || StatusBlind(got[2], 201) != StatusBlind(want[2], 400))
                 wrong.Add($"{lane} {created} {string.Join("|", got)} != {refused} {string.Join("|", want)}");
         }
+        if (rows["C1"][1] != "null" || rows["C2"][1] != "null")
+            wrong.Add($"{lane} C1/C2 code: {rows["C1"][1]} {rows["C2"][1]} -- wants empty");
         return wrong;
     }
 
@@ -462,9 +469,9 @@ public sealed class OAuthErrorCodeEchoTests : IDisposable
     [Fact]
     public async Task ResidualDivergenceCellsMeetTheirTargets()
     {
-        // The cells' text is the assertion's message alone; only B5 is written — its outcome class and whether anything in
-        // the body was used, never a code or a message (CodeQL's clear-text-logging heuristic flags a line built from the
-        // OAuth code).
+        // The cells' text is the assertion's message alone. B5 is also written as a class, without the code or the message
+        // (CodeQL's clear-text-logging heuristic flags a line built from the OAuth code). The class and the empty code are
+        // asserted with the other B cells.
         var rows = new Dictionary<string, Dictionary<string, string[]>>();
         var wrong = new List<string>();
         void Keep(string lane, string cell, string outcome, string shown, bool used)

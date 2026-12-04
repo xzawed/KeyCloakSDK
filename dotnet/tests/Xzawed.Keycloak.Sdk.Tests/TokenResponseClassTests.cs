@@ -92,7 +92,7 @@ public sealed class TokenResponseClassTests
         ["r4 200 JSON without access_token"] = A(200, Json, """{"token_type":"Bearer","expires_in":300}"""),
         ["r8 400 HTML"] = A(400, HtmlType, Html),
         ["r8j 400 HTML typed as JSON"] = A(400, Json, Html),
-        // An error body is not checked for UTF-8 — its status decides (the code is read leniently and is ASCII by grammar).
+        // An error body that is not UTF-8 carries no code. The status still decides; the words are the no-code reason.
         ["r8u 400 invalid UTF-8 in the error body"] = A(400, Json, Bytes("""{"error":"invalid_grant","error_description":"x""", 0xFF, Canary, "\"}")),
         ["r9 200 invalid UTF-8 inside the token"] = A(200, Json,
             Bytes("""{"access_token":"AT-""", 0xFF, 0xFE, Canary, "\",\"token_type\":\"Bearer\",\"expires_in\":300}")),
@@ -180,11 +180,13 @@ public sealed class TokenResponseClassTests
             "ok" or "bom 200 UTF-8 BOM (control)" or "r10 200 unknown charset" or "r10q 200 unknown quoted charset"
                 or "e1 200 expires_in a word" or "e2 200 expires_in a fraction" or "e3 200 expires_in past Int64" => Ok(lane.Success),
             "r1 503 HTML" => Auth($"{p}: Service Unavailable", "Service Unavailable"),
-            "r2 200 HTML" or "r2j 200 HTML typed as JSON" or "r2d 200 JSON nested past the parser's depth"
+            // The label is judged before the body. r2j stays the parse error: its label is JSON.
+            "r2 200 HTML" => Auth($"{p}: token response Content-Type is not application/json"),
+            "r2j 200 HTML typed as JSON" or "r2d 200 JSON nested past the parser's depth"
                 or "r10u 200 UTF-16 body labelled utf-16" or "c close-delimited body cut short" => Auth($"{p}: {NotJson} (HTTP 200)"),
             "r4 200 JSON without access_token" => Auth("token response missing access_token"),
             "r8 400 HTML" or "r8j 400 HTML typed as JSON" or "r10w 400 UTF-16 error body labelled utf-16" => Auth($"{p}: {NotJson} (HTTP 400)"),
-            "r8u 400 invalid UTF-8 in the error body" => Auth($"{p}: invalid_grant", "invalid_grant"),
+            "r8u 400 invalid UTF-8 in the error body" => Auth($"{p}: error value withheld"),
             "r9 200 invalid UTF-8 inside the token" or "r9o 200 invalid UTF-8 outside the token" => Auth($"{p}: response is not valid UTF-8"),
             // What a 400 with the same body gives (its status decides — Duende reads the bytes as U+FFFD, and no code is there).
             "r9s 203 invalid UTF-8 (a 2xx other than 200)" => Auth($"{p}: error is missing"),
@@ -249,9 +251,9 @@ public sealed class TokenResponseClassTests
         ["r9s 201 invalid UTF-8 (a 2xx other than 200)"] = A(201, Json, Bytes("""{"active":true,"username":"s""", 0xFF, 0xFE, Canary, "\"}")),
         ["r10 200 unknown charset"] = A(200, Json + "; charset=x-no-such-charset", GoodIntrospection),
         ["r10u 200 UTF-16 body labelled utf-16"] = A(200, Json + "; charset=utf-16", Encoding.Unicode.GetBytes(GoodIntrospection)),
-        // An arrived body Duende cannot convert — TokenIntrospectionResponse.InitializeAsync reads exp · iat · nbf with long.Parse
-        // and DateTimeOffset.FromUnixTimeSeconds, and a JWT response's payload with Base64Url and JsonDocument; each threw out of
-        // the SDK raw (review leg, 2026-11-10).
+        // An arrived JSON body Duende cannot convert — InitializeAsync reads exp · iat · nbf with long.Parse and
+        // DateTimeOffset.FromUnixTimeSeconds (review leg, 2026-11-10). A JWT label is the content-type refusal
+        // whatever that payload is (x5–x8).
         ["x1 200 exp a word"] = A(200, Json, $$"""{"active":true,"exp":"soon","username":"{{Canary}}"}"""),
         ["x2 200 exp a fraction"] = A(200, Json, $$"""{"active":true,"exp":1.5,"username":"{{Canary}}"}"""),
         ["x3 200 iat past Int64"] = A(200, Json, $$"""{"active":true,"iat":99999999999999999999,"username":"{{Canary}}"}"""),
@@ -259,12 +261,15 @@ public sealed class TokenResponseClassTests
         ["x5 200 JWT whose payload is not base64url"] = A(200, IntrospectionJwt, $"eyJhbGciOiJub25lIn0.{Canary}*!.c2ln"),
         ["x6 200 JWT whose payload is not JSON"] = A(200, IntrospectionJwt, $"eyJhbGciOiJub25lIn0.{B64Url("not JSON " + Canary)}.c2ln"),
         ["x7 200 JWT without token_introspection"] = A(200, IntrospectionJwt, $$"""eyJhbGciOiJub25lIn0.{{B64Url("""{"active":true}""")}}.c2ln"""),
+        // A JWT Duende can read: three parts, and a token_introspection object in the same shape as a 200 JSON body.
+        ["x8 200 JWT with a well-formed token_introspection"] = A(200, IntrospectionJwt,
+            $$"""eyJhbGciOiJub25lIn0.{{B64Url("""{"token_introspection":{"active":true,"username":"svc"}}""")}}.c2ln"""),
         ["t over the cap"] = Padded(Encoding.UTF8.GetBytes(GoodIntrospection), Cap + 1),
         ["t cut short after invalid UTF-8"] = new(200, Json, Bytes("""{"active":true,"username":"s""", 0xFF, Canary), DeclaredLength: 400),
         ["c close-delimited body cut short"] = new(200, Json, Encoding.UTF8.GetBytes($$"""{"active":true,"username":"{{Canary}}"""), CloseDelimited: true),
     };
 
-    /// <summary>The media type of an RFC 9701 JWT introspection response — Duende reads its payload instead of the body.</summary>
+    /// <summary>RFC 9701's JWT introspection media type. Duende reads that payload; the SDK still refuses the label.</summary>
     private const string IntrospectionJwt = "application/token-introspection+jwt";
 
     private static string B64Url(string text) =>
@@ -282,20 +287,23 @@ public sealed class TokenResponseClassTests
         "ok" or "r10 200 unknown charset" => Ok("active=True username=svc"),
         "r4f 200 inactive (control)" => Ok("active=False username=null"),
         "r1 503 HTML" => Auth($"{IntroPrefix}: Service Unavailable", "Service Unavailable"),
-        // A 200 that is not application/json is refused before the body is parsed. r2j stays the parse error: its label is JSON.
-        "r2 200 HTML" => Auth($"{IntroPrefix}: introspection response Content-Type is not application/json"),
+        // A 200 that is not exactly application/json is refused for the label, whatever the body. r2j stays the parse
+        // error: its label is JSON.
+        "r2 200 HTML"
+            or "x5 200 JWT whose payload is not base64url" or "x6 200 JWT whose payload is not JSON"
+            or "x7 200 JWT without token_introspection" or "x8 200 JWT with a well-formed token_introspection"
+            => Auth($"{IntroPrefix}: introspection response Content-Type is not application/json"),
         "r2j 200 HTML typed as JSON" or "r10u 200 UTF-16 body labelled utf-16" or "c close-delimited body cut short"
             => Auth($"{IntroPrefix}: {NotJson} (HTTP 200)"),
         "r4 200 JSON without active" or "r4s 200 active as the string \"true\"" or "r4n 200 active null" or "r4i 200 active as the number 1"
             => Auth($"{IntroPrefix}: response has no boolean active"),
         "r8 400 HTML" or "r8j 400 HTML typed as JSON" => Auth($"{IntroPrefix}: {NotJson} (HTTP 400)"),
-        "r8u 400 invalid UTF-8 in the error body" => Auth($"{IntroPrefix}: invalid_grant", "invalid_grant"),
+        "r8u 400 invalid UTF-8 in the error body" => Auth($"{IntroPrefix}: error value withheld"),
         "r9 200 invalid UTF-8 inside a string" => Auth($"{IntroPrefix}: response is not valid UTF-8"),
         // A 2xx other than 200 is judged by its status, as a 400 is (registry token-success-status-range-divergent).
         "r9s 201 invalid UTF-8 (a 2xx other than 200)" => Auth($"{IntroPrefix}: error is missing"),
         "x1 200 exp a word" or "x2 200 exp a fraction" or "x3 200 iat past Int64" or "x4 200 nbf past 9999-12-31"
-            or "x5 200 JWT whose payload is not base64url" or "x6 200 JWT whose payload is not JSON" => Auth($"{IntroPrefix}: {NotConvertible} (HTTP 200)"),
-        "x7 200 JWT without token_introspection" => Auth($"{IntroPrefix}: response body is not a decodable JSON object"),
+            => Auth($"{IntroPrefix}: {NotConvertible} (HTTP 200)"),
         "t over the cap" => Transport($"{IntroPrefix}: response exceeds a size limit"),
         "t cut short after invalid UTF-8" => Transport("introspection transport failure"),
         _ => throw new InvalidOperationException($"no expectation for {cell}"),

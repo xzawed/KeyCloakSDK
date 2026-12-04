@@ -102,6 +102,56 @@ public sealed class IntrospectionContentTypeTests
         Assert.Equal(want, auth.OAuthError);
     }
 
+    /// <summary>D3. A 200 whose media type is not application/json ends with the Content-Type sentence, whatever the
+    /// body made the introspection parser throw. The same body labelled application/json keeps the body sentence.</summary>
+    public static IEnumerable<object[]> NonJson200Rows()
+    {
+        // SUR is a backslash literal plus ud800 — an editor must not decode it into a character.
+        var sur = "\\" + "ud800";
+        byte[] U(string s) => Encoding.UTF8.GetBytes(s);
+        var surValue = U("{\"active\":true,\"sub\":\"u1\",\"x\":\"" + sur + "\"}");
+        var surName = U("{\"error\":\"invalid_grant\",\"" + sur + "\":1}");
+        var exp = U("{\"active\":true,\"sub\":\"u1\",\"exp\":\"word\"}");
+        var empty = Array.Empty<byte>();
+        var str = U("\"x\"");
+        const string typeMsg = "Token introspection failed: introspection response Content-Type is not application/json";
+        const string undec = "Token introspection failed: response body is not a decodable JSON object";
+        const string conv = "Token introspection failed: response body holds a value that could not be converted (HTTP 200)";
+        (string Name, string Type, byte[] Body, string Want)[] rows =
+        {
+            ("empty/plain", "text/plain", empty, typeMsg),
+            ("empty/json", "application/json", empty, undec),
+            ("string/plain", "text/plain", str, typeMsg),
+            ("string/json", "application/json", str, undec),
+            ("sur-value/plain", "text/plain", surValue, typeMsg),
+            ("sur-value/json", "application/json", surValue, undec),
+            ("sur-value/none", "-", surValue, typeMsg),
+            ("sur-value/none-as-json", "application/json", surValue, undec),
+            ("sur-name/plain", "text/plain", surName, typeMsg),
+            ("sur-name/json", "application/json", surName, undec),
+            ("exp/plain", "text/plain", exp, typeMsg),
+            ("exp/json", "application/json", exp, conv),
+        };
+        return rows.Select(r => new object[] { r.Name, r.Type, r.Body, r.Want });
+    }
+
+    [Theory]
+    [MemberData(nameof(NonJson200Rows))]
+    public async Task NonJson200_content_type_wins(string name, string contentType, byte[] body, string want)
+    {
+        _ = name;
+        using var idp = new RawIdp(200, contentType == "-" ? null : contentType, body);
+        using var kc = KeycloakClient.Create(new KeycloakConfig { ServerUrl = idp.Url, Realm = "r", ClientId = "c", ClientSecret = Secret });
+
+        Exception? error = null;
+        try { _ = await kc.Auth.IntrospectAsync("tok"); }
+        catch (Exception e) { error = e; }
+
+        var auth = Assert.IsType<KeycloakAuthException>(error);
+        Assert.Null(auth.OAuthError);
+        Assert.Equal(want, auth.Message);
+    }
+
     private static IEnumerable<string> Renderings(Exception e)
     {
         yield return e.ToString();

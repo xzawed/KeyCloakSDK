@@ -41,8 +41,9 @@ type loginBodyKey int
 // `error` member its body names (refused, recorded by refuse). It follows the last request, as belowHTTPSlot does —
 // RoundTrip clears it before each.
 type loginBody struct {
-	found   atomic.Pointer[loginErrorBody]
-	refused atomic.Pointer[string]
+	found    atomic.Pointer[loginErrorBody]
+	refused  atomic.Pointer[string]
+	unusable atomic.Bool // the body cannot be used, so no code is taken from it or from gocloak's message
 }
 
 // loginErrorBody is such a 2xx: its status, the `error` member's value ("" when it is no string), and the message gocloak builds for a status that
@@ -64,6 +65,7 @@ func (k *loginBody) clear() {
 	if k != nil {
 		k.found.Store(nil)
 		k.refused.Store(nil)
+		k.unusable.Store(false)
 	}
 }
 
@@ -72,6 +74,10 @@ func (k *loginBody) clear() {
 // login's has no record (nil), and a body that names none leaves it empty.
 func (k *loginBody) refuse(b []byte) {
 	if k == nil {
+		return
+	}
+	if bodyCannotBeUsed(b) {
+		k.unusable.Store(true)
 		return
 	}
 	if value, ok := oauthErrorMember(b); ok {
@@ -102,13 +108,15 @@ func readLoginBody(resp *http.Response, kept *loginBody) {
 		resp.Body = io.NopCloser(failedRead{err})
 		return
 	}
-	if value, named := oauthErrorNamed(b); named {
-		// The members gocloak reads from an error body; one of another type is skipped, as gocloak's decoder skips it — an
-		// `error` that is no string names an error all the same, with no code (token-response-residual-divergence A).
-		var e gocloak.HTTPErrorResponse
-		_ = json.Unmarshal(b, &e)
-		kept.found.Store(&loginErrorBody{status: resp.StatusCode, value: value,
-			message: strconv.Itoa(resp.StatusCode) + ": " + e.String()})
+	if !bodyCannotBeUsed(b) {
+		if value, named := oauthErrorNamed(b); named {
+			// The members gocloak reads from an error body; one of another type is skipped, as gocloak's decoder skips it — an
+			// `error` that is no string names an error all the same, with no code (token-response-residual-divergence A).
+			var e gocloak.HTTPErrorResponse
+			_ = json.Unmarshal(b, &e)
+			kept.found.Store(&loginErrorBody{status: resp.StatusCode, value: value,
+				message: strconv.Itoa(resp.StatusCode) + ": " + e.String()})
+		}
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(b))
 }

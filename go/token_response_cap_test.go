@@ -165,17 +165,34 @@ func TestSurrogateScanAgreesWithTheBatchScanner(t *testing.T) {
 // 본문은 그 상태가 판정한다. 표지 없는 요청(admin 목록 등)은 감싸지 않는다.
 func TestStrictBodyWrapsOnlyMarkedSuccessBodies(t *testing.T) {
 	marked, _ := withStrictBody(context.Background())
-	body := io.NopCloser(strings.NewReader("x"))
 	for _, c := range []struct {
 		ctx     context.Context
 		status  int
+		ctype   string
 		wrapped bool
 	}{
-		{marked, 200, true}, {marked, 201, false}, {marked, 204, false}, {marked, 299, false}, {marked, 302, false},
-		{marked, 400, false}, {marked, 503, false}, {context.Background(), 200, false},
+		{marked, 200, "application/json", true},
+		{marked, 200, "application/json; charset=utf-8", true},
+		{marked, 200, "APPLICATION/JSON", true},
+		{marked, 200, "text/plain", false},
+		{marked, 200, "", false},
+		{marked, 201, "application/json", false},
+		{marked, 204, "application/json", false},
+		{marked, 299, "application/json", false},
+		{marked, 302, "application/json", false},
+		{marked, 400, "application/json", false},
+		{marked, 503, "application/json", false},
+		{context.Background(), 200, "application/json", false},
 	} {
-		if _, got := strictBody(c.ctx, c.status, body).(*utf8Body); got != c.wrapped {
-			t.Errorf("status %d (marked %v): wrapped %v, want %v", c.status, c.ctx != context.Background(), got, c.wrapped)
+		body := io.NopCloser(strings.NewReader("x"))
+		got, ok := strictBody(c.ctx, c.status, c.ctype, body).(*utf8Body)
+		if ok != c.wrapped {
+			t.Errorf("status %d %q (marked %v): wrapped %v, want %v", c.status, c.ctype, c.ctx != context.Background(), ok, c.wrapped)
+		}
+		if ok {
+			_ = got.Close()
+		} else {
+			_ = body.Close()
 		}
 	}
 }

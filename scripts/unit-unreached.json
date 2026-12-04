@@ -97,7 +97,7 @@
     "dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:AuthClient.TryDecode": {
       "lines": 3,
       "branches": 0,
-      "why": "unreachable: catch (InvalidOperationException) — 유일한 호출자 ErrorText 는 ThrowIfError 가 TokenResponseVerdict.Undecodable 로 본문의 모든 문자열(error 포함)이 디코드됨을 본 뒤에만 돈다 — ThrowIfError 는 Http 오류에서 `undecodable is null ? OAuthErrorOf(…) : null` 로 거르고, 그 밖에서는 InGrammar · OAuthErrorOf 전에 `if (undecodable is { } why) throw` 로 끝낸다. 디코드되는 문자열의 GetString 은 던지지 않는다"
+      "why": "unreachable: catch (InvalidOperationException) — 유일한 호출자 ErrorText 는 ThrowIfError 가 TokenResponseVerdict.Undecodable 로 본문의 모든 문자열(error 포함)이 디코드됨을 본 뒤에만 돈다 — ThrowIfError 는 Http 오류에서 `undecodable is null ? OAuthErrorOf(…) : null` 로 거르고, 그 밖에서는 InGrammar · OAuthErrorOf 전에 `if (undecodable is { } why) throw` 로 끝낸다. 200 의 TokenResponseVerdict.RefuseUnusable200 도 NamesOAuthError(→ ErrorText) 전에 `Undecodable(resp.Json, …) is null` 을 본다. 디코드되는 문자열의 GetString 은 던지지 않는다"
     },
     "dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:AuthClient.ErrorText": {
       "lines": 0,

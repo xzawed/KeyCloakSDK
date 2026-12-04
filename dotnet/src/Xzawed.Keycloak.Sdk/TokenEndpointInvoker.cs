@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Text.Unicode;
 using Duende.IdentityModel.Client;
@@ -40,16 +41,35 @@ internal sealed class TokenEndpointInvoker : HttpMessageInvoker
 
     public override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        // Grants do not put a record on the request; introspection does. Either way the raw bytes have to be readable
+        // again after Duende parses them, so a code can be withheld from a body that cannot be used.
+        ResponseArrival.Ensure(request);
         var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
         ResponseArrival.Record(request, response);
         try
         {
-            if (response.StatusCode == System.Net.HttpStatusCode.OK
-                && !Utf8.IsValid(await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false)))
+            if (response.Content is { } content)
             {
-                throw new TokenResponseNotUtf8Exception((int)response.StatusCode);
+                var raw = await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+                ResponseArrival.Store(request, raw);
+                var copy = new ByteArrayContent(raw);
+                foreach (var header in content.Headers)
+                {
+                    if (header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    copy.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+                response.Content = copy;
+                ResponseCharset.ReadAsUtf8(response.Content.Headers);
+                // Only a 200 labelled application/json is refused here. Any other label is refused for the label,
+                // before these bytes are judged (TokenResponseVerdict.RefuseUnusable200).
+                if (response.StatusCode == HttpStatusCode.OK
+                    && TokenResponseVerdict.JsonMedia(response)
+                    && !Utf8.IsValid(raw))
+                {
+                    throw new TokenResponseNotUtf8Exception((int)response.StatusCode);
+                }
             }
-            ResponseCharset.ReadAsUtf8(response.Content.Headers);
             return response;
         }
         catch
@@ -86,6 +106,14 @@ internal sealed class ResponseArrival
     /// is when no response decided the failure.</summary>
     internal int? Status { get; private set; }
 
+    /// <summary>Whether the media type is exactly <c>application/json</c> (<see cref="TokenResponseVerdict.JsonMedia"/>).
+    /// Null until <see cref="Record"/>. The raw <see cref="Body"/> is not changed to match it.</summary>
+    internal bool? JsonMedia { get; private set; }
+
+    /// <summary>The response body as it arrived, before a charset decoder replaced a byte. Null until
+    /// <see cref="TokenEndpointInvoker"/> has read it. A <c>byte[]</c>, so a dump does not read it as text.</summary>
+    internal byte[]? Body { get; private set; }
+
     /// <summary>A new record, carried by <paramref name="request"/> to whatever sends it.</summary>
     internal static ResponseArrival On(HttpRequestMessage request)
     {
@@ -94,12 +122,33 @@ internal sealed class ResponseArrival
         return arrival;
     }
 
+    /// <summary>Puts a record on <paramref name="request"/> when the caller did not (the grants).</summary>
+    internal static void Ensure(HttpRequestMessage request)
+    {
+        if (!request.Options.TryGetValue(Key, out _))
+            On(request);
+    }
+
     /// <summary>Records that <paramref name="request"/> got <paramref name="response"/>.</summary>
     internal static void Record(HttpRequestMessage request, HttpResponseMessage response)
     {
         if (request.Options.TryGetValue(Key, out var arrival))
+        {
             arrival.Status = (int)response.StatusCode;
+            arrival.JsonMedia = TokenResponseVerdict.JsonMedia(response);
+        }
     }
+
+    /// <summary>Keeps the raw body of <paramref name="request"/>'s response.</summary>
+    internal static void Store(HttpRequestMessage request, byte[] body)
+    {
+        if (request.Options.TryGetValue(Key, out var arrival))
+            arrival.Body = body;
+    }
+
+    /// <summary>The raw body recorded for <paramref name="response"/>'s request, or null when this send did not record one.</summary>
+    internal static byte[]? BodyOf(HttpResponseMessage? response) =>
+        response?.RequestMessage is { } request && request.Options.TryGetValue(Key, out var arrival) ? arrival.Body : null;
 }
 
 /// <summary>Thrown inside Duende's send for a 200 token or introspection body that is not UTF-8. Duende keeps it as the
@@ -229,6 +278,137 @@ internal static class TokenResponseVerdict
         {
             _ = value.GetString();
             return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether the media type — the type the header parser parsed, parameters excluded — is exactly
+    /// <c>application/json</c>, ASCII case ignored. No header is not. One predicate: do not write a second.</summary>
+    internal static bool JsonMedia(HttpResponseMessage? response) =>
+        response?.Content?.Headers.ContentType?.MediaType is { } media
+        && System.Text.Ascii.EqualsIgnoreCase(media, "application/json");
+
+    /// <summary>A 200 whose media type is not <c>application/json</c>, refused for that label, or null when the label
+    /// is JSON or no response was recorded — the caller's body sentence stands. The parser throws only when the body
+    /// was not a usable error, so this does not take a usable <c>error</c> member's failure.</summary>
+    internal static KeycloakAuthException? NotJsonLabel(ResponseArrival arrival, string failureMessage, string contentTypeSuffix) =>
+        arrival.Status == 200 && arrival.JsonMedia == false
+            ? new KeycloakAuthException($"{failureMessage}: {contentTypeSuffix}") { StatusCode = arrival.Status }
+            : null;
+
+    /// <summary>A 200 whose body cannot be used has no <c>error</c> that counts, and a label other than
+    /// <c>application/json</c> is refused before the bytes are judged. A body that holds an unpaired surrogate is
+    /// not a usable error, at any label. Inside <c>application/json</c> the order is not-UTF-8, then an unpaired
+    /// surrogate escape, then a repeated member — a body that fails two gets the first.
+    /// The surrogate refusal is the caller's <see cref="Undecodable"/>, so a repeated name is not thrown while
+    /// that check would refuse. A not-UTF-8 body labelled JSON is left to <see cref="Unread"/>, whose words stay
+    /// "response is not valid UTF-8".</summary>
+    internal static void RefuseUnusable200(ProtocolResponse resp, byte[]? raw, string failureMessage,
+        string contentTypeSuffix, string repeatedSuffix)
+    {
+        if (resp.HttpStatusCode != HttpStatusCode.OK)
+            return;
+        var invalidUtf8 = raw is { Length: > 0 } && !Utf8.IsValid(raw);
+        var repeated = !invalidUtf8 && raw is { Length: > 0 } && RepeatedMemberName(raw);
+        // A usable object that names an error fails as that error, at any label. An unpaired surrogate anywhere
+        // (a name or a value) is not usable, so the label wins — inside application/json the caller's surrogate
+        // check then owns the message. Reading the member throws when a name will not decode; that body is not usable.
+        if (!invalidUtf8 && !repeated && resp.Exception is null && Undecodable(resp.Json, Array.Empty<string>()) is null)
+        {
+            try
+            {
+                if (AuthClient.NamesOAuthError(resp.Json))
+                    return;
+            }
+            catch (InvalidOperationException)
+            {
+                // A name that will not decode: not a usable error.
+            }
+        }
+        if (!JsonMedia(resp.HttpResponse))
+            throw new KeycloakAuthException($"{failureMessage}: {contentTypeSuffix}") { StatusCode = (int)resp.HttpStatusCode };
+        if (resp.Exception is TokenResponseNotUtf8Exception)
+            return;
+        // A string value is not decoded by the repeated-name scan, so both can be true. The surrogate wins, and the
+        // caller words it (Undecodable — the same refusal as a surrogate with no repeated name).
+        if (repeated && Undecodable(resp.Json, Array.Empty<string>()) is null)
+            throw new KeycloakAuthException($"{failureMessage}: {repeatedSuffix}") { StatusCode = (int)resp.HttpStatusCode };
+    }
+
+    /// <summary>The code a token or introspection error carries. A body that is not UTF-8 or that names a member more
+    /// than once contributes none — <paramref name="fallback"/> (the reason phrase, or null) stands in its place.
+    /// An undecodable body contributes none either; its message was already chosen.</summary>
+    internal static string? Carried(byte[]? raw, string? undecodable, JsonElement? json, string?[] sent, string? fallback)
+    {
+        if (undecodable is not null || CannotCarry(raw))
+            return fallback;
+        return AuthClient.OAuthErrorOf(json, sent) ?? fallback;
+    }
+
+    private static bool CannotCarry(byte[]? raw) =>
+        raw is { Length: > 0 } && (!Utf8.IsValid(raw) || RepeatedMemberName(raw));
+
+    /// <summary>Whether some JSON object in <paramref name="json"/>, at any depth, names a member more than once.
+    /// Names compare after unescaping (<see cref="Utf8JsonReader.GetString"/> on a property name). A body that is not
+    /// one JSON value — or whose strings will not decode — is not this refusal. One leading UTF-8 BOM is skipped,
+    /// because <see cref="HttpContent.ReadAsStringAsync(CancellationToken)"/> drops that one byte sequence before the
+    /// lane parses; the stored body and the UTF-8 check keep it. A BOM anywhere else is not skipped.</summary>
+    internal static bool RepeatedMemberName(ReadOnlySpan<byte> json)
+    {
+        if (json.Length >= 3 && json[0] == 0xEF && json[1] == 0xBB && json[2] == 0xBF)
+            json = json[3..];
+        try
+        {
+            var reader = new Utf8JsonReader(json);
+            var stack = new Stack<HashSet<string>?>();
+            var dup = false;
+            var started = false;
+            while (reader.Read())
+            {
+                switch (reader.TokenType)
+                {
+                    case JsonTokenType.StartObject:
+                        if (started && stack.Count == 0)
+                            return false;
+                        stack.Push(new HashSet<string>(StringComparer.Ordinal));
+                        started = true;
+                        break;
+                    case JsonTokenType.StartArray:
+                        if (started && stack.Count == 0)
+                            return false;
+                        stack.Push(null);
+                        started = true;
+                        break;
+                    case JsonTokenType.EndObject:
+                    case JsonTokenType.EndArray:
+                        if (stack.Count == 0)
+                            return false;
+                        stack.Pop();
+                        break;
+                    case JsonTokenType.PropertyName:
+                        if (stack.Count == 0 || stack.Peek() is not { } keys)
+                            return false;
+                        if (!keys.Add(reader.GetString() ?? ""))
+                            dup = true;
+                        break;
+                    default:
+                        if (stack.Count == 0)
+                        {
+                            if (started)
+                                return false;
+                            started = true;
+                        }
+                        break;
+                }
+            }
+            return dup && started && stack.Count == 0;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
         catch (InvalidOperationException)
         {

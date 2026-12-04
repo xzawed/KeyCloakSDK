@@ -61,7 +61,7 @@ func scrubCause(err error, sent ...string) error {
 		}
 		// The same rule as the field (oauthErrorCode against what the request sent) — the shape alone let a code-shaped
 		// echo of the secret ride here (measured 2026-11-11).
-		if code := oauthErrorCode(re.ErrorCode, sent...); code != "" {
+		if code := oauthErrorCode(re.ErrorCode, sent...); code != "" && !bodyCannotBeUsed(re.Body) {
 			msg += ", error " + strconv.Quote(code)
 		}
 		return &responseFreeError{typ: fmt.Sprintf("%T", re), msg: msg + " (response body and error_description withheld)"}
@@ -278,11 +278,14 @@ func (s *belowHTTPSlot) fullyArrived() bool {
 func (s *belowHTTPSlot) at200(tok *oauth2.Token, err error) (*oauth2.Token, error) {
 	status := int(s.status.Load())
 	if s.keepBody && s.fullyArrived() && status == http.StatusOK {
-		// keepBody is only a token response whose media type is not application/json. A JSON object that names an
-		// OAuth error fails as a 400 would. Anything else — a form x/oauth2 already turned into a RetrieveError
-		// with a code included — is not a token, and that code is not carried.
-		if _, named := oauthErrorNamed(s.captured); named {
-			return nil, tokenOAuthError(status, s.captured, err)
+		// keepBody is only a token response whose media type is not application/json. A usable JSON object that names
+		// an OAuth error fails as a 400 would. Anything else — not UTF-8, a repeated name, a form x/oauth2 already
+		// turned into a RetrieveError — is not a token, and that code is not carried. The label is judged before the
+		// bytes (errTokenResponseContentType).
+		if !bodyCannotBeUsed(s.captured) {
+			if _, named := oauthErrorNamed(s.captured); named {
+				return nil, tokenOAuthError(status, s.captured, err)
+			}
 		}
 		return nil, errTokenResponseContentType
 	}
@@ -292,13 +295,18 @@ func (s *belowHTTPSlot) at200(tok *oauth2.Token, err error) (*oauth2.Token, erro
 		if len(body) == 0 {
 			body = s.captured
 		}
-		code, _ := oauthErrorMember(body)
-		re.ErrorCode = code
+		if !bodyCannotBeUsed(body) {
+			code, _ := oauthErrorMember(body)
+			re.ErrorCode = code
+		}
 	}
 	if !non200Success(status) || errors.As(err, &re) || (err != nil && !s.fullyArrived()) {
 		return tok, err
 	}
-	code, _ := oauthErrorMember(s.captured)
+	code := ""
+	if !bodyCannotBeUsed(s.captured) {
+		code, _ = oauthErrorMember(s.captured)
+	}
 	return nil, &oauth2.RetrieveError{
 		Response: &http.Response{StatusCode: status}, Body: s.captured, ErrorCode: code,
 	}
@@ -382,7 +390,7 @@ func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		slot.keep(ctx, err)
 		return resp, err
 	}
-	resp.Body = strictBody(ctx, resp.StatusCode, capTokenResponse(ctx, decodedGzip(resp, wireScrubBody{ReadCloser: resp.Body, ctx: ctx, slot: slot})))
+	resp.Body = strictBody(ctx, resp.StatusCode, resp.Header.Get("Content-Type"), capTokenResponse(ctx, decodedGzip(resp, wireScrubBody{ReadCloser: resp.Body, ctx: ctx, slot: slot})))
 	if slot != nil {
 		slot.arrived.Store(true)
 		slot.status.Store(int64(resp.StatusCode))
@@ -499,7 +507,7 @@ func (b wireScrubBody) Read(p []byte) (int, error) {
 // (loginBody.refuse · carried in loginRefused). On a refused redirect net/http names the redirect
 // target, which the IdP chose — it is dropped the same way. Without a status, the cause is the error the transport kept
 // in below when gocloak dropped it (a deadline that ended the exchange), so errors.Is still finds it.
-func loginError(err error, capped *atomic.Bool, strict *bodyRefusal, below *belowHTTPSlot, sent ...string) error {
+func loginError(err error, capped *atomic.Bool, strict *bodyRefusal, below *belowHTTPSlot, kept *loginBody, sent ...string) error {
 	typ := fmt.Sprintf("%T", err)
 	// A body that is not UTF-8, holds an unpaired surrogate escape or does not decode arrived and is unusable (tokencap.go)
 	// — checked first, because the check withheld the EOF that below's arrival mark waits for.
@@ -509,7 +517,12 @@ func loginError(err error, capped *atomic.Bool, strict *bodyRefusal, below *belo
 	}
 	var apiErr *gocloak.APIError
 	if errors.As(err, &apiErr) && apiErr.Code != 0 && !capped.Load() {
-		return loginStatusError(apiErr.Code, apiErr.Message, typ, sent...)
+		message := apiErr.Message
+		// A body that cannot be used carries no code, including the one gocloak copied into its message.
+		if kept != nil && kept.unusable.Load() {
+			message = ""
+		}
+		return loginStatusError(apiErr.Code, message, typ, sent...)
 	}
 	msg := err.Error()
 	refused := ": " + errBackChannelRedirect.Error()
@@ -560,17 +573,18 @@ func loginStatusError(status int, message, typ string, sent ...string) *AuthErro
 //     response came back as a success, and the admin request went out with its access token (registry
 //     auth-2xx-error-code-divergent). It takes the form of a status that carries an error (loginStatusError) and carries
 //     the code in OAuthError too — unlike loginError, it read the body whole, so which member is the code can be told.
-//   - Then gocloak's own failure (loginError).
+//   - Then a 200 whose media type is not application/json (jsonMedia — the grant's predicate, not a second one) and that
+//     arrived in full: the same refusal as a grant, no code, the message ending with errTokenResponseContentType. Judged
+//     before gocloak's failure, so a text/plain body that is not UTF-8 still ends there, and after a named OAuth error, so
+//     a 200 text/plain body that names one still carries the code. A refused grant returns here, before a token is cached,
+//     so no admin request is sent.
+//   - Then gocloak's own failure (loginError). A body that cannot be used (kept.unusable) contributes no code from
+//     gocloak's message.
 //   - Then a 2xx other than 200: a token response is a success only at 200 (RFC 6749 §5.1 — registry
 //     token-success-status-range-divergent), and gocloak takes any status below 400, so a 201 carrying a usable token was
 //     cached and sent on admin requests (measured on main c4b5096a). It fails as a 400 with the same body does — the
-//     status, and no code: a body that named one was the first case.
-//   - Then a 200 whose media type is not application/json (jsonMedia — the grant's predicate, not a second one) and that
-//     arrived in full: the same refusal as a grant, no code, the message ending with errTokenResponseContentType. Judged
-//     after a named OAuth error, so a 200 text/plain body that names one still carries the code. resty unmarshals a body
-//     when its Content-Type matches anywhere (text/plain;charset=application/json), which used to install that token;
-//     a plain text/plain 200 used to fail as "returned no access token". A refused grant returns here, before a token is
-//     cached, so no admin request is sent. A 200 that is application/json but has no access token stays the next case.
+//     status, and no code: a body that named one was the first case. A 200 that is application/json but has no access
+//     token stays the next case.
 //   - Then a JWT without an access token: gocloak reports a non-2xx it can still unmarshal as success — a 3xx surfaced by
 //     noFollowRedirect, or any body without an access_token, yields a zero-value JWT and a nil error. Handing that upward
 //     would install an **empty bearer token** on every admin request. Measured: a 302 on the token endpoint returned
@@ -590,14 +604,16 @@ func loginRefused(jwt *gocloak.JWT, err error, capped *atomic.Bool, strict *body
 		refused.OAuthError = oauthErrorCode(found.value, sent...)
 		return refused
 	}
+	// The label is judged before a body gocloak could not use, so a 200 text/plain that is not UTF-8 ends with the
+	// Content-Type refusal rather than the byte check. A usable object that names an error was the case above.
+	if status := int(below.status.Load()); below.fullyArrived() && status == http.StatusOK && !jsonMedia(below.media) {
+		return &AuthError{Msg: "client-credentials login failed: " + errTokenResponseContentType.Error(), Cause: errTokenResponseContentType}
+	}
 	if err != nil {
-		return kept.carried(loginError(err, capped, strict, below, sent...), sent...)
+		return kept.carried(loginError(err, capped, strict, below, kept, sent...), sent...)
 	}
 	if status := int(below.status.Load()); non200Success(status) {
 		return loginStatusError(status, "", fmt.Sprintf("%T", jwt), sent...)
-	}
-	if status := int(below.status.Load()); below.fullyArrived() && status == http.StatusOK && !jsonMedia(below.media) {
-		return &AuthError{Msg: "client-credentials login failed: " + errTokenResponseContentType.Error(), Cause: errTokenResponseContentType}
 	}
 	if jwt == nil || jwt.AccessToken == "" {
 		return kept.carried(&AuthError{Msg: "client-credentials login returned no access token"}, sent...)
