@@ -26,6 +26,7 @@ public sealed class RepeatedMemberNameTests
     private const string IntroSuffix = "introspection response names a member more than once";
     private const string TokenTypeSuffix = "token response Content-Type is not application/json";
     private const string IntroTypeSuffix = "introspection response Content-Type is not application/json";
+    private const string NotJsonSuffix = "response body could not be parsed as JSON (HTTP 200)";
 
     private sealed record Cell(
         string Name, int Status, string ContentType, byte[] Token, byte[] Intro, bool Ok,
@@ -89,7 +90,7 @@ public sealed class RepeatedMemberNameTests
             TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, true);
         yield return new Cell("200-text-plain-not-json", 200, "text/plain", Utf8("not json"), Utf8("not json"), false,
             TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
-        // At 200 application/json the family order is not UTF-8, then an unpaired surrogate, then a repeated name.
+        // At 200 application/json the family order is not UTF-8, then a leading BOM, then an unpaired surrogate, then a repeated name.
         const string notUtf8Tail = "\",\"zq9name\":1,\"zq9name\":2}";
         yield return new Cell("order-not-utf8", 200, "application/json",
             Splice("{\"access_token\":\"" + Access + "\",\"token_type\":\"Bearer\",\"expires_in\":300,\"x\":\"", notUtf8Tail),
@@ -103,11 +104,11 @@ public sealed class RepeatedMemberNameTests
             Tok(",\"q\":[[{\"r\":{\"zq9name\":[1],\"zq9name\":[2]}}]]"),
             Intro(",\"q\":[[{\"r\":{\"zq9name\":[1],\"zq9name\":[2]}}]]"),
             false, TokenSuffix, IntroSuffix, plant, false);
-        // D1. A leading BOM is not part of the text the lane parses. A repeated name after it is still this refusal,
-        // and a non-200 carries no OAuth code. At 401 the empty code is the status's reason phrase.
+        // A leading BOM is unusable before a repeated name. At 200 application/json the sentence is the not-JSON one.
+        // A non-200 carries no OAuth code. At 401 the empty code is the status's reason phrase.
         var bomTop = Bom(Tok(top));
         var bomIntro = Bom(Intro(top));
-        yield return new Cell("bom-200", 200, "application/json", bomTop, bomIntro, false, TokenSuffix, IntroSuffix, plant, false);
+        yield return new Cell("bom-200", 200, "application/json", bomTop, bomIntro, false, NotJsonSuffix, NotJsonSuffix, plant, false);
         var bomErr = Bom(Utf8("{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"));
         yield return Both("bom-400", 400, bomErr, "", "", "invalid_grant", "temporarily_unavailable");
         yield return Both("bom-201", 201, bomErr, "", "", "invalid_grant", "temporarily_unavailable");
@@ -150,11 +151,71 @@ public sealed class RepeatedMemberNameTests
         ("Introspect", true, false, async kc => (await kc.Auth.IntrospectAsync("tok")).Active ? "active" : "inactive"),
     };
 
+    /// <summary>A leading BOM (bytes EF BB BF at byte 0) makes the body unusable. At 200 application/json the
+    /// sentence is the one a JSON-labelled body that is not JSON already uses. A repeated name or an error behind
+    /// the BOM does not replace it. Any other status carries no OAuth code. A 200 that is not application/json
+    /// ends with the Content-Type sentence. Invalid UTF-8 still wins over the BOM.</summary>
+    private static IEnumerable<Cell> LeadingBomCells()
+    {
+        var bom = new byte[] { 0xEF, 0xBB, 0xBF };
+        byte[] WithBom(byte[] body) => bom.Concat(body).ToArray();
+        var repeated = ",\"zq9name\":\"zq9value\",\"zq9name\":\"zq9other\"";
+        var plant = new[] { Plant, Value, Other };
+        yield return new Cell("leading_bom_l1_usable", 200, "application/json",
+            WithBom(Tok("")), WithBom(Intro("")), false, NotJsonSuffix, NotJsonSuffix, new[] { Access }, false);
+        yield return new Cell("leading_bom_l2_repeated", 200, "application/json",
+            WithBom(Tok(repeated)), WithBom(Intro(repeated)), false, NotJsonSuffix, NotJsonSuffix, plant, false);
+        yield return Both("leading_bom_l3_400_error", 400, WithBom(Utf8("{\"error\":\"invalid_grant\"}")), "", "", "invalid_grant");
+        var plainErr = WithBom(Utf8("{\"error\":\"invalid_grant\"}"));
+        yield return new Cell("leading_bom_l4_text_plain", 200, "text/plain", plainErr, plainErr, false,
+            TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, true);
+        yield return new Cell("leading_bom_l5_invalid_utf8", 200, "application/json",
+            WithBom(Splice("{\"access_token\":\"" + Access + "\",\"token_type\":\"Bearer\",\"expires_in\":300,\"x\":\"", "\"}")),
+            WithBom(Splice("{\"active\":true,\"x\":\"", "\"}")),
+            false, "response is not valid UTF-8", "response is not valid UTF-8", plant, false);
+        // A leading BOM wins over whatever is behind it: an unpaired surrogate, a value Duende cannot convert, a string root.
+        yield return Both("leading_bom_surrogate", 200, WithBom(Utf8("{\"x\":\"\\ud800\"}")), NotJsonSuffix, NotJsonSuffix);
+        yield return Both("leading_bom_exp_word", 200, WithBom(Utf8("{\"active\":true,\"exp\":\"word\"}")), NotJsonSuffix, NotJsonSuffix);
+        yield return Both("leading_bom_string_root", 200, WithBom(Utf8("\"x\"")), NotJsonSuffix, NotJsonSuffix);
+    }
+
+    /// <summary>The media type is the raw Content-Type up to the first semicolon, SP and HTAB trimmed, ASCII case
+    /// ignored. Parameters do not decide.</summary>
+    private static IEnumerable<Cell> ContentTypeRawCells()
+    {
+        Cell Ok(string name, string contentType) =>
+            new(name, 200, contentType, Tok(""), Intro(""), true, "", "", Array.Empty<string>(), false);
+        yield return Ok("content_type_empty_parameter", "application/json;");
+        yield return Ok("content_type_malformed_parameter", "application/json; x");
+        yield return Ok("content_type_case_charset", "Application/JSON ;charset=utf-8");
+        yield return Ok("content_type_sp_htab", " \tapplication/json \t");
+        yield return new Cell("content_type_jsonx", 200, "application/jsonx", Tok(""), Intro(""), false,
+            TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
+        yield return new Cell("content_type_plain_parameter", 200, "text/plain;charset=application/json", Tok(""), Intro(""), false,
+            TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
+        // Spaces around '/' are part of the type. SP and HTAB are trimmed only at the ends. A body that is not
+        // UTF-8 still ends with the Content-Type sentence.
+        yield return new Cell("content_type_space_slash", 200, "application / json", Tok(""), Intro(""), false,
+            TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
+        yield return new Cell("content_type_space_before_json", 200, "application/ json", Tok(""), Intro(""), false,
+            TokenTypeSuffix, IntroTypeSuffix, Array.Empty<string>(), false);
+        yield return new Cell("content_type_space_slash_not_utf8", 200, "application / json", BadUtf8, BadUtf8, false,
+            TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, true);
+        yield return new Cell("content_type_space_before_json_not_utf8", 200, "application/ json", BadUtf8, BadUtf8, false,
+            TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, true);
+    }
+
     [Fact]
     public async Task RepeatedMemberNameRefused() => await RunAsync(RefusalCells());
 
     [Fact]
     public async Task RepeatedMemberNameControlsStillSucceed() => await RunAsync(ControlCells());
+
+    [Fact]
+    public async Task LeadingBomRefused() => await RunAsync(LeadingBomCells());
+
+    [Fact]
+    public async Task ContentTypeRawHeader() => await RunAsync(ContentTypeRawCells());
 
     private static async Task RunAsync(IEnumerable<Cell> cells)
     {
@@ -276,13 +337,13 @@ public sealed class RepeatedMemberNameTests
         Assert.False(TokenResponseVerdict.RepeatedMemberName("not json"u8));
         Assert.False(TokenResponseVerdict.RepeatedMemberName("{}{}"u8));
         Assert.True(TokenResponseVerdict.RepeatedMemberName("{\"n\":1e9999,\"zq9name\":1,\"zq9name\":2}"u8));
-        // D1. One leading BOM is the byte sequence ReadAsStringAsync drops. The scan judges the text after it.
-        // A BOM that is not leading is left in place, and the bytes stay valid UTF-8 for the validity check.
+        // A leading BOM is valid UTF-8 and is not this refusal: the scanner does not skip it, so the value does not parse.
+        // A BOM that is not at byte 0 is left in place.
         var bom = new byte[] { 0xEF, 0xBB, 0xBF };
         var dup = "{\"a\":1,\"a\":2}"u8.ToArray();
         var leading = bom.Concat(dup).ToArray();
         Assert.True(System.Text.Unicode.Utf8.IsValid(leading));
-        Assert.True(TokenResponseVerdict.RepeatedMemberName(leading));
+        Assert.False(TokenResponseVerdict.RepeatedMemberName(leading));
         Assert.False(TokenResponseVerdict.RepeatedMemberName(bom.Concat("{\"a\":1}"u8.ToArray()).ToArray()));
         Assert.False(TokenResponseVerdict.RepeatedMemberName(bom.Concat(bom).Concat(dup).ToArray()));
         Assert.False(TokenResponseVerdict.RepeatedMemberName(new byte[] { (byte)'{' }.Concat(bom).Concat(dup.AsSpan(1).ToArray()).ToArray()));

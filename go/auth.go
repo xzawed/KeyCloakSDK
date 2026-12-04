@@ -131,6 +131,9 @@ func (a *AuthClient) ClientCredentialsToken(ctx context.Context) (*TokenSet, err
 	if err != nil {
 		return nil, grantFailed("client credentials grant failed", err, capped, refused, below, a.cfg.ClientSecret)
 	}
+	if err := refuseOverCapIDToken(tok, "client credentials grant failed"); err != nil {
+		return nil, err
+	}
 	return tokenSetFromToken(tok), nil
 }
 
@@ -151,6 +154,9 @@ func (a *AuthClient) ExchangeCode(ctx context.Context, code, redirectURI, codeVe
 	if err != nil {
 		return nil, grantFailed("authorization code exchange failed", err, capped, refused, below,
 			a.cfg.ClientSecret, code, codeVerifier)
+	}
+	if err := refuseOverCapIDToken(tok, "authorization code exchange failed"); err != nil {
+		return nil, err
 	}
 	ts := tokenSetFromToken(tok)
 	if expectedNonce != "" {
@@ -186,7 +192,30 @@ func (a *AuthClient) Refresh(ctx context.Context, refreshToken string) (*TokenSe
 	if err != nil {
 		return nil, grantFailed("token refresh failed", err, capped, refused, below, a.cfg.ClientSecret, refreshToken)
 	}
+	if err := refuseOverCapIDToken(tok, "token refresh failed"); err != nil {
+		return nil, err
+	}
 	return tokenSetFromToken(tok), nil
+}
+
+// refuseOverCapIDToken refuses a usable grant whose id_token string is longer than jwtMaxBytes. len is the
+// UTF-8 byte length; the comparison is the validator's (strictly greater). The string is not decoded. A missing
+// id_token or one that is not a string is not this refusal. The message is an AuthError with no OAuth code.
+func refuseOverCapIDToken(tok *oauth2.Token, prefix string) error {
+	v, ok := tok.Extra("id_token").(string)
+	if !ok {
+		return nil
+	}
+	return refuseOverCapIDTokenString(v, prefix)
+}
+
+// refuseOverCapIDTokenString is the length check shared with the admin self-grant, whose token is a gocloak JWT
+// rather than an oauth2.Token. An empty string is the absent id_token and is not this refusal.
+func refuseOverCapIDTokenString(idToken, prefix string) error {
+	if len(idToken) <= jwtMaxBytes {
+		return nil
+	}
+	return &AuthError{Msg: fmt.Sprintf("%s: token response id_token exceeds %d bytes", prefix, jwtMaxBytes)}
 }
 
 // Introspect performs RFC 7662 token introspection.

@@ -53,13 +53,17 @@ internal sealed class TokenEndpointInvoker : HttpMessageInvoker
                 var raw = await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
                 ResponseArrival.Store(request, raw);
                 var copy = new ByteArrayContent(raw);
-                foreach (var header in content.Headers)
+                // NonValidated, not the parsed view: a Content-Type the parser rejects (application/json;) is still
+                // the raw value, and the parsed view drops it. JsonMedia reads the copy Record captured, not this.
+                foreach (var header in content.Headers.NonValidated)
                 {
                     if (header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
                         continue;
                     copy.Headers.TryAddWithoutValidation(header.Key, header.Value);
                 }
                 response.Content = copy;
+                // Record already kept the raw Content-Type. Reading ContentType parses it and NonValidated then
+                // returns the normalised type (application / json becomes application/json), so JsonMedia must not.
                 ResponseCharset.ReadAsUtf8(response.Content.Headers);
                 // Only a 200 labelled application/json is refused here. Any other label is refused for the label,
                 // before these bytes are judged (TokenResponseVerdict.RefuseUnusable200).
@@ -110,6 +114,13 @@ internal sealed class ResponseArrival
     /// Null until <see cref="Record"/>. The raw <see cref="Body"/> is not changed to match it.</summary>
     internal bool? JsonMedia { get; private set; }
 
+    /// <summary>The raw <c>Content-Type</c> value, captured before anything reads
+    /// <see cref="System.Net.Http.Headers.HttpContentHeaders.ContentType"/>. Null when the header is absent.
+    /// Set only by <see cref="CaptureMediaType"/>.</summary>
+    private string? _mediaType;
+
+    private bool _mediaTypeCaptured;
+
     /// <summary>The response body as it arrived, before a charset decoder replaced a byte. Null until
     /// <see cref="TokenEndpointInvoker"/> has read it. A <c>byte[]</c>, so a dump does not read it as text.</summary>
     internal byte[]? Body { get; private set; }
@@ -135,8 +146,35 @@ internal sealed class ResponseArrival
         if (request.Options.TryGetValue(Key, out var arrival))
         {
             arrival.Status = (int)response.StatusCode;
+            // Before ReadAsUtf8. ContentType's getter parses the header and stores the normalised value, and
+            // NonValidated returns that from then on — so this copy is the only raw value JsonMedia may use.
+            arrival.CaptureMediaType(response);
             arrival.JsonMedia = TokenResponseVerdict.JsonMedia(response);
         }
+    }
+
+    /// <summary>Reads the raw <c>Content-Type</c> off <paramref name="response"/> once. A later read of the parsed
+    /// view must not replace it.</summary>
+    internal void CaptureMediaType(HttpResponseMessage response)
+    {
+        _mediaType = ReadMediaType(response.Content);
+        _mediaTypeCaptured = true;
+    }
+
+    /// <summary>The raw <c>Content-Type</c> for <paramref name="response"/>: the value <see cref="Record"/> captured,
+    /// or the header still on the content when this response was not recorded.</summary>
+    internal static string? MediaTypeOf(HttpResponseMessage? response)
+    {
+        if (response?.RequestMessage is { } request && request.Options.TryGetValue(Key, out var arrival) && arrival._mediaTypeCaptured)
+            return arrival._mediaType;
+        return ReadMediaType(response?.Content);
+    }
+
+    private static string? ReadMediaType(HttpContent? content)
+    {
+        if (content is null || !content.Headers.NonValidated.TryGetValues("Content-Type", out var values))
+            return null;
+        return values.ToString();
     }
 
     /// <summary>Keeps the raw body of <paramref name="request"/>'s response.</summary>
@@ -179,12 +217,17 @@ internal static class TokenResponseVerdict
             StatusCode = notUtf8.Status,
         },
         { HttpResponse: { } arrived, Exception: { } unread } => new KeycloakAuthException(
-            $"{failureMessage}: response body could not be parsed as JSON (HTTP {(int)arrived.StatusCode})", ErrorCause.WithholdAll(unread))
+            $"{failureMessage}: {NotParsed} (HTTP {(int)arrived.StatusCode})", ErrorCause.WithholdAll(unread))
         {
             StatusCode = (int)arrived.StatusCode,
         },
         _ => new KeycloakTransportException(transportMessage, response.Exception),
     };
+
+    /// <summary>Whether <paramref name="ex"/> is a value Duende could not convert on a response that arrived. The
+    /// filter only: it does not build the auth error, so a leading BOM can still win before <see cref="Unconverted"/>.</summary>
+    internal static bool IsUnconverted(Exception ex, ResponseArrival arrival) =>
+        arrival.Status is not null && ex is FormatException or OverflowException or ArgumentOutOfRangeException or JsonException;
 
     /// <summary>The SDK error for <paramref name="ex"/>, thrown by Duende while it read a response that arrived — a value in the
     /// body it could not convert — or null when no response arrived or <paramref name="ex"/> is no such failure.</summary>
@@ -285,11 +328,35 @@ internal static class TokenResponseVerdict
         }
     }
 
-    /// <summary>Whether the media type — the type the header parser parsed, parameters excluded — is exactly
-    /// <c>application/json</c>, ASCII case ignored. No header is not. One predicate: do not write a second.</summary>
-    internal static bool JsonMedia(HttpResponseMessage? response) =>
-        response?.Content?.Headers.ContentType?.MediaType is { } media
-        && System.Text.Ascii.EqualsIgnoreCase(media, "application/json");
+    /// <summary>Whether the media type is exactly <c>application/json</c>. The value is the raw <c>Content-Type</c>
+    /// header up to the first <c>;</c>, with only SP and HTAB trimmed at the ends, compared ASCII-case-insensitively.
+    /// A space around <c>/</c> stays, so <c>application / json</c> and <c>application/ json</c> are not JSON.
+    /// Parameters — empty, malformed or valid — never decide, and <see cref="System.Net.Http.Headers.MediaTypeHeaderValue"/>
+    /// is not used: it rejects <c>application/json;</c> and it rewrites a spaced type to <c>application/json</c>.
+    /// No header is not. One predicate: do not write a second. Every call for one response sees the value
+    /// <see cref="ResponseArrival"/> captured before that parse.</summary>
+    internal static bool JsonMedia(HttpResponseMessage? response)
+    {
+        var raw = ResponseArrival.MediaTypeOf(response);
+        if (raw is null)
+            return false;
+        var cut = raw.IndexOf(';');
+        if (cut >= 0)
+            raw = raw[..cut];
+        return System.Text.Ascii.EqualsIgnoreCase(TrimSpHtab(raw), "application/json");
+    }
+
+    /// <summary>Drops leading and trailing SP (0x20) and HTAB (0x09) only. VT, FF and NBSP stay part of the type.</summary>
+    private static string TrimSpHtab(string value)
+    {
+        var start = 0;
+        var end = value.Length;
+        while (start < end && (value[start] == ' ' || value[start] == '\t'))
+            start++;
+        while (end > start && (value[end - 1] == ' ' || value[end - 1] == '\t'))
+            end--;
+        return value[start..end];
+    }
 
     /// <summary>A 200 whose media type is not <c>application/json</c>, refused for that label, or null when the label
     /// is JSON or no response was recorded — the caller's body sentence stands. The parser throws only when the body
@@ -299,24 +366,31 @@ internal static class TokenResponseVerdict
             ? new KeycloakAuthException($"{failureMessage}: {contentTypeSuffix}") { StatusCode = arrival.Status }
             : null;
 
+    /// <summary>The words <see cref="Unread"/> uses for a 200 labelled <c>application/json</c> whose body is not JSON.
+    /// A leading UTF-8 BOM is the same refusal: <c>ReadAsStringAsync</c> drops one BOM and would otherwise parse the
+    /// rest, so the sentence is written here, with no new wording.</summary>
+    private const string NotParsed = "response body could not be parsed as JSON";
+
     /// <summary>A 200 whose body cannot be used has no <c>error</c> that counts, and a label other than
     /// <c>application/json</c> is refused before the bytes are judged. A body that holds an unpaired surrogate is
-    /// not a usable error, at any label. Inside <c>application/json</c> the order is not-UTF-8, then an unpaired
-    /// surrogate escape, then a repeated member — a body that fails two gets the first.
-    /// The surrogate refusal is the caller's <see cref="Undecodable"/>, so a repeated name is not thrown while
-    /// that check would refuse. A not-UTF-8 body labelled JSON is left to <see cref="Unread"/>, whose words stay
-    /// "response is not valid UTF-8".</summary>
+    /// not a usable error, at any label. Inside <c>application/json</c> the order is not-UTF-8, then a leading
+    /// UTF-8 BOM (EF BB BF at byte 0), then an unpaired surrogate escape, then a repeated member — a body that
+    /// fails two gets the first. The surrogate refusal is the caller's <see cref="Undecodable"/>, so a repeated
+    /// name is not thrown while that check would refuse. A not-UTF-8 body labelled JSON is left to
+    /// <see cref="Unread"/>, whose words stay "response is not valid UTF-8". A leading BOM uses <see cref="NotParsed"/>.</summary>
     internal static void RefuseUnusable200(ProtocolResponse resp, byte[]? raw, string failureMessage,
         string contentTypeSuffix, string repeatedSuffix)
     {
         if (resp.HttpStatusCode != HttpStatusCode.OK)
             return;
         var invalidUtf8 = raw is { Length: > 0 } && !Utf8.IsValid(raw);
-        var repeated = !invalidUtf8 && raw is { Length: > 0 } && RepeatedMemberName(raw);
+        var leadingBom = !invalidUtf8 && HasLeadingBom(raw);
+        var repeated = !invalidUtf8 && !leadingBom && raw is { Length: > 0 } && RepeatedMemberName(raw);
         // A usable object that names an error fails as that error, at any label. An unpaired surrogate anywhere
         // (a name or a value) is not usable, so the label wins — inside application/json the caller's surrogate
-        // check then owns the message. Reading the member throws when a name will not decode; that body is not usable.
-        if (!invalidUtf8 && !repeated && resp.Exception is null && Undecodable(resp.Json, Array.Empty<string>()) is null)
+        // check then owns the message. A leading BOM is not usable either, so an error behind it does not count.
+        // Reading the member throws when a name will not decode; that body is not usable.
+        if (!invalidUtf8 && !leadingBom && !repeated && resp.Exception is null && Undecodable(resp.Json, Array.Empty<string>()) is null)
         {
             try
             {
@@ -332,6 +406,11 @@ internal static class TokenResponseVerdict
             throw new KeycloakAuthException($"{failureMessage}: {contentTypeSuffix}") { StatusCode = (int)resp.HttpStatusCode };
         if (resp.Exception is TokenResponseNotUtf8Exception)
             return;
+        if (leadingBom)
+            throw new KeycloakAuthException($"{failureMessage}: {NotParsed} (HTTP {(int)resp.HttpStatusCode})")
+            {
+                StatusCode = (int)resp.HttpStatusCode,
+            };
         // A string value is not decoded by the repeated-name scan, so both can be true. The surrogate wins, and the
         // caller words it (Undecodable — the same refusal as a surrogate with no repeated name).
         if (repeated && Undecodable(resp.Json, Array.Empty<string>()) is null)
@@ -349,17 +428,28 @@ internal static class TokenResponseVerdict
     }
 
     private static bool CannotCarry(byte[]? raw) =>
-        raw is { Length: > 0 } && (!Utf8.IsValid(raw) || RepeatedMemberName(raw));
+        raw is { Length: > 0 } && (!Utf8.IsValid(raw) || HasLeadingBom(raw) || RepeatedMemberName(raw));
+
+    /// <summary>A 200 labelled <c>application/json</c> whose body opens with a UTF-8 BOM. The not-JSON sentence, no
+    /// OAuth code. Introspection calls this before it maps a Duende exception, so a surrogate, a value that will not
+    /// convert, or a string root behind the BOM does not replace it. A label that is not JSON is not this refusal.</summary>
+    internal static KeycloakAuthException? LeadingBomAt200(ResponseArrival arrival, string failureMessage)
+    {
+        if (arrival.Status == 200 && arrival.JsonMedia == true && HasLeadingBom(arrival.Body))
+            return new KeycloakAuthException($"{failureMessage}: {NotParsed} (HTTP 200)") { StatusCode = 200 };
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="raw"/> opens with a UTF-8 BOM (EF BB BF). Only byte 0 counts.</summary>
+    private static bool HasLeadingBom(byte[]? raw) =>
+        raw is { Length: >= 3 } && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
 
     /// <summary>Whether some JSON object in <paramref name="json"/>, at any depth, names a member more than once.
     /// Names compare after unescaping (<see cref="Utf8JsonReader.GetString"/> on a property name). A body that is not
-    /// one JSON value — or whose strings will not decode — is not this refusal. One leading UTF-8 BOM is skipped,
-    /// because <see cref="HttpContent.ReadAsStringAsync(CancellationToken)"/> drops that one byte sequence before the
-    /// lane parses; the stored body and the UTF-8 check keep it. A BOM anywhere else is not skipped.</summary>
+    /// one JSON value — or whose strings will not decode — is not this refusal. A leading BOM is not skipped: that
+    /// body is already unusable (<see cref="HasLeadingBom"/>), and the scanner is not asked.</summary>
     internal static bool RepeatedMemberName(ReadOnlySpan<byte> json)
     {
-        if (json.Length >= 3 && json[0] == 0xEF && json[1] == 0xBB && json[2] == 0xBF)
-            json = json[3..];
         try
         {
             var reader = new Utf8JsonReader(json);
