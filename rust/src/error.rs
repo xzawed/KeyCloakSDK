@@ -100,7 +100,8 @@ pub(crate) const TOKEN_CONTENT_TYPE_REFUSED: &str =
     "token response Content-Type is not application/json";
 
 /// 토큰 응답의 미디어 타입이 `application/json` 인가(RFC 6749 §5.1) — 첫 `;` 앞을 SP·HTAB 만 떼고 ASCII 대소문자를 무시해
-/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 이 답을 언제 쓰는지는 [`token_content_type_refused`] 가 정한다.
+/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 이 답을 언제 쓰는지는 [`token_content_type_refused`] 와
+/// (introspection) [`introspection_content_type_refused`] 가 정한다.
 pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -> bool {
     headers
         .get(reqwest::header::CONTENT_TYPE)
@@ -135,8 +136,31 @@ pub(crate) fn token_content_type_refused(
 
 /// Content-Type 거부의 `Auth` — `{request} failed:` 뒤에 [`TOKEN_CONTENT_TYPE_REFUSED`] 를 붙이고 `oauth_error` 는 없다.
 pub(crate) fn token_content_type_error(request: &str) -> KeycloakError {
+    content_type_error(request, TOKEN_CONTENT_TYPE_REFUSED)
+}
+
+/// 200 introspection 응답이 `application/json` 이 아닐 때 그 `Auth` 문구의 끝 — 아홉 언어가 같은 끝말이다(받은 값은 싣지 않는다).
+pub(crate) const INTROSPECTION_CONTENT_TYPE_REFUSED: &str =
+    "introspection response Content-Type is not application/json";
+
+/// introspection 의 200 을 Content-Type 때문에 거부하는가 — 200 이고 `error` 를 싣지 않고(`carries_error`) JSON 으로 이름
+/// 붙지 않았을 때다(헤더 없음 포함 — [`token_content_type_is_json`]). [`token_content_type_refused`] 와 달리 본문 모양을 보지
+/// 않는다 — JSON 객체가 아닌 200 도 이 끝말로 거부하고, 본문 해석보다 먼저다(계약 I3 · I4). oauth2 5.0 은 헤더가 **있을
+/// 때만** 보고 `application/jsonx` 를 받아, 헤더 없는 200 과 `application/jsonx` 200 이 introspection 결과였다(실측 main
+/// 7d942fe2, `tests/introspection_content_type.rs`). 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과 무관하게
+/// 그 코드를 싣는다.
+pub(crate) fn introspection_content_type_refused(
+    status: reqwest::StatusCode,
+    carries_error: bool,
+    json_labelled: bool,
+) -> bool {
+    status == reqwest::StatusCode::OK && !carries_error && !json_labelled
+}
+
+/// Content-Type 거부의 `Auth` — `{request} failed: {refused}`, `oauth_error` 는 없다(`refused` 는 끝말 상수 하나).
+pub(crate) fn content_type_error(request: &str, refused: &str) -> KeycloakError {
     KeycloakError::Auth {
-        message: format!("{request} failed: {TOKEN_CONTENT_TYPE_REFUSED}"),
+        message: format!("{request} failed: {refused}"),
         oauth_error: None,
     }
 }
@@ -474,6 +498,46 @@ mod tests {
             .map(|row| row.name)
             .collect();
         assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// [`introspection_content_type_refused`] — 참인 줄 하나, 각 연언을 하나만 뒤집은 거짓 줄.
+    #[test]
+    fn introspection_content_type_refused_truth_table() {
+        let ok = reqwest::StatusCode::OK;
+        let created = reqwest::StatusCode::CREATED;
+        // (name, status, carries_error, json_labelled, want)
+        let rows = [
+            ("true: 200, no error, unlabelled", ok, false, false, true),
+            ("status 201", created, false, false, false),
+            ("carries_error", ok, true, false, false),
+            ("json_labelled", ok, false, true, false),
+        ];
+        let wrong: Vec<&str> = rows
+            .iter()
+            .filter(|(_, status, carries, labelled, want)| {
+                introspection_content_type_refused(*status, *carries, *labelled) != *want
+            })
+            .map(|row| row.0)
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// [`content_type_error`] with the introspection suffix — the whole message and no code.
+    #[test]
+    fn introspection_content_type_error_is_request_failed_refusal_without_code() {
+        match content_type_error("introspection request", INTROSPECTION_CONTENT_TYPE_REFUSED) {
+            KeycloakError::Auth {
+                message,
+                oauth_error,
+            } => {
+                assert_eq!(
+                    message,
+                    "introspection request failed: introspection response Content-Type is not application/json"
+                );
+                assert_eq!(oauth_error, None);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     /// [`token_content_type_error`] — 문구 전체(`{request} failed: ` 머리까지)와 코드 없음.
