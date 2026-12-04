@@ -188,15 +188,23 @@ async fn mount_labelled(
     times: Option<u64>,
     content_type: &str,
 ) {
+    mount_lines(server, answer, times, &[content_type]).await;
+}
+
+/// [`mount`] with both answers carrying one `Content-Type` field line per entry of `lines`, in order.
+async fn mount_lines(server: &MockServer, answer: &Answer, times: Option<u64>, lines: &[&str]) {
     for (endpoint, body) in [
         (TOKEN_PATH, &answer.token),
         (INTROSPECTION_PATH, &answer.introspection),
     ] {
+        // wiremock writes a non-empty `set_body_raw` mime over every `content-type` appended — so none, and the lines.
+        let template = lines.iter().fold(
+            ResponseTemplate::new(answer.status).set_body_raw(body.clone(), ""),
+            |template, line| template.append_header("content-type", *line),
+        );
         let mock = Mock::given(method("POST"))
             .and(path(endpoint))
-            .respond_with(
-                ResponseTemplate::new(answer.status).set_body_raw(body.clone(), content_type),
-            );
+            .respond_with(template);
         match times {
             Some(n) => mock.up_to_n_times(n).mount(server).await,
             None => mock.mount(server).await,
@@ -243,8 +251,17 @@ async fn outcome_labelled(
     answer: &Answer,
     content_type: &str,
 ) -> (Result<String, KeycloakError>, usize) {
+    outcome_lines(lane, answer, &[content_type]).await
+}
+
+/// [`outcome`] with both answers carrying one `Content-Type` field line per entry of `lines`.
+async fn outcome_lines(
+    lane: &str,
+    answer: &Answer,
+    lines: &[&str],
+) -> (Result<String, KeycloakError>, usize) {
     let server = MockServer::start().await;
-    mount_labelled(&server, answer, None, content_type).await;
+    mount_lines(&server, answer, None, lines).await;
     mount_admin(&server).await;
     let cfg = config(&server);
     let client = KeycloakClient::new(cfg.clone()).expect("client");
@@ -710,6 +727,257 @@ async fn leading_bom_other_200s_keep_their_verdict_on_every_lane() {
             other => wrong.push(format!(
                 "{lane} · leading BOM before not UTF-8: got {other:?}"
             )),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// Duplicate Content-Type (batch t C1). The media type a 200 is judged by is the Content-Type field's value as RFC 9110
+// §5.3 combines it — every field line, in received order, joined with ", " — and a value holding a comma anywhere (inside
+// a quoted-string too) is not application/json. On main f8b514c6 the lanes read the first line only (`headers().get`),
+// so two lines whose first was `application/json` (D1 · D2 · D4 · D7) and one line with a comma behind a `;` (D8 · D9)
+// were used — a token, `active`, an admin request.
+
+/// Every lane C1 drives — the code exchange with an expected nonce too (the refusal comes before its id_token check).
+fn duplicate_content_type_lanes() -> Vec<(&'static str, Family)> {
+    LANES
+        .into_iter()
+        .chain([(NONCE_LANE, Family::Grant)])
+        .collect()
+}
+
+/// 200 cells refused for their Content-Type — one field line per entry.
+const DUPLICATE_CONTENT_TYPE_AT_200: [(&str, &[&str]); 8] = [
+    (
+        "D1 application/json twice",
+        &["application/json", "application/json"],
+    ),
+    (
+        "D2 application/json then text/plain",
+        &["application/json", "text/plain"],
+    ),
+    (
+        "D3 text/plain then application/json",
+        &["text/plain", "application/json"],
+    ),
+    (
+        "D4 application/json then application/json; charset=utf-8",
+        &["application/json", "application/json; charset=utf-8"],
+    ),
+    (
+        "D6 one line application/json, text/plain",
+        &["application/json, text/plain"],
+    ),
+    (
+        "D7 application/json; charset=utf-8 then text/plain",
+        &["application/json; charset=utf-8", "text/plain"],
+    ),
+    (
+        "D8 one line application/json; charset=utf-8, text/plain",
+        &["application/json; charset=utf-8, text/plain"],
+    ),
+    (
+        "D9 one line application/json; x=\"a,b\"",
+        &[r#"application/json; x="a,b""#],
+    ),
+];
+
+#[tokio::test]
+async fn duplicate_content_type_at_200_is_refused_on_every_lane() {
+    let mut wrong = Vec::new();
+    let lanes = duplicate_content_type_lanes();
+    for (lane, family) in &lanes {
+        for (cell, lines) in DUPLICATE_CONTENT_TYPE_AT_200 {
+            let (got, admin_requests) = outcome_lines(lane, &good(), lines).await;
+            let why = match &got {
+                Ok(value) => Some(format!("used the body: {value:?}")),
+                Err(e) if renderings(e).iter().any(|t| t.contains("text/plain")) => {
+                    Some(format!("shows the received value: {e:?}"))
+                }
+                Err(e) => mismatch(e, content_type_message(*family)),
+            };
+            if let Some(why) = why {
+                wrong.push(format!("{lane} · {cell}: {why}"));
+            }
+            if admin_requests != 0 {
+                wrong.push(format!("{lane} · {cell}: {admin_requests} admin requests"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong in {} cells:\n{}",
+        wrong.len(),
+        lanes.len() * DUPLICATE_CONTENT_TYPE_AT_200.len(),
+        wrong.join("\n")
+    );
+}
+
+/// The provider caches no answer refused for its Content-Type — the next call asks the IdP again — and admin's own grant
+/// sends no admin request until it has a usable one.
+#[tokio::test]
+async fn duplicate_content_type_refusal_caches_nothing() {
+    let lines: &[&str] = &["application/json; charset=utf-8", "text/plain"];
+    // The provider.
+    let server = MockServer::start().await;
+    mount_lines(&server, &good(), Some(1), lines).await;
+    mount(&server, &good(), None).await;
+    let p = provider(&config(&server));
+    let first = p.access_token().await;
+    assert!(
+        first
+            .as_ref()
+            .is_err_and(|e| mismatch(e, content_type_message(Family::Provider)).is_none()),
+        "{first:?}"
+    );
+    assert_eq!(p.access_token().await.expect("a usable 200"), "JA");
+    assert_eq!(requests(&server, TOKEN_PATH).await, 2);
+    // Admin's own grant.
+    let server = MockServer::start().await;
+    mount_lines(&server, &good(), Some(1), &[r#"application/json; x="a,b""#]).await;
+    mount(&server, &good(), None).await;
+    mount_admin(&server).await;
+    let client = KeycloakClient::new(config(&server)).expect("client");
+    let first = client.admin().get_user("u1").await;
+    assert!(
+        first
+            .as_ref()
+            .is_err_and(|e| mismatch(e, content_type_message(Family::Provider)).is_none()),
+        "{first:?}"
+    );
+    assert_eq!(requests(&server, "/admin/").await, 0);
+    let user = client.admin().get_user("u1").await.expect("a usable 200");
+    assert_eq!(
+        user.username.map(|n| n.to_string()).as_deref(),
+        Some("alice")
+    );
+    assert_eq!(requests(&server, "/admin/").await, 1);
+}
+
+/// Controls — one line without a comma: used on main and after.
+#[tokio::test]
+async fn duplicate_content_type_controls_one_line_is_used_on_every_lane() {
+    let mut wrong = Vec::new();
+    for (lane, family) in LANES {
+        for line in [
+            "application/json",
+            "application/json; charset=utf-8",
+            "Application/JSON",
+            " application/json ",
+        ] {
+            let want = success_value(family, lane);
+            match outcome_lines(lane, &good(), &[line]).await {
+                (Ok(value), _) if value == want => {}
+                other => wrong.push(format!("{lane} · {line:?}: want {want:?}, got {other:?}")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// An OAuth `error` still counts at any Content-Type: a 400 with lines `text/plain` + `application/json` carries its
+/// code, and a 200 with lines `application/json` + `text/plain` whose usable body names `error` fails like that 400.
+#[tokio::test]
+async fn duplicate_content_type_oauth_error_still_counts_on_every_lane() {
+    let error = br#"{"error":"invalid_grant"}"#;
+    let cells: [(&str, Answer, &[&str]); 2] = [
+        (
+            "400 text/plain + application/json",
+            same(400, error),
+            &["text/plain", "application/json"],
+        ),
+        (
+            "200 application/json + text/plain carrying `error`",
+            both(200, r#","error":"invalid_grant""#),
+            &["application/json", "text/plain"],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (lane, family) in duplicate_content_type_lanes() {
+        for (cell, answer, lines) in &cells {
+            match outcome_lines(lane, answer, lines).await {
+                (
+                    Err(KeycloakError::Auth {
+                        message,
+                        oauth_error: Some(code),
+                    }),
+                    0,
+                ) if message == rejected_message(family) && code == "invalid_grant" => {}
+                other => wrong.push(format!("{lane} · {cell}: got {other:?}")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// Nul byte (batch t N — pins only). A token or introspection body holding a 0x00 byte cannot be used: at 200
+// `application/json` it is refused with the lane's not-JSON wording (serde_json takes no 0x00 after the value, none
+// unescaped in a string, and none between the tokens of a UTF-16 text), and at any other status it carries no code.
+// Measured before these tests were added: main f8b514c6 already did both.
+
+/// The 0x00 cells — each a transformation of a body that is otherwise usable.
+fn nul_byte_bodies() -> [(&'static str, fn(&[u8]) -> Vec<u8>); 4] {
+    [
+        ("a 0x00 after the JSON value", |b| [b, &[0x00]].concat()),
+        ("an unescaped 0x00 inside a string value", |b| {
+            [&b[..b.len() - 1], b",\"x\":\"a\x00b\"}"].concat()
+        }),
+        ("UTF-16LE without a BOM", |b| {
+            b.iter().flat_map(|&c| [c, 0x00]).collect()
+        }),
+        ("UTF-16BE without a BOM", |b| {
+            b.iter().flat_map(|&c| [0x00, c]).collect()
+        }),
+    ]
+}
+
+#[tokio::test]
+async fn nul_byte_at_200_json_is_refused_as_not_json_on_every_lane() {
+    let mut wrong = Vec::new();
+    for (lane, family) in LANES {
+        // The control: the lane's refusal of a body that is not JSON — the verdict the 0x00 cells must equal.
+        match outcome(lane, &not_json()).await {
+            (Err(e), 0) if mismatch(&e, unparsable_message(family)).is_none() => {}
+            other => wrong.push(format!("{lane} · not-JSON control: got {other:?}")),
+        }
+        for (cell, make) in nul_byte_bodies() {
+            let answer = Answer {
+                status: 200,
+                token: make(&good().token),
+                introspection: make(&good().introspection),
+            };
+            match outcome(lane, &answer).await {
+                (Err(e), 0) if mismatch(&e, unparsable_message(family)).is_none() => {}
+                other => wrong.push(format!("{lane} · {cell}: got {other:?}")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn nul_byte_error_status_carries_no_code_on_every_lane() {
+    let error = br#"{"error":"invalid_grant"}"#;
+    let mut wrong = Vec::new();
+    for status in [400, 401, 201, 503] {
+        for (lane, family) in LANES {
+            // The control: the same status with a usable body carries the code.
+            match outcome(lane, &same(status, USABLE_ERROR_BODY)).await {
+                (
+                    Err(KeycloakError::Auth {
+                        message,
+                        oauth_error: Some(code),
+                    }),
+                    0,
+                ) if message == rejected_message(family) && code == "invalid_grant" => {}
+                other => wrong.push(format!("{lane} · {status} control: got {other:?}")),
+            }
+            for (cell, make) in nul_byte_bodies() {
+                match outcome(lane, &same(status, &make(error))).await {
+                    (Err(e), 0) if mismatch(&e, unparsable_message(family)).is_none() => {}
+                    other => wrong.push(format!("{lane} · {status} {cell}: got {other:?}")),
+                }
+            }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
