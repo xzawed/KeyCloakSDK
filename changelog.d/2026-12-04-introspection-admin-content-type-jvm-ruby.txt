@@ -1,0 +1,4 @@
+langs: java kotlin ruby
+section: Fixed
+---
+introspection 의 200 응답은 Content-Type 이 `application/json` 일 때만 결과로 받고, 아니면(`text/plain` · 헤더 없음 등) 코드 없이 `introspection response Content-Type is not application/json` 으로 끝나는 인증 오류로 실패합니다 — 전에는 다른 문구로 거부했고 Ruby 는 대문자 `APPLICATION/JSON` 의 활성 응답까지 거부했습니다. JVM admin 의 자기 그랜트도 `application/json` 이 아닌 200 을 `token response Content-Type is not application/json` 으로 거부합니다(전: `(unusable token response)`). OAuth `error` 코드는 두 자리 모두 Content-Type 과 무관하게 그대로 싣습니다 — 전에는 introspection 의 `text/plain` · 헤더 없는 오류 응답에서 비어 있었습니다.

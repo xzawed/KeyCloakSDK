@@ -65,7 +65,8 @@ import org.jboss.resteasy.client.jaxrs.internal.ClientResponse;
  * token-response-class-divergent) — 끝까지 온 응답을 쓸 수 없으면 {@link Unusable}(그 상태를 싣는다 — {@link AdminExceptions} 가
  * {@code KeycloakAuthException} 으로 바꾼다), 상한을 넘어 다 읽지 않은 응답은 {@link #TOO_LARGE} 의 맨 {@link IOException}(전송
  * 실패 그대로)이다. 결합(Jackson)이 다 읽은 바이트를 쓰지 못한 실패도 {@link Unusable} 이다({@link #aroundReadFrom} — 그 바이트는
- * 이미 메모리에 있다: expires_in 이 숫자가 아님 · 결합기가 없는 미디어 타입).
+ * 이미 메모리에 있다: expires_in 이 숫자가 아님). 오류가 아닌 200 의 미디어 타입이 {@code application/json} 이 아니면(헤더 없음 포함)
+ * 토큰 판정 전에 {@link NotJson} 이다 — auth 레인 {@code TokenResponses} 의 순서(error · Content-Type · 토큰)와 같다.
  *
  * <p>⚠️ <b>판정은 본문을 상한({@link ResponseLimits#MAX_TOKEN_RESPONSE_BYTES} — auth 레인과 함께 쓰는 값)까지만 읽고
  * 쥔다.</b> 통째로 읽던 때는 힙보다 큰 2xx 본문이
@@ -98,6 +99,11 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   static final String SENT = TokenResponseGuard.class.getName() + ".sent";
   /** 오류 상태의 토큰 응답이 실은 OAuth 코드 — {@link #filter} 가 그 교환에 달고 {@link #codeOf} 가 실패의 응답에서 읽는다. */
   static final String CODE = TokenResponseGuard.class.getName() + ".code";
+  /**
+   * {@link #JUDGE_ENTITY} 와 함께 다는 그 응답의 Content-Type 판정({@link #isJsonMediaType} — 원시 헤더로) — ReaderInterceptor 는 원시
+   * 헤더를 모른다. {@link Boolean#TRUE} 가 아니면 토큰이 아니다(닫는 쪽으로).
+   */
+  static final String JSON_TYPED = TokenResponseGuard.class.getName() + ".jsonTyped";
   /** 폼에 실려 나가는 비밀 매개변수 — auth 레인 {@code AuthClient.SECRET_PARAMS} 와 같은 집합이다. */
   private static final Set<String> SECRET_PARAMS =
       Set.of("code", "code_verifier", "refresh_token", "token", "client_secret", "client_assertion", "password");
@@ -112,8 +118,11 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   static final String UNDECODABLE = "token endpoint response could not be decoded";
   /** 본문이 상한을 넘을 때의 거부(2xx · 오류 상태 모두) — 다 읽지 않은 응답이라 전송 실패다. 응답을 인용하지 않는다. */
   static final String TOO_LARGE = "token endpoint response exceeds " + ResponseLimits.MAX_TOKEN_RESPONSE_BYTES + " bytes";
+  /** 오류가 아닌 200 의 미디어 타입이 {@code application/json} 이 아니다({@link NotJson}) — auth 레인 {@code TokenResponses.NOT_JSON} 과 같은 문장. */
+  static final String NOT_JSON = "token response Content-Type is not application/json";
   private static final String ACCESS_TOKEN = "access_token";
   private static final String ERROR = "error";
+  private static final String JSON_MEDIA_TYPE = "application/json";
   private static final JsonFactory JSON = new JsonFactory();
   /** RFC 6750 {@code b64token} — {@link #sendableAsIs}. {@code matches()} 는 문자열 전체를 본다. */
   private static final Pattern B64TOKEN = Pattern.compile("[A-Za-z0-9\\-._~+/]+=*");
@@ -157,13 +166,15 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       request.setProperty(JUDGE_ENTITY, Boolean.TRUE); // 결합이 읽는 바이트(해제 뒤)는 aroundReadFrom 이 판정한다
       request.setProperty(STATUS, status);
       request.setProperty(SENT, sentValues(request).toArray(String[]::new));
+      request.setProperty(JSON_TYPED, isJsonMediaType(response.getHeaderString(HttpHeaders.CONTENT_TYPE)));
       return;
     }
-    // 미디어 타입이 없는 200 은 결합이 읽지 않는다 — 판정을 통과해도 RESTEasy 가 ResponseProcessingException 으로 끝내 전송 실패로
-    // 나갔다(등록부 token-response-class-residue, 2026-11-11 실측). 끝까지 온 응답을 쓸 수 없다 — auth 레인(Nimbus)도 같은 응답을
-    // 거부한다. 판정(상한 · UTF-8 · access_token)은 먼저 한다 — 그 거부가 더 구체적이다.
-    usableOrReject(response.getEntityStream(), exchange, status, sentValues(request));
-    throw new Unusable(status, UNBOUND, null);
+    // 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 — auth
+    // 레인 TokenResponses)이다. 수정 전에는 「(unusable token response)」 였다(UNBOUND — 결합이 읽지 않는다, 등록부
+    // token-response-class-residue). 판정(상한 · UTF-8 · error)은 먼저 한다 — error 를 실은 본문은 Content-Type 과 무관하게 그 코드로
+    // 실패한다(묶음 q 계약 C-G).
+    judged(response.getEntityStream(), exchange, status, sentValues(request));
+    throw new NotJson();
   }
 
   /**
@@ -211,7 +222,8 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
     }
     int status = context.getProperty(STATUS) instanceof Integer s ? s : 0;
     List<String> sent = context.getProperty(SENT) instanceof String[] held ? List.of(held) : List.of();
-    context.setInputStream(usableOrReject(context.getInputStream(), context.getProperty(AdminEngine.EXCHANGE), status, sent));
+    boolean json = Boolean.TRUE.equals(context.getProperty(JSON_TYPED));
+    context.setInputStream(usableOrReject(context.getInputStream(), context.getProperty(AdminEngine.EXCHANGE), status, sent, json));
     try {
       return context.proceed();
     } catch (IOException | RuntimeException unbound) {
@@ -242,11 +254,29 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   }
 
   /**
-   * 상한+1 바이트까지만 읽는다(넘침을 알아챌 한 바이트) — 넘치면 상한의 거부(전송 실패), UTF-8 이 아니거나 쓸 수 없으면
-   * {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다.
+   * {@link #judged} 를 지난 본문을 토큰으로 쓸 수 있는가 — 미디어 타입이 {@code application/json} 이 아니면({@code json} 이 거짓)
+   * {@link NotJson}, 쓸 수 있는 access_token 이 없으면 {@link Unusable}, 통과하면 읽은 바이트를 그대로 넘긴다. 순서는 auth 레인
+   * {@code TokenResponses.token} 과 같다 — error · Content-Type · 토큰.
    */
-  private static ByteArrayInputStream usableOrReject(InputStream in, Object exchange, int status, List<String> sent)
-      throws IOException {
+  private static ByteArrayInputStream usableOrReject(InputStream in, Object exchange, int status, List<String> sent,
+      boolean json) throws IOException {
+    byte[] body = judged(in, exchange, status, sent);
+    if (!json) {
+      release(in, exchange);
+      throw new NotJson();
+    }
+    if (!carriesUsableAccessToken(body)) {
+      release(in, exchange);
+      throw new Unusable(status, REJECTED, null);
+    }
+    return new ByteArrayInputStream(body);
+  }
+
+  /**
+   * 상한+1 바이트까지만 읽는다(넘침을 알아챌 한 바이트) — 넘치면 상한의 거부(전송 실패), UTF-8 이 아니면 {@link Unusable}, OAuth
+   * {@code error} 를 실었으면 {@link OAuthErrorResponse}(Content-Type 과 무관하게), 통과하면 읽은 바이트를 돌려준다.
+   */
+  private static byte[] judged(InputStream in, Object exchange, int status, List<String> sent) throws IOException {
     byte[] body;
     try {
       body = in == null ? new byte[0] : capPlusOne(in);
@@ -276,11 +306,7 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       release(in, exchange);
       throw new OAuthErrorResponse(status, OAuthErrorCode.carried(oauthError(body), sent));
     }
-    if (!carriesUsableAccessToken(body)) {
-      release(in, exchange);
-      throw new Unusable(status, REJECTED, null);
-    }
-    return new ByteArrayInputStream(body);
+    return body;
   }
 
   /**
@@ -355,6 +381,32 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       if (b < 0) return false;
     }
     return true;
+  }
+
+  /**
+   * Content-Type 값의 미디어 타입(첫 {@code ;} 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 {@code application/json}
+   * 인가 — 헤더가 없으면(null) 아니다. auth 레인 {@code TokenResponses.isJsonMediaType} 의 쌍둥이다(두 모듈은 서로를 모른다 —
+   * {@link #isUtf8} 와 같은 이유). ⚠️ {@code equalsIgnoreCase} · {@code strip} 을 쓰지 않는다 — 유니코드 접기는 {@code ı}(U+0131) ·
+   * {@code ſ}(U+017F)를 {@code i} · {@code s} 로 맞추고, {@code strip} 은 VT 같은 다른 공백도 뺀다.
+   */
+  static boolean isJsonMediaType(String contentType) {
+    if (contentType == null) return false;
+    int end = contentType.indexOf(';');
+    int to = end < 0 ? contentType.length() : end;
+    int from = 0;
+    while (from < to && isOws(contentType.charAt(from))) from++;
+    while (to > from && isOws(contentType.charAt(to - 1))) to--;
+    if (to - from != JSON_MEDIA_TYPE.length()) return false;
+    for (int i = 0; i < JSON_MEDIA_TYPE.length(); i++) {
+      char c = contentType.charAt(from + i);
+      if (c >= 'A' && c <= 'Z') c = (char) (c + ('a' - 'A'));
+      if (c != JSON_MEDIA_TYPE.charAt(i)) return false;
+    }
+    return true;
+  }
+
+  private static boolean isOws(char c) {
+    return c == ' ' || c == '\t';
   }
 
   /**
@@ -530,6 +582,20 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
     int status() {
       return status;
+    }
+  }
+
+  /**
+   * 오류가 아닌 200 토큰 응답의 미디어 타입이 {@code application/json} 이 아니다(헤더가 없어도) — 토큰이 아니다(묶음 q 계약 C-G · auth 레인
+   * {@code TokenResponses} 의 규칙). {@link AdminExceptions} 가 코드 없는 「admin token request failed: {@value #NOT_JSON}」 로 바꾼다.
+   * 메시지는 상수다(받은 Content-Type 도 본문도 싣지 않는다). 수정 전에는 「(unusable token response)」 였다(실측 main 7d942fe2 —
+   * {@code AdminGrantContentTypeTest} g1 · g2 · g4 · g8).
+   */
+  static final class NotJson extends IOException {
+    private static final long serialVersionUID = 1L;
+
+    NotJson() {
+      super(NOT_JSON);
     }
   }
 

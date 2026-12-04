@@ -77,12 +77,15 @@ final class AdminExceptions {
    * 싣는다 — 토큰 엔드포인트의 오류 본문은 그 요청의 클라이언트 시크릿을 되울릴 수 있다({@code AdminTokenEchoTest}). 분류는 타입으로만
    * 한다(메시지 문자열을 보지 않는다). 갱신 400 의 복구(TokenManager 가 {@code BadRequestException} 을 잡아 다시 부여한다)는 여기 오지
    * 않는다 — 다시 부여도 실패해야 온다. (3) {@link TokenResponseGuard.OAuthErrorResponse} 는 오류 상태처럼 실패하는 2xx 다(200 의 OAuth
-   * 오류 응답 · 200 이 아닌 2xx) — 4xx 와 같은 꼴이고, 그 코드는 {@link #grantCode} 가 싣는다.
+   * 오류 응답 · 200 이 아닌 2xx) — 4xx 와 같은 꼴이고, 그 코드는 {@link #grantCode} 가 싣는다. (4) {@link TokenResponseGuard.NotJson} 은
+   * 미디어 타입이 {@code application/json} 이 아닌 200 이다 — 코드 없이 「admin token request failed: {@value
+   * TokenResponseGuard#NOT_JSON}」(auth 레인과 같은 끝).
    */
   static String grantFailure(ProcessingException e) {
     Throwable t = e.getCause();
     for (int depth = 0; t != null && depth < MAX_DEPTH; depth++, t = t.getCause()) {
       if (t instanceof TokenResponseGuard.OAuthErrorResponse error) return grantFailed(error.status());
+      if (t instanceof TokenResponseGuard.NotJson) return GRANT_FAILED + TokenResponseGuard.NOT_JSON;
       if (t instanceof TokenResponseGuard.Unusable unusable) {
         return grantFailed(unusable.status()) + " (unusable token response)";
       }
@@ -93,9 +96,12 @@ final class AdminExceptions {
     return null;
   }
 
+  /** 그랜트가 끝까지 온 응답으로 실패했다는 메시지의 머리. */
+  private static final String GRANT_FAILED = "admin token request failed: ";
+
   /** 그랜트가 끝까지 온 응답으로 실패했다는 메시지 — 상태만 싣는다(본문은 그 요청의 시크릿을 되울릴 수 있다). */
   private static String grantFailed(int status) {
-    return "admin token request failed: HTTP " + status;
+    return GRANT_FAILED + "HTTP " + status;
   }
 
   /**

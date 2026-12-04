@@ -22,9 +22,8 @@ import java.util.Map;
  * <p>⚠️ 수정 전에는 그 본문의 나머지를 썼다 — {@code access_token} 이 있으면 토큰을 돌려주고(공급자는 캐시했다), {@code active} 가
  * 참이면 활성으로 읽었다. 없으면 코드 없는 「… request error」 였다(실측 — {@code TokenResponseClassTest}). 이제 그 본문에서 아무것도
  * 쓰지 않는다 — 문자열이 아닌 {@code error}(숫자 · 객체 · 배열 · 불리언)도 그렇다(예전에는 나머지가 판정해 토큰을 썼다). null 이거나
- * 비었으면 {@code error} 가 없는 것과 같다. 토큰 응답의 본문은 Content-Type 과 무관하게 읽는다({@link #tokenError}) — 200 의 성공은
- * 미디어 타입이 {@code application/json} 일 때뿐이다({@link #NOT_JSON}). introspection 의 본문은 성공 파서가 읽는 그대로 읽는다
- * ({@code getBodyAsJSONObject} — JSON 이 아닌 Content-Type 이나 JSON 객체가 아닌 본문은 판정하지 않고, 성공 파서가 지금처럼 거부한다).
+ * 비었으면 {@code error} 가 없는 것과 같다. 토큰 · introspection 응답의 본문은 Content-Type 과 무관하게 읽는다({@link #tokenError}) —
+ * 200 의 성공은 미디어 타입이 {@code application/json} 일 때뿐이다({@link #NOT_JSON} · {@link #NOT_JSON_INTROSPECTION}).
  *
  * <p>⚠️ {@link AuthClient} 에 두지 않는 까닭: 그 파일은 통합 실행으로 재는 경계 파일이고(scripts/integration-coverage.json) 이 갈래는
  * 실 Keycloak 이 닿지 않는다 — 여기 두면 단위 게이트가 잰다.
@@ -35,13 +34,16 @@ final class TokenResponses {
   /** 200 토큰 응답의 미디어 타입이 {@code application/json} 이 아닐 때 메시지의 끝 — 받은 값은 싣지 않는다. */
   static final String NOT_JSON = "token response Content-Type is not application/json";
 
+  /** 200 introspection 응답의 미디어 타입이 {@code application/json} 이 아닐 때 메시지의 끝 — 받은 값은 싣지 않는다. */
+  static final String NOT_JSON_INTROSPECTION = "introspection response Content-Type is not application/json";
+
   private static final String JSON_MEDIA_TYPE = "application/json";
 
   /** client_credentials · refresh 의 응답 — {@link #tokenError} 가 오류 응답을 가른 뒤 {@link TokenResponse#parse}. */
   static TokenResponse token(HTTPResponse response, String operation) throws ParseException {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
-    requireJsonMediaType(response, operation);
+    requireJsonMediaType(response, operation, NOT_JSON);
     return TokenResponse.parse(response);
   }
 
@@ -49,7 +51,7 @@ final class TokenResponses {
   static TokenResponse oidcToken(HTTPResponse response, String operation) throws ParseException {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
-    requireJsonMediaType(response, operation);
+    requireJsonMediaType(response, operation, NOT_JSON);
     return OIDCTokenResponseParser.parse(response);
   }
 
@@ -80,9 +82,9 @@ final class TokenResponses {
   }
 
   /** 오류 응답이 아닌 200 은 미디어 타입이 {@code application/json} 일 때만 읽는다({@link #isJsonMediaType}) — 아니면 코드 없는 인증 오류. */
-  private static void requireJsonMediaType(HTTPResponse response, String operation) {
+  private static void requireJsonMediaType(HTTPResponse response, String operation, String notJson) {
     if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
-      throw new KeycloakAuthException(operation + " failed: " + NOT_JSON, null, null);
+      throw new KeycloakAuthException(operation + " failed: " + notJson, null, null);
     }
   }
 
@@ -117,26 +119,18 @@ final class TokenResponses {
     return error != null && !"".equals(error);
   }
 
-  /** introspection 의 응답 — 성공 상태의 OAuth error 는 오류 응답이다(활성으로 읽지 않는다). */
-  static TokenIntrospectionResponse introspection(HTTPResponse response) throws ParseException {
-    return carriesError(response)
-        ? new TokenIntrospectionErrorResponse(ErrorObject.parse(response)) : TokenIntrospectionResponse.parse(response);
-  }
-
   /**
-   * introspection 의 판정 — 성공 상태(200)의 본문이 JSON 객체이고 그 {@code error} 가 있고 null 도 "" 도 아닌가(본문은
-   * {@code getBodyAsJSONObject} — JSON Content-Type 일 때만 읽는다). 그 밖의 상태는 Nimbus 가 이미 오류 응답으로 읽는다 — 상태의 수용
-   * 범위는 바꾸지 않는다. ⚠️ Nimbus 의 {@code TokenIntrospectionErrorResponse.parse} 는 200 을 거부하므로(ensureStatusCodeNotOK)
-   * 호출부는 그것이 하는 일(ErrorObject.parse — 문자열이 아닌 {@code error} 는 코드 없이 둔다)을 직접 한다.
+   * introspection 의 응답 — 토큰 응답과 같은 규칙이다(묶음 q 계약 C-I): {@link #tokenError} 가 오류 응답을 가르고(200 이 아닌 상태 ·
+   * {@code error} 를 실은 200 — 본문은 Content-Type 과 무관하게 읽는다), 그 밖의 200 은 미디어 타입이 {@code application/json} 일 때만
+   * 성공 파서가 읽는다 — 아니면 코드 없는 「Introspection failed: {@value #NOT_JSON_INTROSPECTION}」. ⚠️ 수정 전에는 Nimbus 의
+   * {@code ErrorObject.parse(HTTPResponse)} 가 JSON 이 아닌 Content-Type 의 오류 본문을 읽지 않아 {@code text/plain} · 헤더 없는 400 ·
+   * 401 · 201 · 503 과 200 의 {@code invalid_client} 가 코드 칸에 실리지 않았고, 200 의 거부는 「Introspection request error」 였다(실측
+   * main 7d942fe2 — {@code IntrospectionContentTypeTest}).
    */
-  static boolean carriesError(HTTPResponse response) {
-    if (response.getStatusCode() != HTTPResponse.SC_OK) return false;
-    Map<String, Object> body;
-    try {
-      body = response.getBodyAsJSONObject();
-    } catch (ParseException notAJsonObject) {
-      return false; // 성공 파서가 지금처럼 거부한다 — 이 예외의 메시지는 응답을 인용할 수 있어 버린다
-    }
-    return namesError(body);
+  static TokenIntrospectionResponse introspection(HTTPResponse response) throws ParseException {
+    ErrorObject error = tokenError(response);
+    if (error != null) return new TokenIntrospectionErrorResponse(error);
+    requireJsonMediaType(response, "Introspection", NOT_JSON_INTROSPECTION);
+    return TokenIntrospectionResponse.parse(response);
   }
 }

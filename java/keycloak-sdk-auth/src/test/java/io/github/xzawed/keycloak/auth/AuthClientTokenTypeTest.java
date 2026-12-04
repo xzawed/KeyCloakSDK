@@ -66,8 +66,8 @@ class AuthClientTokenTypeTest {
 
   // error 가 있고 null 도 "" 도 아니면 — 숫자 · 객체 · 배열 · 불리언도 — 그 레인의 오류 응답이다: 400 이 같은 본문을 실었을 때와 같은
   // 메시지(상태)이고 코드는 없다(문자열이 아니다 — 등록부 token-response-residual-divergence A · 예전에는 대조군이었다: 토큰을 쓰고 활성으로
-  // 읽었다). 대조 — null · "" 는 지금처럼 나머지가 판정한다(토큰을 쓰고 활성으로 읽는다). JSON 객체가 아닌 본문 · (introspection 의)
-  // JSON 이 아닌 Content-Type 도 판정하지 않는다 — 성공 파서가 지금처럼 거부한다. 토큰 응답의 Content-Type 은 판정을 바꾸지 않는다.
+  // 읽었다). 대조 — null · "" 는 지금처럼 나머지가 판정한다(토큰을 쓰고 활성으로 읽는다). JSON 객체가 아닌 본문은 판정하지 않는다 —
+  // 성공 파서가 지금처럼 거부한다. 토큰 · introspection 응답의 Content-Type 은 판정을 바꾸지 않는다.
   @Test void successStatusOAuthError_anyErrorButNullOrEmptyCounts() throws Exception {
     for (String value : List.of("12345", "{\"e\":\"invalid_grant\"}", "[\"invalid_grant\"]", "true")) {
       AuthClient client = clientServing("application/json",
@@ -91,10 +91,10 @@ class AuthClientTokenTypeTest {
         assertThrows(KeycloakAuthException.class, array::clientCredentialsToken).getMessage());
     server.stop(0);
     AuthClient plain = clientServing("text/plain", b1, "{\"error\":\"invalid_token\"}");
-    // 토큰 응답은 Content-Type 과 무관하게 판정한다(TokenContentTypeTest) — introspection 은 이 변경의 범위 밖이라 그대로다
+    // 토큰 · introspection 응답은 Content-Type 과 무관하게 판정한다(TokenContentTypeTest · IntrospectionContentTypeTest d1 — 묶음 q
+    // 계약 C-I. 전: introspection 은 「Introspection request error」 · 코드 없음)
     assertError("Client credentials failed: d", "invalid_grant", plain::clientCredentialsToken);
-    assertEquals("Introspection request error",
-        assertThrows(KeycloakAuthException.class, () -> plain.introspect("tok-1")).getMessage());
+    assertError("Introspection failed: HTTP 200", "invalid_token", () -> plain.introspect("tok-1"));
   }
 
   private static final String VERIFIER = "ZttVERIFIER-0123456789abcdefghijklmnopqrstuvwxyz";

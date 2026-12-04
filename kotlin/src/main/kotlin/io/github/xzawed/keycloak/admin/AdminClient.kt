@@ -5,6 +5,8 @@ import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.KeycloakConfigException
 import io.github.xzawed.keycloak.KeycloakTransportException
+import io.github.xzawed.keycloak.NOT_JSON_GRANT
+import io.github.xzawed.keycloak.NotJsonTokenResponse
 import io.github.xzawed.keycloak.OAuthErrorTokenResponse
 import io.github.xzawed.keycloak.RESPONSE_LATE
 import io.github.xzawed.keycloak.RESPONSE_MAX_HEADER_COUNT
@@ -594,11 +596,12 @@ private const val GRANT_CAUSE_DEPTH = 16
  * (`AdminTokenEchoTest`). 원인 사슬은 늘 [RedactedCause] 로 단다(응답을 쥔 Response · 결합 예외가 그 안에 있다). 분류는 타입으로만 한다.
  * 갱신 400 의 복구(TokenManager 가 `BadRequestException` 을 잡아 다시 부여한다)는 여기 오지 않는다 — 다시 부여도 실패해야 온다. (3)
  * [OAuthErrorTokenResponse] 는 오류 상태처럼 실패하는 2xx 다(200 의 OAuth 오류 응답 · 200 이 아닌 2xx) — 4xx 와 같은 꼴이고, 그 코드는
- * [grantCode] 가 싣는다.
+ * [grantCode] 가 싣는다. (4) [NotJsonTokenResponse] 는 미디어 타입이 application/json 이 아닌 200 이다 — 코드 없이 [NOT_JSON_GRANT].
  */
 internal fun grantFailure(e: ProcessingException): String? {
     for (t in generateSequence(e.cause) { it.cause }.take(GRANT_CAUSE_DEPTH)) {
         if (t is OAuthErrorTokenResponse) return "$GRANT_FAILED ${t.status}"
+        if (t is NotJsonTokenResponse) return NOT_JSON_GRANT
         if (t is UnusableTokenResponse) return "$GRANT_FAILED ${t.status} (unusable token response)"
         if (t is WebApplicationException) return "$GRANT_FAILED ${t.response?.status ?: 0}"
     }

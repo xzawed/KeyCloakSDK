@@ -140,7 +140,12 @@ class FacadeDumpTest {
       "admin 자기 그랜트의 오류 상태처럼 실패하는 2xx(200 의 OAuth 오류 응답 · 200 이 아닌 2xx) — Unusable 과 같은 길로 RESTEasy 가 감싸고"
           + " 파사드의 SDK 예외 원인 사슬은 WithheldCauses 사본이라 SDK 뿌리에서 닿지 않는다(raw() 하위 예외의 사슬에만 산다). 상태는 HTTP"
           + " 상태 · 상수 메시지 · OAuthErrorCode.carried 가 허락한 코드(보낸 비밀과 겹치지 않는 [a-z_]{1,64} 이거나 null)뿐이다"
-          + "(AdminTokenResponseTest.successStatusOAuthError_withholdsALowercasedEchoOfTheClientSecret)");
+          + "(AdminTokenResponseTest.successStatusOAuthError_withholdsALowercasedEchoOfTheClientSecret)",
+      "io.github.xzawed.keycloak.admin.TokenResponseGuard$NotJson",
+      "admin 자기 그랜트의 Content-Type 거부(오류가 아닌 200 의 미디어 타입이 application/json 이 아님 — 묶음 q 계약 C-G) — Unusable 과"
+          + " 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 WithheldCauses 사본이라 SDK 뿌리에서 닿지 않는다(raw() 하위"
+          + " 예외의 사슬에만 산다). 상태는 Throwable 의 것뿐이고 메시지는 상수다(받은 Content-Type 도 본문도 싣지 않는다 —"
+          + " TokenResponseGuardTest.usableTokenResponseWithoutAMediaType_isNotJson)");
 
   /**
    * 알려진 누출 — {@code "뿌리|카나리아"} 와 사유. ⚠️ 고쳐져 더 안 새면 **여기서 지워야 통과한다**(낡은 항목 검사).

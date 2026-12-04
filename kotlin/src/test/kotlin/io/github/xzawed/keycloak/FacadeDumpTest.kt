@@ -126,6 +126,11 @@ private val DUMP_EXEMPT: Map<String, String> =
             "RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 RedactedCause 사본이라 SDK 뿌리에서 닿지 않는다. 상태는 HTTP 상태 · 상수 " +
             "메시지 · OAuthErrorCode 가 허락한 코드(보낸 비밀과 겹치지 않는 [a-z_]{1,64} 이거나 null)뿐이다(TokenResponseClassTest 의 " +
             "success status OAuth error 사례)",
+        "NotJsonTokenResponse" to
+            "admin 자기 그랜트의 Content-Type 거부(오류가 아닌 200 의 미디어 타입이 application/json 이 아님 — 묶음 q 계약 C-G) — " +
+            "admin.UnusableTokenResponse 와 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 RedactedCause 사본이라 SDK 뿌리에서 " +
+            "닿지 않는다. 상태는 Throwable 의 것뿐이고 메시지는 상수다(받은 Content-Type 도 본문도 싣지 않는다 — TokenResponseGuardTest 의 " +
+            "usable token response without a media type is not json 사례)",
     )
 
 /**

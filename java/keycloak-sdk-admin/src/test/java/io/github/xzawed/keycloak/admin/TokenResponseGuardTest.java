@@ -229,17 +229,17 @@ class TokenResponseGuardTest {
 
   // ⚠️ 아래 두 테스트의 응답 목은 미디어 타입이 없다(목의 기본값 null) — 결합이 아예 읽지 않는 2xx 라 응답 필터가 원시
   // 바이트로 판정하는 자리다(RESTEasy extractResult 는 미디어 타입이 없으면 엔티티를 읽지 않는다 — 200 이면
-  // ResponseProcessingException, 그 밖의 2xx 면 null). 판정을 통과해도 결합이 읽지 않으므로 쓸 수 없는 응답이다(UNBOUND —
-  // 등록부 token-response-class-residue, 2026-11-11: 전에는 바이트를 넘겼고 RESTEasy 가 끝내 전송 실패로 나갔다). 바이트 그대로
-  // 넘기는 것은 결합이 읽는 자리({@link #reader_handsAUsableMarkedEntityOnByteForByte})가 잰다.
-  @Test void usableTokenResponseWithoutAMediaType_isUnbound() throws IOException {
+  // ResponseProcessingException, 그 밖의 2xx 면 null). 오류를 싣지 않은 200 은 Content-Type 이 없으니 토큰이 아니다(NotJson —
+  // 묶음 q 계약 C-G, auth 레인의 규칙. 전: Unusable(UNBOUND) · 쓸 수 없는 본문은 Unusable(REJECTED) — 등록부
+  // token-response-class-residue). 바이트 그대로 넘기는 것은 결합이 읽는 자리({@link #reader_handsAUsableMarkedEntityOnByteForByte})가
+  // 잰다.
+  @Test void usableTokenResponseWithoutAMediaType_isNotJson() throws IOException {
     String body = "{\"access_token\":\"AT\",\"expires_in\":300,\"refresh_token\":\"RT\",\"x\":[1]}";
     ClientResponseContext res = response(Response.Status.OK, bytes(body));
     when(res.getStatus()).thenReturn(200);
-    TokenResponseGuard.Unusable e = assertThrows(TokenResponseGuard.Unusable.class,
+    TokenResponseGuard.NotJson e = assertThrows(TokenResponseGuard.NotJson.class,
         () -> new TokenResponseGuard().filter(request("POST", TOKEN), res));
-    assertEquals(TokenResponseGuard.UNBOUND, e.getMessage());
-    assertEquals(200, e.status());
+    assertEquals(TokenResponseGuard.NOT_JSON, e.getMessage());
     assertNull(e.getCause());
     verify(res, never()).setEntityStream(any());
   }
@@ -277,21 +277,68 @@ class TokenResponseGuardTest {
   @Test void unusableTokenResponse_isRejectedWithoutQuotingIt() {
     for (InputStream body : new InputStream[] {bytes(NUMBER), bytes("{\"access_token\":\"\"}"), null}) {
       ClientResponseContext res = response(Response.Status.OK, body);
-      // 끝까지 온 응답을 쓸 수 없다 — 그 타입(Unusable)이 계급을 정하고 상태를 싣는다(AdminExceptions 가 인증 오류로 바꾼다)
-      TokenResponseGuard.Unusable e = assertThrows(TokenResponseGuard.Unusable.class,
+      // 끝까지 온 응답을 쓸 수 없다 — 그 타입이 계급을 정한다(AdminExceptions 가 인증 오류로 바꾼다). 미디어 타입이 없으니 토큰
+      // 판정 전에 NotJson 이다(auth 레인의 순서 — error · Content-Type · 토큰. 전: Unusable(REJECTED) — 쓸 수 있는 access_token 이
+      // 없다는 거부는 결합이 읽는 자리가 잰다: reader_rejectsAnUnusableMarkedEntityWithoutQuotingIt)
+      TokenResponseGuard.NotJson e = assertThrows(TokenResponseGuard.NotJson.class,
           () -> new TokenResponseGuard().filter(request("POST", TOKEN), res));
-      assertEquals("token endpoint response carries no usable access_token", e.getMessage());
-      assertEquals(200, e.status());
+      assertEquals(TokenResponseGuard.NOT_JSON, e.getMessage());
       assertNull(e.getCause());
       verify(res, never()).setEntityStream(any());
     }
   }
 
+  /**
+   * 미디어 타입이 있는 200 은 그 Content-Type 의 판정({@link TokenResponseGuard#isJsonMediaType} — 원시 헤더로)을 표시와 함께 단다 —
+   * ReaderInterceptor 는 원시 헤더를 모른다. 매개변수 안의 {@code application/json} 은 미디어 타입이 아니다.
+   */
+  @Test void adminGrantContentType_theFilterMarksTheVerdictForTheReader() throws IOException {
+    for (Object[] row : new Object[][] {{"application/json", true}, {"application/json; charset=utf-8", true},
+        {"APPLICATION/JSON", true}, {"text/plain", false}, {"text/plain;charset=application/json", false},
+        {"application/jsonx", false}}) {
+      ClientRequestContext req = request("POST", TOKEN);
+      ClientResponseContext res = response(Response.Status.OK, bytes(USABLE));
+      when(res.getMediaType()).thenReturn(MediaType.valueOf((String) row[0]));
+      when(res.getHeaderString(jakarta.ws.rs.core.HttpHeaders.CONTENT_TYPE)).thenReturn((String) row[0]);
+      when(res.getStatus()).thenReturn(200);
+      new TokenResponseGuard().filter(req, res);
+      verify(req).setProperty(TokenResponseGuard.JSON_TYPED, row[1]);
+      verify(res, never()).getEntityStream();
+    }
+  }
+
+  /**
+   * 결합이 읽는 자리 — Content-Type 의 판정이 참이 아니면(없으면 아니다) 쓸 수 있는 토큰이어도 {@link TokenResponseGuard.NotJson} 이고
+   * 결합은 읽지 않는다. 그 판정은 {@code error} 판정 뒤다 — {@code error} 를 실은 본문은 Content-Type 과 무관하게 그 코드로
+   * 실패한다(묶음 q 계약 C-G — 미디어 타입 거부를 {@code error} 판정 앞으로 옮기지 않는다).
+   */
+  @Test void adminGrantContentType_theReaderRefusesANonJsonEntity_afterTheErrorCheck() throws IOException {
+    for (Object typed : new Object[] {null, Boolean.FALSE, "true"}) {
+      ReaderInterceptorContext ctx = readContext(Boolean.TRUE, bytes(USABLE));
+      when(ctx.getProperty(TokenResponseGuard.JSON_TYPED)).thenReturn(typed);
+      TokenResponseGuard.NotJson e = assertThrows(TokenResponseGuard.NotJson.class,
+          () -> new TokenResponseGuard().aroundReadFrom(ctx));
+      assertEquals(TokenResponseGuard.NOT_JSON, e.getMessage());
+      verify(ctx, never()).proceed();
+      verify(ctx, never()).setInputStream(any());
+
+      ReaderInterceptorContext error = readContext(Boolean.TRUE, bytes("{\"error\":\"invalid_client\",\"access_token\":\"AT\"}"));
+      when(error.getProperty(TokenResponseGuard.JSON_TYPED)).thenReturn(typed);
+      when(error.getProperty(TokenResponseGuard.STATUS)).thenReturn(200);
+      TokenResponseGuard.OAuthErrorResponse failed = assertThrows(TokenResponseGuard.OAuthErrorResponse.class,
+          () -> new TokenResponseGuard().aroundReadFrom(error));
+      assertEquals("invalid_client", failed.code());
+      verify(error, never()).proceed();
+    }
+  }
+
   // ───────────── ReaderInterceptor — 결합이 읽을 바이트를 판정한다 ─────────────
 
+  /** 표시가 달린 엔티티의 문맥 — 필터는 표시와 함께 Content-Type 의 판정을 단다: 여기 응답은 {@code application/json} 이다. */
   private static ReaderInterceptorContext readContext(Object mark, InputStream body) throws IOException {
     ReaderInterceptorContext ctx = mock(ReaderInterceptorContext.class);
     when(ctx.getProperty(TokenResponseGuard.JUDGE_ENTITY)).thenReturn(mark);
+    when(ctx.getProperty(TokenResponseGuard.JSON_TYPED)).thenReturn(Boolean.TRUE);
     when(ctx.getInputStream()).thenReturn(body);
     when(ctx.proceed()).thenReturn("bound");
     return ctx;
@@ -484,9 +531,9 @@ class TokenResponseGuardTest {
   @Test void bodyOfExactlyTheCap_isHandedOn_oneByteMoreIsRejected() throws IOException {
     byte[] atCap = padded(CAP);
     ClientResponseContext res = response(Response.Status.OK, new ByteArrayInputStream(atCap));
-    // 미디어 타입 없는 자리는 상한을 통과한 뒤 결합이 읽지 않아 거부한다 — 상한의 거부(TOO_LARGE)가 아니다
+    // 미디어 타입 없는 자리는 상한을 통과한 뒤 Content-Type 으로 거부한다 — 상한의 거부(TOO_LARGE)가 아니다(전: UNBOUND)
     IOException unbound = assertThrows(IOException.class, () -> new TokenResponseGuard().filter(request("POST", TOKEN), res));
-    assertEquals(TokenResponseGuard.UNBOUND, unbound.getMessage());
+    assertEquals(TokenResponseGuard.NOT_JSON, unbound.getMessage());
 
     ReaderInterceptorContext ctx = readContext(Boolean.TRUE, new ByteArrayInputStream(atCap));
     assertEquals("bound", new TokenResponseGuard().aroundReadFrom(ctx));

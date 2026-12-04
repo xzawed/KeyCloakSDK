@@ -84,28 +84,21 @@ private fun namesError(body: Map<String, Any?>): Boolean {
     return error != null && error != ""
 }
 
-// introspection 의 응답. 성공 상태의 OAuth error 는 오류 응답이다(활성으로 읽지 않는다).
-internal fun introspectionResponse(response: HTTPResponse): TokenIntrospectionResponse =
-    if (carriesOAuthError(response)) {
-        TokenIntrospectionErrorResponse(ErrorObject.parse(response))
-    } else {
-        TokenIntrospectionResponse.parse(response)
-    }
+// 200 introspection 응답의 미디어 타입이 application/json 이 아닐 때 메시지의 끝 — 받은 값은 싣지 않는다.
+internal const val NOT_JSON_INTROSPECTION_RESPONSE = "introspection response Content-Type is not application/json"
 
-// introspection 의 판정 — 성공 상태(200 — Nimbus 가 성공으로 읽는 유일한 상태)의 본문이 JSON 객체이고 그 error 가 있고 null 도 "" 도
-// 아닌가(JSON null 은 파서가 null 로 둔다). 그 밖의 상태는 Nimbus 가 이미 오류 응답으로 읽는다 — 상태의 수용 범위는 바꾸지 않는다. 본문은
-// 성공 파서가 읽는 그대로 읽는다(JSON 이 아닌 Content-Type · JSON 객체가 아닌 본문은 판정하지 않고 성공 파서가 지금처럼 거부한다 — 토큰
-// 응답은 [tokenError] 가 Content-Type 과 무관하게 읽는다). ⚠️ Nimbus 의 `TokenIntrospectionErrorResponse.parse` 는 200 을 거부하므로
-// (ensureStatusCodeNotOK) 위는 그것이 하는 일(ErrorObject.parse — 문자열이 아닌 error 는 코드 없이 둔다)을 직접 한다.
-internal fun carriesOAuthError(response: HTTPResponse): Boolean {
-    if (response.statusCode != HTTPResponse.SC_OK) return false
-    val body =
-        try {
-            response.bodyAsJSONObject
-        } catch (notAJsonObject: ParseException) {
-            return false // 성공 파서가 지금처럼 거부한다 — 이 예외의 메시지는 응답을 인용할 수 있어 버린다
-        }
-    return namesError(body)
+// introspection 의 응답 — 토큰 응답과 같은 규칙이다(묶음 q 계약 C-I · Java `TokenResponses.introspection` 동형): [tokenError] 가 오류
+// 응답을 가르고(200 이 아닌 상태 · error 를 실은 200 — 본문은 Content-Type 과 무관하게 읽는다), 그 밖의 200 은 미디어 타입이
+// application/json 일 때만 성공 파서가 읽는다 — 아니면 코드 없는 "Introspection failed: [NOT_JSON_INTROSPECTION_RESPONSE]". ⚠️ 수정 전에는
+// Nimbus 의 `ErrorObject.parse(HTTPResponse)` 가 JSON 이 아닌 Content-Type 의 오류 본문을 읽지 않아 text/plain · 헤더 없는 400 · 401 ·
+// 201 · 503 과 200 의 invalid_client 가 코드 칸에 실리지 않았고, 200 의 거부는 「Malformed introspection response」 였다(실측 main
+// 7d942fe2 — `IntrospectionContentTypeTest`).
+internal fun introspectionResponse(response: HTTPResponse): TokenIntrospectionResponse {
+    tokenError(response)?.let { return TokenIntrospectionErrorResponse(it) }
+    if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+        throw KeycloakAuthException("Introspection failed: $NOT_JSON_INTROSPECTION_RESPONSE")
+    }
+    return TokenIntrospectionResponse.parse(response)
 }
 
 private val OAUTH_ERROR_JSON = JsonFactory()
@@ -240,3 +233,14 @@ internal class OAuthErrorTokenResponse(
             "token endpoint answered a status other than 200"
         },
     )
+
+/**
+ * 오류가 아닌 200 admin 그랜트 토큰 응답의 미디어 타입이 application/json 이 아니다(헤더가 없어도) — 토큰이 아니다(묶음 q 계약 C-G · auth
+ * 레인 [tokenResponse] 의 규칙 · Java `TokenResponseGuard.NotJson` 동형). 가드가 [judgedTokenBody] 의 null(error 판정 뒤 · 토큰 판정 전)에 던지고,
+ * [io.github.xzawed.keycloak.admin.grantFailure] 가 코드 없는 [NOT_JSON_GRANT] 로 바꾼다. 메시지는 상수다(받은 값을 싣지 않는다). 수정
+ * 전에는 「(unusable token response)」 였다(실측 main 7d942fe2 — `AdminGrantContentTypeTest` g1 · g2 · g4 · g8).
+ */
+internal class NotJsonTokenResponse : IOException(NOT_JSON_TOKEN_RESPONSE)
+
+// [NotJsonTokenResponse] 의 그랜트 실패 메시지 — admin 그랜트 실패의 머리(「Admin token request failed:」)에 auth 레인과 같은 끝.
+internal const val NOT_JSON_GRANT = "Admin token request failed: $NOT_JSON_TOKEN_RESPONSE"
