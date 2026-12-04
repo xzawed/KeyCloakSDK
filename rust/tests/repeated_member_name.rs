@@ -168,6 +168,18 @@ fn success_value(family: Family, lane: &str) -> &'static str {
 
 /// Mounts the token and introspection answers — `times` limits them to that many requests — and the admin user.
 async fn mount(server: &MockServer, answer: &Answer, times: Option<u64>) {
+    mount_labelled(server, answer, times, JSON).await;
+}
+
+const JSON: &str = "application/json";
+
+/// [`mount`] with both answers labelled `content_type`.
+async fn mount_labelled(
+    server: &MockServer,
+    answer: &Answer,
+    times: Option<u64>,
+    content_type: &str,
+) {
     for (endpoint, body) in [
         (TOKEN_PATH, &answer.token),
         (INTROSPECTION_PATH, &answer.introspection),
@@ -175,7 +187,7 @@ async fn mount(server: &MockServer, answer: &Answer, times: Option<u64>) {
         let mock = Mock::given(method("POST"))
             .and(path(endpoint))
             .respond_with(
-                ResponseTemplate::new(answer.status).set_body_raw(body.clone(), "application/json"),
+                ResponseTemplate::new(answer.status).set_body_raw(body.clone(), content_type),
             );
         match times {
             Some(n) => mock.up_to_n_times(n).mount(server).await,
@@ -214,8 +226,17 @@ async fn requests(server: &MockServer, prefix: &str) -> usize {
 
 /// The lane's outcome on a new client against `answer`, and how many admin requests it sent.
 async fn outcome(lane: &str, answer: &Answer) -> (Result<String, KeycloakError>, usize) {
+    outcome_labelled(lane, answer, JSON).await
+}
+
+/// [`outcome`] with both answers labelled `content_type`.
+async fn outcome_labelled(
+    lane: &str,
+    answer: &Answer,
+    content_type: &str,
+) -> (Result<String, KeycloakError>, usize) {
     let server = MockServer::start().await;
-    mount(&server, answer, None).await;
+    mount_labelled(&server, answer, None, content_type).await;
     mount_admin(&server).await;
     let cfg = config(&server);
     let client = KeycloakClient::new(cfg.clone()).expect("client");
@@ -528,4 +549,160 @@ async fn repeated_member_name_error_status_carries_no_code_on_every_lane() {
         wrong.len(),
         wrong.join("\n")
     );
+}
+
+// Leading BOM (batch s N1–N4). A body whose first three bytes are EF BB BF cannot be used — after not UTF-8, before an
+// unpaired surrogate escape and a repeated name. Pin only: serde_json takes no BOM, so on main 1b6ac8b8 every lane
+// already refused these cells with its not-JSON wording and carried no code (measured before these tests were added).
+
+/// UTF-8's byte order mark, from its bytes.
+const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// `body` behind a leading BOM.
+fn bom(body: &[u8]) -> Vec<u8> {
+    [&BOM[..], body].concat()
+}
+
+/// Both bodies of `answer` behind a leading BOM.
+fn behind_bom(answer: Answer) -> Answer {
+    Answer {
+        status: answer.status,
+        token: bom(&answer.token),
+        introspection: bom(&answer.introspection),
+    }
+}
+
+/// A 200 `application/json` body that is not JSON — its refusal is the lane's not-JSON verdict.
+fn not_json() -> Answer {
+    same(200, br#"{"access_token":"#)
+}
+
+/// The lane's message for a 200 labelled anything but `application/json`.
+fn content_type_message(family: Family) -> &'static str {
+    match family {
+        Family::Grant => {
+            "token request failed: token response Content-Type is not application/json"
+        }
+        Family::Introspection => {
+            "introspection request failed: introspection response Content-Type is not application/json"
+        }
+        Family::Provider => {
+            "client-credentials failed: token response Content-Type is not application/json"
+        }
+    }
+}
+
+/// L1 · L2: a 200 `application/json` body behind a BOM is refused as one that is not JSON — whatever follows it, a
+/// repeated name or an `error` too — with no code and no admin request.
+#[tokio::test]
+async fn leading_bom_at_200_json_is_refused_as_not_json_on_every_lane() {
+    let cells = [
+        ("a leading BOM before a usable body", behind_bom(good())),
+        (
+            "a leading BOM before a body naming a member twice",
+            behind_bom(both(200, r#","zq9name":"zq9value1","zq9name":"zq9value2""#)),
+        ),
+        (
+            "a leading BOM before a body carrying `error`",
+            behind_bom(both(200, r#","error":"invalid_grant""#)),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (lane, family) in LANES {
+        // The control: the lane's refusal of a body that is not JSON — the verdict the BOM cells must equal.
+        match outcome(lane, &not_json()).await {
+            (Err(e), 0) if mismatch(&e, unparsable_message(family)).is_none() => {}
+            other => wrong.push(format!("{lane} · not-JSON control: got {other:?}")),
+        }
+        for (cell, answer) in &cells {
+            let (got, admin_requests) = outcome(lane, answer).await;
+            let why = match &got {
+                Ok(value) => Some(format!("used the body: {value:?}")),
+                Err(e) => mismatch(e, unparsable_message(family)),
+            };
+            if let Some(why) = why {
+                wrong.push(format!("{lane} · {cell}: {why}"));
+            }
+            if admin_requests != 0 {
+                wrong.push(format!("{lane} · {cell}: {admin_requests} admin requests"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Control: a BOM that is not at byte 0 — inside a string value — is not a leading BOM, and the body is used.
+#[tokio::test]
+async fn leading_bom_only_at_byte_0_counts_on_every_lane() {
+    let inside = format!(r#","x":"{}""#, std::str::from_utf8(&BOM).expect("UTF-8"));
+    let answer = both(200, &inside);
+    let mut wrong = Vec::new();
+    for (lane, family) in LANES {
+        let want = success_value(family, lane);
+        match outcome(lane, &answer).await {
+            (Ok(value), _) if value == want => {}
+            other => wrong.push(format!("{lane}: want {want:?}, got {other:?}")),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// L3: at an error status a body behind a BOM carries no code — the lane's own parser refuses it, as it does a body
+/// that is not UTF-8 ([`Reads::Unparsable`] on both readers).
+#[tokio::test]
+async fn leading_bom_error_status_carries_no_code_on_every_lane() {
+    let body = bom(br#"{"error":"invalid_grant"}"#);
+    let mut wrong = Vec::new();
+    for status in [400, 401, 201, 503] {
+        for (lane, family) in LANES {
+            // The control: the same status with a usable body carries the code.
+            match outcome(lane, &same(status, USABLE_ERROR_BODY)).await {
+                (
+                    Err(KeycloakError::Auth {
+                        message,
+                        oauth_error: Some(code),
+                    }),
+                    0,
+                ) if message == rejected_message(family) && code == "invalid_grant" => {}
+                other => wrong.push(format!("{lane} · {status} control: got {other:?}")),
+            }
+            match outcome(lane, &same(status, &body)).await {
+                (Err(e), 0) if mismatch(&e, unparsable_message(family)).is_none() => {}
+                other => wrong.push(format!("{lane} · {status} leading BOM: got {other:?}")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// L4 · L5: a 200 labelled `text/plain` behind a BOM ends with the Content-Type (the `error` behind it is not used),
+/// and a BOM before a byte that is not UTF-8 gets the lane's not-UTF-8 verdict — the same as that body without the BOM.
+#[tokio::test]
+async fn leading_bom_other_200s_keep_their_verdict_on_every_lane() {
+    let error = bom(br#"{"error":"invalid_grant"}"#);
+    let not_utf8 = |head: &str| [head.as_bytes(), &[0xFF], br#""}"#].concat();
+    let bad = Answer {
+        status: 200,
+        token: not_utf8(&format!(r#"{{{TOKEN_FIELDS},"x":""#)),
+        introspection: not_utf8(&format!(r#"{{{INTROSPECTION_FIELDS},"x":""#)),
+    };
+    let mut wrong = Vec::new();
+    for (lane, family) in LANES {
+        match outcome_labelled(lane, &same(200, &error), "text/plain").await {
+            (Err(e), 0) if mismatch(&e, content_type_message(family)).is_none() => {}
+            other => wrong.push(format!("{lane} · text/plain leading BOM: got {other:?}")),
+        }
+        // The control: the not-UTF-8 body without the BOM — the verdict the BOM cell must equal.
+        match outcome(lane, &bad).await {
+            (Err(e), 0) if mismatch(&e, unparsable_message(family)).is_none() => {}
+            other => wrong.push(format!("{lane} · not-UTF-8 control: got {other:?}")),
+        }
+        match outcome(lane, &behind_bom(bad.clone())).await {
+            (Err(e), 0) if mismatch(&e, unparsable_message(family)).is_none() => {}
+            other => wrong.push(format!(
+                "{lane} · leading BOM before not UTF-8: got {other:?}"
+            )),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

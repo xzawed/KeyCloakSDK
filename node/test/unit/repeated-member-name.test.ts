@@ -30,6 +30,8 @@ interface Answer {
   readonly status: number
   readonly token: Buffer
   readonly introspect: Buffer
+  /** The Content-Type of both — `application/json` when absent. */
+  readonly type?: string
 }
 
 const TOKEN_FIELDS = '"access_token":"JA","token_type":"Bearer","expires_in":60'
@@ -46,6 +48,16 @@ const both = (status: number, extra: string): Answer => ({
 const same = (status: number, body: Buffer): Answer => ({ status, token: body, introspect: body })
 const GOOD = both(200, '')
 const U = '\\u'
+/** UTF-8's byte order mark, from its bytes — a body that starts with it cannot be used (batch s N1). */
+const BOM = Buffer.from([0xef, 0xbb, 0xbf])
+const bom = (body: Buffer): Buffer => Buffer.concat([BOM, body])
+/** Both bodies of `a` behind a leading BOM, labelled `type` when given. */
+const behindBom = (a: Answer, type?: string): Answer => ({
+  status: a.status,
+  token: bom(a.token),
+  introspect: bom(a.introspect),
+  ...(type === undefined ? {} : { type }),
+})
 
 let server: Server
 let origin = ''
@@ -78,7 +90,7 @@ beforeAll(async () => {
       if (!introspect) tokenHits += 1
       const body = introspect ? answer.introspect : answer.token
       res.writeHead(answer.status, {
-        'content-type': 'application/json',
+        'content-type': answer.type ?? 'application/json',
         'content-length': String(body.length),
       })
       res.end(body)
@@ -286,6 +298,10 @@ const USABLE_AT_200: ReadonlyArray<readonly [string, Answer]> = [
   ['a repeat inside a string value is not a name', both(200, ',"x":"{\\"a\\":1,\\"a\\":2}"')],
   ['an escaped quote inside a name', both(200, ',"a\\"b":1,"a\\"c":2')],
   ['an empty object and an empty array', both(200, ',"e":{},"f":[],"g":[{}]')],
+  [
+    'a BOM inside a string value is not a leading BOM',
+    both(200, `,"x":"${BOM.toString('latin1')}"`),
+  ],
 ]
 
 describe('repeated member name — controls: a usable 200 is used', () => {
@@ -337,6 +353,7 @@ const UNUSABLE_ERROR_BODIES: ReadonlyArray<readonly [string, Buffer]> = [
     'an unpaired surrogate escape in another member',
     Buffer.from(`{"error":"invalid_grant","zq9other":"${U}dc00"}`),
   ],
+  ['a leading BOM before a usable `error`', bom(Buffer.from('{"error":"invalid_grant"}'))],
 ]
 
 /** The same body, usable — what the status alone decides, code included. */
@@ -363,6 +380,87 @@ describe('repeated member name — an error status whose body cannot be used car
     expect(e.oauthError).toBeUndefined()
     expect(verdict(e)).toBe(verdict(control))
     for (const text of renderings(e)) expect(text.includes('zq9'), text).toBe(false)
+    expect(adminHits).toBe(0)
+  })
+})
+
+/**
+ * Leading BOM (batch s N1–N4). A body whose first three bytes are EF BB BF cannot be used — after not UTF-8, before an
+ * unpaired surrogate escape and a repeated name. `response.json()` and the default `TextDecoder` drop it, so on main
+ * every 200 cell below was used (the token, `active`, the admin user) and a 400 carried the code behind it.
+ */
+/** openid-client's tail for a 200 `application/json` body that is not JSON — the one a leading BOM gets (N2). */
+const NOT_JSON = 'parsing error occured'
+const NOT_JSON_BODY = same(200, Buffer.from('{"access_token":'))
+
+/** 200 `application/json` behind a BOM — whatever follows, the lane's not-JSON refusal (N2). */
+const LEADING_BOM_AT_200: ReadonlyArray<readonly [string, Answer]> = [
+  ['a leading BOM before a usable body', behindBom(GOOD)],
+  [
+    'a leading BOM before a body naming a member twice',
+    behindBom(both(200, ',"zq9name":"zq9value1","zq9name":"zq9value2"')),
+  ],
+  [
+    'a leading BOM before a body carrying `error`',
+    behindBom(both(200, ',"error":"invalid_grant"')),
+  ],
+]
+
+describe('leading BOM — a 200 application/json body behind a BOM is refused as one that is not JSON', () => {
+  it.each(NAMES.flatMap((n) => LEADING_BOM_AT_200.map(([cell, a]) => [n, cell, a] as const)))(
+    '%s — %s',
+    async (name, _cell, a) => {
+      // The control: the lane's refusal of a 200 application/json body that is not JSON.
+      const control = await authError(name, NOT_JSON_BODY)
+      expect(control.message).toBe(`${lane(name).prefix}: ${NOT_JSON}`)
+      const e = await authError(name, a)
+      expect(e.oauthError).toBeUndefined()
+      expect(verdict(e)).toBe(verdict(control))
+      for (const text of renderings(e)) {
+        for (const planted of PLANTED) expect(text.includes(planted), text).toBe(false)
+      }
+      expect(adminHits).toBe(0)
+    },
+  )
+})
+
+/** Other 200s behind a BOM: the Content-Type ending (N4), and not UTF-8 before the BOM (the family's order). */
+const LEADING_BOM_OTHER_200: ReadonlyArray<
+  readonly [string, Answer, (kind: Lane['kind']) => string]
+> = [
+  [
+    'a leading BOM before `error`, labelled text/plain',
+    behindBom(same(200, Buffer.from('{"error":"invalid_grant"}')), 'text/plain'),
+    (kind) => `${kind} response Content-Type is not application/json`,
+  ],
+  [
+    'a leading BOM before a byte that is not UTF-8',
+    behindBom({
+      status: 200,
+      token: Buffer.concat([
+        Buffer.from('{"access_token":"JA","token_type":"Bearer","expires_in":60,"x":"'),
+        Buffer.from([0xff]),
+        Buffer.from('"}'),
+      ]),
+      introspect: Buffer.concat([
+        Buffer.from('{"active":true,"x":"'),
+        Buffer.from([0xff]),
+        Buffer.from('"}'),
+      ]),
+    }),
+    (kind) => `${kind} response is not valid UTF-8`,
+  ],
+]
+
+describe('leading BOM — other 200s keep their ending', () => {
+  it.each(
+    NAMES.flatMap((n) =>
+      LEADING_BOM_OTHER_200.map(([cell, a, tail]) => [n, cell, a, tail] as const),
+    ),
+  )('%s — %s', async (name, _cell, a, tail) => {
+    const e = await authError(name, a)
+    expect(e.oauthError).toBeUndefined()
+    expect(e.message).toBe(`${lane(name).prefix}: ${tail(lane(name).kind)}`)
     expect(adminHits).toBe(0)
   })
 })

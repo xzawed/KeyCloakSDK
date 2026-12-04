@@ -63,10 +63,10 @@ export function responseTooLarge(error: unknown): ResponseTooLargeError | undefi
 /**
  * The signal of a token or introspection response that arrived but cannot be used as it came, so the boundary
  * (`auth.ts`) reports it as `KeycloakAuthError`, not as a transport failure: a 200 body that is not UTF-8
- * ({@link ResponseNotUtf8Error}), a 200 body holding an unpaired surrogate escape ({@link holdsUnpairedSurrogate}), a 200
- * body naming a member twice ({@link namesMemberTwice}, batch r), a 200 not labelled application/json, or — at any
- * status — a content coding that does not decode ({@link fetchTokenEndpointBounded}; registry
- * `token-response-class-residue`, decisions Q2 · Q1, 2026-11-11).
+ * ({@link ResponseNotUtf8Error}), a 200 body behind a leading BOM (batch s), a 200 body holding an unpaired surrogate
+ * escape ({@link holdsUnpairedSurrogate}), a 200 body naming a member twice ({@link namesMemberTwice}, batch r), a 200 not
+ * labelled application/json, or — at any status — a content coding that does not decode ({@link fetchTokenEndpointBounded};
+ * registry `token-response-class-residue`, decisions Q2 · Q1, 2026-11-11).
  */
 export class ResponseUnusableError extends Error {
   constructor(message: string) {
@@ -164,9 +164,10 @@ function hex4(json: Uint8Array, at: number): number {
 
 /**
  * Whose body is judged — the token and introspection responses: a 200 body must carry no OAuth `error`, be labelled
- * application/json, be UTF-8, hold no unpaired surrogate escape and name no member twice; at another status a body that
- * is not usable so carries no code; and no body's content coding may fail to decode. Discovery and logout keep what they
- * had: an error status is judged by its status, and logout only drains its body ({@link drainCapped}).
+ * application/json, be UTF-8, start with no BOM, hold no unpaired surrogate escape and name no member twice; at another
+ * status a body that is not usable so carries no code; and no body's content coding may fail to decode. Discovery and
+ * logout keep what they had: an error status is judged by its status, and logout only drains its body
+ * ({@link drainCapped}).
  */
 function utf8Kind(url: string): string | undefined {
   const path = new URL(url).pathname.replace(/\/+$/, '')
@@ -236,12 +237,31 @@ const CLOSE_ARRAY = 0x5d
 const COMMA = 0x2c
 
 /**
+ * Whether the body's first three bytes are UTF-8's byte order mark (EF BB BF) — only at byte 0. RFC 8259 §8.1 forbids
+ * one in a JSON text; `response.json()` and the default `TextDecoder` drop it unasked, so oauth4webapi used the body
+ * behind it (batch s N1, measured on main 1b6ac8b8: a 200 was a token, `active` or an admin request, a 400 carried its
+ * code). Judged on these bytes, not on a decode.
+ */
+function leadingBom(body: Uint8Array): boolean {
+  return body.length >= 3 && body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf
+}
+
+/**
+ * openid-client's tail for a 200 token or introspection body that does not parse as JSON (its `errorHandler` on
+ * oauth4webapi's `PARSE_ERROR`) — a 200 `application/json` body behind a leading BOM is refused with it (batch s N2).
+ * `repeated-member-name.test.ts` pins both against a body that is not JSON, so a change upstream fails there.
+ */
+const NOT_JSON = 'parsing error occured'
+
+/**
  * The refusal of a token or introspection body (`kind`) that cannot be used, in the order the nine check it — not UTF-8,
- * then an unpaired surrogate escape, then a member named twice ({@link namesMemberTwice}) — or `undefined` when it can be
- * used. A body that does not parse as JSON is not refused here: what parses it judges it.
+ * then a leading BOM ({@link leadingBom}), then an unpaired surrogate escape, then a member named twice
+ * ({@link namesMemberTwice}) — or `undefined` when it can be used. A body that does not parse as JSON is not refused
+ * here: what parses it judges it.
  */
 function unusableBody(body: Uint8Array, kind: string): ResponseUnusableError | undefined {
   if (!isUtf8(body)) return new ResponseNotUtf8Error(kind)
+  if (leadingBom(body)) return new ResponseUnusableError(NOT_JSON)
   if (holdsUnpairedSurrogate(body))
     return new ResponseUnusableError(`${kind} holds an unpaired surrogate escape`)
   if (namesMemberTwice(new TextDecoder().decode(body)))
