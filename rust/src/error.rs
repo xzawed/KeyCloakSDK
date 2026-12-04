@@ -119,6 +119,31 @@ pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -
         })
 }
 
+/// 그랜트의 200 토큰 응답을 Content-Type 때문에 거부하는가 — 200 이고 `error` 를 싣지 않고(`carries_error`) JSON 으로
+/// 이름 붙지 않았으며(`json_labelled`) 본문이 JSON 객체일 때다(RFC 6749 §5.1). oauth2 5.0 은 헤더가 **있을 때만**
+/// 보고(`check_response_body`) 없는 200 의 토큰을 썼다. 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과
+/// 무관하게 그 코드를 싣고, JSON 객체로 풀리지 않는 본문은 지금의 판정 그대로다 — 남은 200(토큰이 될 객체)만 여기서
+/// 본다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 provider 가 이 함수 하나를 쓴다. 받은 값은 싣지 않는다.
+pub(crate) fn token_content_type_refused(
+    status: reqwest::StatusCode,
+    carries_error: bool,
+    json_labelled: bool,
+    body: Option<&serde_json::Value>,
+) -> bool {
+    status == reqwest::StatusCode::OK
+        && !carries_error
+        && !json_labelled
+        && body.is_some_and(serde_json::Value::is_object)
+}
+
+/// Content-Type 거부의 `Auth` — `{request} failed:` 뒤에 [`TOKEN_CONTENT_TYPE_REFUSED`] 를 붙이고 `oauth_error` 는 없다.
+pub(crate) fn token_content_type_error(request: &str) -> KeycloakError {
+    KeycloakError::Auth {
+        message: format!("{request} failed: {TOKEN_CONTENT_TYPE_REFUSED}"),
+        oauth_error: None,
+    }
+}
+
 /// 토큰·introspection 레인의 reqwest 오류 → 계급(auth 와 provider 두 경로 공용). 리다이렉트 실패(소비자가 준 클라이언트가
 /// 따라가다 한도·정책에 걸림)는 3xx 응답들의 머리(상태와 Location)가 왔고 클라이언트가 그만둔 것이라 `Auth` 다 — 공유 클라이언트가
 /// 3xx 를 그대로 받아 `Auth` 로 내는 것과 같다. reqwest 는 따라간 3xx 의 본문을 읽지 않으므로 그 본문이 끊겼어도 같다. 나머지(연결 ·
@@ -373,5 +398,97 @@ mod tests {
             panic!("expected Auth variant");
         };
         assert_eq!(oauth_error.as_deref(), Some("invalid_client"));
+    }
+
+    /// [`token_content_type_refused`] — 참인 줄 하나, 각 연언을 하나만 뒤집은 거짓 줄.
+    #[test]
+    fn token_content_type_refused_truth_table() {
+        let object = serde_json::json!({});
+        let not_object = serde_json::json!(1);
+        struct Row<'a> {
+            name: &'a str,
+            status: reqwest::StatusCode,
+            carries_error: bool,
+            json_labelled: bool,
+            body: Option<&'a serde_json::Value>,
+            want: bool,
+        }
+        let ok = reqwest::StatusCode::OK;
+        let rows = [
+            Row {
+                name: "true: 200, no error, unlabelled object",
+                status: ok,
+                carries_error: false,
+                json_labelled: false,
+                body: Some(&object),
+                want: true,
+            },
+            Row {
+                name: "status 201",
+                status: reqwest::StatusCode::from_u16(201).expect("201"),
+                carries_error: false,
+                json_labelled: false,
+                body: Some(&object),
+                want: false,
+            },
+            Row {
+                name: "carries_error",
+                status: ok,
+                carries_error: true,
+                json_labelled: false,
+                body: Some(&object),
+                want: false,
+            },
+            Row {
+                name: "json_labelled",
+                status: ok,
+                carries_error: false,
+                json_labelled: true,
+                body: Some(&object),
+                want: false,
+            },
+            Row {
+                name: "body none",
+                status: ok,
+                carries_error: false,
+                json_labelled: false,
+                body: None,
+                want: false,
+            },
+            Row {
+                name: "body not an object",
+                status: ok,
+                carries_error: false,
+                json_labelled: false,
+                body: Some(&not_object),
+                want: false,
+            },
+        ];
+        let wrong: Vec<&str> = rows
+            .iter()
+            .filter(|row| {
+                token_content_type_refused(
+                    row.status,
+                    row.carries_error,
+                    row.json_labelled,
+                    row.body,
+                ) != row.want
+            })
+            .map(|row| row.name)
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn token_content_type_error_ends_with_the_refusal_and_carries_no_code() {
+        let err = token_content_type_error("x");
+        assert!(
+            err.to_string()
+                .ends_with("token response Content-Type is not application/json")
+        );
+        match err {
+            KeycloakError::Auth { oauth_error, .. } => assert_eq!(oauth_error, None),
+            other => panic!("{other:?}"),
+        }
     }
 }

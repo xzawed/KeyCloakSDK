@@ -7,7 +7,8 @@
 use crate::config::KeycloakConfig;
 use crate::error::{
     KeycloakError, Result, TOKEN_CONTENT_TYPE_REFUSED, names_oauth_error, oauth_error_code,
-    token_content_type_is_json, token_http_error,
+    token_content_type_error, token_content_type_is_json, token_content_type_refused,
+    token_http_error,
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
@@ -112,15 +113,9 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
             if trails_json_value(&body) {
                 return Err(HttpClientError::Other(TRAILING_BYTES.into()));
             }
-            // ⚠️ **그랜트의 200 토큰 응답은 `application/json` 이다**(RFC 6749 §5.1) — oauth2 5.0 은 헤더가 **있을 때만**
-            // 보고(`check_response_body`) 없는 200 의 토큰을 썼다. 오류 응답(오류 상태 · 위에서 400 으로 넘긴 200)은 Content-Type
-            // 과 무관하게 그 코드를 싣고, JSON 객체로 풀리지 않는 본문은 oauth2 의 판정 그대로다 — 남은 200(토큰이 될 객체)만
-            // 여기서 본다. provider 와 한 술어다([`token_content_type_is_json`]). 받은 값은 싣지 않는다.
+            // 그랜트의 200 토큰 응답 Content-Type 은 [`token_content_type_refused`] 가 정한다. 받은 값은 싣지 않는다.
             if self.grant
-                && status == reqwest::StatusCode::OK
-                && !carried
-                && !json_labelled
-                && value.as_ref().is_some_and(serde_json::Value::is_object)
+                && token_content_type_refused(status, carried, json_labelled, value.as_ref())
             {
                 return Err(HttpClientError::Other(TOKEN_CONTENT_TYPE_REFUSED.into()));
             }
@@ -614,10 +609,7 @@ fn map_token_err(
         // `application/json` 이 아닌 그랜트의 200 토큰 응답(`CappedHttp` — 표식이 곧 문구의 끝)도 끝까지 온 쓸 수 없는
         // 응답이라 코드 없는 `Auth` 다.
         RTE::Request(HttpClientError::Other(msg)) if msg == TOKEN_CONTENT_TYPE_REFUSED => {
-            KeycloakError::Auth {
-                message: format!("{} failed: {TOKEN_CONTENT_TYPE_REFUSED}", endpoint.request),
-                oauth_error: None,
-            }
+            token_content_type_error(endpoint.request)
         }
         RTE::Request(HttpClientError::Other(msg)) => KeycloakError::Transport(msg),
         // reqwest 오류의 계급은 provider 와 한 함수다(`token_http_error` — 리다이렉트 실패만 온 응답이라 `Auth`).

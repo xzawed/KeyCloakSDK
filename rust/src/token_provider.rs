@@ -1,8 +1,9 @@
 //! TokenProvider — the §4-isomorphic async abstraction. admin receives tokens only through this trait.
 use crate::config::KeycloakConfig;
 use crate::error::{
-    KeycloakError, Result, TOKEN_CONTENT_TYPE_REFUSED, names_oauth_error, oauth_error_code,
-    oauth_error_member, token_content_type_is_json, token_http_error,
+    KeycloakError, Result, names_oauth_error, oauth_error_code, oauth_error_member,
+    token_content_type_error, token_content_type_is_json, token_content_type_refused,
+    token_http_error,
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, read_capped};
 use crate::oidc::OidcEndpoints;
@@ -122,12 +123,10 @@ impl ClientCredentialsTokenProvider {
         // ⚠️ **200 토큰 응답은 `application/json` 이다**(RFC 6749 §5.1) — 예전에는 머리를 보지 않고 풀어, `text/plain` ·
         // 헤더 없는 200 의 토큰을 캐시해 admin 요청에 실었다(실측 main 9b1b097d). 오류 응답(위 `usable` 이 아닌 것)은
         // Content-Type 과 무관하게 아래 오류 갈래로 코드를 싣는다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 같은 자리 · 같은
-        // 술어([`token_content_type_is_json`])다 — 오류가 아닌 200 의 JSON 객체만 본다. 캐시하지 않는다.
-        if usable && body.is_object() && !json_labelled {
-            return Err(KeycloakError::Auth {
-                message: format!("client-credentials failed: {TOKEN_CONTENT_TYPE_REFUSED}"),
-                oauth_error: None,
-            });
+        // 판정([`token_content_type_refused`])이다 — 오류가 아닌 200 의 JSON 객체만 본다. 캐시하지 않는다.
+        if token_content_type_refused(status, names_oauth_error(&body), json_labelled, Some(&body))
+        {
+            return Err(token_content_type_error("client-credentials"));
         }
         let access_token = body
             .get("access_token")
