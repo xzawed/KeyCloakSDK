@@ -100,11 +100,7 @@ pub(crate) const TOKEN_CONTENT_TYPE_REFUSED: &str =
     "token response Content-Type is not application/json";
 
 /// 토큰 응답의 미디어 타입이 `application/json` 인가(RFC 6749 §5.1) — 첫 `;` 앞을 SP·HTAB 만 떼고 ASCII 대소문자를 무시해
-/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 provider 가 이 함수
-/// 하나를 쓰고, 두 자리 모두 오류 응답(오류 상태 · `error` 를 실은 200 — 코드는 Content-Type 과 무관하게 싣는다)을 판정한
-/// **뒤**, JSON 객체로 풀린 200 에만 묻는다 — 풀리지 않는 본문은 지금의 판정 그대로다. oauth2 5.0 은 헤더가 **있을 때만**
-/// 보고(`check_response_body`) provider 는 보지 않아, 헤더 없는 200 · `text/plain` 200 의 토큰을 썼다(실측 main 9b1b097d,
-/// `tests/token_content_type.rs`).
+/// 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니면 아니다. 이 답을 언제 쓰는지는 [`token_content_type_refused`] 가 정한다.
 pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -> bool {
     headers
         .get(reqwest::header::CONTENT_TYPE)
@@ -121,7 +117,8 @@ pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -
 
 /// 그랜트의 200 토큰 응답을 Content-Type 때문에 거부하는가 — 200 이고 `error` 를 싣지 않고(`carries_error`) JSON 으로
 /// 이름 붙지 않았으며(`json_labelled`) 본문이 JSON 객체일 때다(RFC 6749 §5.1). oauth2 5.0 은 헤더가 **있을 때만**
-/// 보고(`check_response_body`) 없는 200 의 토큰을 썼다. 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과
+/// 보고(`check_response_body`) provider 는 보지 않아, 헤더 없는 200 · `text/plain` 200 의 토큰을 썼다(실측 main 9b1b097d,
+/// `tests/token_content_type.rs`). 오류 응답(오류 상태 · `error` 를 실은 200)은 Content-Type 과
 /// 무관하게 그 코드를 싣고, JSON 객체로 풀리지 않는 본문은 지금의 판정 그대로다 — 남은 200(토큰이 될 객체)만 여기서
 /// 본다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 provider 가 이 함수 하나를 쓴다. 받은 값은 싣지 않는다.
 pub(crate) fn token_content_type_refused(
@@ -479,15 +476,20 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:?}");
     }
 
+    /// [`token_content_type_error`] — 문구 전체(`{request} failed: ` 머리까지)와 코드 없음.
     #[test]
-    fn token_content_type_error_ends_with_the_refusal_and_carries_no_code() {
-        let err = token_content_type_error("x");
-        assert!(
-            err.to_string()
-                .ends_with("token response Content-Type is not application/json")
-        );
-        match err {
-            KeycloakError::Auth { oauth_error, .. } => assert_eq!(oauth_error, None),
+    fn token_content_type_error_is_request_failed_refusal_without_code() {
+        match token_content_type_error("token request") {
+            KeycloakError::Auth {
+                message,
+                oauth_error,
+            } => {
+                assert_eq!(
+                    message,
+                    "token request failed: token response Content-Type is not application/json"
+                );
+                assert_eq!(oauth_error, None);
+            }
             other => panic!("{other:?}"),
         }
     }

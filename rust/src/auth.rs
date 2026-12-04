@@ -59,7 +59,7 @@ struct CappedHttp<'a> {
     http: &'a reqwest::Client,
     /// 상한 초과 문구의 주어 — `"token response"` · `"introspection response"`.
     what: &'static str,
-    /// 그랜트(토큰 엔드포인트)의 응답인가 — 그 200 만 Content-Type 을 본다([`token_content_type_is_json`]).
+    /// 그랜트(토큰 엔드포인트)의 응답인가 — 그 200 만 Content-Type 을 본다([`token_content_type_refused`]).
     /// introspection 은 이 규칙 밖이다.
     grant: bool,
 }
