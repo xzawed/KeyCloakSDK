@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=126727 max-raw-bytes=137720 -->
-<!-- max-bytes 126448 → 126727 · max-raw-bytes 137677 → 137720: 묶음 o 마감 — token-error-content-type-divergent 여덟 레인 닫힘(rust 는 #1283 사람 판정) · jwks-fetch-failure-surface-divergent 둘 닫힘 · 새 항목 하나, 둘은 J 에 접었다. 옛 예산 이력 둘(#1088 · #1096)은 git log 로. -->
+<!-- doc-budget: max-bytes=126641 max-raw-bytes=137604 -->
+<!-- max-bytes 126448 → 126641 · max-raw-bytes 137677 → 137604: 묶음 o 마감 — token-error-content-type-divergent 아홉 레인 닫힘 · jwks-fetch-failure-surface-divergent 둘 닫힘 · 새 항목 하나, 둘은 J 에 접었다. 옛 예산 이력 둘(#1088 · #1096)은 git log 로. -->
 <!-- max-bytes 126343 → 126448 · max-raw-bytes 137657 → 137677: configured-timeout-not-propagated 닫힘(go·php·rust T1 시험과 함께). 옛 예산 이력 하나(#1139–#1142)는 git log 로. -->
 <!-- max-bytes 126071 → 126343 · max-raw-bytes 137989 → 137657: 묶음 n 마감 — 닫힘 둘 · 기각 하나 · 새 항목 넷 · 진입점의 거짓 한 구절(「Dependabot PR 스캔 안 함(`rejected.md`)」 — 그 행은 #1259 에 나갔다)을 지웠다. 옛 예산 이력 셋(#1034 · #1055 · logout)은 git log 로. -->
 <!-- max-bytes 125813 → 126071 · max-raw-bytes 137698 → 137989: #1261 — 새 항목 하나(glob-bundled-minimatch) · 닫힌 줄 하나(java-lint-gate-revived)를 줄였다. -->
@@ -98,13 +98,13 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ### 다음 세션 진입점 (2026-12-04 · 묶음 o 반영)
 
-**지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR: #1283 · dependabot. 래퍼 9.8 은 #682·#788.
+**지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR: dependabot. 래퍼 9.8 은 #682·#788.
 
 열린 항목 수는 위 「규모」의 명령으로 센다. 게시 번호는 루트 `CLAUDE.md` 현재 상태 표가 소유한다. 릴리스 물결의 경위는 `CHANGELOG.md` 와 `git log --oneline d7439f5..HEAD` 가 소유한다.
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `introspection-admin-content-type-unmeasured` · `jwks-fetch-failure-surface-divergent` 의 kotlin · 진단 몫(오류 종류는 사람 판정). #1283 은 rust 통합 하한 판정 대기. `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `introspection-admin-content-type-unmeasured` · `jwks-fetch-failure-surface-divergent` 의 kotlin · 진단 몫(오류 종류는 사람 판정). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -380,7 +380,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `php-admin-raw-leaks-internal-cap-error` **[L/S · 신규·닫힘 2026-10-05 #723]** 이 물결의 상한이 `raw()` 에 `@internal` 예외를 냈다 — 병합 전에 잡았다
 - [x] `ruby-bearer-and-utf8-raw-escapes` **[M/S · 신규·닫힘 2026-10-05 #722]** CR·LF admin 토큰이 Bearer 를 인용한 raw `ArgumentError` 로, 잘못된 UTF-8 응답이 raw 예외로 나왔다(§4)
 - [x] `ruby-admin-resource-duplication` **[L/S · 2026-09-03 닫힌 표에서 분리 2026-10-28 · 닫힘 2026-11-23 #1204 — 길 (b)]** `sonar.cpd.exclusions` 로 닫았고 그 설정은 퇴역(#1259)했다 — 중복 자체는 길 (a) 리팩터 몫
-- [ ] `token-error-content-type-divergent` **[M/M · 신규 2026-12-04 · 여덟 #1268 #1272 #1284]** 남은 것: rust(#1283 · 통합 하한 판정) · 200 아닌 text/plain 폼 `error=` 는 go 만 싣는다(C-T1 밖)
+- [ ] `token-error-content-type-divergent` **[M/M · 신규 2026-12-04 · 아홉 #1268 #1272 #1283 #1284]** 남은 것: 200 아닌 text/plain 폼 `error=` 는 go 만 싣는다(C-T1 밖)
 - [ ] `jwks-fetch-failure-surface-divergent` **[M/M · 신규 2026-12-04 · .NET #1270 · kotlin #1269]** 남은 것: 오류 종류 — 다섯은 검증 · 넷(python·php·ruby·rust)은 전송, 어느 쪽이든 메이저(사람 판정) · kotlin 의 취소된 `validate` 는 조회를 끝까지 기다린다(#1269 본문의 (b)) · php J2 · J3 같은 문구 · rust `source()` 빈 사슬
 - [ ] `introspection-admin-content-type-unmeasured` **[M/S · 신규 2026-12-04]** introspection · admin 자기 그랜트의 비-JSON Content-Type 은 못 쟀다
 
