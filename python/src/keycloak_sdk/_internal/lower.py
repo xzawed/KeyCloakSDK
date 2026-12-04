@@ -15,7 +15,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import string
 from collections.abc import Iterable
@@ -23,6 +22,7 @@ from collections.abc import Iterable
 from keycloak.exceptions import KeycloakError
 
 from ..exceptions import KeycloakAuthError, KeycloakTransportError
+from .json_text import holds_unpaired_surrogate, is_json_media_type, parsed, unusable
 from .token_cap import Answered, ResponseRefused
 
 #: 등록된 OAuth 오류 코드의 모양(`invalid_grant` 등 — RFC 6749 §5.2 · IANA 레지스트리 · Keycloak 의
@@ -87,14 +87,23 @@ def oauth_error(exc: BaseException) -> object:
 def error_member(body: bytes | str | None) -> object:
     """받은 본문 바이트 그대로를 JSON 으로 읽은 `error` 값(best-effort) — 객체가 아니면 `None`.
     오류 상태의 판정(`oauth_error`)과 200 이 아닌 2xx 의 판정(`non_200_success`)이 같은 바이트를
-    같은 길로 읽는다 — UTF-8 이 아닌 본문은 어느 쪽이든 코드가 없다."""
-    if not body:
+    같은 길로 읽는다.
+
+    ⚠️ **쓸 수 없는 본문은 `error` 가 없다** — UTF-8 이 아니다 · 짝 없는 서로게이트 이스케이프를
+    품는다 · 어느 객체가 같은 이름을 두 번 싣는다(`json_text` — 200 의 거부와 같은 판정). 예전에는
+    `{"error":"invalid_grant","error":"temporarily_unavailable"}` 의 뒤의 값과, `"\\ud800"` 옆의
+    `error` 를 코드로 실었다(실측 main aa0a5339). 상태의 판정은 그대로다 — 코드만 비운다."""
+    raw = body.encode("utf-8", "surrogatepass") if isinstance(body, str) else body
+    if not raw:
         return None
     try:
-        data = json.loads(body)
-    except (ValueError, TypeError):
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
         return None
-    if not isinstance(data, dict):
+    if holds_unpaired_surrogate(raw):
+        return None
+    data = parsed(raw)
+    if not isinstance(data, dict):  # JSON 이 아니다 · 같은 이름 둘 · 객체가 아니다
         return None
     return data.get("error")
 
@@ -208,8 +217,18 @@ def error_in_success(
     실패했다). `error` 가 있고 null 도 `""` 도 아니면 문자열이 아니어도(숫자 · 객체 · 배열 · 불리언)
     거부다 — 코드는 `carried_code` 가 문자열만 싣는다(등록부 token-response-residual-divergence A ·
     예전에는 그 토큰을 쓰고 활성으로 읽었다). null 과 `""` 는 `error` 가 없는 것과 같다.
-    `sent` 와 `carry_code` 는 그 레인의 오류 상태 판정이 쓰는 것 그대로다(`auth_failure`)."""
+    `sent` 와 `carry_code` 는 그 레인의 오류 상태 판정이 쓰는 것 그대로다(`auth_failure`).
+
+    ⚠️ **쓸 수 있는 본문의 `error` 만 센다** — 세션이 받은 바이트(`answered.body`)가 UTF-8 이
+    아니거나 0x00 · 짝 없는 서로게이트 이스케이프를 품거나 같은 이름을 두 번 실으면
+    (`json_text.unusable`) `error` 가 없는 것이다: python-keycloak 이 돌려준 것은 sync 가 잘못된
+    바이트를 U+FFFD 로 바꿔 푼 JSON 이고, 반복된 이름은 뒤의 값만 남았다(실측 main aa0a5339 —
+    `text/plain` 의 `"error":"","error":"invalid_grant"` 가 그 코드를 실었다). 그런 본문은
+    `application/json` 이면 세션이 이미 거부했고(`token_cap._usable`), 아니면 호출자의 다음 판정인
+    Content-Type 이 거부한다. 세션을 지나지 않은 응답(목 — 본문을 모른다)은 그대로 본다."""
     if not isinstance(answer, dict):
+        return None
+    if answered.body is not None and unusable(answered.body) is not None:
         return None
     value = answer.get("error")
     if value is None or value == "":
@@ -287,16 +306,9 @@ def non_json_introspection(answered: Answered) -> KeycloakAuthError | None:
 
 
 def _non_json(answered: Answered, refused: str) -> KeycloakAuthError | None:
-    if answered.status != 200 or _is_json_media_type(answered.content_type):
+    if answered.status != 200 or is_json_media_type(answered.content_type):
         return None
     return KeycloakAuthError(refused)
-
-
-def _is_json_media_type(content_type: str | None) -> bool:
-    if content_type is None:
-        return False
-    media = content_type.split(";", 1)[0].strip(" \t")
-    return media.translate(_ASCII_LOWER) == "application/json"
 
 
 def unusable_answer(exc: BaseException, answered: Answered | None) -> KeycloakAuthError:

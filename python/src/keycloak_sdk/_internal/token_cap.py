@@ -35,9 +35,9 @@ decode_content=False)`·aio `aiter_raw`)을 받아 여기서 풀고, 그렇게 �
 머리만으로 쓸 수 없는 응답(두 번 압축 — 본문을 읽기 전에 거부)은 `KeycloakAuthError` 다. 신호는
 python-keycloak 의 프레임(보낼 폼, 곧 `client_secret`)을 지나왔으므로 원인으로 달지 않는다.
 
-**200 토큰·introspection 본문은 UTF-8 이어야 한다**(`_strict_utf8`) — 다 읽은 본문을
-여기서 보는 자리가 이 모듈뿐이라 같이 둔다. 거부는 받은 머리만으로 쓸 수 없는 응답과 같은
-신호(`KeycloakAuthError`)다.
+**`application/json` 인 200 토큰·introspection 본문은 쓸 수 있어야 한다**(`_usable` — UTF-8 ·
+서로게이트 · 같은 이름 둘, `json_text.py`) — 다 읽은 본문을 여기서 보는 자리가 이 모듈뿐이라 같이
+둔다. 거부는 받은 머리만으로 쓸 수 없는 응답과 같은 신호(`KeycloakAuthError`)다.
 
 ⚠️ **admin REST 세션에는 걸지 않는다** — 사용자 목록은 정당하게 크다(그 세션의 오류
 본문 상한과 쓰지 않는 본문은 `admin_body.py` 가 맡는다). admin 은 자체 그랜트의
@@ -63,6 +63,7 @@ import requests
 
 from ..exceptions import KeycloakConfigError
 from .deadline import reader, request_seconds, seconds, within
+from .json_text import is_json_media_type, unusable
 from .openid_watch import watch
 from .wire import FRAMING_ALLOWANCE_BYTES, exchange
 
@@ -94,8 +95,9 @@ _Ended = Callable[[], bool]
 class ResponseRefused(Exception):
     """세션이 응답 본문을 거부했다 — 경계가 같은 메시지의 SDK 오류로 바꾸는 신호. `incomplete` 면
     본문을 다 읽지 않았다(상한 초과 · 잘린 압축 → `KeycloakTransportError`), 아니면 끝까지 온
-    응답을 쓸 수 없다(두 번 압축 — 본문을 읽기 전 · 풀 수 없는 압축 · 200 본문이 UTF-8 JSON 텍스트가
-    아니거나 짝 없는 서로게이트 이스케이프를 품음 → `KeycloakAuthError`)."""
+    응답을 쓸 수 없다(두 번 압축 — 본문을 읽기 전 · 풀 수 없는 압축 · `application/json` 인 200
+    본문이 UTF-8 JSON 텍스트가 아니거나 짝 없는 서로게이트 이스케이프를 품거나 같은 이름을 두 번
+    실음 → `KeycloakAuthError`)."""
 
     def __init__(self, message: str, *, incomplete: bool = False) -> None:
         super().__init__(message)
@@ -167,84 +169,33 @@ def _too_large(kind: str) -> ResponseRefused:
 _JSON_KINDS = ("token response", "introspection response")
 
 
-def _strict_utf8(status: int, kind: str, body: bytes) -> None:
-    """200 토큰·introspection 본문은 UTF-8 이어야 한다(RFC 8259 §8.1) — 아니면 받은 응답을
-    쓸 수 없다는 거부다(`KeycloakAuthError` · 등록부 token-response-class-divergent D1).
+def _usable(status: int, kind: str, body: bytes, content_type: str | None) -> None:
+    """`application/json` 인 200 토큰·introspection 본문은 쓸 수 있어야 한다 — UTF-8(RFC 8259
+    §8.1)이고 0x00 이 없고 짝 없는 서로게이트 이스케이프가 없고 어느 객체도 같은 이름을 두 번 싣지
+    않는다(`json_text.unusable` — 그 순서로). 아니면 받은 응답을 쓸 수 없다는 거부다
+    (`KeycloakAuthError` · 등록부 token-response-class-divergent D1).
 
     ⚠️ sync 는 requests 가 `application/json` 을 `errors="replace"` 로 풀어 잘못된 바이트를
     U+FFFD 로 바꾸고 **받아들였다** — IdP 가 내지 않은 토큰·바뀐 클레임이다(실측 2026-11-10:
     introspection 의 username 바이트 `s FF FE vc` 가 `'s\\ufffd\\ufffdvc'` 로 성공). aio 는
     httpx 가 엄격히 풀어 python-keycloak 의 `TypeError` 였다 — 두 미러가 여기서 같은 거부를
-    낸다. 오류 응답(200 밖의 상태 — 201 · 204 같은 2xx 도: 성공은 200 하나다, 등록부
-    token-success-status-range-divergent)의 본문은 보지 않는다(판정은 상태가 한다 —
-    `lower.non_200_success`). 선언된 charset 도 보지 않는다 — RFC 8259 §11, application/json 에는
-    효과가 없다."""
-    if status != 200 or kind not in _JSON_KINDS:
+    낸다. 같은 이름을 두 번 실은 본문은 두 미러 모두 뒤의 값을 썼다(실측 main aa0a5339).
+
+    ⚠️ **`application/json` 이 아닌 200 은 여기서 보지 않는다** — 그 응답은 본문이 무엇이든
+    Content-Type 으로 거부된다(`lower.non_json_token` · `non_json_introspection`). 먼저 이 판정을
+    하면 `text/plain` 의 잘못된 UTF-8 이 「not valid UTF-8」 로 거부됐다(실측 main aa0a5339 — 그
+    문구는 Content-Type 의 끝말이어야 한다). 쓸 수 있는 JSON 객체의 `error` 는 Content-Type 보다도
+    앞이다 — 쓸 수 없는 본문의 `error` 는 세지 않는다(`lower.error_in_success`).
+
+    오류 응답(200 밖의 상태 — 201 · 204 같은 2xx 도: 성공은 200 하나다, 등록부
+    token-success-status-range-divergent)의 본문은 거부하지 않는다(판정은 상태가 한다 —
+    `lower.non_200_success` · 그 코드는 같은 판정으로 걸러 읽는다, `lower.error_member`). 선언된
+    charset 도 보지 않는다 — RFC 8259 §11, application/json 에는 효과가 없다."""
+    if status != 200 or kind not in _JSON_KINDS or not is_json_media_type(content_type):
         return
-    try:
-        body.decode("utf-8")
-    except UnicodeDecodeError:
-        readable = False
-    else:
-        readable = True
-    # ⚠️ 거부는 `except` **밖**이다 — 안에서 던지면 본문을 쥔 `UnicodeDecodeError` 가
-    # `__context__` 로 매달린다.
-    if not readable:
-        raise ResponseRefused(f"{kind} is not valid UTF-8")
-    # 0x00 — UTF-8 JSON 텍스트에는 없다(RFC 8259 §7). 모든 바이트가 UTF-8 인 BOM 없는 UTF-16
-    # 본문을 aio 의 `json.loads(bytes)` 가 인코딩을 짐작해 받아들였다(실측 2026-11-11, 등록부
-    # token-response-class-residue — 다른 여덟과 sync 는 거부한다).
-    if b"\x00" in body:
-        raise ResponseRefused(f"{kind} is not valid JSON")
-    # 짝 없는 서로게이트 이스케이프는 어디에 있든 쓸 수 없다(판정 Q2) — 그 값은 UTF-8 로 보낼 수
-    # 없어, 받아 둔 refresh token 을 다시 보내면 폼을 만들지 못해 `KeycloakTransportError` 였다.
-    if holds_unpaired_surrogate(body):
-        raise ResponseRefused(f"{kind} holds an unpaired surrogate escape")
-
-
-def holds_unpaired_surrogate(json_text: bytes) -> bool:
-    """JSON 텍스트가 짝 없는 UTF-16 서로게이트의 `\\u` 이스케이프를 품는가 — 문자열 값이든 멤버
-    이름이든(RFC 8259 §8.2 의 문법은 싣지만 I-JSON §2.1 은 금한다). 엄격한 UTF-8 인 바이트를
-    그대로 훑는다 — 이스케이프는 ASCII 이고 여러 바이트 글자의 바이트는 `"` 나 `\\` 와 겹치지
-    않는다. 이스케이프된 역슬래시 뒤의 `u` 는 이스케이프가 아니고, 형식이 틀린 이스케이프는
-    건너뛰고 계속 훑는다(파서의 몫 — 거기서 멈추면 뒤의 것을 못 본다). JVM 의
-    `holdsUnpairedSurrogate` 동형."""
-    in_string = False
-    i = 0
-    n = len(json_text)
-    while i < n:
-        b = json_text[i]
-        if not in_string:
-            in_string = b == 0x22
-        elif b == 0x22:
-            in_string = False
-        elif b == 0x5C and i + 1 < n:
-            if json_text[i + 1] != 0x75:  # 두 글자 이스케이프 — 이스케이프된 글자를 건너뛴다
-                i += 2
-                continue
-            unit = _hex4(json_text, i + 2)
-            if unit < 0:
-                i += 2
-                continue
-            i += 5
-            if 0xDC00 <= unit <= 0xDFFF:
-                return True  # 앞에 높은 서로게이트가 없는 낮은 서로게이트
-            if 0xD800 <= unit <= 0xDBFF:
-                follows = i + 2 < n and json_text[i + 1] == 0x5C and json_text[i + 2] == 0x75
-                low = _hex4(json_text, i + 3) if follows else -1
-                if not 0xDC00 <= low <= 0xDFFF:
-                    return True
-                i += 6
-        i += 1
-    return False
-
-
-def _hex4(json_text: bytes, at: int) -> int:
-    """`at` 의 16진 넷(대소문자 무관)의 값, 아니면 -1."""
-    digits = json_text[at : at + 4]
-    if len(digits) != 4 or any(d not in b"0123456789abcdefABCDEF" for d in digits):
-        return -1
-    return int(digits, 16)
+    why = unusable(body)
+    if why is not None:
+        raise ResponseRefused(f"{kind} {why}")
 
 
 def _keep(body: bytearray, inflate: _Inflate, data: bytes, kind: str) -> None:
@@ -261,7 +212,7 @@ def _keep(body: bytearray, inflate: _Inflate, data: bytes, kind: str) -> None:
         corrupt = True
     else:
         corrupt = False
-    # ⚠️ 거부는 `except` 밖이다 — `_strict_utf8` 과 같은 이유(원인 사슬에 본문 조각을 매달지 않는다).
+    # ⚠️ 거부는 `except` 밖이다 — 안에서 던지면 원인 사슬(`__context__`)에 본문 조각이 매달린다.
     if corrupt:
         raise ResponseRefused(f"{kind} could not be decoded")
     body += inflated
@@ -310,7 +261,7 @@ def capped_send(send: _SyncSend) -> _SyncSend:
             response = send(request, **{**kwargs, "stream": True})
             try:
                 body = _read(response, kind, check)
-                _strict_utf8(response.status_code, kind, body)
+                _usable(response.status_code, kind, body, response.headers.get("content-type"))
             except BaseException:
                 response.close()  # 남은 본문을 읽지 않고 연결째 버린다
                 raise
@@ -413,7 +364,7 @@ def acapped_send(send: _AsyncSend) -> Callable[..., Coroutine[Any, Any, httpx.Re
             kind = _kind(request.url.path)
             try:
                 body = await _aread(response, kind)
-                _strict_utf8(response.status_code, kind, body)
+                _usable(response.status_code, kind, body, response.headers.get("content-type"))
             except BaseException:
                 await response.aclose()
                 raise

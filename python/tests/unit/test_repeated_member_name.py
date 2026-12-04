@@ -1,0 +1,439 @@
+"""A token or introspection body in which some JSON object names a member more than once cannot be
+used (RFC 7493 §2.3 — names compared after unescaping, at any depth, inside arrays too).
+
+Measured on main `aa0a5339`: every grant, introspection and the admin self-grant took such a body —
+the last value won (`"active":false,…,"active":true` read active, `"access_token":"JA",…,
+"access_token":"JB"` used JB, and the admin request went out with it) — and an error status whose
+body named `error` twice carried the last one as the OAuth code. The rule, sync and aio alike:
+
+- R1 — at 200 (`application/json`) the body is refused like one that is not UTF-8:
+  `KeycloakAuthError`, no code, nothing in it used (the admin self-grant sends no admin request),
+  the message ending `<token|introspection> response names a member more than once` and never
+  quoting a name or value. The family's order is fixed: not UTF-8 → unpaired surrogate → repeated
+  name.
+- R2 — at an error status a body that cannot be used (a repeated name anywhere, not UTF-8, an
+  unpaired surrogate escape) carries no OAuth code; the status still decides the verdict.
+- R3 — at 200 a usable JSON object's `error` comes first, then the Content-Type (`application/json`
+  only, whatever the body is), then the family above.
+- R4 — a 200 body that is no JSON at all and is not labelled `application/json` ends with the
+  Content-Type suffix on every lane (the grants and the admin self-grant said "unusable response").
+
+The planted name `zq9name` must not show anywhere the error reaches.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import threading
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import urlsplit
+
+import pytest
+
+from keycloak_sdk import KeycloakClient, KeycloakConfig
+from keycloak_sdk.aio import AsyncKeycloakClient
+from keycloak_sdk.exceptions import KeycloakAuthError
+
+from .test_admin_grant import _attempt
+from .test_oauth_error_code_echo import _renderings
+
+pytestmark = pytest.mark.usefixtures("fast_tls")
+
+LANES = ("sync", "aio")
+SECRET = "zebrasecretjk"
+PLANTED = "zq9name"
+JSON = "application/json"
+JWT = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln"
+TOKF = ('"access_token":"' + JWT + '","token_type":"Bearer","expires_in":300').encode()
+ACTIVE = b'"active":true,"sub":"u1"'
+#: the JSON escape `\u` — built so no Python escape is involved
+U = b"\\" + b"u"
+#: 0xC3 opens a two-byte UTF-8 sequence that 0x28 cannot end
+BAD = b"\xc3\x28"
+
+#: surface → (call, the response kind its message names, the lane's own member)
+SURFACES: dict[str, tuple[Callable[[Any], Any], str, bytes]] = {
+    "client_credentials": (lambda c: c.auth.client_credentials_token(), "token", b"access_token"),
+    "refresh": (lambda c: c.auth.refresh("rt-sent"), "token", b"access_token"),
+    "exchange_code": (
+        lambda c: c.auth.exchange_code("code-sent", "http://localhost/cb", "v" * 43),
+        "token",
+        b"access_token",
+    ),
+    "introspect": (lambda c: c.auth.introspect("opaque-1"), "introspection", b"active"),
+    "admin": (lambda c: c.admin.users.search(), "token", b"access_token"),
+}
+
+
+def _base(surface: str) -> bytes:
+    """The members of a body the surface uses — a token, or an active introspection result."""
+    return ACTIVE if SURFACES[surface][1] == "introspection" else TOKF
+
+
+def _own_twice(surface: str) -> bytes:
+    """The surface's own member named twice — the second value differs from the first."""
+    if SURFACES[surface][1] == "introspection":
+        return b'"active":false,"sub":"u1","active":true'
+    return b'"access_token":"JA","token_type":"Bearer","expires_in":300,"access_token":"JB"'
+
+
+def _own_escaped_twice(surface: str) -> bytes:
+    """The surface's own member again, its first letter written as a `\\u` escape."""
+    if SURFACES[surface][1] == "introspection":
+        return b'"active":false,"sub":"u1","' + U + b'0061ctive":true'
+    return (
+        b'"access_token":"JA","token_type":"Bearer","expires_in":300,"'
+        + U
+        + b'0061ccess_token":"JB"'
+    )
+
+
+#: cell → the body's members (inside the outer braces) for a surface
+REFUSED_CELLS: dict[str, Callable[[str], bytes]] = {
+    "top level: the lane's own member": _own_twice,
+    "top level: the lane's own member, escaped": _own_escaped_twice,
+    "top level: a planted name": lambda s: _base(s) + b',"zq9name":"zq9value","zq9name":2',
+    "nested object": lambda s: _base(s) + b',"o":{"zq9name":1,"zq9name":2}',
+    "object inside an array": lambda s: _base(s) + b',"q":[{"a":1},{"zq9name":1,"zq9name":2}]',
+    "error then an empty error": lambda s: _base(s) + b',"error":"invalid_grant","error":""',
+    "an empty error then error": lambda s: _base(s) + b',"error":"","error":"invalid_grant"',
+    "error twice": lambda s: _base(s) + b',"error":"invalid_grant","error":"slow_down"',
+    "escaped error beside error": lambda s: (
+        _base(s) + b',"error":"","' + U + b'0065rror":"invalid_grant"'
+    ),
+}
+
+#: controls on main and after — the same name in different objects is no repeat
+CONTROL_CELLS: dict[str, Callable[[str], bytes]] = {
+    "the same name in different objects": lambda s: (
+        _base(s) + b',"p":{"a":1},"q":[{"a":2},{"a":3}]'
+    ),
+    "an object naming its parent's name": lambda s: _base(s) + b',"a":{"a":1}',
+}
+
+
+@contextlib.contextmanager
+def _idp(status: int, content_type: str | None, body: bytes) -> Iterator[tuple[str, list[str]]]:
+    """Every POST (token · introspection) answers with exactly this status, Content-Type (none when
+    None) and body; an admin GET answers `[]` and is recorded. Yields the URL and the admin GETs."""
+    admin: list[str] = []
+    lock = threading.Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_args: Any) -> None:
+            pass
+
+        def _answer(self, code: int, kind: str | None, payload: bytes) -> None:
+            self.send_response(code)
+            if kind is not None:
+                self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length:
+                self.rfile.read(length)
+            self._answer(status, content_type, body)
+
+        def do_GET(self) -> None:
+            path = urlsplit(self.path).path
+            if path.startswith("/admin/"):
+                with lock:
+                    admin.append(path)
+                self._answer(200, JSON, b"[]")
+            else:
+                self._answer(404, JSON, b"{}")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", admin
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+async def _run(
+    lane: str, surface: str, status: int, content_type: str | None, body: bytes
+) -> tuple[Any, Any, list[str]]:
+    """(result, error, admin GETs) — one call on a new client."""
+    with _idp(status, content_type, body) as (url, admin):
+        cfg = KeycloakConfig(server_url=url, realm="r", client_id="c", client_secret=SECRET)
+        act = SURFACES[surface][0]
+        if lane == "sync":
+            with KeycloakClient.create(cfg) as kc:
+                result, err = await _attempt(lane, kc, act)
+        else:
+            async with AsyncKeycloakClient.create(cfg) as akc:
+                result, err = await _attempt(lane, akc, act)
+        sent = list(admin)
+    return result, err, sent
+
+
+def _refused(err: Any, sent: list[str], suffix: str) -> None:
+    """`KeycloakAuthError`, no code, the message ending in `suffix`, no admin request, and nothing
+    planted in the body anywhere the error reaches."""
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error is None, (err.error, str(err))
+    assert str(err).endswith(suffix), str(err)
+    assert sent == [], f"a refused grant sends no admin request: {sent}"
+    for text in _renderings(err):
+        assert PLANTED not in text, text
+        assert "zq9value" not in text, text
+
+
+def _succeeded(surface: str, result: Any, err: Any, sent: list[str]) -> None:
+    assert err is None, repr(err)
+    if surface == "introspect":
+        assert result.active is True
+    elif surface == "admin":
+        assert result == []
+        assert sent == ["/admin/realms/r/users"], sent
+    else:
+        assert result.access_token == JWT
+
+
+# --- R1: a repeated name at 200 ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("cell", list(REFUSED_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_repeated_member_name_at_200_is_refused(lane: str, surface: str, cell: str) -> None:
+    body = b"{" + REFUSED_CELLS[cell](surface) + b"}"
+    _, err, sent = await _run(lane, surface, 200, JSON, body)
+    _refused(err, sent, f"{SURFACES[surface][1]} response names a member more than once")
+
+
+@pytest.mark.parametrize("cell", list(CONTROL_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_repeated_member_name_controls_still_succeed(
+    lane: str, surface: str, cell: str
+) -> None:
+    """Controls — they succeed on main too."""
+    body = b"{" + CONTROL_CELLS[cell](surface) + b"}"
+    result, err, sent = await _run(lane, surface, 200, JSON, body)
+    _succeeded(surface, result, err, sent)
+
+
+#: the family's order — a body failing two gets the first one's refusal (controls: main already
+#: judged UTF-8 and the surrogate before anything else at 200)
+ORDER_CELLS: dict[str, tuple[Callable[[str], bytes], str]] = {
+    "not UTF-8 and a repeated name": (
+        lambda s: _base(s) + b',"zq9name":"' + BAD + b'","zq9name":1',
+        "is not valid UTF-8",
+    ),
+    "an unpaired surrogate and a repeated name": (
+        lambda s: _base(s) + b',"zq9name":"' + U + b'd800","zq9name":1',
+        "holds an unpaired surrogate escape",
+    ),
+}
+
+
+@pytest.mark.parametrize("cell", list(ORDER_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_repeated_member_name_comes_after_utf8_and_the_surrogate(
+    lane: str, surface: str, cell: str
+) -> None:
+    members, why = ORDER_CELLS[cell]
+    _, err, sent = await _run(lane, surface, 200, JSON, b"{" + members(surface) + b"}")
+    _refused(err, sent, f"{SURFACES[surface][1]} response {why}")
+
+
+# --- R2: an error status whose body cannot be used carries no code -------------------------------
+
+#: cell → (400 body, the code it carries)
+ERROR_STATUS_CELLS: dict[str, tuple[bytes, str | None]] = {
+    "error twice": (b'{"error":"invalid_grant","error":"temporarily_unavailable"}', None),
+    "error twice, escaped": (b'{"error":"invalid_grant","' + U + b'0065rror":"slow_down"}', None),
+    "a unique error beside a repeated member": (
+        b'{"error":"invalid_grant","zq9name":1,"zq9name":2}',
+        None,
+    ),
+    "a unique error beside a repeated nested member": (
+        b'{"error":"invalid_grant","o":[{"zq9name":1,"zq9name":2}]}',
+        None,
+    ),
+    "a unique error in a body that is not UTF-8": (
+        b'{"error":"invalid_grant","error_description":"' + BAD + b'"}',
+        None,
+    ),
+    "a unique error beside an unpaired surrogate escape": (
+        b'{"error":"invalid_grant","error_description":"' + U + b'd800"}',
+        None,
+    ),
+    # control — a usable body carries its code (main too)
+    "control: a unique error": (
+        b'{"error":"invalid_grant","p":{"a":1},"q":[{"a":2}]}',
+        "invalid_grant",
+    ),
+}
+
+
+@pytest.mark.parametrize("status", [400, 201])
+@pytest.mark.parametrize("cell", list(ERROR_STATUS_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_repeated_member_name_error_status_carries_no_code(
+    lane: str, surface: str, cell: str, status: int
+) -> None:
+    """The status decides the verdict as before (the lane's error class, `HTTP <status>`); only the
+    code goes empty. A 201 is an error status too (the success is 200 alone)."""
+    body, code = ERROR_STATUS_CELLS[cell]
+    _, err, sent = await _run(lane, surface, status, JSON, body)
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error == code, (err.error, str(err))
+    assert f"HTTP {status}" in str(err), str(err)
+    assert sent == [], sent
+    for text in _renderings(err):
+        assert PLANTED not in text, text
+
+
+# --- R3 · R4: at 200 the Content-Type comes before the body is judged ----------------------------
+
+#: cell → body for a surface, all labelled `text/plain`
+CONTENT_TYPE_CELLS: dict[str, Callable[[str], bytes]] = {
+    "a repeated error": lambda s: b"{" + _base(s) + b',"error":"","error":"invalid_grant"}',
+    "a repeated planted name": lambda s: b"{" + _base(s) + b',"zq9name":1,"zq9name":2}',
+    "not UTF-8": lambda s: b"{" + _base(s) + b',"x":"' + BAD + b'"}',
+    "not UTF-8 beside an error": lambda s: b'{"error":"invalid_grant","x":"' + BAD + b'"}',
+    "an unpaired surrogate escape beside an error": lambda s: (
+        b'{"error":"invalid_grant","x":"' + U + b'd800"}'
+    ),
+    "not json": lambda s: b"not json",
+    "an HTML page": lambda s: b"<html><body>503</body></html>",
+}
+
+
+@pytest.mark.parametrize("cell", list(CONTENT_TYPE_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_repeated_member_name_content_type_comes_before_the_body(
+    lane: str, surface: str, cell: str
+) -> None:
+    """A 200 `text/plain` is refused for its label whatever the body is — an unusable body names no
+    `error` that counts, and one that is no JSON at all gets the same suffix (R4)."""
+    _, err, sent = await _run(lane, surface, 200, "text/plain", CONTENT_TYPE_CELLS[cell](surface))
+    _refused(err, sent, f"{SURFACES[surface][1]} response Content-Type is not application/json")
+
+
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_repeated_member_name_control_a_usable_error_still_comes_first(
+    lane: str, surface: str
+) -> None:
+    """Control (main too) — a usable JSON object's `error` at 200 is carried whatever the label."""
+    body = b'{"error":"invalid_grant","p":{"a":1},"q":[{"a":2},{"a":3}]}'
+    _, err, sent = await _run(lane, surface, 200, "text/plain", body)
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error == "invalid_grant", (err.error, str(err))
+    assert sent == [], sent
+
+
+# --- the judgement itself (`_internal/json_text.py`) ----------------------------------------------
+
+#: JSON text → does some object in it name a member twice
+NAMES_TWICE: dict[bytes, bool] = {
+    b'{"a":1,"a":2}': True,
+    b'{"a":1,"' + U + b'0061":2}': True,
+    b'{"o":{"a":1,"a":1}}': True,
+    b'[1,{"a":1,"b":2,"a":3}]': True,
+    b'{"a":"x","b":[{"c":1},{"c":2,"c":3}]}': True,
+    # names compare after unescaping only — a different name is no repeat
+    b'{"a":1,"A":2,"' + U + b'0062":3}': False,
+    b'{"a":{"a":1}}': False,
+    b'[{"a":1},{"a":2}]': False,
+    b'{"p":{"a":1},"q":[{"a":2},{"a":3}]}': False,
+    b'{"a":"\\"a\\":1"}': False,
+    b"[]": False,
+    b"{}": False,
+    b'"a"': False,
+    # no JSON — a repeat is no verdict until the whole text parses
+    b'{"a":1,"a":2': False,
+    b"not json": False,
+    b"[" * 100_000 + b"]" * 100_000: False,
+}
+
+
+def _short(text: bytes) -> str:
+    """A test id — the 200 KB nesting cell's full text broke the node id."""
+    return text[:40].decode("latin-1") + (f"...({len(text)} B)" if len(text) > 40 else "")
+
+
+@pytest.mark.parametrize("text", list(NAMES_TWICE), ids=_short)
+def test_repeated_member_name_judgement(text: bytes) -> None:
+    from keycloak_sdk._internal.json_text import names_a_member_twice
+
+    assert names_a_member_twice(text) is NAMES_TWICE[text]
+
+
+#: body → why a 200 cannot use it (the first reason, in order), or None
+UNUSABLE: dict[bytes, str | None] = {
+    b'{"a":"' + BAD + b'","a":1}': "is not valid UTF-8",
+    b'{"a":"\x00","a":1}': "is not valid JSON",
+    b'{"a":"' + U + b'dc00","a":1}': "holds an unpaired surrogate escape",
+    b'{"a":1,"a":2}': "names a member more than once",
+    b'{"a":1}': None,
+    b"not json": None,
+}
+
+
+@pytest.mark.parametrize("body", list(UNUSABLE))
+def test_repeated_member_name_comes_last_in_the_family(body: bytes) -> None:
+    from keycloak_sdk._internal.json_text import unusable
+
+    assert unusable(body) == UNUSABLE[body]
+
+
+#: error-status body (bytes, or text as python-keycloak may hand it) → the code read from it
+ERROR_MEMBER: dict[bytes | str, object] = {
+    b'{"error":"invalid_grant"}': "invalid_grant",
+    '{"error":"invalid_grant"}': "invalid_grant",
+    b'{"error":"invalid_grant","error":"slow_down"}': None,
+    '{"error":"invalid_grant","error":"slow_down"}': None,
+    b'{"error":"invalid_grant","o":{"x":1,"x":2}}': None,
+    b'{"error":"invalid_grant","x":"' + BAD + b'"}': None,
+    b'{"error":"invalid_grant","x":"' + U + b'd800"}': None,
+    '{"error":"invalid_grant","x":"' + chr(0xD800) + '"}': None,
+    b'["invalid_grant"]': None,
+    b"": None,
+}
+
+
+@pytest.mark.parametrize("body", list(ERROR_MEMBER))
+def test_repeated_member_name_error_member_reads_no_code_from_an_unusable_body(
+    body: bytes | str,
+) -> None:
+    from keycloak_sdk._internal.lower import error_member
+
+    assert error_member(body) == ERROR_MEMBER[body]
+
+
+@pytest.mark.parametrize(
+    ("content_type", "json"),
+    [
+        ("application/json", True),
+        (" \tApplication/JSON ; charset=utf-8", True),
+        ("application/json\x0b", False),
+        ("application/json\xa0", False),
+        ("\x0capplication/json", False),
+        ("text/plain", False),
+        (None, False),
+    ],
+)
+def test_repeated_member_name_media_type_trims_sp_and_htab_only(
+    content_type: str | None, json: bool
+) -> None:
+    """Control — the rule moved to `json_text` (from `lower._is_json_media_type`); the trim set did
+    not."""
+    from keycloak_sdk._internal.json_text import is_json_media_type
+
+    assert is_json_media_type(content_type) is json

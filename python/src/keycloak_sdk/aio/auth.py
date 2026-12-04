@@ -130,8 +130,8 @@ class AsyncAuthClient:
         (`error_in_success`). 토큰 · introspection 응답은 200 만 성공이다 — 201 · 204 도 오류 상태의
         판정이다(`non_200_success` · logout 은 `token_response=False` — sync 동형). 그랜트
         (`grant=True`)의 200 은 그 뒤에 Content-Type 이 `application/json` 이어야 한다
-        (`non_json_token` — sync 동형). introspection(`introspection=True`)도 같고 본문을 읽기
-        전이다(`non_json_introspection` — sync 동형).
+        (`non_json_token` — sync 동형). introspection(`introspection=True`)도 같다
+        (`non_json_introspection`). 둘 다 본문을 읽기 전이다 — sync 동형.
         """
         answered = Answered()  # 그 호출이 받은 마지막 응답의 상태(`token_cap.py`)
         sent_secrets = (self._config.client_secret, *sent)
@@ -143,8 +143,10 @@ class AsyncAuthClient:
         except Exception as exc:
             if not is_lower_failure(exc):
                 raise
-            error = (non_json_introspection(answered) if introspection else None) or auth_failure(
-                exc, sent=sent_secrets, answered=answered
+            error = (
+                (non_json_token(answered) if grant else None)
+                or (non_json_introspection(answered) if introspection else None)
+                or auth_failure(exc, sent=sent_secrets, answered=answered)
             )
             cause = summarize(exc)
         else:
