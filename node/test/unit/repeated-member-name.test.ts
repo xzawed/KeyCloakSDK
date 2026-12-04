@@ -30,8 +30,8 @@ interface Answer {
   readonly status: number
   readonly token: Buffer
   readonly introspect: Buffer
-  /** The Content-Type of both — `application/json` when absent. */
-  readonly type?: string
+  /** The Content-Type of both — `application/json` when absent; a list is one field line per entry, in order. */
+  readonly type?: string | readonly string[]
 }
 
 const TOKEN_FIELDS = '"access_token":"JA","token_type":"Bearer","expires_in":60'
@@ -89,8 +89,10 @@ beforeAll(async () => {
       }
       if (!introspect) tokenHits += 1
       const body = introspect ? answer.introspect : answer.token
+      const type = answer.type ?? 'application/json'
       res.writeHead(answer.status, {
-        'content-type': answer.type ?? 'application/json',
+        // A list goes out as that many `content-type` lines (Node writes one per entry — measured on the wire).
+        'content-type': typeof type === 'string' ? type : [...type],
         'content-length': String(body.length),
       })
       res.end(body)
@@ -472,6 +474,203 @@ describe('leading BOM — other 200s keep their ending', () => {
     const e = await authError(name, a)
     expect(e.oauthError).toBeUndefined()
     expect(e.message).toBe(`${lane(name).prefix}: ${tail(lane(name).kind)}`)
+    expect(adminHits).toBe(0)
+  })
+})
+
+/**
+ * Duplicate Content-Type (batch t C1). The media type a 200 is judged by is the Content-Type field's value as RFC 9110
+ * §5.3 combines it — every field line, in received order, joined with ", " — and a value holding a comma anywhere (inside
+ * a quoted-string too) is not application/json. The fetch's `Headers.get` already joins the lines, so D1–D4 and D6 were
+ * refused on main f8b514c6; D7 (two lines whose first carries a parameter), D8 and D9 (one line with a comma behind a
+ * `;`) were used — a token, `active`, an admin request.
+ */
+const CONTENT_TYPE_ENDING = (kind: Lane['kind']): string =>
+  `${kind} response Content-Type is not application/json`
+
+/** Every lane C1 drives — the code exchange with an expected nonce too (the refusal comes before its id_token check). */
+const DUPLICATE_CONTENT_TYPE_LANES = [...NAMES, 'exchangeCodeWithNonce']
+
+/** 200 cells refused for their Content-Type — a list is one field line per entry. */
+const DUPLICATE_CONTENT_TYPE_AT_200: ReadonlyArray<readonly [string, string | readonly string[]]> =
+  [
+    ['D1 application/json twice', ['application/json', 'application/json']],
+    ['D2 application/json then text/plain', ['application/json', 'text/plain']],
+    ['D3 text/plain then application/json', ['text/plain', 'application/json']],
+    [
+      'D4 application/json then application/json; charset=utf-8',
+      ['application/json', 'application/json; charset=utf-8'],
+    ],
+    ['D6 one line application/json, text/plain', 'application/json, text/plain'],
+    [
+      'D7 application/json; charset=utf-8 then text/plain',
+      ['application/json; charset=utf-8', 'text/plain'],
+    ],
+    [
+      'D8 one line application/json; charset=utf-8, text/plain',
+      'application/json; charset=utf-8, text/plain',
+    ],
+    ['D9 one line application/json; x="a,b"', 'application/json; x="a,b"'],
+  ]
+
+describe('duplicate-content-type — a 200 whose combined Content-Type holds a comma is refused for it', () => {
+  it.each(
+    DUPLICATE_CONTENT_TYPE_LANES.flatMap((n) =>
+      DUPLICATE_CONTENT_TYPE_AT_200.map(([cell, type]) => [n, cell, type] as const),
+    ),
+  )('%s — %s', async (name, _cell, type) => {
+    const e = await authError(name, { ...GOOD, type })
+    expect(e.oauthError).toBeUndefined()
+    expect(e.message).toBe(`${lane(name).prefix}: ${CONTENT_TYPE_ENDING(lane(name).kind)}`)
+    for (const text of renderings(e)) expect(text.includes('text/plain'), text).toBe(false)
+    expect(adminHits).toBe(0)
+  })
+
+  it('provider — nothing is cached: the next call asks the IdP again and uses what a usable 200 gives', async () => {
+    const kc = newClient()
+    try {
+      const provider = new ClientCredentialsTokenProvider(kc.auth)
+      answer = { ...GOOD, type: ['application/json; charset=utf-8', 'text/plain'] }
+      tokenHits = 0
+      await expect(provider.getAccessToken()).rejects.toBeInstanceOf(KeycloakAuthError)
+      answer = GOOD
+      expect(await provider.getAccessToken()).toBe('JA')
+      expect(tokenHits).toBe(2)
+    } finally {
+      await kc.close()
+    }
+  })
+
+  it('admin — a refused self-grant sends no admin request, and the next call sends one with a usable token', async () => {
+    const kc = newClient()
+    try {
+      answer = { ...GOOD, type: 'application/json; x="a,b"' }
+      adminHits = 0
+      await expect(kc.admin()).rejects.toBeInstanceOf(KeycloakAuthError)
+      expect(adminHits).toBe(0)
+      answer = GOOD
+      expect((await (await kc.admin()).users.get('u1'))?.username).toBe('alice')
+      expect(adminHits).toBe(1)
+    } finally {
+      await kc.close()
+    }
+  })
+})
+
+/** Controls — one line, no comma: used on main and after. */
+const SINGLE_CONTENT_TYPE_AT_200: readonly string[] = [
+  'application/json',
+  'application/json; charset=utf-8',
+  'Application/JSON',
+  ' application/json ',
+]
+
+describe('duplicate-content-type — controls: one line without a comma is used', () => {
+  it.each(NAMES.flatMap((n) => SINGLE_CONTENT_TYPE_AT_200.map((type) => [n, type] as const)))(
+    '%s — %j',
+    async (name, type) => {
+      const got = await outcome(name, { ...GOOD, type })
+      expect(got, `${name} · ${type}`).toEqual({
+        ok: true,
+        value: name === 'introspect' ? 'true' : name === 'admin' ? 'alice' : 'JA',
+      })
+    },
+  )
+})
+
+describe('duplicate-content-type — an OAuth `error` still counts at any Content-Type', () => {
+  const ERROR_BODY = Buffer.from('{"error":"invalid_grant"}')
+  it.each(DUPLICATE_CONTENT_TYPE_LANES)(
+    '%s — a 400 with lines text/plain + application/json carries its code',
+    async (name) => {
+      const control = await authError(name, same(400, ERROR_BODY))
+      expect(control.oauthError).toBe('invalid_grant')
+      const e = await authError(name, {
+        ...same(400, ERROR_BODY),
+        type: ['text/plain', 'application/json'],
+      })
+      expect(e.oauthError).toBe('invalid_grant')
+      expect(verdict(e)).toBe(verdict(control))
+      expect(adminHits).toBe(0)
+    },
+  )
+
+  it.each(DUPLICATE_CONTENT_TYPE_LANES)(
+    '%s — a 200 with lines application/json + text/plain carrying `error` fails like a 400 carrying it',
+    async (name) => {
+      const control = await authError(name, same(400, ERROR_BODY))
+      const e = await authError(name, {
+        ...both(200, ',"error":"invalid_grant"'),
+        type: ['application/json', 'text/plain'],
+      })
+      expect(e.oauthError).toBe('invalid_grant')
+      expect(verdict(e)).toBe(verdict(control))
+      expect(adminHits).toBe(0)
+    },
+  )
+})
+
+/**
+ * Nul byte (batch t N — pins only). A token or introspection body holding a 0x00 byte cannot be used: at 200
+ * `application/json` it is refused as a body that is not JSON (`JSON.parse` takes no 0x00 after the value, none unescaped
+ * in a string, and none between the tokens of a UTF-16 text), and at any other status it carries no code. Measured
+ * before these tests were added: main f8b514c6 already did both.
+ */
+const NUL = Buffer.from([0x00])
+/** `body` as UTF-16LE, no BOM. */
+const utf16le = (body: Buffer): Buffer => Buffer.from(body.toString('latin1'), 'utf16le')
+/** `body` as UTF-16BE, no BOM. */
+const utf16be = (body: Buffer): Buffer => utf16le(body).swap16()
+const NUL_BYTE_BODIES: ReadonlyArray<readonly [string, (body: Buffer) => Buffer]> = [
+  ['a 0x00 after the JSON value', (body) => Buffer.concat([body, NUL])],
+  [
+    'an unescaped 0x00 inside a string value',
+    (body) =>
+      Buffer.concat([
+        body.subarray(0, body.length - 1),
+        Buffer.from(',"x":"a'),
+        NUL,
+        Buffer.from('b"}'),
+      ]),
+  ],
+  ['UTF-16LE without a BOM', utf16le],
+  ['UTF-16BE without a BOM', utf16be],
+]
+
+describe('nul-byte — a 200 application/json body holding a 0x00 byte is refused as one that is not JSON', () => {
+  it.each(NAMES.flatMap((n) => NUL_BYTE_BODIES.map(([cell, make]) => [n, cell, make] as const)))(
+    '%s — %s',
+    async (name, _cell, make) => {
+      const control = await authError(name, NOT_JSON_BODY)
+      expect(control.message).toBe(`${lane(name).prefix}: ${NOT_JSON}`)
+      const e = await authError(name, {
+        status: 200,
+        token: make(GOOD.token),
+        introspect: make(GOOD.introspect),
+      })
+      expect(e.oauthError).toBeUndefined()
+      expect(verdict(e)).toBe(verdict(control))
+      expect(adminHits).toBe(0)
+    },
+  )
+})
+
+describe('nul-byte — an error status whose body holds a 0x00 byte carries no code', () => {
+  const ERROR_BODY = Buffer.from('{"error":"invalid_grant"}')
+  /** The status's verdict for a body that is not JSON — what a body holding a 0x00 byte must equal. */
+  const NOT_JSON_ERROR_BODY = Buffer.from('{"error":')
+  it.each(
+    NAMES.flatMap((n) =>
+      [400, 401, 201, 503].flatMap((s) =>
+        NUL_BYTE_BODIES.map(([cell, make]) => [n, s, cell, make] as const),
+      ),
+    ),
+  )('%s — %i %s', async (name, status, _cell, make) => {
+    const control = await authError(name, same(status, NOT_JSON_ERROR_BODY))
+    expect(control.oauthError).toBeUndefined()
+    const e = await authError(name, same(status, make(ERROR_BODY)))
+    expect(e.oauthError).toBeUndefined()
+    expect(verdict(e)).toBe(verdict(control))
     expect(adminHits).toBe(0)
   })
 })
