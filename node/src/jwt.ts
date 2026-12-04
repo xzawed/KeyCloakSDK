@@ -169,6 +169,15 @@ const fetchJwksBounded: FetchImplementation = async (url, options) => {
     body.set(chunk, offset)
     offset += chunk.byteLength
   }
+  // ⚠️ jose 의 비-200 거부(`remote.js` 의 `fetchJwks`)는 상태 번호를 싣지 않아 503 · 302 · 404 가 같은 문구였다(등록부
+  // jwks-fetch-failure-surface-divergent). 같은 클래스(`JOSEError`, code `ERR_JOSE_GENERIC`)와 jose 의 문구를 접두로 두고
+  // 번호만 덧붙여 여기서 던진다 — 원인 사슬의 모양은 그대로다. jose 는 이 이음매가 던진 것을 `TimeoutError` 가 아니면
+  // 그대로 올린다(같은 파일 `fetchJwks` 의 `.catch`).
+  if (response.status !== 200) {
+    throw new joseErrors.JOSEError(
+      `Expected 200 OK from the JSON Web Key Set HTTP response (HTTP ${response.status})`,
+    )
+  }
   // ⚠️ 200 `{"keys":[]}` 를 넘기면 jose 가 좋은 캐시를 빈 셋으로 덮는다. `reload` 는
   // `fetchJwks` 가 성공한 뒤 `.then` 안에서만 캐시를 대입하므로, 여기서 던지면 옛 키가
   // 남는다. JSON 파싱 실패는 던지지 않는다 — 그 판정은 jose 몫이다.
@@ -177,30 +186,28 @@ const fetchJwksBounded: FetchImplementation = async (url, options) => {
   // `isJwkSet` 은 그런 원소 하나로 키셋 전체를 「malformed」로 거부해, 같은 키셋의 정상 키로 서명한 토큰까지
   // 거부됐다. 지원 밖 kty · 곡선 · 기형 멤버는 jose 가 키를 고를 때만 보므로 그대로 둔다. 걸러서 남는 것이 없으면
   // 빈 키셋과 같다.
-  if (response.status === 200) {
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(new TextDecoder().decode(body))
-    } catch {
-      parsed = undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(body))
+  } catch {
+    parsed = undefined
+  }
+  const keys = (parsed as { keys?: unknown } | null)?.keys
+  if (Array.isArray(keys)) {
+    if (keys.length === 0) {
+      throw new KeycloakTransportError('JWKS response contains no keys')
     }
-    const keys = (parsed as { keys?: unknown } | null)?.keys
-    if (Array.isArray(keys)) {
-      if (keys.length === 0) {
-        throw new KeycloakTransportError('JWKS response contains no keys')
-      }
-      const usable = keys.filter(isJwkObject)
-      if (usable.length === 0) {
-        throw new KeycloakTransportError(
-          `JWKS response contains no usable keys (${keys.length} unreadable)`,
-        )
-      }
-      if (usable.length !== keys.length) {
-        body = new TextEncoder().encode(JSON.stringify({ ...(parsed as object), keys: usable }))
-      }
+    const usable = keys.filter(isJwkObject)
+    if (usable.length === 0) {
+      throw new KeycloakTransportError(
+        `JWKS response contains no usable keys (${keys.length} unreadable)`,
+      )
+    }
+    if (usable.length !== keys.length) {
+      body = new TextEncoder().encode(JSON.stringify({ ...(parsed as object), keys: usable }))
     }
   }
-  // 상태·헤더를 보존해 되돌려 준다 — 비-200 판정은 jose 가 그대로 수행한다.
+  // 상태·헤더를 보존해 되돌려 준다 — 여기 오는 것은 200 뿐이다(본문이 없는 응답은 위에서 그대로 돌려줘 jose 가 판정한다).
   return new Response(body, {
     status: response.status,
     statusText: response.statusText,
