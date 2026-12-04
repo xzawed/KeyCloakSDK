@@ -1,0 +1,370 @@
+package io.github.xzawed.keycloak
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.lang.reflect.Modifier
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.time.Duration
+import java.util.concurrent.Executors
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * 토큰 · introspection 응답의 JSON 객체가 — 어느 깊이에서든(배열 안도) — 멤버 이름을 두 번 쓰면 그 본문은 **쓸 수 없다**(RFC 7493
+ * §2.3 — 이름은 JSON 이스케이프를 푼 뒤 비교한다: 역슬래시 u0061ctive 는 active 다). 묶음 r 계약 — Java `RepeatedMemberNameTest` 동형:
+ *
+ * - R1 200 · application/json: 코드 없는 인증 오류, 메시지는 「<token|introspection> response names a member more than once」 로
+ *   끝나고 본문의 이름 · 값은 어디에도 싣지 않는다 — 토큰도 active 도 쓰지 않는다. 판정 순서는 UTF-8 → 짝 없는 서로게이트 → 이름 반복.
+ * - R2 그 밖의 상태: 쓸 수 없는 본문(이름 반복 · UTF-8 아님 · 짝 없는 서로게이트)은 코드를 싣지 않는다 — 판정과 계급은 상태가 정한다.
+ * - R3 200 의 순서: 쓸 수 있는 본문의 error → 미디어 타입(application/json 이 아니면 본문이 무엇이든 그 거부) → 위의 판정 → 해석.
+ *
+ * 같은 이름이 서로 다른 객체에 있는 것은 반복이 아니다(대조군). 경로: P1 `clientCredentialsToken` · P2 [ClientCredentialsTokenProvider] ·
+ * P3 `refresh` · P4 `exchangeCode` · P5 `introspect`. 수정 전(main aa0a5339) 실측: 200 의 이름 반복은 Nimbus(json-smart)가 마지막 값을
+ * 써 받아들였고, 그 400 은 마지막 error 를 코드로 실었다.
+ */
+class RepeatedMemberNameTest {
+    private enum class Want { OK, REPEATED, CONTENT_TYPE, NOT_UTF8, SURROGATE, NO_CODE, CODE }
+
+    /** 칸 하나 — 토큰 레인과 introspection 레인의 본문(바이트 그대로 — 직렬화기를 지나지 않는다). */
+    private class Cell(
+        val id: String,
+        val status: Int,
+        val type: String?,
+        val token: ByteArray,
+        val intro: ByteArray,
+        val want: Want,
+        val code: String?,
+    )
+
+    private lateinit var server: HttpServer
+    private val handlers = Executors.newCachedThreadPool()
+
+    @Volatile private var reply: Cell = REPEATED_AT_200.first()
+
+    @BeforeTest
+    fun start() {
+        server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.executor = handlers
+        server.createContext("/") { handle(it) }
+        server.start()
+    }
+
+    @AfterTest
+    fun stop() {
+        server.stop(0)
+        handlers.shutdownNow()
+    }
+
+    private fun handle(ex: HttpExchange) {
+        ex.requestBody.readAllBytes()
+        val r = reply
+        val body = if (ex.requestURI.path.endsWith("/introspect")) r.intro else r.token
+        r.type?.let { ex.responseHeaders.add("Content-Type", it) }
+        ex.sendResponseHeaders(r.status, body.size.toLong())
+        ex.responseBody.use { it.write(body) }
+    }
+
+    private fun auth(): AuthClient =
+        AuthClient(
+            KeycloakConfig(
+                serverUrl = "http://127.0.0.1:${server.address.port}",
+                realm = "r",
+                clientId = "app",
+                clientSecret = "zebrasecretjk".toCharArray(),
+                connectTimeout = Duration.ofSeconds(5),
+                readTimeout = Duration.ofSeconds(5),
+            ),
+        )
+
+    private val paths: Map<String, suspend (AuthClient) -> Any?> =
+        linkedMapOf(
+            "P1 clientCredentialsToken" to { a -> a.clientCredentialsToken().accessToken },
+            "P2 ClientCredentialsTokenProvider" to { a ->
+                ClientCredentialsTokenProvider(fetch = { a.clientCredentialsToken() }).accessToken()
+            },
+            "P3 refresh" to { a -> a.refresh("rt-value").accessToken },
+            "P4 exchangeCode" to { a -> a.exchangeCode("code-value", VERIFIER, "https://app.example/cb").accessToken },
+            "P5 introspect" to { a -> a.introspect("tok").active },
+        )
+
+    /** 오류가 닿는 모든 표현 — 스택 트레이스(원인 사슬), 사슬의 toString, 사슬의 인스턴스 필드 값. */
+    private fun renderings(e: Throwable): List<String> {
+        val out = mutableListOf<String>()
+        val trace = StringWriter()
+        e.printStackTrace(PrintWriter(trace))
+        out += trace.toString()
+        for (x in generateSequence(e) { it.cause }) {
+            out += x.toString()
+            for (c in generateSequence<Class<*>>(x.javaClass) { it.superclass }.takeWhile { !it.name.startsWith("java.") }) {
+                for (f in c.declaredFields) {
+                    if (Modifier.isStatic(f.modifiers)) continue
+                    try {
+                        f.isAccessible = true
+                        out += f.get(x).toString()
+                    } catch (ignored: ReflectiveOperationException) {
+                        // 닿지 않는 필드는 로거도 닿지 않는다
+                    } catch (ignored: RuntimeException) {
+                        // 같다
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun suffix(
+        path: String,
+        want: Want,
+    ): String? {
+        val kind = if (path.startsWith("P5")) "introspection" else "token"
+        return when (want) {
+            Want.REPEATED -> "$kind response names a member more than once"
+            Want.CONTENT_TYPE -> "$kind response Content-Type is not application/json"
+            Want.NOT_UTF8 -> "$kind response is not valid UTF-8"
+            Want.SURROGATE -> "$kind response holds an unpaired surrogate escape"
+            else -> null
+        }
+    }
+
+    /** 경로 × 칸 하나의 판정 — 맞으면 null, 아니면 무엇이 틀렸는지. */
+    private fun verdict(
+        path: String,
+        cell: Cell,
+        result: Any?,
+        thrown: Throwable?,
+    ): String? {
+        if (cell.want == Want.OK) {
+            val ok: Any = if (path.startsWith("P5")) true else "AT-ok"
+            return if (ok == result && thrown == null) null else "성공($ok)이어야 한다 — $result · $thrown"
+        }
+        if (thrown !is KeycloakAuthException) return "KeycloakAuthException 이어야 한다 — $thrown · 결과 $result"
+        if (thrown.oauthError != cell.code) return "코드 ${thrown.oauthError} ≠ ${cell.code} (${thrown.message})"
+        val suffix = suffix(path, cell.want)
+        if (suffix != null && thrown.message?.endsWith(suffix) != true) return "메시지가 「$suffix」 로 끝나야 한다 — ${thrown.message}"
+        for (text in renderings(thrown)) {
+            if (PLANTED in text || PLANTED_VALUE in text) return "본문의 이름 · 값이 오류의 표현에 찍혔다 — $text"
+        }
+        return null
+    }
+
+    private fun assertCells(
+        label: String,
+        cells: List<Cell>,
+    ) {
+        val table = mutableListOf<String>()
+        val wrong = mutableListOf<String>()
+        for ((path, call) in paths) {
+            for (cell in cells) {
+                reply = cell
+                var result: Any? = null
+                var thrown: Throwable? = null
+                try {
+                    result = runBlocking { auth().use { call(it) } }
+                } catch (e: Exception) {
+                    thrown = e
+                }
+                val bad = verdict(path, cell, result, thrown)
+                table += "$path ${cell.id}" + (bad?.let { " WRONG — $it" } ?: " ok")
+                if (bad != null) wrong += "$path ${cell.id}: $bad"
+            }
+        }
+        println("[RepeatedMemberNameTest $label]\n  " + table.joinToString("\n  "))
+        assertTrue(wrong.isEmpty(), "${wrong.size} cells wrong:\n" + wrong.joinToString("\n"))
+    }
+
+    @Test
+    fun aRepeatedMemberNameAt200IsRefusedWithoutACodeAndNeverQuoted() = assertCells("R1", REPEATED_AT_200)
+
+    /** 대조군 — 수정 전에도 성공한다(이름 반복 판정이 그것을 거부하지 않는다는 고정). */
+    @Test
+    fun theSameNameInDifferentObjectsIsNotARepeatedMemberName() = assertCells("controls", CONTROLS)
+
+    @Test
+    fun anErrorStatusWhoseBodyCannotBeUsedCarriesNoCode() = assertCells("R2", ERROR_STATUS)
+
+    /** 대조군 — 수정 전에도 앞의 판정이 이긴다(순서의 고정: UTF-8 → 짝 없는 서로게이트 → 이름 반복). */
+    @Test
+    fun aBodyFailingTwoChecksGetsTheFirstOnesRefusal() = assertCells("order", FAMILY_ORDER)
+
+    @Test
+    fun theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() = assertCells("R3", CONTENT_TYPE_FIRST)
+
+    /**
+     * 판정 함수 [namesAMemberTwice] · [unusableBody] 를 바로 — 이스케이프 · 이름과 `:` 사이의 공백 · 배열 속 배열 · 맨 위 값이 문자열이나
+     * 배열인 텍스트 · 해석되지 않는 텍스트. 거짓인 칸이 대조군이다(main 에는 이 함수들이 없다). Java 의 같은 칸.
+     */
+    @Test
+    fun theRepeatedMemberNameScannerComparesNamesAsTheParserReadsThem() {
+        val cells =
+            linkedMapOf(
+                "{\"a\":1,\"a\":2}" to true,
+                "{\"a\" :1 ,\n\t\"a\"\r\n: 2}" to true,
+                "[[{\"a\":1}],[{\"b\":[],\"b\":{}}]]" to true,
+                "{\"a\":\"x$BS$BS\",\"a\":2}" to true,
+                "{\"${BS}u0061\":1,\"a\":2}" to true,
+                "{\"${BS}b$BS" + "f$BS" + "n$BS" + "r$BS" + "t$BS/$BS\"$BS$BS\":1,\"${BS}u0008${BS}u000c${BS}u000a${BS}u000d${BS}u0009/" +
+                    "${BS}u0022${BS}u005c\":2}" to true,
+                "{\"${BS}Ua\":1,\"a\":2}" to true,
+                "{\"a\":{},\"b\":[],\"c\":\"a\",\"d\":[\"a\",\"a\"]}" to false,
+                "{\"a\":{\"a\":{\"a\":1}}}" to false,
+                "{\"${BS}u0061\":1,\"${BS}u0062\":2}" to false,
+                "{\"a\":\"{$BS\"a$BS\":1,$BS\"a$BS\":2}\"}" to false,
+                "\"${BS}u0061\"" to false,
+                "\"a\" \n" to false,
+                "[\"a\",\"a\"]" to false,
+                "[{\"a\":[\"a\",{\"a\":1}],\"b\":\"a\"},{\"a\":2}]" to false,
+                "1" to false,
+                "{\"a\":1,\"a\":2" to false,
+                "not json" to false,
+            )
+        val wrong = mutableListOf<String>()
+        for ((text, want) in cells) if (namesAMemberTwice(text) != want) wrong += "$want 이어야 한다 — $text"
+        val order =
+            listOf(
+                bytes("{\"a\":\"", NOT_UTF8, "\",\"a\":1}") to "is not valid UTF-8",
+                bytes("{\"a\":\"${BS}udc00\",\"a\":1}") to "holds an unpaired surrogate escape",
+                bytes("{\"a\":1,\"a\":2}") to REPEATED_NAME,
+                bytes("{\"a\":1}") to null,
+            )
+        for ((body, want) in order) {
+            val got = unusableBody(body, String(body, Charsets.UTF_8))
+            if (got != want) wrong += "unusableBody ${String(body, Charsets.UTF_8)}: $got ≠ $want"
+        }
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
+    private companion object {
+        const val PLANTED = "zq9name"
+        const val PLANTED_VALUE = "zq9value"
+        const val BS = "\\"
+        const val TOKF = "\"access_token\":\"AT-ok\",\"token_type\":\"Bearer\",\"expires_in\":300"
+        const val ACT = "\"active\":true,\"sub\":\"u1\""
+        const val JSON = "application/json"
+        const val VERIFIER = "ocelotverifierocelotverifierocelotverifierxx"
+        val NOT_UTF8 = byteArrayOf(0xC3.toByte(), 0x28)
+
+        fun bytes(vararg parts: Any): ByteArray {
+            val out = ByteArrayOutputStream()
+            for (p in parts) out.writeBytes(if (p is ByteArray) p else p.toString().toByteArray(Charsets.UTF_8))
+            return out.toByteArray()
+        }
+
+        /** 토큰 필드 · introspection 필드 뒤에 같은 꼬리를 붙인 200 칸. */
+        fun tail(
+            id: String,
+            type: String?,
+            want: Want,
+            vararg tail: Any,
+        ): Cell = Cell(id, 200, type, bytes("{", TOKF, bytes(*tail), "}"), bytes("{", ACT, bytes(*tail), "}"), want, null)
+
+        fun same(
+            id: String,
+            status: Int,
+            type: String?,
+            want: Want,
+            code: String?,
+            vararg body: Any,
+        ): Cell = bytes(*body).let { Cell(id, status, type, it, it, want, code) }
+
+        /** R1 — 200 · application/json 의 이름 반복. */
+        val REPEATED_AT_200 =
+            listOf(
+                tail("top", JSON, Want.REPEATED, ",\"$PLANTED\":\"$PLANTED_VALUE\",\"$PLANTED\":\"$PLANTED_VALUE\""),
+                Cell(
+                    "r2",
+                    200,
+                    JSON,
+                    bytes("{\"access_token\":\"JA\",\"token_type\":\"Bearer\",\"expires_in\":300,\"access_token\":\"AT-ok\"}"),
+                    bytes("{\"active\":false,\"sub\":\"u1\",\"active\":true}"),
+                    Want.REPEATED,
+                    null,
+                ),
+                tail("r1", JSON, Want.REPEATED, ",\"error\":\"invalid_grant\",\"error\":\"\""),
+                tail("w3", JSON, Want.REPEATED, ",\"error\":\"\",\"error\":\"invalid_grant\""),
+                tail("nested", JSON, Want.REPEATED, ",\"o\":{\"$PLANTED\":1,\"$PLANTED\":2}"),
+                tail("array", JSON, Want.REPEATED, ",\"q\":[{\"a\":1},{\"$PLANTED\":1,\"$PLANTED\":2}]"),
+                tail("deep", JSON, Want.REPEATED, ",\"q\":[[{\"o\":{\"$PLANTED\":[],\"$PLANTED\":{}}}]]"),
+                Cell(
+                    "w2",
+                    200,
+                    JSON,
+                    bytes("{\"access_token\":\"JA\",\"token_type\":\"Bearer\",\"expires_in\":300,\"${BS}u0061ccess_token\":\"AT-ok\"}"),
+                    bytes("{\"active\":false,\"sub\":\"u1\",\"${BS}u0061ctive\":true}"),
+                    Want.REPEATED,
+                    null,
+                ),
+                tail("escaped-error", JSON, Want.REPEATED, ",\"${BS}u0065rror\":\"invalid_grant\",\"error\":\"\""),
+                tail("both-escaped", JSON, Want.REPEATED, ",\"${BS}u007aq9name\":1,\"zq9n${BS}u0061me\":2"),
+                tail("escaped-quote", JSON, Want.REPEATED, ",\"a$BS\"b\":1,\"a${BS}u0022b\":2"),
+                // json-smart 의 이스케이프 — 모르는 이스케이프(대문자 U)는 그 글자째 버리고 x 뒤의 16진 둘을 받는다: 해석기에게 같은 이름이다
+                tail("smart-dropped-escape", JSON, Want.REPEATED, ",\"${BS}U$PLANTED\":1,\"$PLANTED\":2"),
+                tail("smart-hex-escape", JSON, Want.REPEATED, ",\"${BS}x7aq9name\":1,\"$PLANTED\":2"),
+            )
+
+        /** 대조군 — 서로 다른 객체의 같은 이름 · 이스케이프를 풀어도 다른 이름 · 문자열 안의 중복은 반복이 아니다(지금도 성공). */
+        val CONTROLS =
+            listOf(
+                tail("y4", JSON, Want.OK, ",\"p\":{\"a\":1},\"q\":[{\"a\":2},{\"a\":3}]"),
+                tail("a-in-a", JSON, Want.OK, ",\"a\":{\"a\":1}"),
+                tail("distinct-escapes", JSON, Want.OK, ",\"${BS}u0061\":1,\"A\":2,\"a$BS$BS\":3,\"a$BS/\":4"),
+                tail("in-a-string", JSON, Want.OK, ",\"s\":\"{$BS\"x$BS\":1,$BS\"x$BS\":2}\",\"t\":\"x\""),
+                tail("name-as-value", JSON, Want.OK, ",\"k\":\"$PLANTED\",\"$PLANTED\":\"k\""),
+            )
+
+        /** R2 — 오류 상태의 쓸 수 없는 본문은 코드를 싣지 않는다. 마지막 칸은 대조군(쓸 수 있는 본문은 지금처럼 싣는다). */
+        private const val TWO_ERRORS = "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"
+
+        val ERROR_STATUS =
+            listOf(
+                same("r5", 400, JSON, Want.NO_CODE, null, TWO_ERRORS),
+                same("y3", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"$PLANTED\":1,\"$PLANTED\":2}"),
+                same("r3", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"error_description\":\"", NOT_UTF8, "\"}"),
+                same("x1", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"error_description\":\"${BS}ud800\"}"),
+                same(
+                    "escaped-error-400",
+                    400,
+                    JSON,
+                    Want.NO_CODE,
+                    null,
+                    "{\"error\":\"invalid_grant\",\"${BS}u0065rror\":\"invalid_client\"}",
+                ),
+                same("nested-400", 400, JSON, Want.NO_CODE, null, "{\"error\":\"invalid_grant\",\"o\":[{\"$PLANTED\":1,\"$PLANTED\":2}]}"),
+                same("r5-201", 201, JSON, Want.NO_CODE, null, TWO_ERRORS),
+                same("r5-503-text", 503, "text/plain", Want.NO_CODE, null, TWO_ERRORS),
+                same(
+                    "y4-400",
+                    400,
+                    JSON,
+                    Want.CODE,
+                    "invalid_grant",
+                    "{\"error\":\"invalid_grant\",\"p\":{\"a\":1},\"q\":[{\"a\":2},{\"a\":3}]}",
+                ),
+            )
+
+        /** R1 의 순서 — 두 판정에 걸리는 본문은 앞의 것의 거부다(지금도 그렇다 — 대조군). */
+        val FAMILY_ORDER =
+            listOf(
+                tail("utf8-and-repeated", JSON, Want.NOT_UTF8, ",\"$PLANTED\":\"", NOT_UTF8, "\",\"$PLANTED\":1"),
+                tail("surrogate-and-repeated", JSON, Want.SURROGATE, ",\"$PLANTED\":\"${BS}udc00\",\"$PLANTED\":1"),
+            )
+
+        /** R3 — 200 의 미디어 타입이 application/json 이 아니면 본문이 무엇이든 그 거부다. 쓸 수 있는 본문의 error 는 그보다 앞선다. */
+        val CONTENT_TYPE_FIRST =
+            listOf(
+                tail("y1", "text/plain", Want.CONTENT_TYPE, ",\"x\":\"", NOT_UTF8, "\""),
+                tail("y2", "text/plain", Want.CONTENT_TYPE, ",\"o\":{\"a\":1,\"a\":2}"),
+                tail("surrogate-text", "text/plain", Want.CONTENT_TYPE, ",\"x\":\"${BS}ud800\""),
+                same("repeated-error-text", 200, "text/plain", Want.CONTENT_TYPE, null, TWO_ERRORS),
+                same("repeated-error-no-type", 200, null, Want.CONTENT_TYPE, null, TWO_ERRORS),
+                same("r7", 200, "text/plain", Want.CONTENT_TYPE, null, "not json"),
+                same("d1", 200, "text/plain", Want.CODE, "invalid_grant", "{\"error\":\"invalid_grant\"}"),
+            )
+    }
+}

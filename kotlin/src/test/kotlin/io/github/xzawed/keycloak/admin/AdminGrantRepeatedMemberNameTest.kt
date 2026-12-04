@@ -1,0 +1,351 @@
+package io.github.xzawed.keycloak.admin
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import io.github.xzawed.keycloak.KeycloakAuthException
+import io.github.xzawed.keycloak.KeycloakConfig
+import io.github.xzawed.keycloak.bindingNamesAMemberTwice
+import io.github.xzawed.keycloak.cannotBeUsed
+import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.lang.reflect.Modifier
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.time.Duration
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * admin 의 자기 그랜트도 이름을 두 번 쓴 토큰 응답을 쓰지 않는다 — auth 레인 `RepeatedMemberNameTest` 의 admin 판(묶음 r 계약 · Java
+ * `AdminGrantRepeatedMemberNameTest` 동형).
+ *
+ * - R1 200 · application/json: 어느 깊이의 객체든(배열 안도) 이름이 두 번이면 — 이스케이프를 푼 뒤 비교한다 — 코드 없는 인증 오류,
+ *   메시지는 [REPEATED] 로 끝나고 admin 요청은 하나도 나가지 않는다. 본문의 이름 · 값은 어디에도 싣지 않는다.
+ * - R2 그 밖의 상태: 쓸 수 없는 본문(이름 반복 · UTF-8 아님 · 짝 없는 서로게이트)은 코드를 싣지 않는다.
+ * - R3 200: 쓸 수 있는 본문의 error → 미디어 타입 → UTF-8 → 짝 없는 서로게이트 → 이름 반복 → 토큰.
+ *
+ * 수정 전(main aa0a5339) 실측: r1 은 첫 error 를 코드로 실은 거부(invalid_grant), r2 · r6 · w2 는 결합(Jackson)이 마지막 값을 써 admin
+ * 요청이 나갔고, 400 의 이름 반복 · 잘못된 UTF-8 · 짝 없는 서로게이트는 첫 error 를 코드로 실었다. y1(200 text/plain · UTF-8 아님)은
+ * 「HTTP 200 (unusable token response)」 였다.
+ */
+class AdminGrantRepeatedMemberNameTest {
+    /** [ok] 는 admin 요청 하나로 성공, 아니면 [code] 의 인증 오류와 그 메시지의 끝([suffix] — null 이면 보지 않는다). */
+    private class Cell(
+        val id: String,
+        val status: Int,
+        val type: String?,
+        val body: ByteArray,
+        val ok: Boolean,
+        val code: String?,
+        val suffix: String?,
+    )
+
+    private lateinit var server: HttpServer
+    private val handlers = Executors.newCachedThreadPool()
+    private val adminHits = AtomicInteger()
+
+    @Volatile private var reply: Cell = REPEATED_AT_200.first()
+
+    @BeforeTest
+    fun start() {
+        server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.executor = handlers
+        server.createContext("/") { handle(it) }
+        server.start()
+    }
+
+    @AfterTest
+    fun stop() {
+        server.stop(0)
+        handlers.shutdownNow()
+    }
+
+    private fun handle(ex: HttpExchange) {
+        ex.requestBody.readAllBytes()
+        val path = ex.requestURI.path
+        when {
+            path == TOKEN_PATH -> reply.let { send(ex, it.status, it.type, it.body) }
+            path.startsWith("/admin/realms/r/users") -> {
+                adminHits.incrementAndGet()
+                send(ex, 200, JSON, "[]".toByteArray())
+            }
+            else -> send(ex, 404, JSON, """{"error":"not found"}""".toByteArray())
+        }
+    }
+
+    private fun send(
+        ex: HttpExchange,
+        status: Int,
+        type: String?,
+        body: ByteArray,
+    ) {
+        type?.let { ex.responseHeaders.add("Content-Type", it) }
+        ex.sendResponseHeaders(status, body.size.toLong())
+        ex.responseBody.use { it.write(body) }
+    }
+
+    private fun admin(): AdminClient =
+        AdminClient(
+            KeycloakConfig(
+                serverUrl = "http://127.0.0.1:${server.address.port}",
+                realm = "r",
+                clientId = "app",
+                clientSecret = SECRET.toCharArray(),
+                connectTimeout = Duration.ofSeconds(5),
+                readTimeout = Duration.ofSeconds(5),
+            ),
+        )
+
+    /** 오류가 닿는 모든 표현 — 스택 트레이스(원인 사슬), 사슬의 toString, 사슬의 인스턴스 필드 값. */
+    private fun renderings(e: Throwable): List<String> {
+        val out = mutableListOf<String>()
+        val trace = StringWriter()
+        e.printStackTrace(PrintWriter(trace))
+        out += trace.toString()
+        for (x in generateSequence(e) { it.cause }) {
+            out += x.toString()
+            for (c in generateSequence<Class<*>>(x.javaClass) { it.superclass }.takeWhile { !it.name.startsWith("java.") }) {
+                for (f in c.declaredFields) {
+                    if (Modifier.isStatic(f.modifiers)) continue
+                    try {
+                        f.isAccessible = true
+                        out += f.get(x).toString()
+                    } catch (ignored: ReflectiveOperationException) {
+                        // 닿지 않는 필드는 로거도 닿지 않는다
+                    } catch (ignored: RuntimeException) {
+                        // 같다
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /** 칸 하나의 판정 — 맞으면 null, 아니면 무엇이 틀렸는지. */
+    private fun verdict(
+        cell: Cell,
+        users: Int?,
+        thrown: Throwable?,
+        hits: Int,
+    ): String? {
+        if (cell.ok) {
+            return if (users != null && thrown == null && hits == 1) null else "admin 요청 하나로 성공해야 한다 — users=$users · admin $hits · $thrown"
+        }
+        if (hits != 0) return "거부한 그랜트가 admin 요청을 보냈다 — admin $hits"
+        if (thrown !is KeycloakAuthException) return "KeycloakAuthException 이어야 한다 — $thrown · users=$users"
+        if (thrown.oauthError != cell.code) return "코드 ${thrown.oauthError} ≠ ${cell.code} (${thrown.message})"
+        if (cell.suffix != null && thrown.message?.endsWith(cell.suffix) != true) {
+            return "메시지가 「${cell.suffix}」 로 끝나야 한다 — ${thrown.message}"
+        }
+        for (text in renderings(thrown)) {
+            if (PLANTED in text || PLANTED_VALUE in text) return "본문의 이름 · 값이 오류의 표현에 찍혔다 — $text"
+        }
+        return null
+    }
+
+    private fun assertCells(
+        label: String,
+        cells: List<Cell>,
+    ) {
+        val table = mutableListOf<String>()
+        val wrong = mutableListOf<String>()
+        for (cell in cells) {
+            reply = cell
+            adminHits.set(0)
+            var users: Int? = null
+            var thrown: Throwable? = null
+            try {
+                users = runBlocking { admin().use { it.users().search("", 0, 1).size } }
+            } catch (e: Exception) {
+                thrown = e
+            }
+            val bad = verdict(cell, users, thrown, adminHits.get())
+            table += cell.id + (bad?.let { " WRONG — $it" } ?: " ok")
+            if (bad != null) wrong += "${cell.id}: $bad"
+        }
+        println("[AdminGrantRepeatedMemberNameTest $label]\n  " + table.joinToString("\n  "))
+        assertTrue(wrong.isEmpty(), "${wrong.size} cells wrong:\n" + wrong.joinToString("\n"))
+    }
+
+    @Test
+    fun aRepeatedMemberNameAt200IsRefusedWithoutACodeAndSendsNoAdminRequest() = assertCells("R1", REPEATED_AT_200)
+
+    /** 대조군 — 수정 전에도 성공한다. */
+    @Test
+    fun theSameNameInDifferentObjectsIsNotARepeatedMemberName() = assertCells("controls", CONTROLS)
+
+    @Test
+    fun anErrorStatusWhoseBodyCannotBeUsedCarriesNoCode() = assertCells("R2", ERROR_STATUS)
+
+    @Test
+    fun theContentTypeIsJudgedBeforeTheBodyThatCannotBeUsed() = assertCells("R3", ORDER)
+
+    /**
+     * 판정 함수 [bindingNamesAMemberTwice] · [cannotBeUsed] 를 바로 — 이스케이프 · 배열 속 배열 · 맨 위 값이 스칼라 · 빈 본문 · 첫 값 뒤의
+     * 꼬리(결합은 첫 값만 읽는다) · 형식이 틀린 본문. 거짓인 칸이 대조군이다(main 에는 이 함수들이 없다). Java 의 같은 칸.
+     */
+    @Test
+    fun theRepeatedMemberNameScannerReadsTheFirstValueAsTheBindingDoes() {
+        val cells =
+            linkedMapOf(
+                "{\"a\":1,\"a\":2}" to true,
+                "[[{\"a\":1}],[{\"b\":[],\"b\":{}}]]" to true,
+                "{\"${BS}u0061\":1,\"a\":2}" to true,
+                "{\"a\":1,\"a\":2} trailing" to true,
+                "{\"a\":{},\"b\":[],\"c\":\"a\",\"d\":[\"a\",\"a\"],\"e\":null,\"f\":true,\"g\":1.5}" to false,
+                "{\"a\":{\"a\":{\"a\":1}}}" to false,
+                "{\"a\":1} {\"a\":1,\"a\":2}" to false,
+                "[\"a\",\"a\"]" to false,
+                "1" to false,
+                "" to false,
+                "{\"a\":1,\"a\":2" to false,
+                "not json" to false,
+            )
+        val wrong = mutableListOf<String>()
+        for ((text, want) in cells) {
+            if (bindingNamesAMemberTwice(bytes(text)) != want) wrong += "$want 이어야 한다 — $text"
+            if (cannotBeUsed(bytes(text)) != want) wrong += "cannotBeUsed $want 이어야 한다 — $text"
+        }
+        if (!cannotBeUsed(bytes("{\"a\":\"", NOT_UTF8, "\"}"))) wrong += "UTF-8 아님은 쓸 수 없다"
+        if (!cannotBeUsed(bytes("{\"a\":\"${BS}ud800\"}"))) wrong += "짝 없는 서로게이트는 쓸 수 없다"
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
+    private companion object {
+        const val REPEATED = "Admin token request failed: token response names a member more than once"
+        const val NOT_JSON = "Admin token request failed: token response Content-Type is not application/json"
+        const val SECRET = "zebrasecretjk"
+        const val TOKEN_PATH = "/realms/r/protocol/openid-connect/token"
+        const val PLANTED = "zq9name"
+        const val PLANTED_VALUE = "zq9value"
+        const val BS = "\\"
+        const val JWT = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln"
+        const val TOKF = "\"access_token\":\"$JWT\",\"token_type\":\"Bearer\",\"expires_in\":300"
+        const val JSON = "application/json"
+        val NOT_UTF8 = byteArrayOf(0xC3.toByte(), 0x28)
+
+        fun bytes(vararg parts: Any): ByteArray {
+            val out = ByteArrayOutputStream()
+            for (p in parts) out.writeBytes(if (p is ByteArray) p else p.toString().toByteArray(Charsets.UTF_8))
+            return out.toByteArray()
+        }
+
+        fun refused(
+            id: String,
+            suffix: String,
+            vararg tail: Any,
+        ): Cell = Cell(id, 200, JSON, bytes("{", TOKF, bytes(*tail), "}"), false, null, suffix)
+
+        fun ok(
+            id: String,
+            vararg tail: Any,
+        ): Cell = Cell(id, 200, JSON, bytes("{", TOKF, bytes(*tail), "}"), true, null, null)
+
+        fun status(
+            id: String,
+            status: Int,
+            type: String?,
+            code: String?,
+            vararg body: Any,
+        ): Cell = Cell(id, status, type, bytes(*body), false, code, null)
+
+        val NUL_AND_ERROR = bytes("{\"error\":\"invalid_grant\"}", byteArrayOf(0))
+
+        val REPEATED_AT_200 =
+            listOf(
+                refused("top", REPEATED, ",\"$PLANTED\":\"$PLANTED_VALUE\",\"$PLANTED\":\"$PLANTED_VALUE\""),
+                Cell(
+                    "r2",
+                    200,
+                    JSON,
+                    bytes("{\"access_token\":\"JA\",\"token_type\":\"Bearer\",\"expires_in\":300,\"access_token\":\"$JWT\"}"),
+                    false,
+                    null,
+                    REPEATED,
+                ),
+                refused("r1", REPEATED, ",\"error\":\"invalid_grant\",\"error\":\"\""),
+                refused("w3", REPEATED, ",\"error\":\"\",\"error\":\"invalid_grant\""),
+                refused("r6", REPEATED, ",\"o\":{\"a\":1,\"a\":2}"),
+                refused("array", REPEATED, ",\"q\":[{\"a\":1},{\"$PLANTED\":1,\"$PLANTED\":2}]"),
+                refused("deep", REPEATED, ",\"q\":[[{\"o\":{\"$PLANTED\":[],\"$PLANTED\":{}}}]]"),
+                Cell(
+                    "w2",
+                    200,
+                    JSON,
+                    bytes("{\"access_token\":\"JA\",\"token_type\":\"Bearer\",\"expires_in\":300,\"${BS}u0061ccess_token\":\"$JWT\"}"),
+                    false,
+                    null,
+                    REPEATED,
+                ),
+                refused("escaped-error", REPEATED, ",\"${BS}u0065rror\":\"invalid_grant\",\"error\":\"\""),
+                refused("both-escaped", REPEATED, ",\"${BS}u007aq9name\":1,\"zq9n${BS}u0061me\":2"),
+            )
+
+        /** 대조군 — 서로 다른 객체의 같은 이름 · 풀어도 다른 이름 · 문자열 안의 중복은 반복이 아니다(지금도 성공). */
+        val CONTROLS =
+            listOf(
+                ok("y4", ",\"p\":{\"a\":1},\"q\":[{\"a\":2},{\"a\":3}]"),
+                ok("a-in-a", ",\"a\":{\"a\":1}"),
+                ok("distinct-escapes", ",\"${BS}u0061\":1,\"A\":2,\"a$BS$BS\":3,\"a$BS/\":4"),
+                ok("in-a-string", ",\"s\":\"{$BS\"x$BS\":1,$BS\"x$BS\":2}\""),
+            )
+
+        /** R2 — 오류 상태(200 이 아닌 2xx 도)의 쓸 수 없는 본문은 코드를 싣지 않는다. 마지막 칸은 대조군. */
+        val ERROR_STATUS =
+            listOf(
+                status("r5", 400, JSON, null, "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+                status("y3", 400, JSON, null, "{\"error\":\"invalid_grant\",\"$PLANTED\":1,\"$PLANTED\":2}"),
+                status("r3", 400, JSON, null, "{\"error\":\"invalid_grant\",\"error_description\":\"", NOT_UTF8, "\"}"),
+                status("x1", 400, JSON, null, "{\"error\":\"invalid_grant\",\"error_description\":\"${BS}ud800\"}"),
+                status("escaped-error-401", 401, JSON, null, "{\"error\":\"invalid_grant\",\"${BS}u0065rror\":\"invalid_client\"}"),
+                status("r5-201", 201, JSON, null, "{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+                status("r3-201", 201, JSON, null, "{\"error\":\"invalid_grant\",\"error_description\":\"", NOT_UTF8, "\"}"),
+                status("y4-400", 400, JSON, "invalid_grant", "{\"error\":\"invalid_grant\",\"p\":{\"a\":1},\"q\":[{\"a\":2},{\"a\":3}]}"),
+            )
+
+        /** R1 의 순서와 R3 — 앞의 판정이 이긴다. 미디어 타입이 application/json 이 아니면 본문이 무엇이든 그 거부다. */
+        val ORDER =
+            listOf(
+                Cell(
+                    "utf8-and-repeated",
+                    200,
+                    JSON,
+                    bytes("{", TOKF, ",\"$PLANTED\":\"", NOT_UTF8, "\",\"$PLANTED\":1}"),
+                    false,
+                    null,
+                    "HTTP 200 (unusable token response)",
+                ),
+                Cell("y1", 200, "text/plain", bytes("{", TOKF, ",\"x\":\"", NOT_UTF8, "\"}"), false, null, NOT_JSON),
+                Cell("y2", 200, "text/plain", bytes("{", TOKF, ",\"o\":{\"a\":1,\"a\":2}}"), false, null, NOT_JSON),
+                Cell(
+                    "repeated-error-text",
+                    200,
+                    "text/plain",
+                    bytes("{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+                    false,
+                    null,
+                    NOT_JSON,
+                ),
+                Cell(
+                    "repeated-error-no-type",
+                    200,
+                    null,
+                    bytes("{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"),
+                    false,
+                    null,
+                    NOT_JSON,
+                ),
+                Cell("d1", 200, "text/plain", bytes("{\"error\":\"invalid_grant\"}"), false, "invalid_grant", null),
+                // 0x00 을 품은 본문의 error 는 세지 않는다(지금처럼 — 대조군): application/json 이면 「(unusable token response)」, 다른
+                // 미디어 타입이면 본문이 무엇이든 Content-Type 의 거부다(R3 — 수정 전에는 그것도 「(unusable token response)」 였다)
+                Cell("nul-and-error", 200, JSON, NUL_AND_ERROR, false, null, "HTTP 200 (unusable token response)"),
+                Cell("nul-and-error-text", 200, "text/plain", NUL_AND_ERROR, false, null, NOT_JSON),
+            )
+    }
+}

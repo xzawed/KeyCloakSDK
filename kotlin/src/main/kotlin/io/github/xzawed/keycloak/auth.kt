@@ -175,7 +175,7 @@ public class AuthClient internal constructor(
         val req = buildIntrospectionRequest(token)
         val resp =
             try {
-                onIo { introspectionResponse(applyTimeouts(req).send(introspectionSender)) }
+                onIo { introspectionResponse(introspectionSender.send(applyTimeouts(req))) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ResponseTooLargeException) {
@@ -292,7 +292,7 @@ public class AuthClient internal constructor(
     ): TokenResponse =
         try {
             onIo {
-                val httpResponse = applyTimeouts(req).send(tokenSender)
+                val httpResponse = tokenSender.send(applyTimeouts(req))
                 // 오류 응답은 Content-Type 과 무관하게 본문이 가르고, 그 밖의 200 은 application/json 만 읽는다(tokenResponses.kt)
                 tokenResponse(httpResponse, oidc, failureMessage)
             }
