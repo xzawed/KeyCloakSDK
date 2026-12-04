@@ -661,14 +661,18 @@ module KeycloakSdk
     # 반복된 멤버 이름의 거부 메시지 끝(앞에 "token response " · "introspection response ") — 이름도 값도 싣지 않는다.
     REPEATED_NAME = "names a member more than once"
 
-    # 못 쓰는 까닭(메시지의 끝) — nil(쓸 수 있다) · ["is not valid JSON", 해석 실패] · ["is not valid UTF-8", nil] ·
-    # [REPEATED_NAME, nil]. 이 순서가 판정의 순서다(아홉 언어의 「UTF-8 → 서로게이트 → 반복된 이름」 — Ruby 는 서로게이트를
-    # 파서가 가른다: json 은 짝 없는 high 를 모든 판에서, low 를 3.x 에서 거부하고 2.x 는 잘못된 UTF-8 문자열로 둔다 — 실측).
-    # 반복된 이름은 해석 **전에** 날 바이트에서 본다 — 파서가 중복을 어떻게 다루는지와 무관하다.
+    # 못 쓰는 까닭(메시지의 끝) — nil(쓸 수 있다) · ["is not valid UTF-8", nil] · ["is not valid JSON", 해석 실패 또는 nil] ·
+    # [REPEATED_NAME, nil]. 이 순서가 판정의 순서다(아홉 언어의 「UTF-8 → 맨 앞 BOM → 서로게이트 → 반복된 이름」 — Ruby 는
+    # 서로게이트를 파서가 가른다: json 은 짝 없는 high 를 모든 판에서, low 를 3.x 에서 거부하고 2.x 는 잘못된 UTF-8 문자열로 둔다 —
+    # 실측). 반복된 이름은 해석 **전에** 날 바이트에서 본다 — 파서가 중복을 어떻게 다루는지와 무관하다.
     # ⚠️ UTF-8 은 해석한 문자열과 **날 바이트** 둘 다 본다 — 파서는 반복된 이름의 앞 값을 버리므로 `{"x":"<C3 28>","x":1}` 의
     # 잘못된 바이트는 해석한 값에 남지 않는다(그러면 그 본문이 「UTF-8 → 반복된 이름」 순서를 어기고 반복된 이름으로 거부됐다).
+    # ⚠️ 맨 앞 BOM(EF BB BF)은 json 에 묻지 않고 `leading_bom` 이 먼저 가른다 — json 이 BOM 을 거부해 그 해석 실패가 UTF-8
+    # 판정을 가렸다: BOM 뒤에 잘못된 바이트를 둔 200 이 「not valid JSON」 이었다(묶음 s L5 — 6aa4c8c8 실측 12 칸).
     def unreadable(resp)
       raw = resp.body.to_s
+      return leading_bom(raw) if raw.b.start_with?(UTF8_BOM)
+
       repeated = repeated_member_name?(raw)
       Http.decode_json(resp, check_utf8: false, any_type: true)
       utf8 = Http.utf8?(resp.body) && raw.b.force_encoding(Encoding::UTF_8).valid_encoding?
@@ -677,6 +681,17 @@ module KeycloakSdk
       [REPEATED_NAME, nil] if repeated
     rescue Faraday::ParsingError => e
       ["is not valid JSON", e]
+    end
+
+    # UTF-8 의 바이트 순서 표시 — 본문의 맨 앞에 있으면 쓸 수 없다(`unreadable`).
+    UTF8_BOM = [0xEF, 0xBB, 0xBF].pack("C*").freeze
+
+    # 맨 앞에 BOM 이 있는 본문의 까닭 — 「UTF-8 → 맨 앞 BOM」(묶음 s N1): 날 바이트가 UTF-8 이 아니면 그것이, 아니면 JSON 이
+    # 아닌 본문과 같은 까닭이다(N2 — BOM 뒤가 이름을 두 번 쓰거나 `error` 를 실어도). json 판이 BOM 을 떼게 바뀌어도 그대로다.
+    def leading_bom(raw)
+      return ["is not valid UTF-8", nil] unless raw.b.force_encoding(Encoding::UTF_8).valid_encoding?
+
+      ["is not valid JSON", nil]
     end
 
     # 본문 전체가 JSON 값 하나이고 그 안의 어느 객체가(어느 깊이든 · 배열 안도) 같은 멤버 이름을 두 번 이상 쓰는가 — 이름은

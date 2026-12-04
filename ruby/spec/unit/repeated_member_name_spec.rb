@@ -324,12 +324,9 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
           end
         end
 
-        # ⚠️ L5 is NOT met on main 1b6ac8b8 — Ruby parses before it checks UTF-8 (`unreadable`) and json refuses the
-        # BOM, so the body gets the leading-BOM result ("… response is not valid JSON") instead of "… is not valid
-        # UTF-8" (12 examples · both parsers · every lane). This lane only pins here, so the cell stays `pending`: it
-        # starts failing the moment the order is right — remove `pending` with that fix.
+        # L5 failed on main 1b6ac8b8 (12 examples · both parsers · every lane): Ruby parsed before it checked UTF-8 and
+        # json refuses the BOM, so the body got the leading-BOM result ("… response is not valid JSON").
         it "names not UTF-8 before a leading BOM at 200 on #{lane} (L5 — family order)" do
-          pending "Ruby reads JSON before UTF-8 — the leading BOM wins (measured main 1b6ac8b8)"
           stub_lane(lane, status: 200, body: spec.bytes(spec::BOM, "{#{head(lane)},\"x\":\"", spec::BAD, '"}'))
           expect(failure(lane).message).to end_with("#{what(lane)} response is not valid UTF-8")
         end
