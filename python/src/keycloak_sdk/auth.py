@@ -34,6 +34,7 @@ from ._internal.lower import (
     non_200_success,
     non_json_introspection,
     non_json_token,
+    oversized_id_token,
     summarize,
 )
 from ._internal.redirect_uri import checked_redirect_uri
@@ -159,7 +160,8 @@ class AuthClient:
         토큰 · introspection 응답은 200 만 성공이다 — python-keycloak 이 성공으로 받는 201 ·
         204 도 오류 상태의 판정이다(`non_200_success`). logout 은 그 규칙 밖이다
         (`token_response=False` — python-keycloak 이 204 만 받는다). 그랜트(`grant=True`)의 200 은
-        그 뒤에 Content-Type 이 `application/json` 이어야 한다(`non_json_token`). introspection
+        그 뒤에 Content-Type 이 `application/json` 이어야 하고(`non_json_token`), 그다음 상한 밖
+        id_token 을 싣지 않아야 한다(`oversized_id_token` — nonce 와 무관). introspection
         (`introspection=True`)도 같다(`non_json_introspection`). 둘 다 python-keycloak 이 JSON 이
         아닌 200 본문에 던진 실패보다도 먼저다(본문을 읽기 전의 판정 — 예전에는 그랜트의
         `text/plain` `not json` 이 「unusable response (TypeError)」였다, 실측 main aa0a5339).
@@ -185,6 +187,7 @@ class AuthClient:
                 (non_200_success(answered, sent=sent_secrets) if token_response else None)
                 or error_in_success(answer, answered, sent=sent_secrets)
                 or (non_json_token(answered) if grant else None)
+                or (oversized_id_token(answer) if grant else None)
                 or (non_json_introspection(answered) if introspection else None)
             )
             if named is None:

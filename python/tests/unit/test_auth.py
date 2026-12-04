@@ -1319,14 +1319,17 @@ def test_validate_lets_a_token_at_the_cap_through_to_the_jwks_load_and_decoder(j
 
 
 def test_exchange_code_rejects_an_id_token_over_the_cap_without_a_jwks_request(jwks):
-    """T1 — 코드 교환의 id_token 경로도 같은 문을 지난다(원인이 상한이고 JWKS 요청 0)."""
+    """T1 — 코드 교환의 상한 밖 id_token 은 nonce 대조에 닿기 전에 토큰 응답의 거부다(E1 —
+    `test_repeated_member_name.py` 의 id_token_cap). 예전에는 검증기의 상한이 원인인
+    `invalid id_token` 이었다. JWKS 요청 0 은 그대로다."""
     client, _ = _exchange_client_with_id_token("a" * (JWT_MAX_BYTES - 1) + "..", jwks)
 
-    with pytest.raises(KeycloakAuthError, match="invalid id_token") as refused:
+    with pytest.raises(KeycloakAuthError) as refused:
         client.exchange_code("code", "https://app/cb", "verifier", nonce="server-nonce")
 
-    assert type(refused.value.__cause__) is TokenValidationError
-    assert str(refused.value.__cause__) == "token exceeds 256000 bytes"
+    assert str(refused.value) == "token response id_token exceeds 256000 bytes"
+    assert refused.value.error is None
+    assert refused.value.__cause__ is None
     jwks.assert_not_called()
 
 
@@ -1686,7 +1689,9 @@ def test_an_hs_token_over_the_cap_is_refused_by_the_cap_before_the_hs_refusal(jw
         want,
         0,
     )
-    assert (type(cause), str(cause)) == (TokenValidationError, want)
+    # 교환의 id_token 은 그보다도 앞, 토큰 응답의 상한(E1)이 거부한다 — 예전에는 원인이 `want` 였다
+    refused_response = f"token response id_token exceeds {JWT_MAX_BYTES} bytes"
+    assert (str(exchanged.value), cause) == (refused_response, None)
 
 
 def test_a_lowercase_hs_alg_the_pin_names_is_left_to_joserfc(jwks):
