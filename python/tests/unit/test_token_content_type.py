@@ -13,7 +13,8 @@ every grant, sync and aio. The rule, the same cells in every lane that posts to 
   is never echoed.
 
 Python has no client-credentials token provider, so the grants are the whole surface here.
-Introspection and the admin self-grant are not in this rule.
+Introspection and the admin self-grant follow the same rule in
+`test_introspection_admin_grant_content_type.py`.
 """
 
 from __future__ import annotations

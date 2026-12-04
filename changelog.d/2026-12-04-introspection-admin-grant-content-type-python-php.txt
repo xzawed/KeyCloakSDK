@@ -1,0 +1,4 @@
+langs: python php
+section: Fixed
+---
+introspection 과 admin 자체 토큰 그랜트의 200 응답도 Content-Type 이 `application/json` 일 때만 씁니다 — 전에는 `text/plain` · `text/html` · 헤더 없는 200 을 introspection 결과로 읽었고, admin 은 그런 200 의 토큰으로 admin 요청을 보냈습니다. 이제 코드 없는 인증 오류로 실패하고(메시지 끝 `introspection response Content-Type is not application/json` · `token response Content-Type is not application/json`) 거부된 그랜트는 admin 요청을 보내지 않습니다. 오류 상태와 `error` 를 실은 200 의 OAuth `error` 코드는 Content-Type 과 무관하게 그대로 싣습니다.

@@ -112,7 +112,8 @@ class Answered:
     낸다(등록부 python-auth-error-body-shape-status — admin 레인의 `admin_body.Answer` 와
     같은 길). 본문은 200 이 아닌 2xx 의 판정(`lower.non_200_success`)이 오류 상태의 판정처럼
     읽는다 — python-keycloak 이 그 상태에서 돌려준 것(관대하게 푼 JSON)이 아니다. `Content-Type`
-    은 그랜트의 200 판정(`lower.non_json_token`)이 읽는다 — 헤더가 없으면 None 이다."""
+    은 그랜트 · admin 자체 그랜트 · introspection 의 200 판정(`lower.non_json_token` ·
+    `lower.non_json_introspection`)이 읽는다 — 헤더가 없으면 None 이다."""
 
     __slots__ = ("body", "content_type", "status")
 

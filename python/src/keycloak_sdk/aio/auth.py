@@ -34,6 +34,7 @@ from .._internal.lower import (
     error_in_success,
     is_lower_failure,
     non_200_success,
+    non_json_introspection,
     non_json_token,
     summarize,
 )
@@ -117,6 +118,7 @@ class AsyncAuthClient:
         *sent: str,
         token_response: bool = True,
         grant: bool = False,
+        introspection: bool = False,
     ) -> T:
         """python-keycloak `a_*` 호출을 await하고 그 실패를 SDK 예외로 변환한다.
 
@@ -128,7 +130,8 @@ class AsyncAuthClient:
         (`error_in_success`). 토큰 · introspection 응답은 200 만 성공이다 — 201 · 204 도 오류 상태의
         판정이다(`non_200_success` · logout 은 `token_response=False` — sync 동형). 그랜트
         (`grant=True`)의 200 은 그 뒤에 Content-Type 이 `application/json` 이어야 한다
-        (`non_json_token` — sync 동형).
+        (`non_json_token` — sync 동형). introspection(`introspection=True`)도 같고 본문을 읽기
+        전이다(`non_json_introspection` — sync 동형).
         """
         answered = Answered()  # 그 호출이 받은 마지막 응답의 상태(`token_cap.py`)
         sent_secrets = (self._config.client_secret, *sent)
@@ -140,13 +143,16 @@ class AsyncAuthClient:
         except Exception as exc:
             if not is_lower_failure(exc):
                 raise
-            error = auth_failure(exc, sent=sent_secrets, answered=answered)
+            error = (non_json_introspection(answered) if introspection else None) or auth_failure(
+                exc, sent=sent_secrets, answered=answered
+            )
             cause = summarize(exc)
         else:
             named = (
                 (non_200_success(answered, sent=sent_secrets) if token_response else None)
                 or error_in_success(answer, answered, sent=sent_secrets)
                 or (non_json_token(answered) if grant else None)
+                or (non_json_introspection(answered) if introspection else None)
             )
             if named is None:
                 return answer
@@ -264,7 +270,7 @@ class AsyncAuthClient:
     async def introspect(self, token: str) -> IntrospectionResult:
         """RFC 7662 token introspection. For an inactive token, fields other than `active` may
         be omitted."""
-        response = await self._awrap(self._openid.a_introspect(token), token)
+        response = await self._awrap(self._openid.a_introspect(token), token, introspection=True)
         return _introspection_result(response)
 
     @ascrub_frames
