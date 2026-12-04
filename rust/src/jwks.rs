@@ -79,6 +79,18 @@ pub(crate) async fn drain_capped(
     Ok(())
 }
 
+/// 보내지 못한 JWKS 조회의 분류 — `JWKS fetch: {e}` 뒤에 괄호로 붙인다. reqwest 의 `Display` 는 원인 사슬을 싣지 않아
+/// 읽기 기한과 닫힌 포트가 같은 문구였다(등록부 jwks-fetch-failure-surface-divergent). ⚠️ 기존 문구는 접두로 남는다 —
+/// 소비자가 그것으로 맞출 수 있다. 오류 계급(`Transport`)은 바꾸지 않는다.
+fn fetch_failure_class(e: &reqwest::Error) -> &'static str {
+    match (e.is_connect(), e.is_timeout()) {
+        (true, true) => "connect timed out",
+        (true, false) => "connection failed",
+        (false, true) => "timed out",
+        (false, false) => "request failed",
+    }
+}
+
 /// 게이트 상태. **하나의 뮤텍스가 두 축을 함께 소유한다** — 강제 재조회의 30초 rate-limit 과
 /// 실패 fetch 의 백오프. 잠금을 나누면 「검사 후 fetch」 사이에 다른 태스크가 끼어들 수 있다.
 #[derive(Default)]
@@ -178,12 +190,9 @@ impl JwksStore {
 
 impl Source {
     async fn fetch(&self) -> Result<Arc<JwkSet>> {
-        let resp = self
-            .http
-            .get(&self.jwks_uri)
-            .send()
-            .await
-            .map_err(|e| KeycloakError::Transport(format!("JWKS fetch: {e}")))?;
+        let resp = self.http.get(&self.jwks_uri).send().await.map_err(|e| {
+            KeycloakError::Transport(format!("JWKS fetch: {e} ({})", fetch_failure_class(&e)))
+        })?;
         // ⚠️ **상태를 먼저 본다.** 안 보면 IdP 의 오류 응답이 JSON 이기만 하면 파싱되고, 빈
         // 키셋이 캐시된 뒤 rate-limit 게이트가 재조회를 막아 모든 검증이 「알 수 없는 kid」로
         // 죽는다. php(`getStatusCode() !== 200`)·ruby(`resp.success?`)·go 는 이미 본다.
@@ -776,6 +785,64 @@ mod tests {
         assert!(
             matches!(err, KeycloakError::Transport(ref m) if m.contains("500")),
             "expected Transport carrying the status, got {err:?}"
+        );
+    }
+
+    // ⚠️ 보내지 못한 조회의 문구가 원인을 가른다(등록부 jwks-fetch-failure-surface-divergent). reqwest 의 `Display` 는
+    // 원인 사슬을 싣지 않아, 예전에는 읽기 기한(받아들이고 답하지 않는 서버)과 닫힌 포트가 똑같이 `JWKS fetch: error
+    // sending request for url (…)` 였다 — 「timeout」 이 어디에도 없었다. 기존 문구는 접두로 남고 뒤에 분류가 붙는다.
+    #[tokio::test]
+    async fn jwks_fetch_failure_detail_read_timeout_says_timed_out() {
+        // 받아들이고 답하지 않는 서버 — 연결은 서고 응답 머리가 오지 않는다. connect 기한은 크게 둔다(읽기 기한만 걸리게).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let silent = std::thread::spawn(move || {
+            let (_held, _) = listener.accept().expect("accept");
+            let _ = released.recv_timeout(Duration::from_secs(10));
+        });
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_millis(300))
+            .build()
+            .expect("client");
+        let store = JwksStore::new(format!("http://{addr}/certs"), http, 30);
+        let err = store
+            .get_key("k1")
+            .await
+            .expect_err("a silent server must fail the fetch");
+        drop(release);
+        let KeycloakError::Transport(m) = &err else {
+            panic!("expected Transport, got {err:?}");
+        };
+        assert!(
+            m.starts_with("JWKS fetch: ") && m.ends_with("(timed out)"),
+            "got: {m}"
+        );
+        // 여기까지 왔으면 연결이 섰다(연결 계급이 아니다) — 그 accept 는 끝났고 스레드는 곧 끝난다.
+        silent.join().expect("silent server");
+    }
+
+    // ⚠️ 닫힌 포트는 묶었다가 놓아 얻는다. Windows 는 거부된 연결에 ≈2 초를 쓰고, connect 기한이 그보다 짧으면
+    // 「connect timed out」 이 된다 — 둘 다 연결 계급이라 둘 다 받는다. 읽기 기한의 `(timed out)` 과는 갈려야 한다.
+    #[tokio::test]
+    async fn jwks_fetch_failure_detail_closed_port_says_connection() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = closed.local_addr().expect("addr");
+        drop(closed);
+        let store = JwksStore::new(format!("http://{addr}/certs"), reqwest::Client::new(), 30);
+        let err = store
+            .get_key("k1")
+            .await
+            .expect_err("a closed port must fail the fetch");
+        let KeycloakError::Transport(m) = &err else {
+            panic!("expected Transport, got {err:?}");
+        };
+        assert!(
+            m.starts_with("JWKS fetch: ")
+                && (m.ends_with("(connection failed)") || m.ends_with("(connect timed out)"))
+                && !m.ends_with("(timed out)"),
+            "got: {m}"
         );
     }
 
