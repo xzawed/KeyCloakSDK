@@ -298,17 +298,45 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
         .to be(false)
     end
 
-    # Linear in the body (it is capped at 1 MiB): a long run of escapes inside one string, and many short strings.
+    # One scan's seconds on the monotonic clock (a GC first, so no earlier garbage is collected inside it) and its
+    # verdict.
+    def scan_seconds(body, want)
+      GC.start
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      found = spec.scanner.repeated_member_name?(body)
+      elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+      expect(found).to be(want)
+      elapsed
+    end
+
+    # The best of up to three scans, stopping at the first under `limit` (a linear scanner needs one).
+    def best_seconds(body, want, limit = 0.0)
+      best = Float::INFINITY
+      3.times do
+        best = [best, scan_seconds(body, want)].min
+        break if best < limit
+      end
+      best
+    end
+
+    # Linear in the body (it is capped at 1 MiB): a long run of escapes inside one string, many short strings, many
+    # escaped quotes. ⚠️ Not a wall-clock budget — the linear scanner took 1.08 s against a 1.0 s bound on a shared
+    # runner (Ruby 4.0, CI run 47338165473). Each shape is scanned at n and at 16n units and the two times compared: a
+    # linear scanner takes ≈ 16× as long, a quadratic one up to 256×. The bound is 48×. Each time is the best of three,
+    # so a runner that is slow, or slowed for a moment, slows both sizes alike. 16n, not 4n: at 4n the bound has to sit
+    # between 4× and 16×, and under SimpleCov (which slows the linear part only) a cache-defeating mutant of
+    # `MemberNameScan#string_end` measured 9.9× against a bound of 8× (2026-12-04 — PR #1297). The short strings are 16
+    # bytes, so the body at 16n (3.8 MB — past the cap on purpose) is long enough that a search re-reading the rest of
+    # it for every string dominates (with 1-byte strings that mutant measured 68× against 48×).
     {
-      "a string of 400,000 escapes" => ['{"a":"', "\\\\" * 400_000, '","a":1}', true],
-      "200,000 short strings" => ["[", (['"x"'] * 200_000).join(","), "]", false],
-      "200,000 escaped quotes" => ['{"a":"', '\\"' * 200_000, '","a":1}', true]
-    }.each do |name, (open, middle, tail, want)|
-      it "scans #{name} within a second" do
-        body = (open + middle + tail).b
-        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        expect(spec.scanner.repeated_member_name?(body)).to be(want)
-        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1.0
+      "escapes in one string" => [25_000, true, ->(n) { ['{"a":"', "\\\\" * n, '","a":1}'].join }],
+      "short strings" => [12_500, false, ->(n) { "[#{(['"xxxxxxxxxxxxxxxx"'] * n).join(',')}]" }],
+      "escaped quotes" => [12_500, true, ->(n) { ['{"a":"', '\\"' * n, '","a":1}'].join }]
+    }.each do |shape, (n, want, build)|
+      it "scans 16× as many #{shape} in under 48× the time (linear ≈ 16×, a quadratic scanner up to 256×)" do
+        small = best_seconds(build.call(n).b, want)
+        large = best_seconds(build.call(16 * n).b, want, 48 * small)
+        expect(large / small).to be < 48, "#{n} units #{small.round(5)} s, #{16 * n} units #{large.round(5)} s"
       end
     end
   end
