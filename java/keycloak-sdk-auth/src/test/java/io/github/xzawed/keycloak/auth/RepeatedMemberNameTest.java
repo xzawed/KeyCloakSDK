@@ -198,11 +198,64 @@ class RepeatedMemberNameTest {
     return new Cell(id, 200, type, bytes(BOM, "{", TOKF, bytes(tail), "}"), bytes(BOM, "{", ACT, bytes(tail), "}"), want, null);
   }
 
+  /** 0x00 바이트 하나 — 숫자로 짓는다. */
+  private static final byte[] NUL = {0};
+
+  /** JSON 의 역슬래시-u 이스케이프 — 역슬래시는 글자 번호(92)로 짓는다. */
+  private static String jsonEscape(String hex4) {
+    return (char) 92 + "u" + hex4;
+  }
+
+  /** 쓸 수 있는 본문({@code {TOKF}} · {@code {ACT}}) 뒤에 {@code after} 를 붙인 칸. */
+  private static Cell after(String id, String type, Want want, Object... after) {
+    return new Cell(id, 200, type, bytes("{", TOKF, "}", bytes(after)), bytes("{", ACT, "}", bytes(after)), want, null);
+  }
+
+  /**
+   * 0x00 바이트 — 토큰 · introspection 본문의 어디에든(값 뒤 · 멤버 사이 · 문자열 안에 날것으로) 0x00 이 있으면 JSON 이 아니다(RFC 8259 —
+   * 문자열 안의 U+0000 은 이스케이프로만 쓴다). 200 application/json 은 JSON 이 아닌 본문과 같은 거부(아무것도 쓰지 않는다), 그 밖의
+   * 상태는 코드가 없고(판정은 상태가 한다), 다른 미디어 타입의 200 은 Content-Type 의 거부다. 순서: UTF-8 아님 → 맨 앞 BOM → 0x00 → 짝
+   * 없는 서로게이트 → 이름 반복. 이스케이프로 쓴 U+0000 은 JSON 이다(대조군). 수정 전(3058c486)에는 값 뒤의 0x00 을 json-smart 가
+   * 받아들여 토큰 · active=true 를 썼고 그 400 은 코드를 실었다.
+   */
+  private static final List<Cell> NUL_CELLS = List.of(
+      after("nul at the end 200", JSON, Want.NOT_JSON_BODY, NUL),
+      tail("nul between members 200", JSON, Want.NOT_JSON_BODY, ",", NUL, "\"x\":1"),
+      tail("nul inside a string value 200", JSON, Want.NOT_JSON_BODY, ",\"x\":\"a", NUL, "b\""),
+      same("nul at the end 200 error", 200, JSON, Want.NOT_JSON_BODY, null, ERROR_BODY, NUL),
+      same("nul at the end 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY, NUL),
+      same("nul at the end 400 description not read", 400, JSON, Want.NO_CODE, null,
+          "{\"error\":\"invalid_grant\",\"error_description\":\"" + PLANTED_VALUE + "\"}", NUL),
+      same("nul between members 400", 400, JSON, Want.NO_CODE, null,
+          "{\"error\":\"invalid_grant\",", NUL, "\"error_description\":\"d\"}"),
+      same("nul inside a string value 400", 400, JSON, Want.NO_CODE, null,
+          "{\"error\":\"invalid_grant\",\"error_description\":\"a", NUL, "b\"}"),
+      same("nul at the end 201", 201, JSON, Want.NO_CODE, null, ERROR_BODY, NUL),
+      same("nul at the end 200 text/plain error", 200, "text/plain", Want.CONTENT_TYPE, null, ERROR_BODY, NUL),
+      after("nul at the end 200 no Content-Type", null, Want.CONTENT_TYPE, NUL),
+      tail("nul before an unpaired surrogate", JSON, Want.NOT_JSON_BODY, ",\"x\":\"" + jsonEscape("dc00") + "\",", NUL, "\"y\":1"),
+      tail("nul before a repeated name", JSON, Want.NOT_JSON_BODY,
+          ",\"" + PLANTED + "\":\"" + PLANTED_VALUE + "\",", NUL, "\"" + PLANTED + "\":1"),
+      tail("nul after not UTF-8", JSON, Want.NOT_UTF8, ",\"x\":\"", NOT_UTF8, "\",", NUL, "\"y\":1"),
+      tailAfterBom("nul family order: leading BOM before an unpaired surrogate", JSON, Want.NOT_JSON_BODY,
+          ",\"x\":\"" + jsonEscape("dc00") + "\""),
+      tail("nul escaped inside a string value 200 (control)", JSON, Want.OK, ",\"x\":\"a" + jsonEscape("0000") + "b\""),
+      same("nul escaped inside a string value 400 (control)", 400, JSON, Want.CODE, "invalid_grant",
+          "{\"error\":\"invalid_grant\",\"error_description\":\"a" + jsonEscape("0000") + "b\"}"));
+
   private interface Call {
     Object run(AuthClient auth);
   }
 
   private static final Map<String, Call> PATHS = new LinkedHashMap<>();
+
+  /** nonce 가 있는 코드 교환 — 쓸 수 있는 본문은 해석된 뒤 nonce 검증에서 거부된다({@link #MISSING_ID_TOKEN}). */
+  private static final String WITH_NONCE = "P4n exchangeCode with a nonce";
+
+  private static final String MISSING_ID_TOKEN = "Authorization code exchange failed: missing id_token for nonce validation";
+
+  /** {@link #PATHS} 와 {@link #WITH_NONCE} — 0x00 칸은 모든 표면에서 돈다. */
+  private static final Map<String, Call> NUL_PATHS = new LinkedHashMap<>();
 
   static {
     PATHS.put("P1 clientCredentialsToken", auth -> auth.clientCredentialsToken().getAccessToken());
@@ -212,6 +265,9 @@ class RepeatedMemberNameTest {
     PATHS.put("P4 exchangeCode",
         auth -> auth.exchangeCode("code-value", URI.create("https://app.example/cb"), VERIFIER).getAccessToken());
     PATHS.put("P5 introspect", auth -> auth.introspect("tok").isActive());
+    NUL_PATHS.putAll(PATHS);
+    NUL_PATHS.put(WITH_NONCE,
+        auth -> auth.exchangeCode("code-value", URI.create("https://app.example/cb"), VERIFIER, "n-123").getAccessToken());
   }
 
   private HttpServer server;
@@ -285,6 +341,10 @@ class RepeatedMemberNameTest {
 
   /** 경로 × 칸 하나의 판정 — 맞으면 null, 아니면 무엇이 틀렸는지. {@code notJson} 은 그 경로의 {@link #NOT_JSON_REFERENCE} 메시지다. */
   private static String verdict(String path, Cell cell, Object result, RuntimeException thrown, String notJson) {
+    if (cell.want() == Want.OK && path.equals(WITH_NONCE)) {
+      return thrown instanceof KeycloakAuthException e && MISSING_ID_TOKEN.equals(e.getMessage()) ? null
+          : "해석된 뒤 「" + MISSING_ID_TOKEN + "」 여야 한다 — " + result + " · " + thrown;
+    }
     if (cell.want() == Want.OK) {
       Object ok = path.startsWith("P5") ? Boolean.TRUE : "AT-ok";
       return ok.equals(result) && thrown == null ? null : "성공(" + ok + ")이어야 한다 — " + result + " · " + thrown;
@@ -315,9 +375,13 @@ class RepeatedMemberNameTest {
   }
 
   private void assertCells(String label, List<Cell> cells) {
+    assertCells(label, cells, PATHS);
+  }
+
+  private void assertCells(String label, List<Cell> cells, Map<String, Call> paths) {
     List<String> table = new ArrayList<>();
     List<String> wrong = new ArrayList<>();
-    for (Map.Entry<String, Call> path : PATHS.entrySet()) {
+    for (Map.Entry<String, Call> path : paths.entrySet()) {
       String notJson = run(path.getValue(), NOT_JSON_REFERENCE) instanceof KeycloakAuthException e ? e.getMessage() : null;
       for (Cell cell : cells) {
         Object result = null;
@@ -362,6 +426,11 @@ class RepeatedMemberNameTest {
   /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
   @Test void aUtf16BodyIsNotJsonAndCarriesNoCode() {
     assertCells("utf16", UTF16);
+  }
+
+  /** 0x00 바이트를 품은 본문은 JSON 이 아니다 — 모든 그랜트 · 토큰 공급자 · nonce 가 있든 없든 코드 교환 · introspection. */
+  @Test void aNulByteMakesTheBodyNotJsonAndCarriesNoCode() {
+    assertCells("nul", NUL_CELLS, NUL_PATHS);
   }
 
   /** 묶음 s — 맨 앞 BOM(L1–L5). auth 레인은 수정 전(main 1b6ac8b8)에도 이렇다 — 고정이다. */

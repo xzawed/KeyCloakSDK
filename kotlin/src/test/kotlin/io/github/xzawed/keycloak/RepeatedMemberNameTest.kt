@@ -96,6 +96,14 @@ class RepeatedMemberNameTest {
             "P5 introspect" to { a -> a.introspect("tok").active },
         )
 
+    /** [paths] 와 [WITH_NONCE] — 0x00 칸은 모든 표면에서 돈다. */
+    private val nulPaths: Map<String, suspend (AuthClient) -> Any?> =
+        LinkedHashMap(paths).apply {
+            this[WITH_NONCE] = { a ->
+                a.exchangeCode("code-value", VERIFIER, "https://app.example/cb", expectedNonce = "n-123").accessToken
+            }
+        }
+
     /** 오류가 닿는 모든 표현 — 스택 트레이스(원인 사슬), 사슬의 toString, 사슬의 인스턴스 필드 값. */
     private fun renderings(e: Throwable): List<String> {
         val out = mutableListOf<String>()
@@ -143,6 +151,13 @@ class RepeatedMemberNameTest {
         thrown: Throwable?,
         notJson: String?,
     ): String? {
+        if (cell.want == Want.OK && path == WITH_NONCE) {
+            return if (thrown is KeycloakAuthException && thrown.message == MISSING_ID_TOKEN) {
+                null
+            } else {
+                "해석된 뒤 「$MISSING_ID_TOKEN」 여야 한다 — $result · $thrown"
+            }
+        }
         if (cell.want == Want.OK) {
             val ok: Any = if (path.startsWith("P5")) true else "AT-ok"
             return if (ok == result && thrown == null) null else "성공($ok)이어야 한다 — $result · $thrown"
@@ -176,10 +191,11 @@ class RepeatedMemberNameTest {
     private fun assertCells(
         label: String,
         cells: List<Cell>,
+        on: Map<String, suspend (AuthClient) -> Any?> = paths,
     ) {
         val table = mutableListOf<String>()
         val wrong = mutableListOf<String>()
-        for ((path, call) in paths) {
+        for ((path, call) in on) {
             val notJson = (outcomeOf(call, NOT_JSON_REFERENCE) as? KeycloakAuthException)?.message
             for (cell in cells) {
                 val outcome = outcomeOf(call, cell)
@@ -219,6 +235,10 @@ class RepeatedMemberNameTest {
     @Test
     fun aUtf16BodyIsNotJsonAndCarriesNoCode() = assertCells("utf16", UTF16)
 
+    /** 0x00 바이트를 품은 본문은 JSON 이 아니다 — 모든 그랜트 · 토큰 공급자 · nonce 가 있든 없든 코드 교환 · introspection. */
+    @Test
+    fun aNulByteMakesTheBodyNotJsonAndCarriesNoCode() = assertCells("nul", NUL_CELLS, nulPaths)
+
     /**
      * 판정 함수 [namesAMemberTwice] · [unusableBody] 를 바로 — 이스케이프 · 이름과 `:` 사이의 공백 · 배열 속 배열 · 맨 위 값이 문자열이나
      * 배열인 텍스트 · 해석되지 않는 텍스트. 거짓인 칸이 대조군이다(main 에는 이 함수들이 없다). Java 의 같은 칸.
@@ -252,6 +272,10 @@ class RepeatedMemberNameTest {
         val order =
             listOf(
                 bytes("{\"a\":\"", NOT_UTF8, "\",\"a\":1}") to "is not valid UTF-8",
+                bytes("{\"a\":\"", NOT_UTF8, "\"}", NUL) to "is not valid UTF-8",
+                bytes("{\"a\":1}", NUL) to NOT_JSON_TEXT,
+                bytes("{\"a\":\"" + jsonEscape("dc00") + "\",", NUL, "\"a\":1}") to NOT_JSON_TEXT,
+                bytes(BOM, "{\"a\":\"" + jsonEscape("dc00") + "\"}") to NOT_JSON_TEXT,
                 bytes("{\"a\":\"${BS}udc00\",\"a\":1}") to "holds an unpaired surrogate escape",
                 bytes("{\"a\":1,\"a\":2}") to REPEATED_NAME,
                 bytes("{\"a\":1}") to null,
@@ -466,6 +490,97 @@ class RepeatedMemberNameTest {
                 utf16("utf16le 200 usable body", Charsets.UTF_16LE),
                 utf16("utf16be 200 usable body", Charsets.UTF_16BE),
                 same("utf16le 200 text/plain error", 200, "text/plain", Want.CONTENT_TYPE, null, ERROR_BODY.toByteArray(Charsets.UTF_16LE)),
+            )
+
+        /** nonce 가 있는 코드 교환 — 쓸 수 있는 본문은 해석된 뒤 nonce 검증에서 거부된다([MISSING_ID_TOKEN]). */
+        const val WITH_NONCE = "P4n exchangeCode with a nonce"
+        const val MISSING_ID_TOKEN = "Authorization code exchange failed: missing id_token for nonce validation"
+
+        /** 0x00 바이트 하나 — 숫자로 짓는다. */
+        val NUL = byteArrayOf(0)
+
+        /** JSON 의 역슬래시-u 이스케이프 — 역슬래시는 글자 번호(92)로 짓는다. */
+        fun jsonEscape(hex4: String): String = Char(92).toString() + "u" + hex4
+
+        /** 쓸 수 있는 본문(`{TOKF}` · `{ACT}`) 뒤에 [after] 를 붙인 200 칸. */
+        fun after(
+            id: String,
+            type: String?,
+            want: Want,
+            vararg after: Any,
+        ): Cell = Cell(id, 200, type, bytes("{", TOKF, "}", bytes(*after)), bytes("{", ACT, "}", bytes(*after)), want, null)
+
+        /**
+         * 0x00 바이트 — 토큰 · introspection 본문의 어디에든(값 뒤 · 멤버 사이 · 문자열 안에 날것으로) 0x00 이 있으면 JSON 이 아니다(RFC 8259 —
+         * 문자열 안의 U+0000 은 이스케이프로만 쓴다). 200 application/json 은 JSON 이 아닌 본문과 같은 거부(아무것도 쓰지 않는다), 그 밖의
+         * 상태는 코드가 없고(판정은 상태가 한다), 다른 미디어 타입의 200 은 Content-Type 의 거부다. 순서: UTF-8 아님 → 맨 앞 BOM → 0x00 →
+         * 짝 없는 서로게이트 → 이름 반복. 이스케이프로 쓴 U+0000 은 JSON 이다(대조군). 수정 전(3058c486)에는 값 뒤의 0x00 을 json-smart 가
+         * 받아들여 토큰 · active=true 를 썼고 그 400 은 코드를 실었다. Java 의 같은 칸.
+         */
+        val NUL_CELLS =
+            listOf(
+                after("nul at the end 200", JSON, Want.NOT_JSON_BODY, NUL),
+                tail("nul between members 200", JSON, Want.NOT_JSON_BODY, ",", NUL, "\"x\":1"),
+                tail("nul inside a string value 200", JSON, Want.NOT_JSON_BODY, ",\"x\":\"a", NUL, "b\""),
+                same("nul at the end 200 error", 200, JSON, Want.NOT_JSON_BODY, null, ERROR_BODY, NUL),
+                same("nul at the end 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY, NUL),
+                same(
+                    "nul at the end 400 description not read",
+                    400,
+                    JSON,
+                    Want.NO_CODE,
+                    null,
+                    "{\"error\":\"invalid_grant\",\"error_description\":\"$PLANTED_VALUE\"}",
+                    NUL,
+                ),
+                same(
+                    "nul between members 400",
+                    400,
+                    JSON,
+                    Want.NO_CODE,
+                    null,
+                    "{\"error\":\"invalid_grant\",",
+                    NUL,
+                    "\"error_description\":\"d\"}",
+                ),
+                same(
+                    "nul inside a string value 400",
+                    400,
+                    JSON,
+                    Want.NO_CODE,
+                    null,
+                    "{\"error\":\"invalid_grant\",\"error_description\":\"a",
+                    NUL,
+                    "b\"}",
+                ),
+                same("nul at the end 201", 201, JSON, Want.NO_CODE, null, ERROR_BODY, NUL),
+                same("nul at the end 200 text/plain error", 200, "text/plain", Want.CONTENT_TYPE, null, ERROR_BODY, NUL),
+                after("nul at the end 200 no Content-Type", null, Want.CONTENT_TYPE, NUL),
+                tail(
+                    "nul before an unpaired surrogate",
+                    JSON,
+                    Want.NOT_JSON_BODY,
+                    ",\"x\":\"" + jsonEscape("dc00") + "\",",
+                    NUL,
+                    "\"y\":1",
+                ),
+                tail("nul before a repeated name", JSON, Want.NOT_JSON_BODY, ",\"$PLANTED\":\"$PLANTED_VALUE\",", NUL, "\"$PLANTED\":1"),
+                tail("nul after not UTF-8", JSON, Want.NOT_UTF8, ",\"x\":\"", NOT_UTF8, "\",", NUL, "\"y\":1"),
+                tailAfterBom(
+                    "nul family order: leading BOM before an unpaired surrogate",
+                    JSON,
+                    Want.NOT_JSON_BODY,
+                    ",\"x\":\"" + jsonEscape("dc00") + "\"",
+                ),
+                tail("nul escaped inside a string value 200 (control)", JSON, Want.OK, ",\"x\":\"a" + jsonEscape("0000") + "b\""),
+                same(
+                    "nul escaped inside a string value 400 (control)",
+                    400,
+                    JSON,
+                    Want.CODE,
+                    "invalid_grant",
+                    "{\"error\":\"invalid_grant\",\"error_description\":\"a" + jsonEscape("0000") + "b\"}",
+                ),
             )
     }
 }

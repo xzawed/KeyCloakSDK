@@ -48,6 +48,7 @@ internal fun tokenResponse(
     if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
         throw KeycloakAuthException("$failureMessage: $NOT_JSON_TOKEN_RESPONSE")
     }
+    refuseNotJsonText(response)
     if (overCapIdToken(response.body)) throw KeycloakAuthException("$failureMessage: $ID_TOKEN_TOO_LARGE")
     return if (oidc) OIDCTokenResponseParser.parse(response) else TokenResponse.parse(response)
 }
@@ -107,11 +108,14 @@ internal fun bindingCarriesOverCapIdToken(body: ByteArray): Boolean {
 internal fun tokenError(response: HTTPResponse): ErrorObject? {
     val status = response.statusCode
     // 쓸 수 없는 본문([unusableBody] — 묶음 r 계약)의 error 는 세지 않는다: 200 이면 오류 응답이 아니고(다음은 미디어 타입의 거부다 —
-    // application/json 이면 송신이 이미 거부했다), 그 밖의 상태면 코드가 없다(판정 · 계급은 상태가 정한다, 설명은 지금처럼)
+    // application/json 이면 송신이 이미 거부했다, JSON 텍스트가 아닌 본문만은 [refuseNotJsonText]), 그 밖의 상태면 코드가 없다(판정 · 계급은
+    // 상태가 정한다, 설명은 지금처럼 — JSON 텍스트가 아닌 본문은 설명도 없다)
     val usable = (response as? JudgedResponse)?.usable ?: true
     if (status == HTTPResponse.SC_OK && !usable) return null
     val withoutBody = if (status == HTTPResponse.SC_OK) null else ErrorObject(null, null, status)
     val text = response.body ?: return withoutBody
+    // JSON 텍스트가 아닌 본문(맨 앞 BOM · 0x00)은 JSON 이 아닌 본문과 같다 — json-smart 가 값 뒤의 0x00 을 받아들여도 읽지 않는다
+    if (notJsonText(response)) return withoutBody
     val body =
         try {
             JSONObjectUtils.parse(text)
@@ -127,9 +131,18 @@ internal fun tokenError(response: HTTPResponse): ErrorObject? {
 internal const val REPEATED_NAME = "names a member more than once"
 
 /**
+ * auth 레인의 본문이 JSON 텍스트가 아닌 까닭([unusableBody] — 맨 앞 BOM · 0x00 바이트 [holdsNul]). 메시지에 쓰지 않는다: 200
+ * application/json 이면 JSON 이 아닌 본문과 같은 거부(그 레인의 「Malformed … response」)이고, 그 밖의 상태는 JSON 이 아닌 본문처럼 코드도
+ * 설명도 없다([tokenError]). ⚠️ json-smart 는 값 뒤의 0x00 을 받아들였다 — 그 200 의 토큰 · active=true 를 썼고 그 400 은 코드를 실었다
+ * (3058c486 실측 — `RepeatedMemberNameTest` 의 nul 칸). Java `CappedResponseSender.NOT_JSON_TEXT` 동형.
+ */
+internal const val NOT_JSON_TEXT = "is not JSON text"
+
+/**
  * auth 레인의 본문을 쓸 수 없는 까닭(메시지의 끝 — 본문을 인용하지 않는다), 쓸 수 있으면 null(묶음 r 계약). 순서가 정해져 있다 — 둘에
- * 걸리면 앞의 것이다: UTF-8 이 아니다 → 짝 없는 서로게이트의 이스케이프([holdsUnpairedSurrogate]) → 같은 멤버 이름을 두 번 쓴 객체
- * ([namesAMemberTwice] — [text] 는 Nimbus 가 해석할 바로 그 문자열이다). Java `CappedResponseSender.unusable` 동형.
+ * 걸리면 앞의 것이다: UTF-8 이 아니다 → JSON 텍스트가 아니다([NOT_JSON_TEXT] — 맨 앞 BOM [startsWithBom] · 0x00 바이트 [holdsNul]) → 짝
+ * 없는 서로게이트의 이스케이프([holdsUnpairedSurrogate]) → 같은 멤버 이름을 두 번 쓴 객체([namesAMemberTwice] — [text] 는 Nimbus 가
+ * 해석할 바로 그 문자열이다). Java `CappedResponseSender.unusable` 동형.
  */
 internal fun unusableBody(
     body: ByteArray,
@@ -137,6 +150,7 @@ internal fun unusableBody(
 ): String? =
     when {
         !isUtf8(body) -> "is not valid UTF-8"
+        startsWithBom(body) || holdsNul(body) -> NOT_JSON_TEXT
         holdsUnpairedSurrogate(body) -> "holds an unpaired surrogate escape"
         namesAMemberTwice(text) -> REPEATED_NAME
         else -> null
@@ -245,8 +259,8 @@ internal fun cannotBeUsed(body: ByteArray): Boolean =
  * 맨 앞 세 바이트가 UTF-8 BOM(EF BB BF)인가 — 그 admin 그랜트 본문은 쓸 수 없다(묶음 s 계약 N1 — 맨 앞의 것만 센다). ⚠️ 판정은 결합이
  * 읽을 바이트로 한다: Jackson 의 바이트 자동 판별(`ByteSourceJsonBootstrapper`)이 맨 앞 BOM 을 조용히 떼어, 이 검사 없이는 BOM 뒤의
  * 토큰으로 admin 요청이 나갔고(L1) 400 의 BOM 본문이 invalid_grant 를 코드로 실었다(L3 — main 1b6ac8b8 실측,
- * `AdminGrantRepeatedMemberNameTest`). auth 레인은 json-smart 가 BOM 을 JSON 으로 읽지 않아 이미 그렇다. Java
- * `TokenResponseGuard.startsWithBom` 동형.
+ * `AdminGrantRepeatedMemberNameTest`). auth 레인([unusableBody])도 이것으로 판정한다 — json-smart 도 BOM 을 JSON 으로 읽지 않지만, 그래야
+ * 순서(맨 앞 BOM → 짝 없는 서로게이트)가 선다. Java `TokenResponseGuard.startsWithBom` 동형.
  */
 internal fun startsWithBom(body: ByteArray): Boolean =
     body.size >= 3 && body[0] == 0xEF.toByte() && body[1] == 0xBB.toByte() && body[2] == 0xBF.toByte()
@@ -281,8 +295,21 @@ internal fun introspectionResponse(response: HTTPResponse): TokenIntrospectionRe
     if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
         throw KeycloakAuthException("Introspection failed: $NOT_JSON_INTROSPECTION_RESPONSE")
     }
+    refuseNotJsonText(response)
     return TokenIntrospectionResponse.parse(response)
 }
+
+/**
+ * JSON 텍스트가 아닌 본문([NOT_JSON_TEXT] — 맨 앞 BOM · 0x00 바이트)을 실은 200 application/json — JSON 이 아닌 본문과 같은 거부다: 파서의
+ * 예외라 호출부가 그 레인의 코드 없는 「Malformed auth response」 · 「Malformed introspection response」 로 바꾼다. 미디어 타입의 거부 뒤,
+ * 토큰을 해석하는 무엇보다 앞이다. ⚠️ 수정 전에는 json-smart 가 값 뒤의 0x00 을 받아들여 그 본문의 토큰 · active=true 를 썼다(3058c486
+ * 실측 — `RepeatedMemberNameTest` 의 nul 칸). 예외 메시지는 본문을 인용하지 않는다. Java `TokenResponses.refuseNotJsonText` 동형.
+ */
+private fun refuseNotJsonText(response: HTTPResponse) {
+    if (notJsonText(response)) throw ParseException("The response body is not JSON text")
+}
+
+private fun notJsonText(response: HTTPResponse): Boolean = (response as? JudgedResponse)?.notJson == true
 
 private val OAUTH_ERROR_JSON = JsonFactory()
 

@@ -53,6 +53,7 @@ final class TokenResponses {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
     requireJsonMediaType(response, operation, NOT_JSON);
+    refuseNotJsonText(response);
     refuseOverCapIdToken(response, operation);
     return TokenResponse.parse(response);
   }
@@ -62,8 +63,23 @@ final class TokenResponses {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
     requireJsonMediaType(response, operation, NOT_JSON);
+    refuseNotJsonText(response);
     refuseOverCapIdToken(response, operation);
     return OIDCTokenResponseParser.parse(response);
+  }
+
+  /**
+   * JSON 텍스트가 아닌 본문({@link CappedResponseSender#NOT_JSON_TEXT} — 맨 앞 BOM · 0x00 바이트)을 실은 200 {@code application/json} —
+   * JSON 이 아닌 본문과 같은 거부다: 파서의 예외라 호출부가 그 레인의 코드 없는 「… request error」 로 바꾼다. 미디어 타입의 거부 뒤, 토큰을
+   * 해석하는 무엇보다 앞이다. ⚠️ 수정 전에는 json-smart 가 값 뒤의 0x00 을 받아들여 그 본문의 토큰 · active=true 를 썼다(3058c486 실측 —
+   * {@code RepeatedMemberNameTest} 의 nul 칸). 예외 메시지는 본문을 인용하지 않는다.
+   */
+  private static void refuseNotJsonText(HTTPResponse response) throws ParseException {
+    if (notJsonText(response)) throw new ParseException("The response body is not JSON text");
+  }
+
+  private static boolean notJsonText(HTTPResponse response) {
+    return response instanceof CappedResponseSender.Judged judged && judged.notJson();
   }
 
   /**
@@ -102,12 +118,14 @@ final class TokenResponses {
   static ErrorObject tokenError(HTTPResponse response) {
     int status = response.getStatusCode();
     // 쓸 수 없는 본문(CappedResponseSender.unusable — 묶음 r 계약)의 error 는 세지 않는다: 200 이면 오류 응답이 아니고(다음은 미디어 타입의
-    // 거부다 — application/json 이면 송신이 이미 거부했다), 그 밖의 상태면 코드가 없다(판정 · 계급은 상태가 정한다, 설명은 지금처럼)
+    // 거부다 — application/json 이면 송신이 이미 거부했다, JSON 텍스트가 아닌 본문만은 refuseNotJsonText), 그 밖의 상태면 코드가 없다(판정 ·
+    // 계급은 상태가 정한다, 설명은 지금처럼 — JSON 텍스트가 아닌 본문은 설명도 없다)
     boolean usable = !(response instanceof CappedResponseSender.Judged judged) || judged.usable();
     if (status == HTTPResponse.SC_OK && !usable) return null;
     ErrorObject withoutBody = status == HTTPResponse.SC_OK ? null : new ErrorObject(null, null, status);
     String text = response.getBody(); // 빈 본문은 null 이다(CappedResponseSender.asNimbusReadsIt)
-    if (text == null) return withoutBody;
+    // JSON 텍스트가 아닌 본문(맨 앞 BOM · 0x00)은 JSON 이 아닌 본문과 같다 — json-smart 가 값 뒤의 0x00 을 받아들여도 읽지 않는다
+    if (text == null || notJsonText(response)) return withoutBody;
     try {
       var body = JSONObjectUtils.parse(text);
       if (status == HTTPResponse.SC_OK && !namesError(body)) return null;
@@ -229,6 +247,7 @@ final class TokenResponses {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenIntrospectionErrorResponse(error);
     requireJsonMediaType(response, "Introspection", NOT_JSON_INTROSPECTION);
+    refuseNotJsonText(response);
     return TokenIntrospectionResponse.parse(response);
   }
 }

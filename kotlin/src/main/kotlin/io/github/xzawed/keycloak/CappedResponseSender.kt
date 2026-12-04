@@ -81,8 +81,13 @@ internal class ResponseNotUtf8Exception(
  */
 internal class JudgedResponse(
     status: Int,
-    val usable: Boolean,
-) : HTTPResponse(status)
+    unusable: String?,
+) : HTTPResponse(status) {
+    val usable: Boolean = unusable == null
+
+    /** 본문이 JSON 텍스트가 아니다([NOT_JSON_TEXT]) — 해석하지 않는다. */
+    val notJson: Boolean = unusable == NOT_JSON_TEXT
+}
 
 /**
  * JSON 텍스트가 짝 없는 UTF-16 서로게이트의 `\\u` 이스케이프를 품는가 — 문자열 값이든 멤버 이름이든(RFC 8259 §8.2 의 문법은 싣지만 I-JSON
@@ -298,9 +303,10 @@ internal fun readWithinCap(input: InputStream): ByteArray? {
  * 운송은 내용 코딩을 요청하지도 풀지도 않으므로 센 바이트가 받은 바이트다. 그 본문을 읽는 동안 연결에서 받는 틀(청크 머리·트레일러
  * 포함)은 상한의 8 배까지다(`BoundedTransport.wireBounded`).
  *
- * [strict] 이면 본문을 **쓸 수 있는가**를 판정한다([unusableBody] — UTF-8 이 아니다 · 짝 없는 서로게이트의 이스케이프 · 같은 멤버 이름을
- * 두 번 쓴 객체). 미디어 타입이 application/json 인 200 의 쓸 수 없는 본문은 [ResponseNotUtf8Exception](끝까지 온 응답을 쓸 수 없다 —
- * 호출부가 그 레인의 인증 오류로 바꾼다)이고, 그 밖의 응답은 판정을 실은 [JudgedResponse] 다 — 다른 미디어 타입의 200 은 [tokenResponse]
+ * [strict] 이면 본문을 **쓸 수 있는가**를 판정한다([unusableBody] — UTF-8 이 아니다 · JSON 텍스트가 아니다 · 짝 없는 서로게이트의
+ * 이스케이프 · 같은 멤버 이름을 두 번 쓴 객체). 미디어 타입이 application/json 인 200 의 쓸 수 없는 본문은 [ResponseNotUtf8Exception](끝까지
+ * 온 응답을 쓸 수 없다 — 호출부가 그 레인의 인증 오류로 바꾼다 — JSON 텍스트가 아닌 본문만은 JSON 이 아닌 본문과 같은 거부다)이고, 그
+ * 밖의 응답은 판정을 실은 [JudgedResponse] 다 — 다른 미디어 타입의 200 은 [tokenResponse]
  * · [introspectionResponse] 가 Content-Type 으로 거부하고(본문이 무엇이든 — 묶음 r 계약 R3), 오류 상태의 쓸 수 없는 본문은 코드를 싣지
  * 않는다(R2 — 판정은 상태가 한다, 사유 문구는 지금처럼 읽는다). 토큰(세 그랜트)·introspection 이 그렇다 — 그 200 본문은 JSON 이고 RFC
  * 8259 §8.1 은 UTF-8 이다. ⚠️ Nimbus 와 같은 디코딩(`asNimbusReadsIt`)은 잘못된 바이트를 U+FFFD 로 바꿔 **받아들였다** — IdP 가 내지 않은
@@ -338,10 +344,16 @@ internal class CappedResponseSender(
         val status = head.statusLine.statusCode
         val text = asNimbusReadsIt(bytes)
         val unusable = if (strict) unusableBody(bytes, text) else null
-        val response = if (strict) JudgedResponse(status, unusable == null) else HTTPResponse(status)
+        val response = if (strict) JudgedResponse(status, unusable) else HTTPResponse(status)
         response.statusMessage = head.statusLine.reasonPhrase
         for ((name, values) in BoundedTransport.grouped(head)) response.setHeader(name, *values.toTypedArray())
-        if (unusable != null && status == HTTPResponse.SC_OK && isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+        // JSON 텍스트가 아닌 본문([NOT_JSON_TEXT])은 여기서 거부하지 않는다 — [tokenResponse] · [introspectionResponse] 가 JSON 이 아닌 본문과
+        // 같은 거부로 보낸다
+        if (unusable != null &&
+            unusable != NOT_JSON_TEXT &&
+            status == HTTPResponse.SC_OK &&
+            isJsonMediaType(response.getHeaderValue("Content-Type"))
+        ) {
             throw ResponseNotUtf8Exception(what, unusable)
         }
         if (text.isNotEmpty()) response.body = text
