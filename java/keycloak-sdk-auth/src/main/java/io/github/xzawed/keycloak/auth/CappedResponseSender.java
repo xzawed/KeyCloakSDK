@@ -66,9 +66,10 @@ final class CappedResponseSender {
   }
 
   /**
-   * {@link #send} 와 같되 본문을 <b>쓸 수 있는가</b>를 판정한다({@link #unusable} — UTF-8 이 아니다 · 짝 없는 서로게이트의 이스케이프 ·
-   * 같은 멤버 이름을 두 번 쓴 객체). 미디어 타입이 {@code application/json} 인 200 의 쓸 수 없는 본문은 {@link NotUtf8}(끝까지 온 응답을
-   * 쓸 수 없다 — 호출부가 그 레인의 인증 오류로 바꾼다)이고, 그 밖의 응답은 판정을 실은 {@link Judged} 다 — 다른 미디어 타입의 200 은
+   * {@link #send} 와 같되 본문을 <b>쓸 수 있는가</b>를 판정한다({@link #unusable} — UTF-8 이 아니다 · JSON 텍스트가 아니다 · 짝 없는
+   * 서로게이트의 이스케이프 · 같은 멤버 이름을 두 번 쓴 객체). 미디어 타입이 {@code application/json} 인 200 의 쓸 수 없는 본문은
+   * {@link NotUtf8}(끝까지 온 응답을 쓸 수 없다 — 호출부가 그 레인의 인증 오류로 바꾼다 — JSON 텍스트가 아닌 본문만은
+   * {@link TokenResponses} 가 JSON 이 아닌 본문과 같은 거부로 보낸다)이고, 그 밖의 응답은 판정을 실은 {@link Judged} 다 — 다른 미디어 타입의 200 은
    * {@link TokenResponses} 가 Content-Type 으로 거부하고(본문이 무엇이든 — 묶음 r 계약 R3), 오류 상태의 쓸 수 없는 본문은 코드를 싣지
    * 않는다(R2 — 판정은 상태가 한다, 사유 문구는 지금처럼 읽는다). 토큰(세 그랜트)·introspection 이 이것을 지난다 — 그 200 본문은 JSON 이고
    * RFC 8259 §8.1 은 UTF-8 이다. ⚠️ Nimbus 와 같은 디코딩({@link #asNimbusReadsIt})은 잘못된 바이트를 U+FFFD 로 바꿔 <b>받아들였다</b> —
@@ -135,12 +136,13 @@ final class CappedResponseSender {
     int status = head.getStatusLine().getStatusCode();
     String text = asNimbusReadsIt(body);
     String unusable = strict ? unusable(body, text) : null;
-    HTTPResponse response = strict ? new Judged(status, unusable == null) : new HTTPResponse(status);
+    HTTPResponse response = strict ? new Judged(status, unusable) : new HTTPResponse(status);
     response.setStatusMessage(head.getStatusLine().getReasonPhrase());
     for (Map.Entry<String, List<String>> header : BoundedTransport.grouped(head).entrySet()) {
       response.setHeader(header.getKey(), header.getValue().toArray(new String[0]));
     }
-    if (unusable != null && status == HTTPResponse.SC_OK
+    // JSON 텍스트가 아닌 본문(NOT_JSON_TEXT)은 여기서 거부하지 않는다 — TokenResponses 가 JSON 이 아닌 본문과 같은 거부로 보낸다
+    if (unusable != null && !NOT_JSON_TEXT.equals(unusable) && status == HTTPResponse.SC_OK
         && TokenResponses.isJsonMediaType(response.getHeaderValue("Content-Type"))) {
       throw new NotUtf8(what, unusable);
     }
@@ -149,15 +151,45 @@ final class CappedResponseSender {
   }
 
   /**
+   * 본문이 JSON 텍스트가 아닌 까닭({@link #unusable} — 맨 앞 BOM · 0x00 바이트). 메시지에 쓰지 않는다: 200 {@code application/json} 이면
+   * JSON 이 아닌 본문과 같은 거부(그 레인의 「… request error」)이고, 그 밖의 상태는 JSON 이 아닌 본문처럼 코드도 설명도 없다
+   * ({@link TokenResponses#tokenError}).
+   */
+  static final String NOT_JSON_TEXT = "is not JSON text";
+
+  /**
    * 본문을 쓸 수 없는 까닭(메시지의 끝 — 본문을 인용하지 않는다), 쓸 수 있으면 null. 순서가 정해져 있다 — 둘에 걸리면 앞의 것이다: UTF-8
-   * 이 아니다 → 짝 없는 서로게이트의 이스케이프({@link #holdsUnpairedSurrogate}) → 같은 멤버 이름을 두 번 쓴 객체
-   * ({@link TokenResponses#namesAMemberTwice} — {@code text} 는 Nimbus 가 해석할 바로 그 문자열이다).
+   * 이 아니다 → JSON 텍스트가 아니다({@link #NOT_JSON_TEXT} — 맨 앞 BOM · 0x00 바이트) → 짝 없는 서로게이트의 이스케이프
+   * ({@link #holdsUnpairedSurrogate}) → 같은 멤버 이름을 두 번 쓴 객체({@link TokenResponses#namesAMemberTwice} — {@code text} 는 Nimbus
+   * 가 해석할 바로 그 문자열이다).
    */
   static String unusable(byte[] body, String text) {
     if (!isUtf8(body)) return "is not valid UTF-8";
+    if (startsWithBom(body) || holdsNul(body)) return NOT_JSON_TEXT;
     if (holdsUnpairedSurrogate(body)) return "holds an unpaired surrogate escape";
     if (TokenResponses.namesAMemberTwice(text)) return TokenResponses.REPEATED_NAME;
     return null;
+  }
+
+  /**
+   * 맨 앞 세 바이트가 UTF-8 BOM(EF BB BF)인가 — JSON 텍스트는 BOM 으로 시작하지 않는다(RFC 8259 §8.1). json-smart 도 그 본문을 해석하지
+   * 않지만 판정은 여기서 한다 — 그래야 순서(맨 앞 BOM → 짝 없는 서로게이트)가 선다. admin 가드 {@code TokenResponseGuard.startsWithBom}
+   * 이 쌍둥이다.
+   */
+  static boolean startsWithBom(byte[] body) {
+    return body.length >= 3 && (((body[0] & 0xFF) << 16) | ((body[1] & 0xFF) << 8) | (body[2] & 0xFF)) == 0xEFBBBF;
+  }
+
+  /**
+   * 0x00 바이트를 품는가 — UTF-8 에서 U+0000 은 0x00 바이트뿐이고, JSON 텍스트는 그것을 날것으로 싣지 못한다(RFC 8259 §7 — 문자열 안에서는
+   * 이스케이프다). ⚠️ json-smart 는 값 뒤의 0x00 을 받아들였다 — 그 200 의 토큰 · active=true 를 썼고 그 400 은 코드를 실었다(3058c486
+   * 실측 — {@code RepeatedMemberNameTest} 의 nul 칸). admin 가드 {@code TokenResponseGuard.holdsNul} 이 쌍둥이다.
+   */
+  static boolean holdsNul(byte[] body) {
+    for (byte b : body) {
+      if (b == 0) return true;
+    }
+    return false;
   }
 
   /**
@@ -277,14 +309,22 @@ final class CappedResponseSender {
    */
   static final class Judged extends HTTPResponse {
     private final boolean usable;
+    private final boolean notJson;
 
-    Judged(int status, boolean usable) {
+    /** {@code unusable} 은 {@link #unusable} 의 판정(쓸 수 있으면 null). */
+    Judged(int status, String unusable) {
       super(status);
-      this.usable = usable;
+      this.usable = unusable == null;
+      this.notJson = NOT_JSON_TEXT.equals(unusable);
     }
 
     boolean usable() {
       return usable;
+    }
+
+    /** 본문이 JSON 텍스트가 아니다({@link #NOT_JSON_TEXT}) — 해석하지 않는다. */
+    boolean notJson() {
+      return notJson;
     }
   }
 

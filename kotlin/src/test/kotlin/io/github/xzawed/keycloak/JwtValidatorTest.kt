@@ -29,8 +29,8 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // JwtValidator 공격 프로브 스위트 — Java `JwtValidatorTest`(keycloak-sdk-auth)와 동형 + 브리프가 요구하는
@@ -664,8 +664,9 @@ internal class JwtValidatorTest {
     // T1 — 상한 + 1 의 쓰레기는 상한으로 거부된다. 메시지의 「exceeds」 가 순서의 증거다: 디코드가 먼저였다면 형식 오류로
     // 먼저 실패해 그 말이 없다. 진입점 셋(검증기 · AuthClient 파사드 · 코드 교환의 id_token 검증)을 모두 **콜드** 검증기로
     // 부르고 서버가 받은 요청을 센다 — 교환의 토큰 요청 하나뿐이고 JWKS 는 0 건이다.
-    // ⚠️ 교환의 id_token 만은 쓰레기일 수 없다 — Nimbus 의 토큰 응답 파서(`OIDCTokens.parse`)가 id_token 의 헤더를 먼저
-    // 풀어, 쓰레기는 상한에 닿기 전에 「Malformed auth response」 로 끝난다. 그래서 헤더만 온전한 상한 + 1 토큰을 싣는다.
+    // ⚠️ 교환의 id_token 은 이제 검증기에 닿기 전에 토큰 응답에서 거부된다(묶음 s 계약 E1 — 코드 없는 인증 오류, 원인 없음;
+    // 전에는 검증기의 TokenValidationException 이 원인이었다). 헤더만 온전한 상한 + 1 토큰을 그대로 싣는다(`IdTokenCapTest`
+    // 가 쓰레기 · 다른 그랜트까지 덮는다).
     @Test
     fun `over-cap token is rejected before decoding on every entry point without a JWKS request`() =
         runTest {
@@ -694,7 +695,11 @@ internal class JwtValidatorTest {
                     assertFailsWith<KeycloakAuthException> {
                         AuthClient(config).exchangeCode("code", "v".repeat(43), "https://app.example.com/cb", expectedNonce = "n")
                     }
-                assertCapRejection(assertIs<TokenValidationException>(exchange.cause))
+                assertTrue(
+                    exchange.message!!.endsWith("token response id_token exceeds 256000 bytes"),
+                    "E1 의 거부가 아니다: ${exchange.message}",
+                )
+                assertNull(exchange.cause, "E1 은 원인을 달지 않는다")
 
                 assertEquals(0, server.findAll(getRequestedFor(urlPathEqualTo(JWKS_PATH))).size, "상한을 넘은 토큰이 JWKS 를 불렀다")
                 assertEquals(1, server.allServeEvents.size, "요청은 교환의 토큰 요청 하나뿐이어야 한다")
