@@ -202,6 +202,29 @@ class AdminGrantRepeatedMemberNameTest {
     @Test
     fun aUtf16BodyIsNotJsonAndCarriesNoCode() = assertCells("utf16", UTF16)
 
+    /** 0x00 · 맨 앞 BOM 은 짝 없는 서로게이트보다 먼저다 — 공개 거부(코드 없음 · admin 요청 0)와 가드의 판정(JSON 이 아닌 본문의 REJECTED). */
+    @Test
+    fun aNulOrALeadingBomIsJudgedBeforeAnUnpairedSurrogate() {
+        assertCells("nul order", NUL_ORDER)
+        val table = mutableListOf<String>()
+        val wrong = mutableListOf<String>()
+        for (cell in NUL_ORDER) {
+            val got =
+                try {
+                    judgedTokenBody(200, { cell.body }, { true }, emptyList(), json = true) {}
+                } catch (e: IOException) {
+                    e
+                }
+            val line = "${cell.id} → " + (got?.let { "${it.javaClass.simpleName}(${(it as? Throwable)?.message})" } ?: "null")
+            table += line
+            if (got !is UnusableTokenResponse || got.message != TokenResponseGuard.REJECTED) {
+                wrong += "$line — UnusableTokenResponse(${TokenResponseGuard.REJECTED}) 이어야 한다"
+            }
+        }
+        println("[AdminGrantRepeatedMemberNameTest nul order — guard]\n  " + table.joinToString("\n  "))
+        assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+    }
+
     /**
      * 맨 앞 BOM 의 판정을 바로 — [cannotBeUsed](오류 상태의 코드 · 200 의 error 를 세지 않는 자리)는 맨 앞 BOM 을 쓸 수 없다고 하고 맨 앞이
      * 아닌 BOM 은 아니다. [judgedTokenBody] 의 순서는 UTF-8 아님 → 맨 앞 BOM(JSON 이 아닌 본문의 거부) → 짝 없는 서로게이트 → 이름 반복이다
@@ -582,6 +605,32 @@ class AdminGrantRepeatedMemberNameTest {
                 utf16("utf16le 200 usable token", 200, JSON, "{$TOKF}", Charsets.UTF_16LE, NOT_JSON_BODY),
                 utf16("utf16be 200 usable token", 200, JSON, "{$TOKF}", Charsets.UTF_16BE, NOT_JSON_BODY),
                 utf16("utf16le 200 text/plain error", 200, "text/plain", ERROR_BODY, Charsets.UTF_16LE, NOT_JSON),
+            )
+
+        /** 0x00 바이트 하나 — 숫자로 짓는다. */
+        val NUL = byteArrayOf(0)
+
+        /** JSON 의 역슬래시-u 이스케이프 — 역슬래시는 글자 번호(92)로 짓는다. */
+        fun jsonEscape(hex4: String): String = Char(92).toString() + "u" + hex4
+
+        /**
+         * 계약의 순서(UTF-8 아님 → 맨 앞 BOM → 0x00 → 짝 없는 서로게이트 → 이름 반복) — 짝 없는 서로게이트의 이스케이프와 함께 0x00(본문
+         * 안의 두 순서) · 맨 앞 BOM 을 실은 200 application/json 은 JSON 이 아닌 본문의 거부다(코드 없음 · admin 요청 0). 공개 메시지는 그
+         * 판정들이 같아(「(unusable token response)」) 순서는 가드의 판정([judgedTokenBody])에서 본다. Java 의 같은 칸.
+         */
+        val NUL_ORDER =
+            listOf(
+                refused("nul before an unpaired surrogate", NOT_JSON_BODY, ",", NUL, "\"x\":\"" + jsonEscape("dc00") + "\""),
+                refused("nul after an unpaired surrogate", NOT_JSON_BODY, ",\"x\":\"" + jsonEscape("dc00") + "\",", NUL, "\"y\":1"),
+                Cell(
+                    "nul family order: leading BOM with an unpaired surrogate",
+                    200,
+                    JSON,
+                    bytes(BOM, "{", TOKF, ",\"x\":\"" + jsonEscape("dc00") + "\"}"),
+                    false,
+                    null,
+                    NOT_JSON_BODY,
+                ),
             )
     }
 }

@@ -177,14 +177,15 @@ internal fun judgedTokenBody(
         release()
         return null
     }
-    // 미디어 타입 뒤의 판정(R3 (3)) — 순서가 정해져 있다: UTF-8 → 맨 앞 BOM(JSON 이 아닌 본문과 같은 거부 — 묶음 s 계약 N2) → 짝 없는
-    // 서로게이트 → 0x00 → 이름 반복 → id_token 의 상한(묶음 s 계약 E1) → 쓸 수 있는 access_token
+    // 미디어 타입 뒤의 판정(R3 (3)) — 순서가 정해져 있다: UTF-8 → 맨 앞 BOM(JSON 이 아닌 본문과 같은 거부 — 묶음 s 계약 N2) → 0x00 →
+    // 짝 없는 서로게이트 → 이름 반복 → id_token 의 상한(묶음 s 계약 E1) → 쓸 수 있는 access_token. ⚠️ bdddb41d 까지는 서로게이트가 0x00
+    // 보다 먼저였다(계약의 순서와 어긋남 — `AdminGrantRepeatedMemberNameTest` 의 nul order 칸)
     val refused: IOException? =
         when {
             !isUtf8(body) -> UnusableTokenResponse(status, TokenResponseGuard.NOT_UTF8, null)
             startsWithBom(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
-            holdsUnpairedSurrogate(body) -> UnusableTokenResponse(status, TokenResponseGuard.UNPAIRED_SURROGATE, null)
             holdsNul(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)
+            holdsUnpairedSurrogate(body) -> UnusableTokenResponse(status, TokenResponseGuard.UNPAIRED_SURROGATE, null)
             bindingNamesAMemberTwice(body) -> RepeatedNameTokenResponse()
             bindingCarriesOverCapIdToken(body) -> IdTokenTooLargeTokenResponse()
             !usable(body) -> UnusableTokenResponse(status, TokenResponseGuard.REJECTED, null)

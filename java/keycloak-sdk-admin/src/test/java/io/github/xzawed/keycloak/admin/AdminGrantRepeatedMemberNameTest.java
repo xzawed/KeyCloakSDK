@@ -222,6 +222,25 @@ class AdminGrantRepeatedMemberNameTest {
       new Cell("utf16le 200 text/plain error", 200, "text/plain", ERROR_BODY.getBytes(StandardCharsets.UTF_16LE), false, null,
           NOT_JSON));
 
+  /** 0x00 바이트 하나 — 숫자로 짓는다. */
+  private static final byte[] NUL = {0};
+
+  /** JSON 의 역슬래시-u 이스케이프 — 역슬래시는 글자 번호(92)로 짓는다. */
+  private static String jsonEscape(String hex4) {
+    return (char) 92 + "u" + hex4;
+  }
+
+  /**
+   * 계약의 순서(UTF-8 아님 → 맨 앞 BOM → 0x00 → 짝 없는 서로게이트 → 이름 반복) — 짝 없는 서로게이트의 이스케이프와 함께 0x00(본문 안의
+   * 두 순서) · 맨 앞 BOM 을 실은 200 application/json 은 JSON 이 아닌 본문의 거부다(코드 없음 · admin 요청 0). 공개 메시지는 그 판정들이
+   * 같아(「(unusable token response)」) 순서는 가드의 판정({@link TokenResponseGuard#unusable})에서 본다.
+   */
+  private static final List<Cell> NUL_ORDER = List.of(
+      refused("nul before an unpaired surrogate", NOT_JSON_BODY, ",", NUL, "\"x\":\"" + jsonEscape("dc00") + "\""),
+      refused("nul after an unpaired surrogate", NOT_JSON_BODY, ",\"x\":\"" + jsonEscape("dc00") + "\",", NUL, "\"y\":1"),
+      new Cell("nul family order: leading BOM with an unpaired surrogate", 200, JSON,
+          bytes(BOM, "{", TOKF, ",\"x\":\"" + jsonEscape("dc00") + "\"}"), false, null, NOT_JSON_BODY));
+
   private HttpServer server;
   private ExecutorService handlers;
   private volatile Cell reply;
@@ -356,6 +375,23 @@ class AdminGrantRepeatedMemberNameTest {
   /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
   @Test void aUtf16BodyIsNotJsonAndCarriesNoCode() {
     assertCells("utf16", UTF16);
+  }
+
+  /** 0x00 · 맨 앞 BOM 은 짝 없는 서로게이트보다 먼저다 — 공개 거부(코드 없음 · admin 요청 0)와 가드의 판정(JSON 이 아닌 본문의 REJECTED). */
+  @Test void aNulOrALeadingBomIsJudgedBeforeAnUnpairedSurrogate() {
+    assertCells("nul order", NUL_ORDER);
+    List<String> table = new ArrayList<>();
+    List<String> wrong = new ArrayList<>();
+    for (Cell cell : NUL_ORDER) {
+      IOException got = TokenResponseGuard.unusable(200, cell.body());
+      String line = cell.id() + " → " + (got == null ? "null" : got.getClass().getSimpleName() + "(" + got.getMessage() + ")");
+      table.add(line);
+      if (!(got instanceof TokenResponseGuard.Unusable) || !TokenResponseGuard.REJECTED.equals(got.getMessage())) {
+        wrong.add(line + " — Unusable(" + TokenResponseGuard.REJECTED + ") 이어야 한다");
+      }
+    }
+    System.out.println("[AdminGrantRepeatedMemberNameTest nul order — guard]\n  " + String.join("\n  ", table));
+    assertTrue(wrong.isEmpty(), () -> String.join("\n", wrong));
   }
 
   @Test void anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap() {

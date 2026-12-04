@@ -319,15 +319,16 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /**
    * 200 본문을 쓸 수 없으면 그 거부, 쓸 수 있으면 null. 순서가 정해져 있다 — 둘에 걸리면 앞의 것이다: UTF-8 이 아니다
-   * ({@link #NOT_UTF8}) → 맨 앞 BOM({@link #startsWithBom} — JSON 이 아닌 본문과 같은 {@link #REJECTED}, 묶음 s 계약 N2) → 짝 없는
-   * 서로게이트({@link #UNPAIRED_SURROGATE}) → 0x00 바이트({@link #holdsNul} — {@link #REJECTED}) → 같은 멤버 이름을 두 번 쓴
-   * 객체({@link RepeatedName}). 테스트가 순서를 바로 본다(공개 메시지는 UTF-8 아님과 BOM 이 같다).
+   * ({@link #NOT_UTF8}) → 맨 앞 BOM({@link #startsWithBom} — JSON 이 아닌 본문과 같은 {@link #REJECTED}, 묶음 s 계약 N2) → 0x00
+   * 바이트({@link #holdsNul} — {@link #REJECTED}) → 짝 없는 서로게이트({@link #UNPAIRED_SURROGATE}) → 같은 멤버 이름을 두 번 쓴
+   * 객체({@link RepeatedName}). 테스트가 순서를 바로 본다(공개 메시지는 UTF-8 아님 · BOM · 0x00 · 서로게이트가 같다). ⚠️ bdddb41d 까지는
+   * 서로게이트가 0x00 보다 먼저였다(계약의 순서와 어긋남 — {@code AdminGrantRepeatedMemberNameTest} 의 nul order 칸).
    */
   static IOException unusable(int status, byte[] body) {
     if (!isUtf8(body)) return new Unusable(status, NOT_UTF8, null);
     if (startsWithBom(body)) return new Unusable(status, REJECTED, null);
-    if (holdsUnpairedSurrogate(body)) return new Unusable(status, UNPAIRED_SURROGATE, null);
     if (holdsNul(body)) return new Unusable(status, REJECTED, null);
+    if (holdsUnpairedSurrogate(body)) return new Unusable(status, UNPAIRED_SURROGATE, null);
     if (namesAMemberTwice(body)) return new RepeatedName();
     return null;
   }
