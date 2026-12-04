@@ -64,11 +64,6 @@
       "lines": 2,
       "branches": 0,
       "why": "defensive: catch (CancellationException) { throw e } — 뒤의 catch(TokenValidationException)는 취소를 잡지 않아 지워도 같은 동작이다(동치 변이 — 취소를 삼키지 않게 둔 방어선). #1125 표에 없던 자리 — 재판정"
-    },
-    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/auth.kt:AuthClient.authSend": {
-      "lines": 2,
-      "branches": 0,
-      "why": "defensive: catch (CancellationException) { throw e } — 뒤의 catch(ResponseTooLargeException · ResponseNotUtf8Exception · IOException · ParseException)는 취소를 잡지 않아 지워도 같은 동작이다(동치 변이 — 취소를 삼키지 않게 둔 방어선). #1125 표에 없던 자리 — 재판정"
     }
   },
   "php": {
