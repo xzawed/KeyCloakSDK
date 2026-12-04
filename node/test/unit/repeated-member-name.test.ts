@@ -89,12 +89,9 @@ beforeAll(async () => {
       }
       if (!introspect) tokenHits += 1
       const body = introspect ? answer.introspect : answer.token
-      const type = answer.type ?? 'application/json'
-      res.writeHead(answer.status, {
-        // A list goes out as that many `content-type` lines (Node writes one per entry — measured on the wire).
-        'content-type': typeof type === 'string' ? type : [...type],
-        'content-length': String(body.length),
-      })
+      // A list goes out as that many `content-type` lines (Node writes one per entry — measured on the wire).
+      res.setHeader('content-type', answer.type ?? 'application/json')
+      res.writeHead(answer.status, { 'content-length': String(body.length) })
       res.end(body)
     })
   })
