@@ -112,6 +112,14 @@ export const INTRO = {
   m4: [200, [JSON_CT, 'application/json; charset=utf-8'], ACTIVE],
   m5: [400, ['text/plain', JSON_CT], ERR_ONE],
   m6: [200, 'application/json, text/plain', ACTIVE],
+  // batch t round 2: a first line with a parameter (joined: "application/json; charset=utf-8, text/plain"), the same as one
+  // line, and one line whose only comma is inside a quoted-string (RFC 9110 §5.6.4 — one legitimate value)
+  m7: [200, ['application/json; charset=utf-8', 'text/plain'], ACTIVE],
+  m8: [200, 'application/json; charset=utf-8, text/plain', ACTIVE],
+  m9: [200, 'application/json; x="a,b"', ACTIVE],
+  // batch t class rescan: an unescaped 0x00 inside a string value (RFC 8259 §7: control characters must be escaped)
+  k5: [200, JSON_CT, cat('{"active":true,"sub":"u1","x":"a', Buffer.from([0]), 'b"}')],
+  k6: [400, JSON_CT, cat('{"error":"invalid_grant","x":"', Buffer.from([0]), '"}')],
 };
 export const TOKEN = {
   a0: [200, 'application/json', TOK],
@@ -185,6 +193,11 @@ export const TOKEN = {
   d4: [200, [JSON_CT, 'application/json; charset=utf-8'], TOK2],
   d5: [400, ['text/plain', JSON_CT], ERR_ONE],
   d6: [200, 'application/json, text/plain', TOK2],
+  d7: [200, ['application/json; charset=utf-8', 'text/plain'], TOK2],
+  d8: [200, 'application/json; charset=utf-8, text/plain', TOK2],
+  d9: [200, 'application/json; x="a,b"', TOK2],
+  h7: [200, JSON_CT, cat(`{${TOKF},"x":"a`, Buffer.from([0]), 'b"}')],
+  h8: [400, JSON_CT, cat('{"error":"invalid_grant","x":"', Buffer.from([0]), '"}')],
   // batch t: n1..n4 grant normally; their admin REST answer (ADMIN below) carries a charset
   n1: [200, JSON_CT, TOK2],
   n2: [200, JSON_CT, TOK2],
