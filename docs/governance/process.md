@@ -240,6 +240,10 @@ G1–G6(§4)를 돌린다. 그리고 **넷을 반드시 한다**:
 ⚠️ **G1–G3의 측정 수단은 언어마다 다르다** — 여기에 특정 언어의 명령을 박지 않는다. 실제 명령은 루트 `CLAUDE.md`의 툴체인 표와 `.claude/rules/<lang>.md`가 소유한다. **G3 임계값 게이트도 언어마다 다른 장치다.**
 
 **G3 대상**은 로직 모듈이다. **라이브 네트워크 경계**와 통합 전용 코드는 exclude하고 통합테스트로 검증한다.
+<!-- ⚠️ 그 짝(2026-12-04, 예산 밖이라 주석): 통합 전용 파일(`scripts/integration-coverage.json` 의 `pinned`)에 더한 줄은
+     `Integration` 의 하한 · 소유자 판정(`node scripts/integration-coverage.mjs report <lang>`)에 걸린다. 하한을 내리지 말고
+     거부 판정을 단위 측정 파일로 옮긴다(#1291 rust `error.rs` · #1294 php `Internal\TokenContentType`). 시험만 부르는 getter 는
+     같은 꼴의 형제처럼 `unit:ledger` 소유로 올린다(#1293 kotlin). -->
 
 **미달이면 루프**: RCA(Claude + Grok 공동) → 최소 시정 → G1–G6 재실행 → 재측정. **게이트당 3회 초과 시 사람에게 에스컬레이션한다.** 반복은 `이전 지표 → 조치 → 이후 지표 → RCA`로 기록한다.
 

@@ -1,11 +1,10 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=126884 max-raw-bytes=137604 -->
+<!-- doc-budget: max-bytes=127121 max-raw-bytes=137604 -->
+<!-- max-bytes 126884 → 127121: 묶음 q 마감 — introspection-admin-content-type-divergent 아홉 레인 닫힘(#1291–#1294) · 새 항목 하나(media-type-trim-set-divergent). 옛 예산 이력 둘(#1261 · #1260)은 git log 로. -->
 <!-- max-bytes 126641 → 126884: 묶음 p 마감 — T 닫힘 · J 유예(다음 메이저, 사람 판정) · introspection 항목을 잰 값으로. 옛 예산 이력 셋(#1252 · #1247 · 묶음 마감)은 git log 로. -->
 <!-- max-bytes 126448 → 126641 · max-raw-bytes 137677 → 137604: 묶음 o 마감 — token-error-content-type-divergent 아홉 레인 닫힘 · jwks-fetch-failure-surface-divergent 둘 닫힘 · 새 항목 하나, 둘은 J 에 접었다. 옛 예산 이력 둘(#1088 · #1096)은 git log 로. -->
 <!-- max-bytes 126343 → 126448 · max-raw-bytes 137657 → 137677: configured-timeout-not-propagated 닫힘(go·php·rust T1 시험과 함께). 옛 예산 이력 하나(#1139–#1142)는 git log 로. -->
 <!-- max-bytes 126071 → 126343 · max-raw-bytes 137989 → 137657: 묶음 n 마감 — 닫힘 둘 · 기각 하나 · 새 항목 넷 · 진입점의 거짓 한 구절(「Dependabot PR 스캔 안 함(`rejected.md`)」 — 그 행은 #1259 에 나갔다)을 지웠다. 옛 예산 이력 셋(#1034 · #1055 · logout)은 git log 로. -->
-<!-- max-bytes 125813 → 126071 · max-raw-bytes 137698 → 137989: #1261 — 새 항목 하나(glob-bundled-minimatch) · 닫힌 줄 하나(java-lint-gate-revived)를 줄였다. -->
-<!-- max-bytes 126226 → 125813: #1260 — java-lint-gate-revived 닫힘(사람 판정 「둔다」 · Error Prone) — 그 줄이 짧아졌다. 검사 8e 가 이 인하를 강제했다. max-raw-bytes 는 그대로(이 주석까지 세어 여유 300B 안). -->
 <!-- max-bytes 126610 → 126226 · max-raw-bytes 137869 → 137698: #1257 — security-invariant-not-required 닫힘 · 닫힌 줄의 하위 서사 둘이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 128112 → 126610 · max-raw-bytes 139134 → 137869: #1256 — 빠른 묶음 일곱 닫음(재판정 둘) · 닫힌 줄의 하위 서사 넷(H7 둘 · node 둘)이 나갔다. 검사 8e 가 이 인하를 강제했다. -->
 
@@ -72,7 +71,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `384`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `385`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -94,7 +93,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-04 · 묶음 p 반영)
+### 다음 세션 진입점 (2026-12-04 · 묶음 q 반영)
 
 **지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR: dependabot. 래퍼 9.8 은 #682·#788.
 
@@ -102,7 +101,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `introspection-admin-content-type-divergent` 의 셋(admin 자기 그랜트 → introspection 200 → 오류 code 순). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `token-response-duplicate-error-differential` → `oauth-error-invalid-utf8-400-divergent` → `media-type-trim-set-divergent`. `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -241,11 +240,11 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 216건 (열림 39)
+## C. 품질 부채 — 217건 (열림 39)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
-### 9언어 소스 — 129
+### 9언어 소스 — 130
 
 - [x] `authz-redirect-uri-not-per-call` **[M/M · 닫힘 2026-09-12 · 사람 판정 (a)]** php·rust 만 인가요청과 교환의 `redirect_uri` 를 호출당 받지 못했다 — §4 판정 「표기가 아니라 능력의 차이이니 API 를 맞춘다」로 둘 다 가산적으로 맞췄다. 사후 서사는 `git show 8d7316c:docs/superpowers/plans/remaining-work.md` 522행
 
@@ -380,7 +379,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `ruby-admin-resource-duplication` **[L/S · 2026-09-03 닫힌 표에서 분리 2026-10-28 · 닫힘 2026-11-23 #1204 — 길 (b)]** `sonar.cpd.exclusions` 로 닫았고 그 설정은 퇴역(#1259)했다 — 중복 자체는 길 (a) 리팩터 몫
 - [x] `token-error-content-type-divergent` **[M/M · 신규 2026-12-04 · 아홉 #1268 #1272 #1283 #1284 · 닫힘 2026-12-04 — PM 위임]** go 만의 200 아닌 text/plain 폼 code 는 무해한 상위 집합이라 둔다
 - [ ] `jwks-fetch-failure-surface-divergent` **[M/M · 신규 2026-12-04 · .NET #1270 · kotlin #1269 · 문구 #1288 · 유예 — 다음 메이저(사람 판정 2026-12-04)]** 남은 것: 종류 통일(검증 5 · 전송 4) · rust `source()` · go `TransportError` 매칭 · python aio 연결 타임아웃의 「Read timed out」 문구 · kotlin 취소 즉시 반환(b)은 기각 — 기다림이 맞다
-- [ ] `introspection-admin-content-type-divergent` **[M/M · 신규 2026-12-04 · 측정 PR 본문]** 토큰 규칙에 대어: 비-JSON 200 admin 토큰을 python · php 가 받아 쓴다 · introspection 200 비-JSON 을 go · python · node · dotnet · php 가 받는다(헤더 없음은 rust 도) · 401 비-JSON 의 code 를 java · kotlin · node · ruby 가 버린다
+- [x] `introspection-admin-content-type-divergent` **[M/M · 신규 2026-12-04 · 아홉 #1291 #1292 #1293 #1294 · 닫힘 2026-12-04 — PM 위임]** go admin 의 `text/plain;charset=application/json` 수락 · ruby 의 `APPLICATION/JSON` 거부도 닫았다
+- [ ] `media-type-trim-set-divergent` **[L/S · 신규 2026-12-04 · 근거 #1291 #1292 #1294 본문]** 판정은 같고 경계 · 문구만 갈린다 — node · go 는 SP · HTAB 밖 공백도 뗀다 · node 는 응답 종류를 URL 경로로 안다 · 읽을 수 없는 200 은 go · dotnet · php admin 이 디코드 문구로 거부한다
 
 ### 테스트·커버리지 — 15
 
