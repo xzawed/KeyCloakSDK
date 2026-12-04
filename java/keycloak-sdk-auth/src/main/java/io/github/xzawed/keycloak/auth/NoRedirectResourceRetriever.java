@@ -1,4 +1,5 @@
 package io.github.xzawed.keycloak.auth;
+import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.OctetSequenceKey;
@@ -64,9 +65,10 @@ final class NoRedirectResourceRetriever extends DefaultResourceRetriever {
   /**
    * Nimbus 에 넘길 키셋 — 읽을 수 있는 원소만 남긴다.
    *
-   * <p>⚠️ <b>못 읽는 원소는 건너뛴다</b>(RFC 7517 §5). Nimbus 의 {@code JWKSet.parse} 는 모르는 kty 만 건너뛰고, 지원 밖 곡선(P-192)
-   * · 빠진 멤버 · JWK 가 아닌 원소 하나로 키셋 전체를 거부해 같은 키셋의 정상 키로 서명한 토큰까지 거부했다({@code
-   * JwksUnreadableKeyTest}). 그래서 원소를 하나씩 {@code JWK.parse} 하고 읽은 것만 넘긴다 — 전부 읽히면 응답을 그대로 넘긴다.
+   * <p>⚠️ <b>못 읽는 원소는 건너뛴다</b>(RFC 7517 §5). Nimbus 의 {@code JWKSet.parse} 는 모르는 kty 만 건너뛰고, 지원 밖 곡선(P-192 —
+   * 10.10 까지는 {@code JWKSet.parse} 가 키셋째 거부했고, 10.11 부터는 읽되 쓸 수 없는 키다) · 빠진 멤버 · JWK 가 아닌 원소 하나로
+   * 키셋 전체를 거부해 같은 키셋의 정상 키로 서명한 토큰까지 거부했다({@code JwksUnreadableKeyTest}). 그래서 원소를 하나씩
+   * {@code JWK.parse} 하고 읽은 것만 넘긴다 — 전부 읽히면 응답을 그대로 넘긴다.
    *
    * <p>⚠️ <b>남은 집합이 비면 조회 실패다.</b> Nimbus 캐시는 파싱에 성공한 집합이면 빈 것도 올려 좋은 키를 덮는다({@code
    * JwksEmptyKeysetTest}) — 빈 키셋과 전부 못 읽는 키셋이 같다. 문서 자체가 기형이면(JSON 아님 · {@code keys} 가 배열 아님)
@@ -104,9 +106,9 @@ final class NoRedirectResourceRetriever extends DefaultResourceRetriever {
   }
 
   /**
-   * 원소 하나 — 객체가 아니거나 Nimbus 가 읽지 못하면 null(그 원소 하나의 문제다). ⚠️ {@code RuntimeException} 도 잡는다 —
-   * 빈 {@code oth} 항목을 단 RSA 원소에서 {@code JWK.parse} 는 {@code ParseException} 이 아니라 NPE 를 던진다({@code
-   * OtherPrimesInfo} 의 {@code requireNonNull}).
+   * 원소 하나 — 객체가 아니거나 Nimbus 가 읽지 못하거나, 읽혀도 지원 밖 곡선의 EC 키면 null(그 원소 하나의 문제다). ⚠️ {@code
+   * RuntimeException} 도 잡는다 — 빈 {@code oth} 항목을 단 RSA 원소에서 {@code JWK.parse} 는 {@code ParseException} 이 아니라
+   * NPE 를 던진다({@code OtherPrimesInfo} 의 {@code requireNonNull}).
    */
   private static JWK parseOrNull(Object key) {
     if (!(key instanceof Map<?, ?> map)) {
@@ -114,11 +116,18 @@ final class NoRedirectResourceRetriever extends DefaultResourceRetriever {
     }
     Map<String, Object> json = new LinkedHashMap<>();
     map.forEach((k, v) -> json.put(String.valueOf(k), v));
+    JWK jwk;
     try {
-      return JWK.parse(json);
+      jwk = JWK.parse(json);
     } catch (java.text.ParseException | RuntimeException e) {
       return null;
     }
+    // 10.11 부터 ECKey 가 지원 밖 곡선 이름을 받는다 — 10.10 의 파싱 시점 거부를 여기서 다시 건다(SUPPORTED_CURVES 는 10.10 에도 있다).
+    // toECPublicKey() 로 재지 않는다 — JCA 공급자에 따라 결과가 갈려 10.10 이 남기던 키를 새로 버릴 수 있다.
+    if (jwk instanceof ECKey ec && !ECKey.SUPPORTED_CURVES.contains(ec.getCurve())) {
+      return null;
+    }
+    return jwk;
   }
 
   /**

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
@@ -28,9 +29,10 @@ import org.junit.jupiter.params.provider.MethodSource;
  * 못 읽는 원소 하나가 JWKS 전체를 버리면 안 된다(RFC 7517 §5 — 이해 못 하는 kty · 빠진 필수 멤버 · 범위 밖 값의 키는
  * 무시한다).
  *
- * <p>Nimbus 의 {@code JWKSet.parse} 는 모르는 kty 만 건너뛰고, 그 밖의 못 읽는 원소 하나(지원 밖 곡선 P-192 · {@code n} 이 빠진
- * RSA · JWK 가 아닌 원소)로 키셋 전체를 {@code ParseException} 으로 거부한다 — 같은 키셋의 정상 키로 서명한 토큰까지
- * 거부됐다(등록부 jwks-unsupported-key-rejects-set · 아홉 언어 실측은 PR 본문). 못 읽는 원소를 <b>앞</b>에 둔다.
+ * <p>Nimbus 의 {@code JWKSet.parse} 는 모르는 kty 만 건너뛰고, 그 밖의 못 읽는 원소 하나(지원 밖 곡선(P-192 — 10.10 까지는
+ * {@code JWKSet.parse} 가 키셋째 거부했고, 10.11 부터는 읽되 쓸 수 없는 키다) · {@code n} 이 빠진 RSA · JWK 가 아닌 원소)로 키셋
+ * 전체를 {@code ParseException} 으로 거부한다 — 같은 키셋의 정상 키로 서명한 토큰까지 거부됐다(등록부
+ * jwks-unsupported-key-rejects-set · 아홉 언어 실측은 PR 본문). 못 읽는 원소를 <b>앞</b>에 둔다.
  */
 class JwksUnreadableKeyTest {
 
@@ -53,7 +55,15 @@ class JwksUnreadableKeyTest {
     String set = "{\"keys\":[" + bad + "," + k1.toPublicJWK().toJSONString() + "]}";
     // 전제 — Nimbus 자신은 이 키셋을 통째로 읽지 못한다(아니면 이 칸은 아무것도 재지 않는다). 던지는 것은 대개
     // ParseException 이지만 oth 칸은 NPE 다.
-    assertThrows(Exception.class, () -> JWKSet.parse(set), name + " 가 든 키셋을 Nimbus 가 읽는다");
+    // 10.11 부터 Nimbus 가 P-192 원소를 읽는다(쓸 수는 없다).
+    JWKSet read;
+    try {
+      read = JWKSet.parse(set);
+    } catch (Exception e) {
+      read = null;
+    }
+    assertTrue(read == null || (!read.getKeys().isEmpty() && read.getKeys().get(0) instanceof ECKey ec
+        && !ECKey.SUPPORTED_CURVES.contains(ec.getCurve())), name + " 가 든 키셋을 Nimbus 가 읽는다");
 
     AtomicReference<byte[]> body = new AtomicReference<>(set.getBytes(StandardCharsets.UTF_8));
     com.sun.net.httpserver.HttpServer s = serve(body, new AtomicInteger());
@@ -71,7 +81,7 @@ class JwksUnreadableKeyTest {
 
   static Stream<Arguments> unusableOnly() {
     return Stream.of(
-        Arguments.of("Nimbus 도 못 읽는 원소만", unreadable().map(a -> (String) a.get()[1])
+        Arguments.of("Nimbus 가 못 읽거나 못 쓰는 원소만", unreadable().map(a -> (String) a.get()[1])
             .reduce((a, b) -> a + "," + b).map(keys -> "{\"keys\":[" + keys + "]}").orElseThrow()),
         // ⚠️ Nimbus 가 **스스로 건너뛰는** 원소만 — 그대로 넘기면 Nimbus 는 빈 집합을 파싱해 좋은 캐시를 덮는다. 위 칸만으로는
         // 「조회 실패로 던짐」과 「응답을 Nimbus 에 돌려줌」을 가르지 못했다(PR #1001 레그의 변이가 둘 다 통과했다).
