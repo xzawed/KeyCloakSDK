@@ -1,6 +1,7 @@
 package keycloak
 
 import (
+	"bytes"
 	"compress/flate"
 	"compress/gzip"
 	"context"
@@ -12,8 +13,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"unicode/utf8"
+
+	"golang.org/x/oauth2"
 )
 
 // tokenResponseMaxBytes caps every token-endpoint and introspection response body this SDK reads: the
@@ -56,6 +60,10 @@ var errTokenResponseUndecodable = errors.New("token response could not be decode
 // OAuth error, and its media type is not application/json. The text is the SDK's own and never echoes the received
 // value (a proxy can put a secret there). grantFailed turns it into *AuthError with no code.
 var errTokenResponseContentType = errors.New("token response Content-Type is not application/json")
+
+// errTokenResponseRepeatedMember is a 200 application/json body in which one object names a member more than once
+// (RFC 7493 §2.3 — names compared after unescaping). The text never includes a name or a value from the body.
+var errTokenResponseRepeatedMember = errors.New("token response names a member more than once")
 
 // undecodable reports whether err is a gzip decoder's verdict on bytes that arrived (undecodable · errTokenResponseUndecodable).
 // Their texts are the decoder's own and quote nothing the server sent ("gzip: invalid header", "flate: corrupt input before
@@ -106,11 +114,12 @@ func withStrictBody(ctx context.Context) (context.Context, *bodyRefusal) {
 	return context.WithValue(ctx, strictKey(0), refused), refused
 }
 
-// strictBody wraps a 200 body in the check when ctx carries the mark — any other status, a 2xx included (statusIs200), is
-// judged by its status, and its body is never decoded as a token.
-func strictBody(ctx context.Context, status int, body io.ReadCloser) io.ReadCloser {
+// strictBody wraps a 200 application/json body in the check when ctx carries the mark — any other status, a 2xx included
+// (statusIs200), is judged by its status, and a 200 whose media type is not application/json is judged by that label
+// (jsonMedia) before its bytes are. ctype is the Content-Type header.
+func strictBody(ctx context.Context, status int, ctype string, body io.ReadCloser) io.ReadCloser {
 	refused, ok := ctx.Value(strictKey(0)).(*bodyRefusal)
-	if !ok || !statusIs200(status) {
+	if !ok || !statusIs200(status) || !jsonMedia(ctype) {
 		return body
 	}
 	return &utf8Body{ReadCloser: body, refused: refused}
@@ -129,8 +138,9 @@ type utf8Body struct {
 	refused *bodyRefusal
 	tail    []byte // the start of a sequence the last Read cut in two (at most utf8.UTFMax-1 bytes)
 	scan    surrogateScan
-	invalid bool  // a sequence that is not UTF-8 went by — refused if the body then ends
-	end     error // the refusal, once refused
+	invalid bool        // a sequence that is not UTF-8 went by — refused if the body then ends
+	end     error       // the refusal, once refused
+	dup     *memberScan // repeated member names, fed the same bytes; nil until the first byte
 }
 
 func (b *utf8Body) Read(p []byte) (int, error) {
@@ -144,18 +154,83 @@ func (b *utf8Body) Read(p []byte) (int, error) {
 	if !b.invalid {
 		b.scan.feed(p[:n])
 	}
+	if n > 0 {
+		b.feedMembers(p[:n])
+	}
 	if errors.Is(err, io.EOF) {
 		switch {
 		case b.invalid || len(b.tail) > 0:
 			b.end = b.refused.refuse(errTokenResponseNotUTF8)
 		case b.scan.ended():
 			b.end = b.refused.refuse(errTokenResponseUnpairedSurrogate)
+		default:
+			if b.dup != nil {
+				b.dup.close(nil)
+				if b.dup.found.Load() {
+					b.end = b.refused.refuse(errTokenResponseRepeatedMember)
+				}
+			}
 		}
 		if b.end != nil {
+			if b.dup != nil {
+				b.dup.close(b.end)
+			}
 			return 0, b.end
 		}
+	} else if err != nil && b.dup != nil {
+		b.dup.close(err)
 	}
 	return n, err
+}
+
+// Close stops the member scan started by a Read. A body nobody read has no scan.
+func (b *utf8Body) Close() error {
+	if b.dup != nil {
+		b.dup.close(io.ErrClosedPipe)
+	}
+	return b.ReadCloser.Close()
+}
+
+// feedMembers copies the chunk to the repeated-name scan. The scan is a goroutine on a pipe, not a buffer of the body:
+// keeping the bytes pushed a 16 MiB refusal from under 6 MiB allocated to over 9 (TestTokenResponseCapOnEveryLane).
+func (b *utf8Body) feedMembers(chunk []byte) {
+	if b.dup == nil {
+		b.dup = startMemberScan()
+	}
+	_, _ = b.dup.pw.Write(chunk)
+}
+
+// memberScan is jsonRepeatedMemberReader over the bytes Read has handed up. found is set before done is closed.
+type memberScan struct {
+	pw    *io.PipeWriter
+	done  chan struct{}
+	found atomic.Bool
+	once  sync.Once
+}
+
+func startMemberScan() *memberScan {
+	pr, pw := io.Pipe()
+	s := &memberScan{pw: pw, done: make(chan struct{})}
+	go func() {
+		defer close(s.done)
+		if jsonRepeatedMemberReader(pr) {
+			s.found.Store(true)
+		}
+		_, _ = io.Copy(io.Discard, pr)
+	}()
+	return s
+}
+
+// close ends the pipe and waits for the scan. The first call wins; err nil is a clean end.
+func (s *memberScan) close(err error) {
+	s.once.Do(func() {
+		if err != nil {
+			_ = s.pw.CloseWithError(err)
+		} else {
+			_ = s.pw.Close()
+		}
+		<-s.done
+	})
 }
 
 // surrogateScan is holdsUnpairedSurrogate fed Read by Read. Keeping the body for the batch scanner raised what refusing a
@@ -466,19 +541,26 @@ func (b *cappedBody) lookPast() error {
 // "" when it is absent. ⚠️ Kept out of auth.go: that file is pinned by the integration-only boundary coverage
 // (scripts/integration-coverage.json), and no real Keycloak reaches these refusals.
 func introspectionRefusal(body []byte, endpoint string, status int, ctype string, sent ...string) error {
+	// A usable object that names an error fails as that error, before the label is looked at. An unusable body — not
+	// UTF-8, an unpaired surrogate, a repeated member — has no error that counts.
+	if !bodyCannotBeUsed(body) {
+		if value, named := oauthErrorNamed(body); named {
+			refused := statusRefused(endpoint, status)
+			refused.OAuthError = oauthErrorCode(value, sent...)
+			return refused
+		}
+	}
+	if !jsonMedia(ctype) {
+		return &AuthError{Msg: "introspection response Content-Type is not application/json"}
+	}
 	if !utf8.Valid(body) {
 		return &AuthError{Msg: "introspection response is not valid UTF-8"}
 	}
 	if holdsUnpairedSurrogate(body) {
 		return &AuthError{Msg: "introspection response holds an unpaired surrogate escape"}
 	}
-	if value, named := oauthErrorNamed(body); named {
-		refused := statusRefused(endpoint, status)
-		refused.OAuthError = oauthErrorCode(value, sent...)
-		return refused
-	}
-	if !jsonMedia(ctype) {
-		return &AuthError{Msg: "introspection response Content-Type is not application/json"}
+	if jsonRepeatedMember(body) {
+		return &AuthError{Msg: "introspection response names a member more than once"}
 	}
 	return nil
 }
@@ -490,8 +572,10 @@ func introspectionRefusal(body []byte, endpoint string, status int, ctype string
 // cap — postForm hands back no body then) is returned as it is. Kept out of auth.go for the reason introspectionRefusal is.
 func withOAuthError(err error, body []byte, sent ...string) error {
 	var refused *AuthError
-	if value, ok := oauthErrorMember(body); ok && errors.As(err, &refused) {
-		refused.OAuthError = oauthErrorCode(value, sent...)
+	if !bodyCannotBeUsed(body) {
+		if value, ok := oauthErrorMember(body); ok && errors.As(err, &refused) {
+			refused.OAuthError = oauthErrorCode(value, sent...)
+		}
 	}
 	return err
 }
@@ -509,8 +593,9 @@ func oauthErrorMember(body []byte) (string, bool) {
 // OAuth error: body is a JSON object whose member `error` is present and neither null nor "" — a number, an object, an
 // array or a boolean names one too (registry token-response-residual-divergence A; it was ignored and the token or `active`
 // beside it used). value is the member when it is a JSON string, else "" — no code is carried for one that is no string.
-// A body that is not a JSON object names none. The name is matched exactly, as JSON compares member names; a duplicated
-// member is the last (encoding/json). Such a response fails as the lane's OAuth error and nothing else in it is used
+// A body that is not a JSON object names none. The name is matched exactly, as JSON compares member names. A duplicated
+// member is the last if this is asked (encoding/json); callers refuse that body first (bodyCannotBeUsed) and do not ask.
+// Such a response fails as the lane's OAuth error and nothing else in it is used
 // (registry auth-2xx-error-code-divergent): x/oauth2 already refuses one on the three grants, so Introspect
 // (introspectionRefusal) and the admin login (readLoginBody, adminbody.go) are the lanes that ask here.
 func oauthErrorNamed(body []byte) (value string, named bool) {
@@ -542,15 +627,150 @@ func statusRefused(endpoint string, status int) *AuthError {
 func statusIs200(status int) bool { return status == http.StatusOK }
 
 // jsonMedia reports whether a Content-Type header's media type is application/json: the text before the first ';',
-// trimmed, compared ASCII-case-insensitively (asciiLower — not Unicode). An absent header is not. A grant's 200 is a
-// token only when this is true (at200), and so is an introspection 200 that names no OAuth error (introspectionRefusal)
-// and the admin login's own token (loginRefused). The received value is never copied into the error. One predicate:
-// do not write a second.
+// trimmed of SP (0x20) and HTAB (0x09) only — not VT, FF or NBSP (trimSPHTAB) — compared ASCII-case-insensitively
+// (asciiLower — not Unicode). An absent header is not. A grant's 200 is a token only when this is true (at200), and so
+// is an introspection 200 that names no OAuth error (introspectionRefusal) and the admin login's own token
+// (loginRefused). The received value is never copied into the error. One predicate: do not write a second.
 func jsonMedia(ctype string) bool {
 	if i := strings.IndexByte(ctype, ';'); i >= 0 {
 		ctype = ctype[:i]
 	}
-	return asciiLower(strings.TrimSpace(ctype)) == "application/json"
+	return asciiLower(trimSPHTAB(ctype)) == "application/json"
+}
+
+// trimSPHTAB drops leading and trailing SP and HTAB. strings.TrimSpace also drops VT, FF, NBSP and the other Unicode
+// spaces; a media type keeps those bytes.
+func trimSPHTAB(s string) string {
+	i, j := 0, len(s)
+	for i < j && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	for j > i && (s[j-1] == ' ' || s[j-1] == '\t') {
+		j--
+	}
+	return s[i:j]
+}
+
+// bodyCannotBeUsed reports whether a token or introspection body must not be read for an OAuth error or a token: it is
+// not UTF-8, it holds an unpaired surrogate escape, or some object in it names a member more than once. A body that is
+// not JSON is none of these. An empty body is none of these.
+func bodyCannotBeUsed(body []byte) bool {
+	return len(body) > 0 && (!utf8.Valid(body) || holdsUnpairedSurrogate(body) || jsonRepeatedMember(body))
+}
+
+// jsonRepeatedMember reports whether some JSON object in body, at any depth, names a member more than once. Names are
+// compared after JSON unescaping (encoding/json's Decoder.Token). A body that is not one JSON value reports false —
+// that is the parser's refusal, not this one. The name is not returned.
+func jsonRepeatedMember(body []byte) bool {
+	return jsonRepeatedMemberReader(bytes.NewReader(body))
+}
+
+// jsonRepeatedMemberReader is jsonRepeatedMember over r. It stops when the first value ends: another Token
+// would skip trailing whitespace through Decoder.peek, which does not advance the buffer until a non-space
+// byte, so a token padded out to the cap grew that buffer to the whole prefix (TestTokenResponseCapOnEveryLane).
+// A second value is not JSON, so it is not a repeated member. A duplicate counts only when what follows the
+// value is JSON whitespace — trailing garbage is the parser's refusal, not this one.
+func jsonRepeatedMemberReader(r io.Reader) bool {
+	dec := json.NewDecoder(r)
+	dec.UseNumber()
+	type frame struct {
+		object    bool
+		keys      map[string]struct{}
+		expectKey bool
+	}
+	var stack []frame
+	dup := false
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		if len(stack) == 0 {
+			if d, ok := tok.(json.Delim); ok {
+				switch d {
+				case '{':
+					stack = append(stack, frame{object: true, keys: map[string]struct{}{}, expectKey: true})
+				case '[':
+					stack = append(stack, frame{object: false})
+				default:
+					return false
+				}
+			}
+			// A bare value names no member. What follows it is not scanned (see above).
+			if len(stack) == 0 {
+				return false
+			}
+			continue
+		}
+		if d, ok := tok.(json.Delim); ok {
+			switch d {
+			case '{':
+				stack = append(stack, frame{object: true, keys: map[string]struct{}{}, expectKey: true})
+			case '[':
+				stack = append(stack, frame{object: false})
+			case '}', ']':
+				stack = stack[:len(stack)-1]
+				if len(stack) == 0 {
+					if !dup {
+						return false
+					}
+					return trailingJSONSpace(dec, r)
+				}
+				if stack[len(stack)-1].object {
+					stack[len(stack)-1].expectKey = true
+				}
+			}
+			continue
+		}
+		fr := &stack[len(stack)-1]
+		if fr.object && fr.expectKey {
+			key, ok := tok.(string)
+			if !ok {
+				return false
+			}
+			if _, seen := fr.keys[key]; seen {
+				dup = true
+			} else {
+				fr.keys[key] = struct{}{}
+			}
+			fr.expectKey = false
+			continue
+		}
+		if fr.object {
+			fr.expectKey = true
+		}
+	}
+}
+
+// trailingJSONSpace reports whether the decoder's unread buffer and the rest of r are only JSON
+// whitespace (space, tab, CR, LF). It reads r in small pieces so a padded body is not copied whole.
+func trailingJSONSpace(dec *json.Decoder, r io.Reader) bool {
+	buffered, err := io.ReadAll(dec.Buffered())
+	if err != nil || !jsonSpaceOnly(buffered) {
+		return false
+	}
+	var tmp [512]byte
+	for {
+		n, err := r.Read(tmp[:])
+		if !jsonSpaceOnly(tmp[:n]) {
+			return false
+		}
+		if err == io.EOF {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+	}
+}
+
+func jsonSpaceOnly(b []byte) bool {
+	for _, c := range b {
+		if c != ' ' && c != '\t' && c != '\n' && c != '\r' {
+			return false
+		}
+	}
+	return true
 }
 
 // non200Success reports whether status is a 2xx other than 200 — a success to HTTP and not to OAuth (statusIs200). A token
@@ -608,5 +828,15 @@ func grantFailed(msg string, err error, capped *atomic.Bool, refused *bodyRefusa
 	} else if !below.fullyArrived() {
 		return &TransportError{Msg: msg, Cause: scrubCause(err, sent...)}
 	}
-	return &AuthError{Msg: msg, OAuthError: oauthError(err, sent...), Cause: scrubCause(err, sent...)}
+	return &AuthError{Msg: msg, OAuthError: carriedOAuthCode(err, sent...), Cause: scrubCause(err, sent...)}
+}
+
+// carriedOAuthCode is the code grantFailed puts on an AuthError. A body that cannot be used contributes none, whatever
+// x/oauth2 decoded out of it (the last duplicated member, a replaced non-UTF-8 sequence).
+func carriedOAuthCode(err error, sent ...string) string {
+	var re *oauth2.RetrieveError
+	if errors.As(err, &re) && bodyCannotBeUsed(re.Body) {
+		return ""
+	}
+	return oauthError(err, sent...)
 }

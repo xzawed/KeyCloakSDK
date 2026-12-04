@@ -202,20 +202,10 @@ public sealed class AuthClient : ITokenSource
             // 끝까지 온 응답의 값을 Duende 가 바꾸지 못했다(exp · iat · nbf · JWT 페이로드) — 날것의 예외가 샜다(리뷰 레그, 2026-11-10).
             throw unusable;
         }
-        // A 200 that does not name an OAuth error is a result only when its media type is application/json (I3 — the
-        // grant's IsJsonMediaType, not a second predicate). A named error is left to ThrowIfError, at any label (I2),
-        // and so is every other status (I1). Duende parses the body as JSON whatever the label, so a text/plain,
-        // text/html or unlabelled 200 was returned as active (measured). The value received is not quoted. HttpResponse
-        // is non-null here: Duende's HttpStatusCode is 0 when it is null, and this check already required 200 — a send
-        // that threw is an Exception ErrorType and never a 200 (the same fact ToTokenSet records).
-        if (resp.HttpStatusCode == HttpStatusCode.OK
-            && !NamesOAuthError(resp.Json)
-            && !IsJsonMediaType(resp.HttpResponse!.Content.Headers.ContentType))
-        {
-            throw new KeycloakAuthException("Token introspection failed: introspection response Content-Type is not application/json")
-            { StatusCode = (int)resp.HttpStatusCode };
-        }
-        ThrowIfError(resp, "Token introspection failed", "introspection transport failure", new[] { _cfg.ClientSecret, token });
+        // A 200 that does not name an OAuth error is a result only when its media type is application/json. The label is
+        // judged inside ThrowIfError, before a body that is not UTF-8 or not JSON, and after a usable error (I2 · I3).
+        ThrowIfError(resp, "Token introspection failed", "introspection transport failure", new[] { _cfg.ClientSecret, token },
+            "introspection response Content-Type is not application/json", "introspection response names a member more than once");
 
         var claims = resp.Claims.GroupBy(c => c.Type)
             .ToDictionary(g => g.Key, g => (object?)(g.Count() == 1 ? g.First().Value : g.Select(c => c.Value).ToArray()));
@@ -286,15 +276,11 @@ public sealed class AuthClient : ITokenSource
 
     private static TokenSet ToTokenSet(TokenResponse resp, string failureMessage, long issuedAtSeconds, params string?[] sent)
     {
-        ThrowIfError(resp, failureMessage, $"{failureMessage} (transport)", sent);
-        // A 200 token response is JSON (RFC 6749 §5.1): past ThrowIfError it is a 200 carrying no error, and it is used only
-        // when its media type is application/json — Duende reads the body as JSON whatever its label, so a text/plain or
-        // unlabelled 200 was returned as a token (measured on main 9b1b097d: TokenContentTypeTests d2 · d4). An error status
-        // and a 200 carrying `error` were judged above whatever the label, their code carried (C-T1 · C-T2); a body that is
-        // no decodable JSON object keeps the verdict ThrowIfError gave it. The value received is not quoted. HttpResponse is
-        // non-null: past ThrowIfError the response arrived (a send that threw is an Exception ErrorType, refused there).
-        if (!IsJsonMediaType(resp.HttpResponse!.Content.Headers.ContentType))
-            throw new KeycloakAuthException($"{failureMessage}: {NotJsonContentType}") { StatusCode = (int)resp.HttpStatusCode };
+        // A 200 token response is JSON (RFC 6749 §5.1). ThrowIfError refuses a label other than application/json before it
+        // judges the bytes, and a usable object that names `error` still fails as that error at any label (TokenContentTypeTests
+        // d1 · d2). A body that is no decodable JSON object keeps the verdict ThrowIfError gave it.
+        ThrowIfError(resp, failureMessage, $"{failureMessage} (transport)", sent,
+            NotJsonContentType, "token response names a member more than once");
         // ⚠️ **존재 검사는 타입 검사가 아니다 — Duende 는 JSON 값을 강제변환한다.** 실측:
         // `access_token: 12345` → `"12345"`, `{"a":1}` → 그 문자열. 그래서 아래
         // `TokenSet.Create` 의 `IsNullOrEmpty` 검사를 통과하고, 소비자는 쓸 수 없는 토큰을
@@ -312,11 +298,6 @@ public sealed class AuthClient : ITokenSource
     /// <summary>The end of the message a 200 token response not labelled <c>application/json</c> fails with — the nine lanes
     /// end it the same way.</summary>
     private const string NotJsonContentType = "token response Content-Type is not application/json";
-
-    /// <summary>Whether the media type — the text before the first <c>;</c>, trimmed (.NET's header parser does both) — is
-    /// <c>application/json</c>, ASCII case ignored. No header, or one .NET could not parse, is not.</summary>
-    private static bool IsJsonMediaType(System.Net.Http.Headers.MediaTypeHeaderValue? type) =>
-        type?.MediaType is { } media && System.Text.Ascii.EqualsIgnoreCase(media, "application/json");
 
     /// <summary>Every member the getters in <see cref="ToTokenSet"/> decode — one holding a string that will not decode is
     /// refused by name (<see cref="ThrowIfError"/>); anywhere else, the body is.</summary>
@@ -348,8 +329,12 @@ public sealed class AuthClient : ITokenSource
     /// member, and its <c>IsError</c> throws on a JSON root that is not an object (all three measured, with a token
     /// echoed in them: <c>MalformedTokenResponseTests</c>) and on a body holding an unpaired surrogate escape anywhere — any
     /// member name, or the value it reads (<c>UndecodableResponseTests</c>).</remarks>
-    private static void ThrowIfError(ProtocolResponse resp, string failureMessage, string transportMessage, string?[] sent)
+    private static void ThrowIfError(ProtocolResponse resp, string failureMessage, string transportMessage, string?[] sent,
+        string contentTypeSuffix, string repeatedSuffix)
     {
+        var raw = ResponseArrival.BodyOf(resp.HttpResponse);
+        // A 200: a usable error first, then the label, then a repeated member. An unusable body has no error that counts.
+        TokenResponseVerdict.RefuseUnusable200(resp, raw, failureMessage, contentTypeSuffix, repeatedSuffix);
         // Found before anything reads the body — TryGetProperty and Duende's getters throw on such a string. The status still
         // decides the class; the code is not read from such a body.
         var undecodable = TokenResponseVerdict.Undecodable(resp.Json, TokenMembers);
@@ -370,7 +355,7 @@ public sealed class AuthClient : ITokenSource
                 throw new KeycloakAuthException($"{failureMessage}: {reason}")
                 {
                     StatusCode = (int)resp.HttpStatusCode,
-                    OAuthError = (undecodable is null ? OAuthErrorOf(resp.Json, sent) : null) ?? reason,
+                    OAuthError = TokenResponseVerdict.Carried(raw, undecodable, resp.Json, sent, reason),
                 };
         }
         // Past the switch Duende read the body off a response that arrived (an Exception or Http ErrorType threw above), so
@@ -392,7 +377,7 @@ public sealed class AuthClient : ITokenSource
         // Non200_success_status_fails_as_the_lanes_error_response).
         if (resp.IsError || CarriesError(resp.Json) || resp.HttpStatusCode != HttpStatusCode.OK)
         {
-            var code = OAuthErrorOf(resp.Json, sent);
+            var code = TokenResponseVerdict.Carried(raw, undecodable, resp.Json, sent, null);
             throw new KeycloakAuthException($"{failureMessage}: {code ?? NoCodeReason(resp.Json)}") { StatusCode = (int)resp.HttpStatusCode, OAuthError = code };
         }
     }
@@ -401,7 +386,7 @@ public sealed class AuthClient : ITokenSource
     // into a code. Anything else is no code: Duende renders a non-string as its raw JSON text, a string with a control
     // character split the logged SDK error into lines (measured: OAuthErrorCodeGrammarTests), and a string
     // System.Text.Json will not decode (an unpaired surrogate escape) threw out of the SDK raw before (UndecodableResponseTests).
-    private static string? OAuthErrorOf(JsonElement? json, string?[] sent) =>
+    internal static string? OAuthErrorOf(JsonElement? json, string?[] sent) =>
         ErrorText(json) is { } text ? OAuthErrorCode.Carried(text, sent) : null;
 
     // Whether a 2xx carries an error at all: its `error` member is a non-empty JSON string — in the RFC 6749 §5.2 grammar
@@ -412,7 +397,7 @@ public sealed class AuthClient : ITokenSource
     // A non-empty string is CarriesError (ErrorText — an undecodable string stays that helper's recorded branches, not a
     // second copy here). A number, object, array or boolean names one too, and carries no code. Not a media-type check —
     // introspection asks this before IsJsonMediaType so a 200 text/plain that names an error still carries the code.
-    private static bool NamesOAuthError(JsonElement? json) =>
+    internal static bool NamesOAuthError(JsonElement? json) =>
         CarriesError(json) || ErrorMember(json) is { ValueKind: not (JsonValueKind.Null or JsonValueKind.String) };
 
     // The decoded `error` string when it is a non-empty one.

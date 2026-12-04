@@ -537,10 +537,10 @@ func TestARedirectErrorStatusCarriesTheOAuthErrorAndIsNeverFollowed(t *testing.T
 // Residual divergence cells (registry token-response-residual-divergence), each lane × cell held to the targets: (A) a
 // 200 whose `error` is present and neither null
 // nor "" fails like a 400 carrying it — the lane's error class, no code unless a string the echo filter lets through,
-// nothing in the body used (A1–A4 · B2); null and "" still succeed (A5 · A6). (C) a 2xx other than 200 gets the verdict
-// the lane gives a 400 with the same body — class and code; the message may differ only by the status (C1 ~ C2 · C3 ~ C4).
-// Printed, never asserted: which duplicated `error` an error status echoes (B1 · B3 · B4 — RFC 8259 §4 leaves it open)
-// and B5 (a 200 whose duplicated `error` is a code, then "" — a parser differential the registry holds). The bodies are
+// nothing in the body used (A1–A4); null and "" still succeed (A5 · A6). (B) a member named more than once is the lane's
+// error class and no code — B1 · B3 · B4 at 400, B2 and B5 at 200 — an unusable body has no `error` that counts.
+// (C) a 2xx other than 200 gets the verdict the lane gives a 400 with the same body — class and code; the message may
+// differ only by the status (C1 ~ C2 · C3 ~ C4). C1 and C2 carry no code: the body is not valid UTF-8. The bodies are
 // bytes, never a JSON encoder's output, so a duplicated key and the invalid UTF-8 of C1/C2 reach the client as written.
 
 type residualCell struct {
@@ -754,9 +754,15 @@ func residualWrong(lane string, rows map[string][3]string) []string {
 			wrong = append(wrong, fmt.Sprintf("%s %s: %v -- wants SUCCESS", lane, cell, rows[cell]))
 		}
 	}
-	// (A) a 200 whose `error` is a number, an object, an array, a boolean — and (B) a duplicated string one
-	for _, cell := range []string{"A1", "A2", "A3", "A4", "B2"} {
-		if rows[cell][0] != "*keycloak.AuthError" || (cell != "B2" && rows[cell][1] != `""`) {
+	// (A) a 200 whose `error` is a number, an object, an array or a boolean.
+	for _, cell := range []string{"A1", "A2", "A3", "A4"} {
+		if rows[cell][0] != "*keycloak.AuthError" || rows[cell][1] != `""` {
+			wrong = append(wrong, fmt.Sprintf("%s %s: %v -- wants *keycloak.AuthError, no code", lane, cell, rows[cell]))
+		}
+	}
+	// (B) a duplicated member. B2's code is pinned empty, the same as B1 · B3 · B4 · B5.
+	for _, cell := range []string{"B1", "B2", "B3", "B4", "B5"} {
+		if rows[cell][0] != "*keycloak.AuthError" || rows[cell][1] != `""` {
 			wrong = append(wrong, fmt.Sprintf("%s %s: %v -- wants *keycloak.AuthError, no code", lane, cell, rows[cell]))
 		}
 	}
@@ -767,12 +773,15 @@ func residualWrong(lane string, rows map[string][3]string) []string {
 			wrong = append(wrong, fmt.Sprintf("%s %s %v != %s %v", lane, pair[0], got, pair[1], want))
 		}
 	}
+	if rows["C1"][1] != `""` || rows["C2"][1] != `""` {
+		wrong = append(wrong, fmt.Sprintf("%s C1/C2 code: %s %s -- wants empty", lane, rows["C1"][1], rows["C2"][1]))
+	}
 	return wrong
 }
 
 // TestResidualDivergenceCellsMeetTheirTargets holds every lane to the targets above. The cells' text is the failure
-// message alone; only B5 is logged — its outcome class and whether anything in the body was used, never a code or a
-// message (CodeQL's clear-text-logging heuristic flags a line built from the OAuth code).
+// message alone. B5 is also logged as a class, without the code or the message (CodeQL's clear-text-logging heuristic
+// flags a line built from the OAuth code). The class and the empty code are asserted with the other B cells.
 func TestResidualDivergenceCellsMeetTheirTargets(t *testing.T) {
 	p := newResidualIdP(t)
 	var wrong []string

@@ -92,7 +92,7 @@ public sealed class TokenResponseClassTests
         ["r4 200 JSON without access_token"] = A(200, Json, """{"token_type":"Bearer","expires_in":300}"""),
         ["r8 400 HTML"] = A(400, HtmlType, Html),
         ["r8j 400 HTML typed as JSON"] = A(400, Json, Html),
-        // An error body is not checked for UTF-8 — its status decides (the code is read leniently and is ASCII by grammar).
+        // An error body that is not UTF-8 carries no code. The status still decides; the words are the no-code reason.
         ["r8u 400 invalid UTF-8 in the error body"] = A(400, Json, Bytes("""{"error":"invalid_grant","error_description":"x""", 0xFF, Canary, "\"}")),
         ["r9 200 invalid UTF-8 inside the token"] = A(200, Json,
             Bytes("""{"access_token":"AT-""", 0xFF, 0xFE, Canary, "\",\"token_type\":\"Bearer\",\"expires_in\":300}")),
@@ -180,11 +180,13 @@ public sealed class TokenResponseClassTests
             "ok" or "bom 200 UTF-8 BOM (control)" or "r10 200 unknown charset" or "r10q 200 unknown quoted charset"
                 or "e1 200 expires_in a word" or "e2 200 expires_in a fraction" or "e3 200 expires_in past Int64" => Ok(lane.Success),
             "r1 503 HTML" => Auth($"{p}: Service Unavailable", "Service Unavailable"),
-            "r2 200 HTML" or "r2j 200 HTML typed as JSON" or "r2d 200 JSON nested past the parser's depth"
+            // The label is judged before the body. r2j stays the parse error: its label is JSON.
+            "r2 200 HTML" => Auth($"{p}: token response Content-Type is not application/json"),
+            "r2j 200 HTML typed as JSON" or "r2d 200 JSON nested past the parser's depth"
                 or "r10u 200 UTF-16 body labelled utf-16" or "c close-delimited body cut short" => Auth($"{p}: {NotJson} (HTTP 200)"),
             "r4 200 JSON without access_token" => Auth("token response missing access_token"),
             "r8 400 HTML" or "r8j 400 HTML typed as JSON" or "r10w 400 UTF-16 error body labelled utf-16" => Auth($"{p}: {NotJson} (HTTP 400)"),
-            "r8u 400 invalid UTF-8 in the error body" => Auth($"{p}: invalid_grant", "invalid_grant"),
+            "r8u 400 invalid UTF-8 in the error body" => Auth($"{p}: error value withheld"),
             "r9 200 invalid UTF-8 inside the token" or "r9o 200 invalid UTF-8 outside the token" => Auth($"{p}: response is not valid UTF-8"),
             // What a 400 with the same body gives (its status decides — Duende reads the bytes as U+FFFD, and no code is there).
             "r9s 203 invalid UTF-8 (a 2xx other than 200)" => Auth($"{p}: error is missing"),
@@ -289,7 +291,7 @@ public sealed class TokenResponseClassTests
         "r4 200 JSON without active" or "r4s 200 active as the string \"true\"" or "r4n 200 active null" or "r4i 200 active as the number 1"
             => Auth($"{IntroPrefix}: response has no boolean active"),
         "r8 400 HTML" or "r8j 400 HTML typed as JSON" => Auth($"{IntroPrefix}: {NotJson} (HTTP 400)"),
-        "r8u 400 invalid UTF-8 in the error body" => Auth($"{IntroPrefix}: invalid_grant", "invalid_grant"),
+        "r8u 400 invalid UTF-8 in the error body" => Auth($"{IntroPrefix}: error value withheld"),
         "r9 200 invalid UTF-8 inside a string" => Auth($"{IntroPrefix}: response is not valid UTF-8"),
         // A 2xx other than 200 is judged by its status, as a 400 is (registry token-success-status-range-divergent).
         "r9s 201 invalid UTF-8 (a 2xx other than 200)" => Auth($"{IntroPrefix}: error is missing"),
