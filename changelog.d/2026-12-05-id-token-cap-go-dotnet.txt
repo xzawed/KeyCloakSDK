@@ -1,0 +1,4 @@
+langs: go dotnet
+section: Fixed
+---
+토큰 응답(그랜트, 토큰 공급자, 관리자 자기 부여. 인트로스펙션은 해당 없음)에서 쓸 수 있는 200 의 id_token 이 JSON 문자열이고 그 UTF-8 바이트 길이가 기존 상한 256000 보다 크면, 논스가 있든 없든 그 문자열을 디코드하기 전에 거부합니다. 비교는 검증기가 쓰는 것보다 큼입니다. 판정은 쓸 수 없는 본문, 쓸 수 있는 error, Content-Type 다음이고 성공 본문의 토큰을 읽기 전입니다. 없거나 null 이거나 문자열이 아닌 id_token 은 이 규칙이 아닙니다. 오류는 인증 오류이고 OAuth 코드가 없으며 관리자 요청은 0 입니다. 메시지는 token response id_token exceeds 256000 bytes 로 끝납니다. 전에는 논스가 있을 때만 검증기가 token exceeds 256000 bytes 로 거부했고, 논스가 없으면 상한을 넘은 id_token 을 그대로 실었습니다.

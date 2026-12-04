@@ -288,6 +288,20 @@ public sealed class AuthClient : ITokenSource
         // d1 · d2). A body that is no decodable JSON object keeps the verdict ThrowIfError gave it.
         ThrowIfError(resp, failureMessage, $"{failureMessage} (transport)", sent,
             NotJsonContentType, "token response names a member more than once");
+        // The length cap the validator uses (JwtValidator.MaxJwtBytes, strict >), counted as UTF-8 bytes of the
+        // decoded string, before any grant decodes the id_token. Absent, null and non-strings are not this rule.
+        // A usable error and a non-JSON label already returned from ThrowIfError.
+        if (resp.Json is { } idBody
+            && idBody.TryGetProperty("id_token", out var rawId)
+            && rawId.ValueKind == JsonValueKind.String
+            && rawId.GetString() is { } idText
+            && Encoding.UTF8.GetByteCount(idText) > JwtValidator.MaxJwtBytes)
+        {
+            throw new KeycloakAuthException($"{failureMessage}: token response id_token exceeds {JwtValidator.MaxJwtBytes} bytes")
+            {
+                StatusCode = (int)resp.HttpStatusCode,
+            };
+        }
         // ⚠️ **존재 검사는 타입 검사가 아니다 — Duende 는 JSON 값을 강제변환한다.** 실측:
         // `access_token: 12345` → `"12345"`, `{"a":1}` → 그 문자열. 그래서 아래
         // `TokenSet.Create` 의 `IsNullOrEmpty` 검사를 통과하고, 소비자는 쓸 수 없는 토큰을

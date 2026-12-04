@@ -134,6 +134,10 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 		if refusal := loginRefused(jwt, err, capped, refused, below, kept, cfg.ClientSecret); refusal != nil {
 			return nil, refusal
 		}
+		// After the unusable body, the usable error, and the Content-Type refusal. The string is not decoded.
+		if err := refuseOverCapIDTokenString(jwt.IDToken, "client-credentials login failed"); err != nil {
+			return nil, err
+		}
 		// The provider trims the token and refuses one that is not a bearer token before caching it (sendableBearer).
 		return &TokenSet{AccessToken: jwt.AccessToken, ExpiresIn: int64(jwt.ExpiresIn)}, nil
 	}, cfg.ClockSkew)
