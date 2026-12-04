@@ -189,23 +189,30 @@ public sealed class AuthClient : ITokenSource
         catch (InvalidOperationException ex) when (ex.TargetSite?.DeclaringType?.Assembly is { } thrower
                                                     && (thrower == typeof(JsonElement).Assembly || thrower == typeof(TokenIntrospectionResponse).Assembly))
         {
-            // ⚠️ Duende 는 응답을 만드는 도중(TokenIntrospectionResponse.InitializeAsync) 본문을 객체로 색인하고 문자열을 전부
-            // 디코드한다 — JSON 루트가 문자열·배열이면(System.Text.Json 이 던진다), 200 본문이 비면(Duende 가 "Json is null" 을
-            // 던진다, Grok 레그), 또는 문자열 하나가 짝 없는 서로게이트 이스케이프면(GetString 이 던진다 — 객체여도, `error` 여도)
-            // IntrospectTokenAsync 자체가 던져 SDK 타입으로 번역되지 않고 샜다(§4, 실측). 세 경우를 가를 응답이 여기 없으므로
-            // 메시지는 셋 모두에 참인 말이다(예전 "not a JSON object" 는 셋째에 거짓이었다). 어느 메시지도 응답을 인용하지 않는다.
-            // 거르는 기준은 던진 어셈블리다 — ex.Source 는 System.Text.Json 의 내부 표식("System.Text.Json.Rethrowable")이라 계약이 아니다(실측).
+            // A 200 whose media type is not application/json is the content-type refusal, whatever this throw was.
+            // The body sentence below is for application/json (and for any other status): Duende indexes the body as an
+            // object and decodes every string while it builds the response (TokenIntrospectionResponse.InitializeAsync) —
+            // a string or array root (System.Text.Json throws), an empty 200 ("Json is null"), or one unpaired surrogate
+            // escape (GetString throws, on an `error` member too). Those three share one sentence that is true of each,
+            // and none of them quotes the body. The filter is the thrower's assembly — ex.Source is an internal
+            // System.Text.Json marker ("System.Text.Json.Rethrowable"), not a contract.
+            if (TokenResponseVerdict.NotJsonLabel(arrival, "Token introspection failed", IntroNotJson) is { } refused)
+                throw refused;
             throw new KeycloakAuthException("Token introspection failed: response body is not a decodable JSON object", ex) { StatusCode = arrival.Status };
         }
         catch (Exception ex) when (TokenResponseVerdict.Unconverted(ex, arrival, "Token introspection failed") is { } unusable)
         {
-            // 끝까지 온 응답의 값을 Duende 가 바꾸지 못했다(exp · iat · nbf · JWT 페이로드) — 날것의 예외가 샜다(리뷰 레그, 2026-11-10).
+            // A value Duende could not convert (exp · iat · nbf · a JWT payload). The same label rule: a 200 that is
+            // not application/json is the content-type refusal.
+            if (TokenResponseVerdict.NotJsonLabel(arrival, "Token introspection failed", IntroNotJson) is { } refused)
+                throw refused;
             throw unusable;
         }
-        // A 200 that does not name an OAuth error is a result only when its media type is application/json. The label is
-        // judged inside ThrowIfError, before a body that is not UTF-8 or not JSON, and after a usable error (I2 · I3).
+        // A 200 that does not name an OAuth error is a result only when its media type is application/json. When the
+        // parser threw, a non-JSON 200 was already refused above. Otherwise the label is judged inside ThrowIfError,
+        // before a body that is not UTF-8 or not JSON, and after a usable error (I2 · I3).
         ThrowIfError(resp, "Token introspection failed", "introspection transport failure", new[] { _cfg.ClientSecret, token },
-            "introspection response Content-Type is not application/json", "introspection response names a member more than once");
+            IntroNotJson, "introspection response names a member more than once");
 
         var claims = resp.Claims.GroupBy(c => c.Type)
             .ToDictionary(g => g.Key, g => (object?)(g.Count() == 1 ? g.First().Value : g.Select(c => c.Value).ToArray()));
@@ -298,6 +305,9 @@ public sealed class AuthClient : ITokenSource
     /// <summary>The end of the message a 200 token response not labelled <c>application/json</c> fails with — the nine lanes
     /// end it the same way.</summary>
     private const string NotJsonContentType = "token response Content-Type is not application/json";
+
+    /// <summary>The end of the message a 200 introspection response not labelled <c>application/json</c> fails with.</summary>
+    private const string IntroNotJson = "introspection response Content-Type is not application/json";
 
     /// <summary>Every member the getters in <see cref="ToTokenSet"/> decode — one holding a string that will not decode is
     /// refused by name (<see cref="ThrowIfError"/>); anywhere else, the body is.</summary>
@@ -396,7 +406,8 @@ public sealed class AuthClient : ITokenSource
     // Whether a body names an OAuth error the way a grant's 200 does: member `error` is present and neither null nor "".
     // A non-empty string is CarriesError (ErrorText — an undecodable string stays that helper's recorded branches, not a
     // second copy here). A number, object, array or boolean names one too, and carries no code. Not a media-type check —
-    // introspection asks this before IsJsonMediaType so a 200 text/plain that names an error still carries the code.
+    // introspection asks this before the media type so a usable 200 text/plain that names an error still carries the
+    // code. A body that holds an unpaired surrogate is not usable, and the label wins (RefuseUnusable200).
     internal static bool NamesOAuthError(JsonElement? json) =>
         CarriesError(json) || ErrorMember(json) is { ValueKind: not (JsonValueKind.Null or JsonValueKind.String) };
 

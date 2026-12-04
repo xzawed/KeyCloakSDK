@@ -29,9 +29,14 @@ public sealed class RepeatedMemberNameTests
 
     private sealed record Cell(
         string Name, int Status, string ContentType, byte[] Token, byte[] Intro, bool Ok,
-        string TokenSuffix, string IntroSuffix, string[] Hide, bool NotUtf8Word);
+        string TokenSuffix, string IntroSuffix, string[] Hide, bool NotUtf8Word,
+        string? WantOAuthError = null);
 
     private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
+
+    /// <summary>One leading UTF-8 BOM (EF BB BF) in front of <paramref name="body"/> — the bytes
+    /// <c>ReadAsStringAsync</c> drops before the lane parses.</summary>
+    private static byte[] Bom(byte[] body) => new byte[] { 0xEF, 0xBB, 0xBF }.Concat(body).ToArray();
 
     /// <summary>Bytes 0xC3 0x28 inside a string value: not UTF-8, and not a character the message may quote.</summary>
     private static byte[] Splice(string head, string tail) =>
@@ -98,6 +103,24 @@ public sealed class RepeatedMemberNameTests
             Tok(",\"q\":[[{\"r\":{\"zq9name\":[1],\"zq9name\":[2]}}]]"),
             Intro(",\"q\":[[{\"r\":{\"zq9name\":[1],\"zq9name\":[2]}}]]"),
             false, TokenSuffix, IntroSuffix, plant, false);
+        // D1. A leading BOM is not part of the text the lane parses. A repeated name after it is still this refusal,
+        // and a non-200 carries no OAuth code. At 401 the empty code is the status's reason phrase.
+        var bomTop = Bom(Tok(top));
+        var bomIntro = Bom(Intro(top));
+        yield return new Cell("bom-200", 200, "application/json", bomTop, bomIntro, false, TokenSuffix, IntroSuffix, plant, false);
+        var bomErr = Bom(Utf8("{\"error\":\"invalid_grant\",\"error\":\"temporarily_unavailable\"}"));
+        yield return Both("bom-400", 400, bomErr, "", "", "invalid_grant", "temporarily_unavailable");
+        yield return Both("bom-201", 201, bomErr, "", "", "invalid_grant", "temporarily_unavailable");
+        yield return new Cell("bom-401", 401, "application/json", bomErr, bomErr, false,
+            "Unauthorized", "Unauthorized", new[] { "invalid_grant", "temporarily_unavailable" }, false, "Unauthorized");
+        // D2. A 200 that is not application/json, and whose body names error and also holds an unpaired surrogate
+        // (a value, or a name), is not a usable error. The Content-Type gate decides; the surrogate sentence does not.
+        var surValue = Utf8("{\"error\":\"invalid_grant\",\"x\":\"\\ud800\"}");
+        var surName = Utf8("{\"\\ud800\":1,\"error\":\"invalid_grant\"}");
+        yield return new Cell("sur-value-plain", 200, "text/plain", surValue, surValue, false,
+            TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, false);
+        yield return new Cell("sur-name-plain", 200, "text/plain", surName, surName, false,
+            TokenTypeSuffix, IntroTypeSuffix, new[] { "invalid_grant" }, false);
     }
 
     private static IEnumerable<Cell> ControlCells()
@@ -208,8 +231,8 @@ public sealed class RepeatedMemberNameTests
             return $"want KeycloakAuthException, got transport: {error.Message}";
         if (error is not KeycloakAuthException auth)
             return error is null ? "want KeycloakAuthException, got success" : $"want KeycloakAuthException, got {error.GetType().Name}: {error.Message}";
-        if (auth.OAuthError is not null)
-            return $"OAuthError = {auth.OAuthError}, want empty";
+        if (auth.OAuthError != cell.WantOAuthError)
+            return $"OAuthError = {auth.OAuthError ?? "empty"}, want {cell.WantOAuthError ?? "empty"}";
         var suffix = intro ? cell.IntroSuffix : cell.TokenSuffix;
         if (suffix.Length > 0 && !auth.Message.EndsWith(suffix, StringComparison.Ordinal))
             return $"message \"{auth.Message}\" does not end with \"{suffix}\"";
@@ -253,5 +276,15 @@ public sealed class RepeatedMemberNameTests
         Assert.False(TokenResponseVerdict.RepeatedMemberName("not json"u8));
         Assert.False(TokenResponseVerdict.RepeatedMemberName("{}{}"u8));
         Assert.True(TokenResponseVerdict.RepeatedMemberName("{\"n\":1e9999,\"zq9name\":1,\"zq9name\":2}"u8));
+        // D1. One leading BOM is the byte sequence ReadAsStringAsync drops. The scan judges the text after it.
+        // A BOM that is not leading is left in place, and the bytes stay valid UTF-8 for the validity check.
+        var bom = new byte[] { 0xEF, 0xBB, 0xBF };
+        var dup = "{\"a\":1,\"a\":2}"u8.ToArray();
+        var leading = bom.Concat(dup).ToArray();
+        Assert.True(System.Text.Unicode.Utf8.IsValid(leading));
+        Assert.True(TokenResponseVerdict.RepeatedMemberName(leading));
+        Assert.False(TokenResponseVerdict.RepeatedMemberName(bom.Concat("{\"a\":1}"u8.ToArray()).ToArray()));
+        Assert.False(TokenResponseVerdict.RepeatedMemberName(bom.Concat(bom).Concat(dup).ToArray()));
+        Assert.False(TokenResponseVerdict.RepeatedMemberName(new byte[] { (byte)'{' }.Concat(bom).Concat(dup.AsSpan(1).ToArray()).ToArray()));
     }
 }

@@ -106,6 +106,10 @@ internal sealed class ResponseArrival
     /// is when no response decided the failure.</summary>
     internal int? Status { get; private set; }
 
+    /// <summary>Whether the media type is exactly <c>application/json</c> (<see cref="TokenResponseVerdict.JsonMedia"/>).
+    /// Null until <see cref="Record"/>. The raw <see cref="Body"/> is not changed to match it.</summary>
+    internal bool? JsonMedia { get; private set; }
+
     /// <summary>The response body as it arrived, before a charset decoder replaced a byte. Null until
     /// <see cref="TokenEndpointInvoker"/> has read it. A <c>byte[]</c>, so a dump does not read it as text.</summary>
     internal byte[]? Body { get; private set; }
@@ -129,7 +133,10 @@ internal sealed class ResponseArrival
     internal static void Record(HttpRequestMessage request, HttpResponseMessage response)
     {
         if (request.Options.TryGetValue(Key, out var arrival))
+        {
             arrival.Status = (int)response.StatusCode;
+            arrival.JsonMedia = TokenResponseVerdict.JsonMedia(response);
+        }
     }
 
     /// <summary>Keeps the raw body of <paramref name="request"/>'s response.</summary>
@@ -284,9 +291,18 @@ internal static class TokenResponseVerdict
         response?.Content?.Headers.ContentType?.MediaType is { } media
         && System.Text.Ascii.EqualsIgnoreCase(media, "application/json");
 
+    /// <summary>A 200 whose media type is not <c>application/json</c>, refused for that label, or null when the label
+    /// is JSON or no response was recorded — the caller's body sentence stands. The parser throws only when the body
+    /// was not a usable error, so this does not take a usable <c>error</c> member's failure.</summary>
+    internal static KeycloakAuthException? NotJsonLabel(ResponseArrival arrival, string failureMessage, string contentTypeSuffix) =>
+        arrival.Status == 200 && arrival.JsonMedia == false
+            ? new KeycloakAuthException($"{failureMessage}: {contentTypeSuffix}") { StatusCode = arrival.Status }
+            : null;
+
     /// <summary>A 200 whose body cannot be used has no <c>error</c> that counts, and a label other than
-    /// <c>application/json</c> is refused before the bytes are judged. Inside that label the order is not-UTF-8,
-    /// then an unpaired surrogate escape, then a repeated member — a body that fails two gets the first.
+    /// <c>application/json</c> is refused before the bytes are judged. A body that holds an unpaired surrogate is
+    /// not a usable error, at any label. Inside <c>application/json</c> the order is not-UTF-8, then an unpaired
+    /// surrogate escape, then a repeated member — a body that fails two gets the first.
     /// The surrogate refusal is the caller's <see cref="Undecodable"/>, so a repeated name is not thrown while
     /// that check would refuse. A not-UTF-8 body labelled JSON is left to <see cref="Unread"/>, whose words stay
     /// "response is not valid UTF-8".</summary>
@@ -297,9 +313,10 @@ internal static class TokenResponseVerdict
             return;
         var invalidUtf8 = raw is { Length: > 0 } && !Utf8.IsValid(raw);
         var repeated = !invalidUtf8 && raw is { Length: > 0 } && RepeatedMemberName(raw);
-        // A usable object that names an error fails as that error, at any label. Reading the member throws when a
-        // name will not decode; that body is not usable, so the throw is the surrogate's, not an error code.
-        if (!invalidUtf8 && !repeated && resp.Exception is null)
+        // A usable object that names an error fails as that error, at any label. An unpaired surrogate anywhere
+        // (a name or a value) is not usable, so the label wins — inside application/json the caller's surrogate
+        // check then owns the message. Reading the member throws when a name will not decode; that body is not usable.
+        if (!invalidUtf8 && !repeated && resp.Exception is null && Undecodable(resp.Json, Array.Empty<string>()) is null)
         {
             try
             {
@@ -308,7 +325,7 @@ internal static class TokenResponseVerdict
             }
             catch (InvalidOperationException)
             {
-                // A name that will not decode: the caller's surrogate check owns the message.
+                // A name that will not decode: not a usable error.
             }
         }
         if (!JsonMedia(resp.HttpResponse))
@@ -336,9 +353,13 @@ internal static class TokenResponseVerdict
 
     /// <summary>Whether some JSON object in <paramref name="json"/>, at any depth, names a member more than once.
     /// Names compare after unescaping (<see cref="Utf8JsonReader.GetString"/> on a property name). A body that is not
-    /// one JSON value — or whose strings will not decode — is not this refusal.</summary>
+    /// one JSON value — or whose strings will not decode — is not this refusal. One leading UTF-8 BOM is skipped,
+    /// because <see cref="HttpContent.ReadAsStringAsync(CancellationToken)"/> drops that one byte sequence before the
+    /// lane parses; the stored body and the UTF-8 check keep it. A BOM anywhere else is not skipped.</summary>
     internal static bool RepeatedMemberName(ReadOnlySpan<byte> json)
     {
+        if (json.Length >= 3 && json[0] == 0xEF && json[1] == 0xBB && json[2] == 0xBF)
+            json = json[3..];
         try
         {
             var reader = new Utf8JsonReader(json);
