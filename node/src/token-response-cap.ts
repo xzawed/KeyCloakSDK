@@ -22,8 +22,12 @@
  * it produces ({@link fetchTokenEndpointBounded}).
  *
  * At 3xx and 5xx it keeps that `error` for the boundary instead ({@link errorStatusOAuthError}).
+ *
+ * And it refuses a usable 200 token response whose `id_token` is over the validator's cap ({@link idTokenOverCap}) before
+ * oauth4webapi decodes it.
  */
 import { ResponseBodyError } from 'openid-client'
+import { JWT_MAX_BYTES } from './jwt.js'
 
 /**
  * The cap — 16 times the longest Bearer that Keycloak 26.6 accepts with its default settings (65,459 bytes,
@@ -63,10 +67,10 @@ export function responseTooLarge(error: unknown): ResponseTooLargeError | undefi
 /**
  * The signal of a token or introspection response that arrived but cannot be used as it came, so the boundary
  * (`auth.ts`) reports it as `KeycloakAuthError`, not as a transport failure: a 200 body that is not UTF-8
- * ({@link ResponseNotUtf8Error}), a 200 body holding an unpaired surrogate escape ({@link holdsUnpairedSurrogate}), a 200
- * body naming a member twice ({@link namesMemberTwice}, batch r), a 200 not labelled application/json, or — at any
- * status — a content coding that does not decode ({@link fetchTokenEndpointBounded}; registry
- * `token-response-class-residue`, decisions Q2 · Q1, 2026-11-11).
+ * ({@link ResponseNotUtf8Error}), a 200 body behind a leading BOM (batch s), a 200 body holding an unpaired surrogate
+ * escape ({@link holdsUnpairedSurrogate}), a 200 body naming a member twice ({@link namesMemberTwice}, batch r), a 200 not
+ * labelled application/json, or — at any status — a content coding that does not decode ({@link fetchTokenEndpointBounded};
+ * registry `token-response-class-residue`, decisions Q2 · Q1, 2026-11-11).
  */
 export class ResponseUnusableError extends Error {
   constructor(message: string) {
@@ -164,16 +168,20 @@ function hex4(json: Uint8Array, at: number): number {
 
 /**
  * Whose body is judged — the token and introspection responses: a 200 body must carry no OAuth `error`, be labelled
- * application/json, be UTF-8, hold no unpaired surrogate escape and name no member twice; at another status a body that
- * is not usable so carries no code; and no body's content coding may fail to decode. Discovery and logout keep what they
- * had: an error status is judged by its status, and logout only drains its body ({@link drainCapped}).
+ * application/json, be UTF-8, start with no BOM, hold no unpaired surrogate escape and name no member twice; at another
+ * status a body that is not usable so carries no code; and no body's content coding may fail to decode. Discovery and
+ * logout keep what they had: an error status is judged by its status, and logout only drains its body
+ * ({@link drainCapped}).
  */
 function utf8Kind(url: string): string | undefined {
   const path = new URL(url).pathname.replace(/\/+$/, '')
   if (path.endsWith('/token/introspect')) return 'introspection response'
-  if (path.endsWith('/token')) return 'token response'
+  if (path.endsWith('/token')) return TOKEN_RESPONSE
   return undefined
 }
+
+/** The token endpoint's `kind` — the one whose 200 can carry an `id_token`. */
+const TOKEN_RESPONSE = 'token response'
 
 function isUtf8(body: Uint8Array): boolean {
   try {
@@ -236,12 +244,31 @@ const CLOSE_ARRAY = 0x5d
 const COMMA = 0x2c
 
 /**
+ * Whether the body's first three bytes are UTF-8's byte order mark (EF BB BF) — only at byte 0. RFC 8259 §8.1 forbids
+ * one in a JSON text; `response.json()` and the default `TextDecoder` drop it unasked, so oauth4webapi used the body
+ * behind it (batch s N1, measured on main 1b6ac8b8: a 200 was a token, `active` or an admin request, a 400 carried its
+ * code). Judged on these bytes, not on a decode.
+ */
+function leadingBom(body: Uint8Array): boolean {
+  return body.length >= 3 && body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf
+}
+
+/**
+ * openid-client's tail for a 200 token or introspection body that does not parse as JSON (its `errorHandler` on
+ * oauth4webapi's `PARSE_ERROR`) — a 200 `application/json` body behind a leading BOM is refused with it (batch s N2).
+ * `repeated-member-name.test.ts` pins both against a body that is not JSON, so a change upstream fails there.
+ */
+const NOT_JSON = 'parsing error occured'
+
+/**
  * The refusal of a token or introspection body (`kind`) that cannot be used, in the order the nine check it — not UTF-8,
- * then an unpaired surrogate escape, then a member named twice ({@link namesMemberTwice}) — or `undefined` when it can be
- * used. A body that does not parse as JSON is not refused here: what parses it judges it.
+ * then a leading BOM ({@link leadingBom}), then an unpaired surrogate escape, then a member named twice
+ * ({@link namesMemberTwice}) — or `undefined` when it can be used. A body that does not parse as JSON is not refused
+ * here: what parses it judges it.
  */
 function unusableBody(body: Uint8Array, kind: string): ResponseUnusableError | undefined {
   if (!isUtf8(body)) return new ResponseNotUtf8Error(kind)
+  if (leadingBom(body)) return new ResponseUnusableError(NOT_JSON)
   if (holdsUnpairedSurrogate(body))
     return new ResponseUnusableError(`${kind} holds an unpaired surrogate escape`)
   if (namesMemberTwice(new TextDecoder().decode(body)))
@@ -263,6 +290,26 @@ const unusableErrorBodies = new WeakSet<Response>()
  */
 export function errorBodyUnusable(response: unknown): boolean {
   return response instanceof Response && unusableErrorBodies.has(response)
+}
+
+/**
+ * Whether a usable token response body is a JSON object whose `id_token` is a string over `JWT_MAX_BYTES` UTF-8 bytes —
+ * the validator's cap with the validator's `>` (`jwt.ts`; batch s E1). oauth4webapi splits and base64url- and
+ * JSON-decodes the `id_token` of every grant it is handed (`processGenericAccessTokenResponse`), so the validator's own
+ * check ran only after that, and only when a nonce was expected. This reads the member with `JSON.parse` (linear) and
+ * never decodes the token. An `id_token` that is absent, null or not a string is not this rule, nor is a body that does
+ * not parse (what parses it judges it).
+ */
+export function idTokenOverCap(body: Uint8Array): boolean {
+  let json: unknown
+  try {
+    json = JSON.parse(new TextDecoder().decode(body))
+  } catch {
+    return false
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return false
+  const idToken = (json as Record<string, unknown>)['id_token']
+  return typeof idToken === 'string' && Buffer.byteLength(idToken, 'utf8') > JWT_MAX_BYTES
 }
 
 /** The body {@link ResponseBodyError} carries — oauth4webapi's `OAuth2Error`, which openid-client does not export. */
@@ -508,6 +555,9 @@ export async function fetchTokenEndpointBounded(
     if (!jsonMedia(ctype))
       throw new ResponseUnusableError(`${kind} Content-Type is not application/json`)
     if (unusable !== undefined) throw unusable
+    // (4) then a token response's `id_token` over the validator's cap — before oauth4webapi decodes it (batch s E1).
+    if (kind === TOKEN_RESPONSE && idTokenOverCap(body))
+      throw new ResponseUnusableError(`${kind} id_token exceeds ${JWT_MAX_BYTES} bytes`)
     return bounded
   }
   // Any other status is an error status: its body is read as a 400's is, and one that cannot be used carries no code —

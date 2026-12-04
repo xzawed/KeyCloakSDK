@@ -114,7 +114,15 @@ impl ClientCredentialsTokenProvider {
         // Content-Type 과 무관하게 아래 오류 갈래로 코드를 싣는다. 그 밖의 200 은 **본문을 풀기 전에** 그랜트 셋(`auth.rs` 의
         // `CappedHttp`)과 같은 판정([`answer_refusal`] — Content-Type, 그다음 한 이름 두 번)을 받는다 — 예전에는 JSON 이 아닌 ·
         // UTF-8 이 아닌 `text/plain` 200 을 `error decoding response body` 로 냈다(실측 main aa0a5339). 캐시하지 않는다.
-        if let Some(refused) = answer_refusal(true, status, carried, json_labelled, unusable) {
+        // 상한 넘은 `id_token` 도 같은 판정이다(batch s E1) — 이 레인은 id_token 을 쓰지 않지만 그랜트 셋과 한 규칙이다.
+        if let Some(refused) = answer_refusal(
+            true,
+            status,
+            carried,
+            json_labelled,
+            unusable,
+            value.as_ref(),
+        ) {
             return Err(refusal_error("client-credentials", refused));
         }
         // 해석 실패 문구는 `resp.json()` 시절 그대로다 — serde 문구는 문자열 값을 인용할 수 있어 옮기지 않는다. 끝까지 온 응답이

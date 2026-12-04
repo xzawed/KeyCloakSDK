@@ -4,7 +4,7 @@
  * all is not this family (false). The lanes' behaviour is `repeated-member-name.test.ts`.
  */
 import { describe, expect, it } from 'vitest'
-import { namesMemberTwice } from '../../src/token-response-cap.js'
+import { idTokenOverCap, namesMemberTwice } from '../../src/token-response-cap.js'
 
 const U = '\\u'
 
@@ -43,5 +43,35 @@ describe('repeated member name — namesMemberTwice', () => {
   ]
   it.each(cases)('%s → %s', (text, expected) => {
     expect(namesMemberTwice(text)).toBe(expected)
+  })
+})
+
+/**
+ * Id token cap (batch s E1) — the check itself (`idTokenOverCap`): a JSON object whose `id_token` is a string over 256,000
+ * UTF-8 bytes, the validator's `>`. The lanes' behaviour is `repeated-member-name.test.ts`.
+ */
+describe('id token cap — idTokenOverCap', () => {
+  const CAP = 256_000
+  const body = (value: unknown): Uint8Array => Buffer.from(JSON.stringify(value))
+  const twoBytes = String.fromCharCode(0xe9)
+  const cases: Array<[string, Uint8Array, boolean]> = [
+    ['a string one byte over', body({ id_token: 'a'.repeat(CAP + 1) }), true],
+    ['a string at the cap', body({ id_token: 'a'.repeat(CAP) }), false],
+    // 128,001 UTF-16 units, 256,002 UTF-8 bytes — bytes decide.
+    [
+      'two-byte characters over in bytes only',
+      body({ id_token: twoBytes.repeat(CAP / 2 + 1) }),
+      true,
+    ],
+    ['another member over', body({ access_token: 'a'.repeat(CAP + 1) }), false],
+    ['null', body({ id_token: null }), false],
+    ['a number', body({ id_token: 1 }), false],
+    ['an array holding a long string', body({ id_token: ['a'.repeat(CAP + 1)] }), false],
+    ['a top-level array', body(['a'.repeat(CAP + 1)]), false],
+    ['a top-level string', body('a'.repeat(CAP + 1)), false],
+    ['not JSON', Buffer.from(`{"id_token":"${'a'.repeat(CAP + 1)}"`), false],
+  ]
+  it.each(cases)('%s', (_name, bytes, expected) => {
+    expect(idTokenOverCap(bytes)).toBe(expected)
   })
 })

@@ -29,9 +29,12 @@ export const JWKS_MAX_BYTES = 51_200
  * Keycloak 26.6 기본값이 받는 가장 긴 Bearer(65,459 B)의 약 3.9 배라 서버가 낸 토큰은 거부하지 않는다.
  *
  * ⚠️ **jose 에는 이 상한이 없다**(6.2.12) — `jwtVerify` 는 서명을 보기 전에 토큰을 나누고 base64url·JSON 디코드하며,
- * 키(원격 JWKS)는 그 뒤에 찾는다. ⚠️ **export 하지 않는다** — 공개 표면(방출 `.d.ts`)을 늘리지 않는다.
+ * 키(원격 JWKS)는 그 뒤에 찾는다. ⚠️ **`@internal` 로만 export 한다** — 토큰 응답의 `id_token` 상한(`token-response-cap.ts`,
+ * batch s E1)이 같은 수를 쓰고, `stripInternal` 이 방출 `.d.ts` 에서 지워 공개 표면(방출 `.d.ts`)은 늘지 않는다.
+ *
+ * @internal
  */
-const JWT_MAX_BYTES = 256_000
+export const JWT_MAX_BYTES = 256_000
 
 /**
  * 성공한 조회가 받은 JWKS 키셋의 수명(초, 아홉 언어 공통). jose 의 `cacheMaxAge`(ms)로 건다 — jose 는 조회가 끝날 때
