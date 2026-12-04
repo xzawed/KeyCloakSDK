@@ -33,8 +33,9 @@ from urllib.parse import urlsplit
 import pytest
 
 from keycloak_sdk import KeycloakClient, KeycloakConfig
+from keycloak_sdk._internal.jwt import JWT_MAX_BYTES
 from keycloak_sdk.aio import AsyncKeycloakClient
-from keycloak_sdk.exceptions import KeycloakAuthError
+from keycloak_sdk.exceptions import KeycloakAuthError, TokenValidationError
 
 from .test_admin_grant import _attempt
 from .test_oauth_error_code_echo import _renderings
@@ -163,9 +164,15 @@ async def _run(
     lane: str, surface: str, status: int, content_type: str | None, body: bytes
 ) -> tuple[Any, Any, list[str]]:
     """(result, error, admin GETs) — one call on a new client."""
+    return await _call(lane, SURFACES[surface][0], status, content_type, body)
+
+
+async def _call(
+    lane: str, act: Callable[[Any], Any], status: int, content_type: str | None, body: bytes
+) -> tuple[Any, Any, list[str]]:
+    """`_run` for any call — (result, error, admin GETs)."""
     with _idp(status, content_type, body) as (url, admin):
         cfg = KeycloakConfig(server_url=url, realm="r", client_id="c", client_secret=SECRET)
-        act = SURFACES[surface][0]
         if lane == "sync":
             with KeycloakClient.create(cfg) as kc:
                 result, err = await _attempt(lane, kc, act)
@@ -336,6 +343,278 @@ async def test_repeated_member_name_control_a_usable_error_still_comes_first(
     assert isinstance(err, KeycloakAuthError), repr(err)
     assert err.error == "invalid_grant", (err.error, str(err))
     assert sent == [], sent
+
+
+# --- a leading BOM is unusable (family: not UTF-8 → leading BOM → surrogate → repeat) -------------
+
+#: the UTF-8 byte order mark — built from numbers, no escape involved
+BOM = bytes([0xEF, 0xBB, 0xBF])
+#: the lane's ending for a 200 `application/json` body that is no JSON text
+#: (`test_token_response_class` r12 — a BOM-less UTF-16 body)
+NOT_JSON_TEXT = "is not valid JSON"
+
+#: cell → the 200 `application/json` body for a surface, BOM first. Measured on main 1b6ac8b8: aio
+#: used L1 (json.loads(bytes) reads utf-8-sig and drops the BOM), sync refused it only because
+#: requests' text kept the BOM and python-keycloak then broke ("unusable response (TypeError)").
+LEADING_BOM_200_CELLS: dict[str, Callable[[str], bytes]] = {
+    "L1 a usable body": lambda s: BOM + b"{" + _base(s) + b"}",
+    "L2 the lane's own member named twice": lambda s: BOM + b"{" + _own_twice(s) + b"}",
+    "L2 a planted name twice": lambda s: (
+        BOM + b"{" + _base(s) + b',"zq9name":"zq9value","zq9name":2}'
+    ),
+    "an error": lambda s: BOM + b'{"error":"invalid_grant"}',
+}
+
+
+@pytest.mark.parametrize("cell", list(LEADING_BOM_200_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_at_200_json_is_refused_as_not_json(
+    lane: str, surface: str, cell: str
+) -> None:
+    """N2 — refused like a body that is no JSON text: `KeycloakAuthError`, no code, nothing used,
+    no admin request; never the repeated-name ending, never the `error` behind the BOM."""
+    _, err, sent = await _run(lane, surface, 200, JSON, LEADING_BOM_200_CELLS[cell](surface))
+    _refused(err, sent, f"{SURFACES[surface][1]} response {NOT_JSON_TEXT}")
+
+
+@pytest.mark.parametrize("status", [400, 201])
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_at_an_error_status_carries_no_code(
+    lane: str, surface: str, status: int
+) -> None:
+    """L3 · N3 — the status decides the verdict as for a body that is not UTF-8; only the code
+    goes. Measured on main 1b6ac8b8: both mirrors carried `invalid_grant` at 400."""
+    _, err, sent = await _run(lane, surface, status, JSON, BOM + b'{"error":"invalid_grant"}')
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error is None, (err.error, str(err))
+    assert str(err) == f"Keycloak request failed: HTTP {status}", str(err)
+    assert sent == [], sent
+
+
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_at_200_text_plain_gets_the_content_type_ending(
+    lane: str, surface: str
+) -> None:
+    """L4 · N4 — a BOM body has no `error` that counts, so the label decides."""
+    _, err, sent = await _run(lane, surface, 200, "text/plain", BOM + b'{"error":"invalid_grant"}')
+    _refused(err, sent, f"{SURFACES[surface][1]} response Content-Type is not application/json")
+
+
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_comes_after_utf8(lane: str, surface: str) -> None:
+    """L5 — not UTF-8 is judged before the BOM."""
+    body = BOM + b"{" + _base(surface) + b',"x":"' + BAD + b'"}'
+    _, err, sent = await _run(lane, surface, 200, JSON, body)
+    _refused(err, sent, f"{SURFACES[surface][1]} response is not valid UTF-8")
+
+
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_control_a_bom_inside_a_string_is_used(lane: str, surface: str) -> None:
+    """Control (main too) — only a BOM at byte 0 counts; U+FEFF inside a string is JSON text."""
+    body = b"{" + _base(surface) + b',"x":"' + BOM + b'"}'
+    result, err, sent = await _run(lane, surface, 200, JSON, body)
+    _succeeded(surface, result, err, sent)
+
+
+#: body → why a 200 cannot use it, or None — the BOM's place in the family
+LEADING_BOM_UNUSABLE: dict[bytes, str | None] = {
+    BOM + b'{"a":1}': NOT_JSON_TEXT,
+    BOM + b'{"a":1,"a":2}': NOT_JSON_TEXT,
+    BOM + b'{"a":"' + U + b'dc00"}': NOT_JSON_TEXT,
+    BOM + b'{"a":"' + BAD + b'"}': "is not valid UTF-8",
+    BOM: NOT_JSON_TEXT,
+    BOM + BOM + b'{"a":1}': NOT_JSON_TEXT,
+    # only byte 0 counts — a BOM further in is a JSON verdict, not this family's
+    b'{"a":"' + BOM + b'"}': None,
+    b" " + BOM + b'{"a":1}': None,
+    BOM[:2] + b'{"a":1}': "is not valid UTF-8",
+}
+
+#: error-status body (bytes, or text as python-keycloak may hand it) → the code read from it
+LEADING_BOM_ERROR_MEMBER: dict[bytes | str, object] = {
+    BOM + b'{"error":"invalid_grant"}': None,
+    chr(0xFEFF) + '{"error":"invalid_grant"}': None,
+    b'{"error":"invalid_grant","x":"' + BOM + b'"}': "invalid_grant",
+}
+
+
+@pytest.mark.parametrize("body", list(LEADING_BOM_UNUSABLE), ids=lambda b: b[:24].hex())
+def test_leading_bom_judgement(body: bytes) -> None:
+    from keycloak_sdk._internal.json_text import unusable
+
+    assert unusable(body) == LEADING_BOM_UNUSABLE[body]
+
+
+@pytest.mark.parametrize("body", list(LEADING_BOM_ERROR_MEMBER), ids=["bytes", "text", "inside"])
+def test_leading_bom_error_member_reads_no_code(body: bytes | str) -> None:
+    from keycloak_sdk._internal.lower import error_member
+
+    assert error_member(body) == LEADING_BOM_ERROR_MEMBER[body]
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_leading_bom_logout_error_status_carries_no_code(lane: str) -> None:
+    """Logout reads an error status's code with the same reader, so a BOM body carries none there
+    either — as logout's other unusable bodies already did. Measured on main 1b6ac8b8: both mirrors
+    carried `invalid_grant`."""
+    body = BOM + b'{"error":"invalid_grant"}'
+    _, err, _ = await _call(lane, lambda c: c.auth.logout("rt-sent"), 400, JSON, body)
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error is None, (err.error, str(err))
+    assert str(err) == "Keycloak request failed: HTTP 400", str(err)
+
+
+# --- UTF-16 without a BOM: the error path refuses every body the 200 refuses ----------------------
+
+#: test id → codec. Every byte of an ASCII body in UTF-16 is UTF-8 (0x00 between), so only the
+#: 0x00 rule sees it — and `json.loads(bytes)` guessed the encoding and read it. Measured on
+#: a4966771: at 400 both mirrors carried `invalid_grant`; at 200 it was already `is not valid JSON`.
+UTF16 = {"utf16le": "utf-16-le", "utf16be": "utf-16-be"}
+
+
+@pytest.mark.parametrize("codec", list(UTF16))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_utf16_error_status_carries_no_code(lane: str, surface: str, codec: str) -> None:
+    body = '{"error":"invalid_grant"}'.encode(UTF16[codec])
+    _, err, sent = await _run(lane, surface, 400, JSON, body)
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error is None, (err.error, str(err))
+    assert str(err) == "Keycloak request failed: HTTP 400", str(err)
+    assert sent == [], sent
+
+
+@pytest.mark.parametrize("codec", list(UTF16))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_utf16_at_200_is_refused_as_not_json(lane: str, surface: str, codec: str) -> None:
+    body = (b"{" + _base(surface) + b"}").decode().encode(UTF16[codec])
+    _, err, sent = await _run(lane, surface, 200, JSON, body)
+    _refused(err, sent, f"{SURFACES[surface][1]} response {NOT_JSON_TEXT}")
+
+
+@pytest.mark.parametrize("codec", list(UTF16))
+def test_utf16_judgement_guesses_no_encoding(codec: str) -> None:
+    """`parsed` reads bytes as UTF-8 only; `error_member` refuses what `unusable` refuses."""
+    from keycloak_sdk._internal.json_text import NOT_JSON, parsed, unusable
+    from keycloak_sdk._internal.lower import error_member
+
+    body = '{"error":"invalid_grant"}'.encode(UTF16[codec])
+    assert unusable(body) == NOT_JSON_TEXT
+    assert parsed(body) is NOT_JSON
+    assert error_member(body) is None
+    # controls — UTF-8 bytes and text still read
+    assert parsed(b'{"error":"invalid_grant"}') == {"error": "invalid_grant"}
+    assert parsed('{"error":"invalid_grant"}') == {"error": "invalid_grant"}
+    assert error_member(b'{"error":"invalid_grant"}') == "invalid_grant"
+
+
+# --- E1: an id_token over the validator's cap is refused before anything decodes it --------------
+
+#: the lane's existing cap (`_internal/jwt.py`) — E1 compares UTF-8 bytes with the validator's `>`
+ID_TOKEN_CAP = JWT_MAX_BYTES
+ID_TOKEN_CAP_ENDING = "token response id_token exceeds 256000 bytes"
+#: the surfaces that read a token endpoint (introspection carries no id_token)
+GRANTS = [surface for surface in SURFACES if SURFACES[surface][1] == "token"]
+
+
+def _jwt_shaped(size: int) -> str:
+    """`size` bytes shaped like a JWT — three base64url segments."""
+    head, tail = "eyJhbGciOiJSUzI1NiJ9.", ".c2ln"
+    return head + "A" * (size - len(head) - len(tail)) + tail
+
+
+def _not_base64url(size: int) -> str:
+    """`size` bytes whose first segment is no base64url — a decoder would fail on its first byte."""
+    head, tail = "%%%%.", ".!"
+    return head + "A" * (size - len(head) - len(tail)) + tail
+
+
+def _multibyte(size: int) -> str:
+    """At least `size` UTF-8 bytes of two-byte letters — fewer characters than the cap."""
+    return chr(0xE9) * ((size + 1) // 2)
+
+
+def _with_id_token(id_token: str, *, error: bool = False) -> bytes:
+    """A token response carrying `id_token` (and, if asked, a usable OAuth `error` first)."""
+    head = b'{"error":"invalid_grant",' if error else b"{"
+    return head + TOKF + b',"id_token":"' + id_token.encode() + b'"}'
+
+
+#: cell → the over-cap id_token
+ID_TOKEN_CAP_CELLS: dict[str, Callable[[int], str]] = {
+    "X1 shaped like a JWT": _jwt_shaped,
+    "X2 first segment not base64url": _not_base64url,
+    "two-byte letters": _multibyte,
+}
+
+
+@pytest.mark.parametrize("cell", list(ID_TOKEN_CAP_CELLS))
+@pytest.mark.parametrize("surface", GRANTS)
+@pytest.mark.parametrize("lane", LANES)
+async def test_id_token_cap_refuses_an_over_cap_id_token(
+    lane: str, surface: str, cell: str
+) -> None:
+    """X1 · X2 — no nonce: `KeycloakAuthError` (not the validation class), no code, nothing used,
+    no admin request. Measured on a4966771: every surface used the token and passed the id_token
+    on undecoded."""
+    id_token = ID_TOKEN_CAP_CELLS[cell](ID_TOKEN_CAP + 1)
+    assert len(id_token.encode()) > ID_TOKEN_CAP
+    _, err, sent = await _run(lane, surface, 200, JSON, _with_id_token(id_token))
+    assert not isinstance(err, TokenValidationError), repr(err)
+    _refused(err, sent, ID_TOKEN_CAP_ENDING)
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_id_token_cap_code_exchange_with_a_nonce(lane: str) -> None:
+    """X3 — the nonce check never sees it. Measured on a4966771: `authorization code exchange
+    failed: invalid id_token` (the validator's cap, under the nonce check)."""
+
+    def act(c: Any) -> Any:
+        return c.auth.exchange_code("code-sent", "http://localhost/cb", "v" * 43, nonce="n-sent")
+
+    body = _with_id_token(_jwt_shaped(ID_TOKEN_CAP + 1))
+    _, err, sent = await _call(lane, act, 200, JSON, body)
+    assert not isinstance(err, TokenValidationError), repr(err)
+    _refused(err, sent, ID_TOKEN_CAP_ENDING)
+
+
+@pytest.mark.parametrize("surface", GRANTS)
+@pytest.mark.parametrize("lane", LANES)
+async def test_id_token_cap_exactly_at_the_cap_is_not_refused(lane: str, surface: str) -> None:
+    """X4 — 256,000 bytes passes (`>`, not `>=`), no nonce: the token is used."""
+    id_token = _jwt_shaped(ID_TOKEN_CAP)
+    result, err, sent = await _run(lane, surface, 200, JSON, _with_id_token(id_token))
+    _succeeded(surface, result, err, sent)
+    if surface != "admin":
+        assert result.id_token == id_token
+
+
+@pytest.mark.parametrize("surface", GRANTS)
+@pytest.mark.parametrize("lane", LANES)
+async def test_id_token_cap_a_usable_error_comes_first(lane: str, surface: str) -> None:
+    """X5 — a usable `error` at 200 fails like a 400 carrying it, before E1 (R3 order)."""
+    body = _with_id_token(_jwt_shaped(ID_TOKEN_CAP + 1), error=True)
+    _, err, sent = await _run(lane, surface, 200, JSON, body)
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error == "invalid_grant", (err.error, str(err))
+    assert str(err) == "Keycloak request failed: HTTP 200 (invalid_grant)", str(err)
+    assert sent == [], sent
+
+
+@pytest.mark.parametrize("id_token", [None, 7, ["x"]], ids=["null", "a number", "an array"])
+def test_id_token_cap_judges_only_a_string(id_token: object) -> None:
+    """An id_token that is absent, null or not a string is not this rule."""
+    from keycloak_sdk._internal.lower import oversized_id_token
+
+    assert oversized_id_token({"access_token": "a"}) is None
+    assert oversized_id_token({"access_token": "a", "id_token": id_token}) is None
+    assert oversized_id_token(b"not a mapping") is None
 
 
 # --- the judgement itself (`_internal/json_text.py`) ----------------------------------------------

@@ -72,6 +72,7 @@ from .lower import (
     non_200_success,
     non_json_token,
     oauth_error,
+    oversized_id_token,
     unusable_answer,
 )
 from .token_cap import Answered, answering
@@ -129,7 +130,7 @@ def _carried(
     ⚠️ 그 둘 **뒤에**, 200 은 Content-Type 이 `application/json` 일 때만 토큰이다 — auth 레인의
     그랜트와 같은 판정이다(`lower.non_json_token` — 코드 없음). 예전에는 `text/plain` ·
     `text/html` · 헤더 없는 200 의 토큰을 세터에 넘겨 admin 요청이 그것을 싣고 나갔다(실측 main
-    7d942fe2)."""
+    7d942fe2). 그다음 상한 밖 id_token 을 거부한다(`lower.oversized_id_token`)."""
     refused = non_200_success(answered, sent=sent, in_message=False)
     if refused is not None:
         raise refused
@@ -139,6 +140,9 @@ def _carried(
     unlabelled = non_json_token(answered)
     if unlabelled is not None:
         raise unlabelled
+    oversized = oversized_id_token(response)  # 그 뒤, 토큰을 읽기 전 — auth 레인의 그랜트와 같다
+    if oversized is not None:
+        raise oversized
     token = _usable_access_token(response)
     bearer = sendable(token)
     if bearer is None:

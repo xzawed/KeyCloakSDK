@@ -36,8 +36,8 @@ decode_content=False)`·aio `aiter_raw`)을 받아 여기서 풀고, 그렇게 �
 python-keycloak 의 프레임(보낼 폼, 곧 `client_secret`)을 지나왔으므로 원인으로 달지 않는다.
 
 **`application/json` 인 200 토큰·introspection 본문은 쓸 수 있어야 한다**(`_usable` — UTF-8 ·
-서로게이트 · 같은 이름 둘, `json_text.py`) — 다 읽은 본문을 여기서 보는 자리가 이 모듈뿐이라 같이
-둔다. 거부는 받은 머리만으로 쓸 수 없는 응답과 같은 신호(`KeycloakAuthError`)다.
+앞선 BOM · 서로게이트 · 같은 이름 둘, `json_text.py`) — 다 읽은 본문을 여기서 보는 자리가 이
+모듈뿐이라 같이 둔다. 거부는 받은 머리만으로 쓸 수 없는 응답과 같은 신호(`KeycloakAuthError`)다.
 
 ⚠️ **admin REST 세션에는 걸지 않는다** — 사용자 목록은 정당하게 크다(그 세션의 오류
 본문 상한과 쓰지 않는 본문은 `admin_body.py` 가 맡는다). admin 은 자체 그랜트의
@@ -96,8 +96,8 @@ class ResponseRefused(Exception):
     """세션이 응답 본문을 거부했다 — 경계가 같은 메시지의 SDK 오류로 바꾸는 신호. `incomplete` 면
     본문을 다 읽지 않았다(상한 초과 · 잘린 압축 → `KeycloakTransportError`), 아니면 끝까지 온
     응답을 쓸 수 없다(두 번 압축 — 본문을 읽기 전 · 풀 수 없는 압축 · `application/json` 인 200
-    본문이 UTF-8 JSON 텍스트가 아니거나 짝 없는 서로게이트 이스케이프를 품거나 같은 이름을 두 번
-    실음 → `KeycloakAuthError`)."""
+    본문이 UTF-8 JSON 텍스트가 아니거나(BOM 으로 시작함 포함) 짝 없는 서로게이트 이스케이프를
+    품거나 같은 이름을 두 번 실음 → `KeycloakAuthError`)."""
 
     def __init__(self, message: str, *, incomplete: bool = False) -> None:
         super().__init__(message)
@@ -171,9 +171,11 @@ _JSON_KINDS = ("token response", "introspection response")
 
 def _usable(status: int, kind: str, body: bytes, content_type: str | None) -> None:
     """`application/json` 인 200 토큰·introspection 본문은 쓸 수 있어야 한다 — UTF-8(RFC 8259
-    §8.1)이고 0x00 이 없고 짝 없는 서로게이트 이스케이프가 없고 어느 객체도 같은 이름을 두 번 싣지
-    않는다(`json_text.unusable` — 그 순서로). 아니면 받은 응답을 쓸 수 없다는 거부다
-    (`KeycloakAuthError` · 등록부 token-response-class-divergent D1).
+    §8.1)이고 0 번 바이트에 BOM 이 없고 0x00 이 없고 짝 없는 서로게이트 이스케이프가 없고 어느
+    객체도 같은 이름을 두 번 싣지 않는다(`json_text.unusable` — 그 순서로). 아니면 받은 응답을 쓸 수
+    없다는 거부다(`KeycloakAuthError` · 등록부 token-response-class-divergent D1). BOM 과 0x00 의
+    끝말은 `is not valid JSON` 이다 — 예전에는 aio 가 BOM 뒤의 토큰을 받아들였다(httpx 가
+    `json.loads(bytes)` 로 utf-8-sig 를 짐작해 BOM 을 뗀다, 실측 main 1b6ac8b8).
 
     ⚠️ sync 는 requests 가 `application/json` 을 `errors="replace"` 로 풀어 잘못된 바이트를
     U+FFFD 로 바꾸고 **받아들였다** — IdP 가 내지 않은 토큰·바뀐 클레임이다(실측 2026-11-10:
