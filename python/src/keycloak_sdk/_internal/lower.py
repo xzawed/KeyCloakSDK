@@ -253,24 +253,43 @@ def non_200_success(
 #: 그랜트의 200 이 `application/json` 이 아닐 때의 문구 — 아홉 언어가 이 끝말을 싣는다
 #: (받은 값은 싣지 않는다).
 REFUSED_CONTENT_TYPE = "token response Content-Type is not application/json"
+#: introspection 의 200 이 `application/json` 이 아닐 때의 문구 — 같은 규칙, 아홉 언어가 이
+#: 끝말을 싣는다.
+REFUSED_INTROSPECTION_CONTENT_TYPE = "introspection response Content-Type is not application/json"
 
 
 def non_json_token(answered: Answered) -> KeycloakAuthError | None:
-    """그랜트(client credentials · refresh · 코드 교환)의 200 응답은 미디어 타입이
-    `application/json` 일 때만 쓴다(RFC 6749 §5.1) — 아니면 코드 없는
-    `KeycloakAuthError`, 맞으면 `None`.
+    """그랜트(client credentials · refresh · 코드 교환)와 admin 자체 그랜트
+    (`admin_grant._carried`)의 200 응답은 미디어 타입이 `application/json` 일 때만 쓴다(RFC 6749
+    §5.1) — 아니면 코드 없는 `KeycloakAuthError`, 맞으면 `None`.
 
     미디어 타입은 첫 `;` 앞을 SP · HTAB 만 떼고 ASCII 대소문자를 무시해 견준다 — 헤더가
     없는 것도 거부다. python-keycloak 은 그 헤더를 보지 않고 본문을 JSON 으로 풀어,
-    `text/plain` 이나 헤더 없는 200 의 토큰을 돌려줬다(실측 main 9b1b097d). 호출자는
+    `text/plain` 이나 헤더 없는 200 의 토큰을 돌려줬다(실측 main 9b1b097d — admin 은 그 토큰으로
+    요청을 보냈다, 실측 main 7d942fe2). 호출자는
     이것을 `non_200_success` · `error_in_success` **뒤에** 부른다 — 오류 상태와 `error`
     를 실은 200 은 Content-Type 과 무관하게 그 코드를 싣는다. 받은 응답을
     python-keycloak 이 쓸 수 없다고 던진 실패(JSON 이 아닌 본문)는 이 판정에 닿지 않고
     그 판정 그대로다(`unusable_answer`). 상태를 모르면(세션을 지나지 않은 목) 보지
-    않는다. introspection · admin 자체 그랜트는 이 규칙 밖이다."""
+    않는다. introspection 은 같은 규칙의 제 문구다(`non_json_introspection`)."""
+    return _non_json(answered, REFUSED_CONTENT_TYPE)
+
+
+def non_json_introspection(answered: Answered) -> KeycloakAuthError | None:
+    """introspection 의 200 응답은 미디어 타입이 `application/json` 일 때만 결과다 — 그랜트와 같은
+    규칙(`non_json_token`)이고 끝말만 다르다. python-keycloak 은 헤더를 보지 않아 `text/plain` ·
+    `text/html` · 헤더 없는 200 을 결과로 읽었다(실측 main 7d942fe2).
+
+    그랜트와 달리 본문을 읽기 **전**이다 — 호출자는 python-keycloak 이 JSON 이 아닌 본문에 던진
+    실패(`TypeError`)보다도 이것을 먼저 본다(`auth._wrap` · `aio.auth._awrap`): JSON 객체가 아닌
+    본문은 `error` 를 실을 수 없으니 오류 상태 · `error` 판정이 이미 앞선 셈이다."""
+    return _non_json(answered, REFUSED_INTROSPECTION_CONTENT_TYPE)
+
+
+def _non_json(answered: Answered, refused: str) -> KeycloakAuthError | None:
     if answered.status != 200 or _is_json_media_type(answered.content_type):
         return None
-    return KeycloakAuthError(REFUSED_CONTENT_TYPE)
+    return KeycloakAuthError(refused)
 
 
 def _is_json_media_type(content_type: str | None) -> bool:

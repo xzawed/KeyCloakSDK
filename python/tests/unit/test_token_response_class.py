@@ -335,7 +335,9 @@ INTROSPECTION_CELLS: dict[str, _Answer] = {
 INTRO: dict[str, _Verdict] = {
     "ok": OK,
     "r1 503 HTML": _auth(f"{_HTTP} 503"),
-    "r2 200 HTML": _auth(f"{_UNUSABLE} (TypeError)"),
+    # `text/html` 의 200 — 본문을 읽기 전에 Content-Type 이 거부한다(test_introspection_admin_grant_
+    # content_type). 전에는 python-keycloak 이 그 본문에 던진 `TypeError` 의 판정이었다.
+    "r2 200 HTML": _auth("introspection response Content-Type is not application/json"),
     "r2j 200 HTML typed as JSON": _auth(f"{_UNUSABLE} (TypeError)"),
     "r4 200 JSON without active": _auth("introspection response has no active"),
     "r8 400 HTML": _auth(f"{_HTTP} 400"),

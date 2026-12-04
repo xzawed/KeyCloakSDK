@@ -9,14 +9,18 @@ namespace Xzawed\Keycloak\Internal;
  *
  * league parses a token body whatever its label (JSON, form-encoded, a JWT), and the provider decoded it as JSON without
  * looking — a `text/plain` or unlabelled 200 was returned as a token (measured on main 9b1b097d: `TokenContentTypeTest`
- * d2 · d4). The three grants (`PkceKeycloakProvider::checkResponse`) and `ClientCredentialsTokenProvider` ask this one
- * predicate, after the error response is judged — an error status and a 200 carrying `error` carry their code whatever the
- * label. The value received is never quoted.
+ * d2 · d4). The three grants (`PkceKeycloakProvider::checkResponse`), `ClientCredentialsTokenProvider`, the admin lane's
+ * own grant (`BearerToken::grantMiddleware`) and introspection (`AuthClient::introspect`) ask this one predicate, after the
+ * error response is judged — an error status and a 200 carrying `error` carry their code whatever the label. The value
+ * received is never quoted. (Admin and introspection took such a 200 too — measured on main 7d942fe2.)
  */
 final class TokenContentType
 {
     /** The end of the message such a response fails with — the nine lanes end it the same way. */
     public const REFUSED = 'token response Content-Type is not application/json';
+
+    /** The same for an introspection response — the nine lanes end it the same way. */
+    public const REFUSED_INTROSPECTION = 'introspection response Content-Type is not application/json';
 
     /**
      * Whether the media type — the text before the first `;`, SP · HTAB trimmed — is `application/json`, ASCII case ignored.

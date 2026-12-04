@@ -70,6 +70,7 @@ from .lower import (
     error_in_success,
     is_lower_failure,
     non_200_success,
+    non_json_token,
     oauth_error,
     unusable_answer,
 )
@@ -123,13 +124,21 @@ def _carried(
     ⚠️ 그보다도 먼저, 200 이 아닌 상태(python-keycloak 이 성공으로 받는 201 · 204)는 오류
     상태의 그랜트 실패와 같은 판정으로 거부한다 — 메시지는 상태뿐이고 코드는 `error` 에만
     싣는다(`lower.non_200_success` · 등록부 token-success-status-range-divergent). 예전에는
-    201 의 토큰으로 admin 요청이 나갔다."""
+    201 의 토큰으로 admin 요청이 나갔다.
+
+    ⚠️ 그 둘 **뒤에**, 200 은 Content-Type 이 `application/json` 일 때만 토큰이다 — auth 레인의
+    그랜트와 같은 판정이다(`lower.non_json_token` — 코드 없음). 예전에는 `text/plain` ·
+    `text/html` · 헤더 없는 200 의 토큰을 세터에 넘겨 admin 요청이 그것을 싣고 나갔다(실측 main
+    7d942fe2)."""
     refused = non_200_success(answered, sent=sent, in_message=False)
     if refused is not None:
         raise refused
     named = error_in_success(response, answered, sent=sent)
     if named is not None:
         raise named
+    unlabelled = non_json_token(answered)
+    if unlabelled is not None:
+        raise unlabelled
     token = _usable_access_token(response)
     bearer = sendable(token)
     if bearer is None:

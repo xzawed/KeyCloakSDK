@@ -21,6 +21,7 @@ use Xzawed\Keycloak\Internal\RedirectUri;
 use Xzawed\Keycloak\Internal\ResponseFailure;
 use Xzawed\Keycloak\Internal\ResponseStalled;
 use Xzawed\Keycloak\Internal\ResponseTooLarge;
+use Xzawed\Keycloak\Internal\TokenContentType;
 use Xzawed\Keycloak\Internal\TokenResponseCap;
 use Xzawed\Keycloak\Internal\TokenResponseRefused;
 use Xzawed\Keycloak\Internal\TokenResponseUnusable;
@@ -246,13 +247,18 @@ final class AuthClient
         if ($status > 200 && $status < 300) {
             throw new KeycloakAuthError('introspection failed', oauthError: OAuthErrorCode::carried(is_array($json) ? ($json['error'] ?? null) : null, $this->config->clientSecret, $token));
         }
-        if (!is_array($json)) {
-            throw new KeycloakAuthError('introspection returned non-JSON');
-        }
-        if (OAuthErrorCode::isErrorResponse($json)) {
+        if (is_array($json) && OAuthErrorCode::isErrorResponse($json)) {
             // 성공 상태여도 OAuth 오류 응답이다 — 오류 상태의 답과 같은 문구(`ResponseFailure::of`)로 실패하고 옆의 `active` 는 읽지
             // 않는다. 코드는 이 요청이 보낸 비밀(client secret · 물은 토큰)과 겹치지 않을 때만 싣는다(`OAuthErrorCode`).
             throw new KeycloakAuthError('introspection failed', oauthError: OAuthErrorCode::carried($json['error'] ?? null, $this->config->clientSecret, $token));
+        }
+        // 그 밖의 200 은 `application/json` 일 때만 결과다(`TokenContentType` — 토큰 엔드포인트와 한 판정) — 본문을 읽기 전이라
+        // JSON 이 아닌 본문(폼 · text/plain)도 이 거부다. 코드는 없다. 수정 전(main 7d942fe2)에는 text/plain · text/html · 헤더 없는 200 을 결과로 읽었다.
+        if (!TokenContentType::isJson($response->getHeaderLine('Content-Type'))) {
+            throw new KeycloakAuthError('introspection failed: ' . TokenContentType::REFUSED_INTROSPECTION);
+        }
+        if (!is_array($json)) {
+            throw new KeycloakAuthError('introspection returned non-JSON');
         }
 
         return IntrospectionResult::fromArray(self::stringKeyed($json));
