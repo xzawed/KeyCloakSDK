@@ -10,7 +10,13 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=7976 -->
+<!-- doc-budget: max-bytes=8269 -->
+<!-- 7976 → 8269 (2026-12-04): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 「OAuth error code」 에 쓸 수 없는
+     본문(UTF-8 아님 · 짝 없는 서러게이트 · 한 객체에서 같은 이름 두 번)의 규칙을 넣었고, 아홉 언어 시험이 잰다 — 이름이
+     `repeated.?member.?name` 에 맞는 것. 수정 전 main aa0a5339 에서 레인마다 RED 칸이 있었다(등록부
+     token-response-duplicate-error-differential · oauth-error-invalid-utf8-400-divergent, #1296 – #1299). **교환** — 이 변경으로
+     거짓이 된 구절 셋을 바꿨다: 「whose `error` … fails like a 400 carrying it」 · 「a JSON-object body's `error` counts」 는 쓸 수 없는
+     본문에서 거짓이라 「usable body's」 · 「that `error`」 로 좁혔고, 「edge gaps」 포인터는 그 항목이 닫혀 남은 것(php VT 잔여)만 가리킨다. -->
 <!-- 7890 → 7976 (2026-12-04): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 「OAuth error code」 의 Content-Type
      문장을 토큰에서 네 경로(그랜트 · introspection · provider · admin 자기 그랜트)로 넓혔고, 넓힌 몫은 아홉 언어 시험이 잰다 — 이름이
      `introspection.?content.?type`(열아홉 칸) · `admin.?grant.?content.?type`(아홉 칸)에 맞는 것. 수정 전 main 7d942fe2 에서 레인마다
@@ -146,7 +152,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## OAuth error code
 
-⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A 200 token or introspection response whose `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none was sent — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four a JSON-object body's `error` counts at any Content-Type; any other 200 is used only as exactly `application/json`** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (edge gaps: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type`.
+⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A body not UTF-8, with an unpaired surrogate escape, or naming a member twice in one object (unescaped) is unusable: no code at any status, refused at 200 `application/json`, a repeat ending `<token|introspection> response names a member more than once`.** **A 200 token or introspection response whose usable body's `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none counts — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four, that `error` counts at any Content-Type; any other 200 is used only as media type `application/json`** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (php VT residual: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type` · `repeated.?member.?name`.
 
 ## Token kind
 

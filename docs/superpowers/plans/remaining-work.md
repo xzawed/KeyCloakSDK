@@ -71,7 +71,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `385`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `386`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -93,7 +93,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-04 · 묶음 q 반영)
+### 다음 세션 진입점 (2026-12-04 · 묶음 r 반영)
 
 **지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR: dependabot. 래퍼 9.8 은 #682·#788.
 
@@ -101,7 +101,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `token-response-duplicate-error-differential` → `oauth-error-invalid-utf8-400-divergent` → `media-type-trim-set-divergent`. `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `token-response-lenience-divergent` → `dotnet-media-type-empty-parameter-refused` → `exchange-id-token-preparsed`(앞 둘은 측정 브랜치 `wip/r-after` 가 잰다). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -132,7 +132,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - (x) **열린 PR 의 초록은 그 PR 기준점에서의 초록이다** — 기준점 뒤에 병합된 가드와 의미 충돌한다. #666 은 python 적대 행렬(#655)보다 앞선 기준점에서 초록이었고, `origin/main` 을 합치자 행렬이 7 FAIL 을 냈다(기전·변이·반증 판정은 #666 의 PR 코멘트). 병합 전 `origin/main` 을 합쳐 **언어 CI 를 다시 보고**, 같은 언어의 PR 둘(#658 행렬 · #663)은 하나를 병합한 뒤 나머지를 다시 잰다. CHANGELOG 만 바뀐 재푸시는 required 둘로 충분하다 — 언어 코드가 초록 실행과 같음을 `git diff --stat <초록 SHA> HEAD -- <lang>/` 가 빈 출력으로 보인다.
 - (y) **Git Bash 는 `origin/main:<path>` 인자를 경로로 바꿔 `git show` 를 깨뜨린다** — `2>/dev/null` 이면 빈 출력이 「없다」로 읽힌다(아홉 언어 CI 의 `paths:` 가 전부 비어 보였다). `MSYS_NO_PATHCONV=1` 로 돌리고(그때 경로는 `/d/…` 가 아니라 `D:/…`), 알려진 파일 하나로 양성 대조를 먼저 찍는다.
 - (z) **`git -C <워크트리> config <키>` 는 공용 `.git/config` 에 쓴다** — 워크트리 하나만 LF 로 받으려다 저장소 전체의 `core.autocrlf` 를 덮었다(2026-10-01, 되돌림). 명령 단위로 준다: `git -c core.autocrlf=false worktree add …`.
-- (aa) **Edit·Write 툴은 백슬래시-u 이스케이프를 글자로 풀어 쓴다** — .NET 시험의 U+2028 이 컴파일을 깼고 python 소스에 U+2028·U+FEFF 가 박혔다(ruff RUF001). 그런 줄을 옮길 때는 `git merge-file --union`, 새로 쓸 때는 `chr(0x…)` 꼴.
+- (aa) **Edit·Write 툴은 백슬래시-u 이스케이프를 글자로 풀어 쓴다** — .NET 시험의 U+2028 이 컴파일을 깼고 python 소스에 U+2028·U+FEFF 가 박혔다(ruff RUF001). 그런 줄을 옮길 때는 `git merge-file --union`, 새로 쓸 때는 `chr(0x…)` 꼴. 풀린 시험 칸은 초록인 채 잠그는 것이 없다 — `u00` 을 센다(#1299).
 - (bb) **`[no-changelog: …]` 표지 하나가 범위 전체의 언어별 조각 검사를 끈다**(`scripts/test/test-changelog-landing.sh`) — 조각을 더하는 브랜치에는 달지 않는다.
 - (cc) **PHP `vendor/` 를 정션으로 걸면 Composer 오토로더가 원 트리의 `src` 를 읽는다** — 파스 오류를 넣은 워크트리가 「OK (21 tests)」를 냈다(2026-10-09). 변이·프로브 워크트리에는 `vendor/` 를 복사한다. node_modules 정션은 의존성만 풀어 안전하다(실측).
 - (dd) **워크트리끼리(probe.sh 포함) `CARGO_TARGET_DIR` 을 같이 쓰면 소스가 더 오래된 쪽이 남이 지은 라이브러리를 돈다**(#768 · #844). 돌리기 전에 `.rs` 를 touch 하고 `-v` 에 `--crate-name keycloak_sdk` 의 lib 호출이 있는지 본다 — 「Compiling」 줄은 증거가 아니다.
@@ -240,11 +240,11 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 217건 (열림 39)
+## C. 품질 부채 — 218건 (열림 37)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
-### 9언어 소스 — 130
+### 9언어 소스 — 131
 
 - [x] `authz-redirect-uri-not-per-call` **[M/M · 닫힘 2026-09-12 · 사람 판정 (a)]** php·rust 만 인가요청과 교환의 `redirect_uri` 를 호출당 받지 못했다 — §4 판정 「표기가 아니라 능력의 차이이니 API 를 맞춘다」로 둘 다 가산적으로 맞췄다. 사후 서사는 `git show 8d7316c:docs/superpowers/plans/remaining-work.md` 522행
 
@@ -277,8 +277,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `auth-error-message-misnames` **[L/S · 신규 2026-11-21 · 닫힘 2026-11-23 #1205]** rust `introspect` 의 문구 셋이 introspection 을 대고, ruby 그랜트의 `error` 없는 오류 응답은 「no OAuth error code」 · 부류 재스캔 아홉 · 변이 2/2 CAUGHT
 - [x] `token-success-status-range-divergent` **[L/S · 신규 2026-11-21 · 닫힘 2026-11-23 #1207]** 아홉 언어 네 레인의 성공은 200 하나 — 201–299 는 그 레인의 오류 길(introspection 은 SDK 의 규칙 — RFC 7662 §2.2 는 상태를 정하지 않는다) · 재판정: 레인 카나리아 `status200`
 - [x] `token-response-residual-divergence` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1214]** 200 의 `error` 가 null · `""` 가 아니면(문자열이 아니어도) 400 처럼 실패 · 재판정: 에코 시험 A · C 칸 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 290행
-- [ ] `token-response-duplicate-error-differential` **[L/S · 신규 2026-11-25]** 200 + `{"error":"invalid_grant","error":"","access_token":"t"}` — 마지막 값 파서(python · node · go · rust · .NET · php · JVM auth)는 토큰을 쓰고 JVM admin(첫 값) · ruby(중복 거부)는 실패 · Keycloak 이 안 보내는 꼴 · 에코 시험 B5 칸 · `.claude/rules/security.md`
-- [ ] `oauth-error-invalid-utf8-400-divergent` **[L/S · 신규 2026-11-25]** 400 + 잘못된 UTF-8 `error_description` — java · kotlin · node · .NET · go 는 `invalid_grant` 를 싣고 python · php · ruby · rust 는 안 싣는다(모든 레인 · #1214 측정 C2) · `.claude/rules/security.md`
+- [x] `token-response-duplicate-error-differential` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 #1296 – #1299 — PM 위임]** 재판정: 시험 `repeated.?member.?name`
+- [x] `oauth-error-invalid-utf8-400-divergent` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 #1296 – #1299 — PM 위임]** 재판정: 에코 시험 C 칸
 - [x] `node-body-code-member-transport` **[L/S · 닫힘 2026-11-21 #1192]** 재현됐다 — 본문(`ResponseBodyError.cause`)의 `code` · `name` 멤버가 invalid_grant 를 `KeycloakTransportError` 로 만들었다 — 분류기는 `Error` 인 cause 만 읽고 따른다
 - [x] `node-typeerror-cause-parse-as-transport` **[L/S · 닫힘 2026-11-21 #1196]** 「TypeError + Error cause = 전송」은 제 `code` 가 없는 TypeError(undici 의 fetch 실패)에만 — oauth4webapi 의 `CodedTypeError` 는 늘 code 를 단다
 - [x] `ruby-provider-parsing-error-admin-status` **[L/S · 닫힘 2026-11-21 #1197]** `BearerAuth` 가 공급자의 `Faraday::ParsingError` 만 `TransportError` 로 — 다른 공급자 오류는 그대로
@@ -362,7 +362,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `wave4-hardening-php` **[L/S · 닫힘 2026-11-02 #935]** 칸(6) → auth. (1)–(5)의 되살릴 조건은 #892 본문
 - [x] `token-response-class-divergent` **[L/M · 신규 2026-11-02 · 닫힘 2026-11-10 · #951 #952 #993 #994 #1003–#1010]** 끝까지 왔지만 못 쓰면 Auth, 다 오지 않으면 Transport — 판정 표는 #1003 본문
 - [x] `token-response-class-residue` **[L/S · 신규 2026-11-10 · 닫힘 2026-11-12 · #1020–#1027]** 판정은 #1020
-- [ ] `token-response-lenience-divergent` **[L/S · 신규 2026-11-12]** 꼬리 없는 gzip 은 node 만, UTF-8 BOM 은 python aio · JVM admin 만 받는다 · #1025 #1026
+- [ ] `token-response-lenience-divergent` **[L/S · 신규 2026-11-12 · 다시 잼 2026-12-04]** 꼬리 없는 gzip 은 node 만, BOM 200 은 python aio · JVM admin · node · .NET 이 받는다(`wip/r-after` e7 · e8 · f7 · f8) · #1025 #1026
 - [ ] `ruby-admin-rest-charset` **[L/S · 신규 2026-11-11]** admin REST 가 charset 을 따른다(utf-16 · utf-32 → TransportError) · #1022
 - [x] `token-error-code-secret-echo` **[L/S · 신규 2026-11-10 · 닫힘 2026-11-11 #1019 · 판정 「코드 모양 + 보낸 비밀과 겹치지 않음」]** 여덟이 한 술어(node 는 코드를 싣지 않는다) — security.md · `OAuthErrorCodeEcho*`
 - [x] `logout-2xx-html-false-success` **[L/S · 신규 2026-11-10 · 닫힘 2026-11-12 · #1029]** 204 만 성공 — 판정 · 칸은 #1029
@@ -380,7 +380,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `token-error-content-type-divergent` **[M/M · 신규 2026-12-04 · 아홉 #1268 #1272 #1283 #1284 · 닫힘 2026-12-04 — PM 위임]** go 만의 200 아닌 text/plain 폼 code 는 무해한 상위 집합이라 둔다
 - [ ] `jwks-fetch-failure-surface-divergent` **[M/M · 신규 2026-12-04 · .NET #1270 · kotlin #1269 · 문구 #1288 · 유예 — 다음 메이저(사람 판정 2026-12-04)]** 남은 것: 종류 통일(검증 5 · 전송 4) · rust `source()` · go `TransportError` 매칭 · python aio 연결 타임아웃의 「Read timed out」 문구 · kotlin 취소 즉시 반환(b)은 기각 — 기다림이 맞다
 - [x] `introspection-admin-content-type-divergent` **[M/M · 신규 2026-12-04 · 아홉 #1291 #1292 #1293 #1294 · 닫힘 2026-12-04 — PM 위임]** go admin 의 `text/plain;charset=application/json` 수락 · ruby 의 `APPLICATION/JSON` 거부도 닫았다
-- [ ] `media-type-trim-set-divergent` **[L/S · 신규 2026-12-04 · 근거 #1291 #1292 #1294 본문]** 판정은 같고 경계 · 문구만 갈린다 — node · go 는 SP · HTAB 밖 공백도 뗀다 · node 는 응답 종류를 URL 경로로 안다 · 읽을 수 없는 200 은 go · dotnet · php admin 이 디코드 문구로 거부한다
+- [x] `media-type-trim-set-divergent` **[L/S · 신규 2026-12-04 · 닫힘 2026-12-04 #1296 – #1299 — PM 위임]** 유지 둘: node 의 URL 경로 종류 · php 는 Guzzle 이 뒤의 VT 를 SDK 전에 지운다(실소켓)
+- [ ] `dotnet-media-type-empty-parameter-refused` **[L/S · 신규 2026-12-04 · #1298 리뷰]** `application/json;` 200 을 .NET 만 거부한다(헤더 파서) · RFC 9110 §5.6.6 은 허용 · `wip/r-after` e6 · f6
 
 ### 테스트·커버리지 — 15
 
