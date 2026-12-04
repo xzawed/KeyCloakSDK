@@ -10,12 +10,13 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=7890 -->
-<!-- 7661 → 7890 (2026-12-04): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 「OAuth error code」 줄에 더한
-     문장(토큰 엔드포인트에서 JSON 객체 본문의 `error` 는 Content-Type 과 무관 · 그 밖의 200 은 정확히 application/json 일 때만
-     토큰)은 아홉 언어 시험 하나씩이 잰다 — 이름이 `token.?content.?type` 에 맞는 것(가짜 IdP 열 칸 × 그 레인의 그랜트 · provider,
-     수정 전 main 9b1b097d 에서 아홉 레인 모두 RED — 등록부 token-error-content-type-divergent). **교환** — 이 변경으로 거짓이 된 문장은
-     이 파일에 없어, 머리 문장이 이미 말하는 「in all nine」 을 맞닿은 두 절(Success status · OAuth error code)에서 덜었다(7374 와 같은 부류). -->
+<!-- doc-budget: max-bytes=7976 -->
+<!-- 7890 → 7976 (2026-12-04): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 「OAuth error code」 의 Content-Type
+     문장을 토큰에서 네 경로(그랜트 · introspection · provider · admin 자기 그랜트)로 넓혔고, 넓힌 몫은 아홉 언어 시험이 잰다 — 이름이
+     `introspection.?content.?type`(열아홉 칸) · `admin.?grant.?content.?type`(아홉 칸)에 맞는 것. 수정 전 main 7d942fe2 에서 레인마다
+     RED 칸이 있었다(등록부 introspection-admin-content-type-divergent). **교환** — 이 변경으로 거짓이 된 문장은 이 파일에 없어, 그 문장의
+     주어를 앞 문장의 네 경로 목록으로 받아(「In all four」) 따로 적던 「On the token endpoint」 를 덜었다(7890 과 같은 부류). 끝말 문장이
+     읽을 수 없는 본문 · 공백 집합의 가장자리까지 덮는다고 읽히던 것(Grok 레그 L Q2)은 .NET 예외와 같은 꼴의 등록부 포인터로 좁혔다. -->
 <!-- 7374 → 7661 (2026-11-23): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 새 「Success status」 줄은 아홉
      언어 시험 하나씩이 잰다 — 이름이 `non.?200.?success.?status` 에 맞는 것(네 레인 × 201 · 202 · 203 · 204 · 206 · 299 와 대조군
      200, 레인 카나리아 표 `lc_status200_canary` 가 그 레인 실행에서 돌아 통과했는지 대조한다 — 등록부
@@ -145,7 +146,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## OAuth error code
 
-⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A 200 token or introspection response whose `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none was sent — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **On the token endpoint a JSON-object body's `error` counts at any Content-Type; any other 200 is a token only as exactly `application/json`** — else no code, message ending `token response Content-Type is not application/json`. Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `token.?content.?type`.
+⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A 200 token or introspection response whose `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none was sent — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four a JSON-object body's `error` counts at any Content-Type; any other 200 is used only as exactly `application/json`** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (edge gaps: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type`.
 
 ## Token kind
 
