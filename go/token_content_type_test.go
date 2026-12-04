@@ -3,6 +3,7 @@ package keycloak
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +19,8 @@ const (
 	ctErrBody = `{"error":"invalid_grant","error_description":"x"}`
 	ctTokBody = `{"access_token":"t","token_type":"Bearer","expires_in":60}`
 	ctSuffix  = "token response Content-Type is not application/json"
+	// ctSecret is code-shaped, so only the overlap with what the request sent keeps it out of the code.
+	ctSecret = "zebrasecretjk"
 )
 
 type ctCell struct {
@@ -29,6 +32,7 @@ type ctCell struct {
 	ok     bool
 	code   string // OAuthError when !ok; empty means none
 	suffix bool
+	secret string // when set, the client sends it and no rendering of the error may show it
 }
 
 func ctCells() []ctCell {
@@ -43,6 +47,12 @@ func ctCells() []ctCell {
 		{name: "d3", status: 200, ctype: "application/json; charset=utf-8", body: ctTokBody, ok: true},
 		{name: "d4", status: 200, omit: true, body: ctTokBody, suffix: true},
 		{name: "d0", status: 200, ctype: "application/json", body: ctTokBody, ok: true},
+		// A form is not a JSON object. At 200 that is not a token, and x/oauth2's parsed code is not carried.
+		{name: "d5", status: 200, ctype: "text/plain", body: "error=invalid_grant", suffix: true},
+		{name: "d6", status: 200, ctype: "application/x-www-form-urlencoded", body: "error=invalid_grant", suffix: true},
+		// The IdP's `error` is the client secret the request sent. The code stays empty and the secret is not rendered.
+		{name: "e400", status: 400, ctype: "text/plain", body: `{"error":"` + ctSecret + `"}`, secret: ctSecret},
+		{name: "e200", status: 200, ctype: "text/plain", body: `{"error":"` + ctSecret + `"}`, secret: ctSecret},
 	}
 }
 
@@ -66,9 +76,12 @@ func ctServer(t *testing.T, cell ctCell) *httptest.Server {
 	return srv
 }
 
-func ctClient(t *testing.T, srv *httptest.Server) *Client {
+func ctClient(t *testing.T, srv *httptest.Server, secret string) *Client {
 	t.Helper()
-	c, err := New(Config{ServerURL: srv.URL, Realm: "r", ClientID: "c", ClientSecret: "s"})
+	if secret == "" {
+		secret = "s"
+	}
+	c, err := New(Config{ServerURL: srv.URL, Realm: "r", ClientID: "c", ClientSecret: secret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +122,7 @@ func TestTokenContentType(t *testing.T) {
 	for _, cell := range ctCells() {
 		for _, g := range grants {
 			t.Run(cell.name+"/"+g.name, func(t *testing.T) {
-				c := ctClient(t, ctServer(t, cell))
+				c := ctClient(t, ctServer(t, cell), cell.secret)
 				got, err := g.run(context.Background(), c.Auth)
 				if cell.ok {
 					if err != nil || got != "t" {
@@ -134,7 +147,23 @@ func TestTokenContentType(t *testing.T) {
 				if cell.suffix && (strings.Contains(err.Error(), "text/plain") || (cell.ctype != "" && strings.Contains(err.Error(), cell.ctype))) {
 					t.Errorf("message echoes the received Content-Type: %q", err.Error())
 				}
+				if cell.secret != "" {
+					for i, text := range ctRenderings(err) {
+						if strings.Contains(text, cell.secret) {
+							t.Errorf("rendering #%d contains the client secret: %s", i, text)
+						}
+					}
+				}
 			})
 		}
 	}
+}
+
+// ctRenderings is %v, %+v, and the same two verbs down the Unwrap chain.
+func ctRenderings(err error) []string {
+	out := []string{fmt.Sprintf("%v", err), fmt.Sprintf("%+v", err)}
+	for e, i := errors.Unwrap(err), 0; e != nil && i < 8; e, i = errors.Unwrap(e), i+1 {
+		out = append(out, fmt.Sprintf("%v", e), fmt.Sprintf("%+v", e))
+	}
+	return out
 }

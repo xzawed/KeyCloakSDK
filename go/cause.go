@@ -201,12 +201,11 @@ type belowHTTPSlot struct {
 	// (*AuthError) — rust draws the same line (#951/#952 independent legs). status: the last response's code.
 	sent, arrived, cut atomic.Bool
 	status             atomic.Int64
-	// watch: this call is a grant (oauthCtx). keepBody, media and captured are its last token-endpoint response — the
-	// Content-Type and the body bytes — so the grant can read an OAuth `error` x/oauth2 left empty (it parses text/plain
-	// as a form) and refuse a 200 whose media type is not application/json. began clears them for the next request of
-	// the same call. The bytes stay here: an error carries only the vetted code (oauthErrorCode), never this slice.
+	// watch: this call is a grant (oauthCtx). keepBody and captured are its last token-endpoint response's body
+	// bytes, so the grant can read an OAuth `error` x/oauth2 left empty (it parses text/plain as a form) and refuse
+	// a 200 whose media type is not application/json. began clears them for the next request of the same call. The
+	// bytes reach an internal RetrieveError.Body that grantFailed drops; only the vetted code is exposed.
 	watch, keepBody bool
-	media           string
 	captured        []byte
 	// first3xx: the first 3xx any request of the marked call was answered with. began does not reset it (it resets arrived,
 	// cut and status), so a later 2xx of the same call — a retry a consumer turned on through Raw() — cannot hide it. Only
@@ -223,7 +222,6 @@ func (s *belowHTTPSlot) began() {
 		s.cut.Store(false)
 		s.status.Store(0)
 		s.keepBody = false
-		s.media = ""
 		s.captured = nil
 	}
 }
@@ -268,23 +266,18 @@ func (s *belowHTTPSlot) fullyArrived() bool {
 // On a grant's token response whose media type is not application/json (keepBody) and that arrived in full, two more
 // rules run, and only there. A 200 whose body is a JSON object with `error` present and neither null nor "" fails as
 // that 400 does — x/oauth2 reads text/plain as a form, so the code is empty and a token beside it can be returned
-// (measured). A 200 it already turned into a RetrieveError with a code (a form-encoded error) keeps that error. Any
-// other such 200 is errTokenResponseContentType, with no code: a 200 is a token only when the media type is
+// (measured). Any other such 200 is errTokenResponseContentType, with no code. A form-encoded `error` x/oauth2
+// already parsed is not a JSON object, so it adds none: a 200 is a token only when the media type is
 // application/json (jsonMedia). A non-200 whose RetrieveError has an empty code takes the code from the body (the same
 // JSON object), including when the header is text/plain or absent. A body that is not a JSON object adds no code.
 func (s *belowHTTPSlot) at200(tok *oauth2.Token, err error) (*oauth2.Token, error) {
 	status := int(s.status.Load())
 	if s.keepBody && s.fullyArrived() && status == http.StatusOK {
 		// keepBody is only a token response whose media type is not application/json. A JSON object that names an
-		// OAuth error fails as a 400 would (text/plain and no header — x/oauth2 parsed them as a form and dropped
-		// the code). A form-encoded error is already a RetrieveError with its code; replacing it would drop that
-		// code. Anything else is not a token.
+		// OAuth error fails as a 400 would. Anything else — a form x/oauth2 already turned into a RetrieveError
+		// with a code included — is not a token, and that code is not carried.
 		if _, named := oauthErrorNamed(s.captured); named {
 			return nil, tokenOAuthError(status, s.captured, err)
-		}
-		var re *oauth2.RetrieveError
-		if errors.As(err, &re) && re.ErrorCode != "" {
-			return tok, err
 		}
 		return nil, errTokenResponseContentType
 	}
@@ -394,11 +387,20 @@ func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		// Grants only (watch). The token endpoint, not introspection: that path does not end in /token.
 		// application/json is not buffered: x/oauth2 already parses it, and keeping the bytes pushed a 16 MiB
 		// refusal from under 6 MiB allocated to over 9 (TestTokenResponseCapOnEveryLane). A text/plain body,
-		// a form, or no Content-Type is small when it is an error and is the case x/oauth2 does not parse as JSON.
+		// a form, or no Content-Type is what x/oauth2 does not parse as JSON. The capture is sized once from
+		// Content-Length when the server sent one (never past the token cap); an unknown length doubles.
+		// append's ~1.25 growth would sum every discarded buffer into TotalAlloc and miss that bound.
 		if slot.watch && strings.HasSuffix(req.URL.Path, "/protocol/openid-connect/token") {
-			slot.media = resp.Header.Get("Content-Type")
-			if !jsonMedia(slot.media) {
+			media := resp.Header.Get("Content-Type")
+			if !jsonMedia(media) {
 				slot.keepBody = true
+				if cl := resp.ContentLength; cl > 0 {
+					n := int(cl)
+					if n > tokenResponseMaxBytes {
+						n = tokenResponseMaxBytes
+					}
+					slot.captured = make([]byte, 0, n)
+				}
 			}
 		}
 		resp.Body = arrivalBody{ReadCloser: resp.Body, slot: slot}
@@ -416,12 +418,40 @@ type arrivalBody struct {
 func (b arrivalBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if n > 0 && b.slot != nil && b.slot.keepBody {
-		b.slot.captured = append(b.slot.captured, p[:n]...)
+		b.slot.take(p[:n])
 	}
 	if err != nil && !errors.Is(err, io.EOF) && b.slot != nil {
 		b.slot.cut.Store(true)
 	}
 	return n, err
+}
+
+// take appends p to the grant's captured token body. A buffer already sized from Content-Length (RoundTrip) is
+// filled in place. Otherwise it doubles, and never past the token cap: append's ~1.25 growth copies every chunk
+// into a new buffer, and TotalAlloc then counts each discarded one (a 16 MiB text/plain refusal, of which only
+// the first 1 MiB is read, allocated ~9 MiB against capAllocBound).
+func (s *belowHTTPSlot) take(p []byte) {
+	need := len(s.captured) + len(p)
+	if need > cap(s.captured) {
+		n := cap(s.captured)
+		if n < 512 {
+			n = 512
+		}
+		for n < need {
+			if n > tokenResponseMaxBytes/2 {
+				n = tokenResponseMaxBytes
+				break
+			}
+			n *= 2
+		}
+		if n < need {
+			n = need
+		}
+		buf := make([]byte, len(s.captured), n)
+		copy(buf, s.captured)
+		s.captured = buf
+	}
+	s.captured = append(s.captured, p...)
 }
 
 // CloseIdleConnections lets http.Client.CloseIdleConnections reach the pooled transport (Close relies on it).
