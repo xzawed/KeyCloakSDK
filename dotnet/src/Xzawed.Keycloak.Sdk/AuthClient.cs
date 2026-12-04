@@ -202,6 +202,17 @@ public sealed class AuthClient : ITokenSource
             // 끝까지 온 응답의 값을 Duende 가 바꾸지 못했다(exp · iat · nbf · JWT 페이로드) — 날것의 예외가 샜다(리뷰 레그, 2026-11-10).
             throw unusable;
         }
+        // A 200 that does not name an OAuth error is a result only when its media type is application/json (I3 — the
+        // grant's IsJsonMediaType, not a second predicate). A named error is left to ThrowIfError, at any label (I2),
+        // and so is every other status (I1). Duende parses the body as JSON whatever the label, so a text/plain,
+        // text/html or unlabelled 200 was returned as active (measured). The value received is not quoted.
+        if (resp.HttpStatusCode == HttpStatusCode.OK
+            && !NamesOAuthError(resp.Json)
+            && !IsJsonMediaType(resp.HttpResponse?.Content.Headers.ContentType))
+        {
+            throw new KeycloakAuthException("Token introspection failed: introspection response Content-Type is not application/json")
+            { StatusCode = (int)resp.HttpStatusCode };
+        }
         ThrowIfError(resp, "Token introspection failed", "introspection transport failure", new[] { _cfg.ClientSecret, token });
 
         var claims = resp.Claims.GroupBy(c => c.Type)
@@ -394,6 +405,21 @@ public sealed class AuthClient : ITokenSource
     // Whether a 2xx carries an error at all: its `error` member is a non-empty JSON string — in the RFC 6749 §5.2 grammar
     // (1*NQSCHAR) or not, the same test in all nine.
     private static bool CarriesError(JsonElement? json) => ErrorText(json) is not null;
+
+    // Whether a body names an OAuth error the way a grant's 200 does: member `error` is present and neither null nor "".
+    // A number, object, array or boolean names one too, and carries no code. Not a media-type check — introspection asks
+    // this before IsJsonMediaType so a 200 text/plain that names an error still carries the code.
+    private static bool NamesOAuthError(JsonElement? json)
+    {
+        if (ErrorMember(json) is not { } member)
+            return false;
+        return member.ValueKind switch
+        {
+            JsonValueKind.Null => false,
+            JsonValueKind.String => TryDecode(member, out var code) && code is { Length: > 0 },
+            _ => true,
+        };
+    }
 
     // The decoded `error` string when it is a non-empty one.
     private static string? ErrorText(JsonElement? json) =>
