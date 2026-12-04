@@ -533,10 +533,13 @@ LINE = "HX7q2w9e-status-line-canary"
 _RAW = {
     "상태 줄이 HTTP 가 아님": (f"XYZ {LINE}\r\n\r\n".encode(), {"sync", "aio"}),
     # 본문은 정상 introspection 응답이다 — `{}` 였는데 `active` 없음이 이제 거부라(D3) 흐름이
-    # 본문 탓에 바뀌지 않게 했다. 이 칸이 재는 것은 헤더 줄이다.
+    # 본문 탓에 바뀌지 않게 했다. `Content-Type` 도 같은 까닭이다 — 이름표 없는 200 은 이제
+    # 거부라(test_introspection_admin_grant_content_type d4) 깨진 줄 **앞에** 단다(requests 는
+    # 그 뒤의 헤더를 버린다). 이 칸이 재는 것은 헤더 줄이다.
     "헤더 줄에 콜론이 없음": (
         (
             "HTTP/1.1 200 OK\r\nContent-Length: 16\r\nConnection: close\r\n"
+            "Content-Type: application/json\r\n"
             f"X-Echo {LINE}\r\n\r\n" + '{"active":false}'
         ).encode(),
         {"aio"},
