@@ -2,6 +2,7 @@
 use crate::config::KeycloakConfig;
 use crate::error::{
     KeycloakError, Result, names_oauth_error, oauth_error_code, oauth_error_member,
+    token_content_type_error, token_content_type_is_json, token_content_type_refused,
     token_http_error,
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, read_capped};
@@ -88,6 +89,7 @@ impl ClientCredentialsTokenProvider {
             .await
             .map_err(|e| token_http_error(&e, format!("token endpoint: {e}")))?;
         let status = resp.status();
+        let json_labelled = token_content_type_is_json(resp.headers());
         // ⚠️ 본문은 상한(auth 레인과 한 상수)까지만 읽는다 — `resp.json()` 은 통째로 모았다. 넘으면 admin 요청 없이
         // 실패한다(파사드는 이 `Transport` 그대로, `raw()` 는 `SdkTokenSupplier` 가 401 로 옮긴다).
         let mut resp = resp;
@@ -118,6 +120,14 @@ impl ClientCredentialsTokenProvider {
         // ⚠️ **성공은 200 뿐이다**(RFC 6749 §5.1 — auth 레인의 oauth2 와 같다) — 다른 2xx 도 같은 오류 갈래다. 예전
         // `is_success()` 는 201–299 의 토큰을 캐시해 admin 요청에 실었다(등록부 token-success-status-range-divergent).
         let usable = status == reqwest::StatusCode::OK && !names_oauth_error(&body);
+        // ⚠️ **200 토큰 응답은 `application/json` 이다**(RFC 6749 §5.1) — 예전에는 머리를 보지 않고 풀어, `text/plain` ·
+        // 헤더 없는 200 의 토큰을 캐시해 admin 요청에 실었다(실측 main 9b1b097d). 오류 응답(위 `usable` 이 아닌 것)은
+        // Content-Type 과 무관하게 아래 오류 갈래로 코드를 싣는다. 그랜트 셋(`auth.rs` 의 `CappedHttp`)과 같은 자리 · 같은
+        // 판정([`token_content_type_refused`])이다 — 오류가 아닌 200 의 JSON 객체만 본다. 캐시하지 않는다.
+        if token_content_type_refused(status, names_oauth_error(&body), json_labelled, Some(&body))
+        {
+            return Err(token_content_type_error("client-credentials"));
+        }
         let access_token = body
             .get("access_token")
             .and_then(serde_json::Value::as_str)
