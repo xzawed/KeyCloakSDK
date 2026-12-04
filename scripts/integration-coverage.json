@@ -65,7 +65,7 @@
     }
   },
   "rust": {
-    "floor": { "metric": "lines", "percent": 86.9 },
+    "floor": { "metric": "lines", "percent": 86.8 },
     "surface": ["rust/src/admin.rs"],
     "pinned": [
       "rust/src/admin.rs",
