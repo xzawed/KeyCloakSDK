@@ -1,0 +1,4 @@
+langs: dotnet python php
+section: Fixed
+---
+200 토큰 응답의 Content-Type 이 `application/json` 이 아니면(`text/plain` · 헤더 없음 등) 토큰을 받지 않고 인증 오류로 실패합니다(RFC 6749 §5.1) — 전에는 받아들였습니다. 오류 응답의 OAuth `error` 코드는 Content-Type 과 무관하게 그대로 싣습니다.

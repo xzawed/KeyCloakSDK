@@ -274,6 +274,14 @@ public sealed class AuthClient : ITokenSource
     private static TokenSet ToTokenSet(TokenResponse resp, string failureMessage, long issuedAtSeconds, params string?[] sent)
     {
         ThrowIfError(resp, failureMessage, $"{failureMessage} (transport)", sent);
+        // A 200 token response is JSON (RFC 6749 §5.1): past ThrowIfError it is a 200 carrying no error, and it is used only
+        // when its media type is application/json — Duende reads the body as JSON whatever its label, so a text/plain or
+        // unlabelled 200 was returned as a token (measured on main 9b1b097d: TokenContentTypeTests d2 · d4). An error status
+        // and a 200 carrying `error` were judged above whatever the label, their code carried (C-T1 · C-T2); a body that is
+        // no decodable JSON object keeps the verdict ThrowIfError gave it. The value received is not quoted. HttpResponse is
+        // non-null: past ThrowIfError the response arrived (a send that threw is an Exception ErrorType, refused there).
+        if (!IsJsonMediaType(resp.HttpResponse!.Content.Headers.ContentType))
+            throw new KeycloakAuthException($"{failureMessage}: {NotJsonContentType}") { StatusCode = (int)resp.HttpStatusCode };
         // ⚠️ **존재 검사는 타입 검사가 아니다 — Duende 는 JSON 값을 강제변환한다.** 실측:
         // `access_token: 12345` → `"12345"`, `{"a":1}` → 그 문자열. 그래서 아래
         // `TokenSet.Create` 의 `IsNullOrEmpty` 검사를 통과하고, 소비자는 쓸 수 없는 토큰을
@@ -287,6 +295,15 @@ public sealed class AuthClient : ITokenSource
         return TokenSet.Create(resp.AccessToken!, resp.TokenType, resp.ExpiresIn,
                                resp.RefreshToken, resp.IdentityToken, resp.Scope, issuedAtSeconds, (int)resp.HttpStatusCode);
     }
+
+    /// <summary>The end of the message a 200 token response not labelled <c>application/json</c> fails with — the nine lanes
+    /// end it the same way.</summary>
+    private const string NotJsonContentType = "token response Content-Type is not application/json";
+
+    /// <summary>Whether the media type — the text before the first <c>;</c>, trimmed (.NET's header parser does both) — is
+    /// <c>application/json</c>, ASCII case ignored. No header, or one .NET could not parse, is not.</summary>
+    private static bool IsJsonMediaType(System.Net.Http.Headers.MediaTypeHeaderValue? type) =>
+        type?.MediaType is { } media && System.Text.Ascii.EqualsIgnoreCase(media, "application/json");
 
     /// <summary>Every member the getters in <see cref="ToTokenSet"/> decode — one holding a string that will not decode is
     /// refused by name (<see cref="ThrowIfError"/>); anywhere else, the body is.</summary>

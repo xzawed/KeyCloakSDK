@@ -34,6 +34,7 @@ from .._internal.lower import (
     error_in_success,
     is_lower_failure,
     non_200_success,
+    non_json_token,
     summarize,
 )
 from .._internal.redirect_uri import checked_redirect_uri
@@ -110,7 +111,13 @@ class AsyncAuthClient:
         # 실패한 fetch 의 백오프 — 위 30초와 **다른 축**이다(콜드 캐시 + IdP 장애).
         self._jwks_backoff = JwksFailureBackoff()
 
-    async def _awrap(self, awaitable: Awaitable[T], *sent: str, token_response: bool = True) -> T:
+    async def _awrap(
+        self,
+        awaitable: Awaitable[T],
+        *sent: str,
+        token_response: bool = True,
+        grant: bool = False,
+    ) -> T:
         """python-keycloak `a_*` 호출을 await하고 그 실패를 SDK 예외로 변환한다.
 
         sync `AuthClient._wrap`과 동일한 규칙(같은 `_internal/lower.py` 를 쓴다): `response_code`가
@@ -119,7 +126,9 @@ class AsyncAuthClient:
         요청이 client secret 말고 보낸 비밀 값이다(되울림은 싣지 않는다, `carried_code`).
         성공으로 받은 응답(2xx)이 OAuth `error` 를 실었으면 같은 판정으로 실패한다 — sync 동형
         (`error_in_success`). 토큰 · introspection 응답은 200 만 성공이다 — 201 · 204 도 오류 상태의
-        판정이다(`non_200_success` · logout 은 `token_response=False` — sync 동형).
+        판정이다(`non_200_success` · logout 은 `token_response=False` — sync 동형). 그랜트
+        (`grant=True`)의 200 은 그 뒤에 Content-Type 이 `application/json` 이어야 한다
+        (`non_json_token` — sync 동형).
         """
         answered = Answered()  # 그 호출이 받은 마지막 응답의 상태(`token_cap.py`)
         sent_secrets = (self._config.client_secret, *sent)
@@ -135,8 +144,10 @@ class AsyncAuthClient:
             cause = summarize(exc)
         else:
             named = (
-                non_200_success(answered, sent=sent_secrets) if token_response else None
-            ) or error_in_success(answer, answered, sent=sent_secrets)
+                (non_200_success(answered, sent=sent_secrets) if token_response else None)
+                or error_in_success(answer, answered, sent=sent_secrets)
+                or (non_json_token(answered) if grant else None)
+            )
             if named is None:
                 return answer
             error = named
@@ -186,7 +197,8 @@ class AsyncAuthClient:
             self._openid.a_token(
                 grant_type="client_credentials",
                 scope=" ".join(self._config.scopes),
-            )
+            ),
+            grant=True,
         )
         return TokenSet.from_response(response, issued_at=time.time())
 
@@ -216,6 +228,7 @@ class AsyncAuthClient:
             ),
             code,
             code_verifier,
+            grant=True,
         )
         token_set = TokenSet.from_response(response, issued_at=time.time())
         if nonce is not None:
@@ -237,7 +250,9 @@ class AsyncAuthClient:
     @ascrub_frames
     async def refresh(self, refresh_token: str) -> TokenSet:
         """Renews the access token with the `refresh_token` grant."""
-        response = await self._awrap(self._openid.a_refresh_token(refresh_token), refresh_token)
+        response = await self._awrap(
+            self._openid.a_refresh_token(refresh_token), refresh_token, grant=True
+        )
         return TokenSet.from_response(response, issued_at=time.time())
 
     @ascrub_frames
