@@ -11,6 +11,7 @@ import io.github.xzawed.keycloak.errorStatusCode
 import io.github.xzawed.keycloak.isJsonMediaType
 import io.github.xzawed.keycloak.judgedTokenBody
 import io.github.xzawed.keycloak.readWithinCap
+import io.github.xzawed.keycloak.readableMediaType
 import io.github.xzawed.keycloak.refuseUnlessOk
 import jakarta.ws.rs.HttpMethod
 import jakarta.ws.rs.client.ClientRequestContext
@@ -50,7 +51,8 @@ import java.net.URI
  * 사슬을 거쳐 결합에 넘기고, 그 사슬이 바이트를 바꿀 수 있다: 소비자가 `resteasy.allowGzip=true` 를 켜면
  * GZIPDecodingInterceptor 가 `Content-Encoding: gzip` 을 푼다. 원시 바이트를 판정하던 때는 gzip 으로 온 쓸 수 있는 토큰을
  * 거부해 admin 이 통째로 멈췄다(실측 — 가드 없이는 성공). 그래서 범위 안의 응답은 이 객체를 **가장 안쪽** ReaderInterceptor
- * 로도 등록해([READ_PRIORITY]) 결합 직전의 스트림을 판정한다. 예외는 하나 — 미디어 타입이 없는 200 은 결합이 아예 읽지
+ * 로도 등록해([READ_PRIORITY]) 결합 직전의 스트림을 판정한다. 예외는 하나 — 결합이 읽을 미디어 타입이 없는 200(헤더가 없거나
+ * RESTEasy 가 해석하지 못한다 — [readableMediaType])은 결합이 아예 읽지
  * 않으므로(RESTEasy `ClientInvocation.extractResult` 가 ResponseProcessingException 을 던진다 — 그 사슬은 ProcessingException 이
  * 그대로다) 응답 필터에서 원시 바이트로 판정한다.
  *
@@ -98,14 +100,14 @@ internal class TokenResponseGuard :
         // 200 이 아닌 2xx 는 판정하지 않고 그 상태의 오류 응답으로 거부한다([refuseUnlessOk] — 토큰 응답의 성공은 200 뿐이다). 한 줄에 둔다 —
         // 실 Keycloak 은 200 이라 람다가 돌지 않는다(이 파일은 통합 전용 경계 커버리지의 경계 파일이다). 200 이면 엔티티를 건드리지 않는다.
         refuseUnlessOk(response.status, { response.entityStream }, { capPlusOne(it) }, { sentBy(request) }) { release(it, exchange) }
-        if (response.mediaType != null) {
+        if (readableMediaType(response)) {
             request.setProperty(JUDGE_ENTITY, true) // 결합이 읽는 바이트(해제 뒤)는 aroundReadFrom 이 판정한다
             request.setProperty(STATUS, response.status)
             request.setProperty(SENT, sentBy(request).toTypedArray())
             request.setProperty(JSON_TYPED, isJsonMediaType(response.getHeaderString(HttpHeaders.CONTENT_TYPE)))
             return
         }
-        // 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 — auth
+        // 결합이 읽을 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 — auth
         // 레인 tokenResponse)이다. 판정(상한 · 쓸 수 있는 본문의 error)은 먼저 한다 — 그 본문은 Content-Type 과 무관하게 그 코드로 실패한다
         // (묶음 q 계약 C-G · 묶음 r R3). json = false 의 판정은 통과하면 null 이다 — 그 뒤 여기서 던진다. 수정 전: UNBOUND. Java 동형.
         usableOrReject(response.entityStream, exchange, response.status, sentBy(request), json = false)
