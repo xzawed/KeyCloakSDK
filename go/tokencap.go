@@ -116,7 +116,7 @@ func withStrictBody(ctx context.Context) (context.Context, *bodyRefusal) {
 
 // strictBody wraps a 200 application/json body in the check when ctx carries the mark — any other status, a 2xx included
 // (statusIs200), is judged by its status, and a 200 whose media type is not application/json is judged by that label
-// (jsonMedia) before its bytes are. ctype is the Content-Type header.
+// (jsonMedia) before its bytes are. ctype is the Content-Type field value (contentTypeValue).
 func strictBody(ctx context.Context, status int, ctype string, body io.ReadCloser) io.ReadCloser {
 	refused, ok := ctx.Value(strictKey(0)).(*bodyRefusal)
 	if !ok || !statusIs200(status) || !jsonMedia(ctype) {
@@ -626,16 +626,28 @@ func statusRefused(endpoint string, status int) *AuthError {
 // an active token (measured on main c4b5096a); every other status now gets postForm's refusal, as a 400 does.
 func statusIs200(status int) bool { return status == http.StatusOK }
 
-// jsonMedia reports whether a Content-Type header's media type is application/json: the text before the first ';',
-// trimmed of SP (0x20) and HTAB (0x09) only — not VT, FF or NBSP (trimSPHTAB) — compared ASCII-case-insensitively
-// (asciiLower — not Unicode). An absent header is not. A grant's 200 is a token only when this is true (at200), and so
-// is an introspection 200 that names no OAuth error (introspectionRefusal) and the admin login's own token
-// (loginRefused). The received value is never copied into the error. One predicate: do not write a second.
+// jsonMedia reports whether ctype is the media type application/json. ctype is every Content-Type field
+// line, in received order, joined with ", " (RFC 9110 §5.3 — contentTypeValue). A comma anywhere in that
+// value is not application/json, including inside a quoted-string; that check is on the whole value, before
+// the ';' cut. Otherwise the text before the first ';', trimmed of SP (0x20) and HTAB (0x09) only — not VT,
+// FF or NBSP (trimSPHTAB) — is compared ASCII-case-insensitively (asciiLower — not Unicode). An absent
+// header is not. A grant's 200 is a token only when this is true (at200), and so is an introspection 200
+// that names no OAuth error (introspectionRefusal) and the admin login's own token (loginRefused). The
+// received value is never copied into the error. One predicate: do not write a second.
 func jsonMedia(ctype string) bool {
+	if strings.Contains(ctype, ",") {
+		return false
+	}
 	if i := strings.IndexByte(ctype, ';'); i >= 0 {
 		ctype = ctype[:i]
 	}
 	return asciiLower(trimSPHTAB(ctype)) == "application/json"
+}
+
+// contentTypeValue is the Content-Type field as RFC 9110 §5.3 combines it: every Content-Type field line,
+// in received order, joined with ", ". An absent field is "".
+func contentTypeValue(h http.Header) string {
+	return strings.Join(h.Values("Content-Type"), ", ")
 }
 
 // trimSPHTAB drops leading and trailing SP and HTAB. strings.TrimSpace also drops VT, FF, NBSP and the other Unicode
