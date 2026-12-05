@@ -141,7 +141,7 @@ RSpec.describe "OAuth error code echo" do # rubocop:disable RSpec/DescribeClass
       [["invalid_grant"], []] => nil
     }.each do |(value, sent), expected|
       it "#{value.inspect} against #{sent.inspect} is #{expected.inspect}" do
-        expect(KeycloakSdk::OAuthErrorCode.carried(value, sent)).to eq(expected)
+        expect(KeycloakSdk.const_get(:OAuthErrorCode).carried(value, sent)).to eq(expected)
       end
     end
   end
@@ -160,7 +160,7 @@ RSpec.describe "OAuth error code echo" do # rubocop:disable RSpec/DescribeClass
       "V6 the shape (_)" => ["_", [], "_"]
     }.each do |row, (value, sent, expected)|
       it "#{row}: #{value.inspect} is #{expected.inspect}" do
-        expect(KeycloakSdk::OAuthErrorCode.carried(value, sent)).to eq(expected)
+        expect(KeycloakSdk.const_get(:OAuthErrorCode).carried(value, sent)).to eq(expected)
       end
     end
   end

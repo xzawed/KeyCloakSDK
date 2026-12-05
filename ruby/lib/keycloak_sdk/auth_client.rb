@@ -20,9 +20,6 @@ module KeycloakSdk
     # The shape of an OAuth error code — kept for 1.x (`yard diff`); what is carried is `OAuthErrorCode.carried`'s call.
     OAUTH_CODE = OAuthErrorCode::SHAPE
 
-    # The grant parameters that are secrets — with the client secret, what an echoed `error` is compared against.
-    SENT_SECRETS = %i[refresh_token code code_verifier].freeze
-
     def initialize(config:, http:, jwt_validator:)
       @config = config
       @http = http
@@ -176,7 +173,7 @@ module KeycloakSdk
       raise
     rescue Rack::OAuth2::Client::Error => e
       error = e.response[:error]
-      code = OAuthErrorCode.carried(error, [@config.client_secret, *params.values_at(*SENT_SECRETS)])
+      code = OAuthErrorCode.carried(error, [@config.client_secret, *params.values_at(*OAuthErrorCode::GRANT_SECRETS)])
       shown = code || (missing?(error) ? "no OAuth error code" : "non-standard error code")
       raise AuthError.new("#{operation} failed: #{shown} (HTTP #{e.status})", oauth_error: code),
             cause: RedactedCause.new(e)
