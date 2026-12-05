@@ -24,7 +24,8 @@
  * trimmed of SP · HTAB, ASCII case ignored; no header is not) and the body is not empty or whitespace only (RFC 8259 §2:
  * `JSON-text = ws value ws`). Measured on main f43ec4f5: every media-refused cell returned the value (`v-marker` read back);
  * the empty and whitespace-only bodies were already the error. Those cells compare with the `not json` control measured
- * first in the same test on the same surface — not with a second copy of its message.
+ * first in the same test on the same surface — not with a second copy of its message. A 204 holds no content (RFC 9110
+ * §15.3.5), so a facade read answered 204 is that same error, with or without a Content-Type.
  */
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -149,10 +150,16 @@ const EMPTY_CELLS: Readonly<Record<string, Buffer>> = {
   'a whitespace-only body': Buffer.from(' \t\r\n '),
 }
 
+/** A 204 cannot contain content (RFC 9110 §15.3.5), so it holds no JSON text — this Content-Type, `null` for none. */
+const NO_CONTENT_CELLS: Readonly<Record<string, string | null>> = {
+  '204 with Content-Type application/json': JSON_TYPE,
+  '204 with no Content-Type': null,
+}
+
 let server: Server
 let admin: AdminClient
-/** What every admin GET answers — status 200, this Content-Type (`null`: no header) and these bytes. */
-let answer: { readonly contentType: string | null; readonly body: Buffer }
+/** What every admin GET answers — this status (200 when absent), Content-Type (`null`: no header) and these bytes. */
+let answer: { readonly contentType: string | null; readonly body: Buffer; readonly status?: number }
 let adminRequests = 0
 
 beforeAll(async () => {
@@ -160,10 +167,11 @@ beforeAll(async () => {
     req.on('end', () => {
       if ((req.url ?? '').startsWith('/admin/')) adminRequests += 1
       // `res.end(buffer)` sends the bytes as they are — no charset conversion on the wire. node:http adds no
-      // Content-Type of its own, so `null` leaves the response without one.
-      res.writeHead(200, {
+      // Content-Type of its own, so `null` leaves the response without one. A 204 goes out with no Content-Length.
+      const status = answer.status ?? 200
+      res.writeHead(status, {
         ...(answer.contentType === null ? {} : { 'content-type': answer.contentType }),
-        'content-length': String(answer.body.length),
+        ...(status === 204 ? {} : { 'content-length': String(answer.body.length) }),
       })
       res.end(answer.body)
     })
@@ -228,8 +236,13 @@ interface Outcome {
   readonly error?: { readonly name: string; readonly message: string; readonly causes: string[] }
 }
 
-async function outcome(s: Surface, contentType: string | null, body: Buffer): Promise<Outcome> {
-  answer = { contentType, body }
+async function outcome(
+  s: Surface,
+  contentType: string | null,
+  body: Buffer,
+  status = 200,
+): Promise<Outcome> {
+  answer = { contentType, body, status }
   adminRequests = 0
   try {
     const value = await s.call(admin)
@@ -256,11 +269,16 @@ function quotesBody(o: Outcome): string[] {
  * The comparison rule (pinned): in the same test, on the same surface, the `not json` control is measured first; a refused
  * cell must give the same error class with the same message (and here the same cause chain — none) after one request.
  */
-async function expectTheNotJsonError(s: Surface, contentType: string | null, body: Buffer) {
+async function expectTheNotJsonError(
+  s: Surface,
+  contentType: string | null,
+  body: Buffer,
+  status = 200,
+) {
   const control = await outcome(s, JSON_TYPE, Buffer.from('not json'))
   expect(control.error, 'the control: a 2xx body `not json` fails').toBeDefined()
   expect(control.requests).toBe(1)
-  const got = await outcome(s, contentType, body)
+  const got = await outcome(s, contentType, body, status)
   expect(got).toEqual(control)
   expect(quotesBody(got)).toEqual([])
 }
@@ -283,6 +301,18 @@ describe('admin REST charset — a facade read uses a 2xx body only under applic
       for (const [cell, body] of Object.entries(EMPTY_CELLS)) {
         it(`empty: ${cell}`, async () => {
           await expectTheNotJsonError(s, JSON_TYPE, body)
+        })
+      }
+    })
+  }
+})
+
+describe('admin REST charset — a facade read answered 204 is the not json error', () => {
+  for (const [surface, s] of Object.entries(SURFACES)) {
+    describe(surface, () => {
+      for (const [cell, contentType] of Object.entries(NO_CONTENT_CELLS)) {
+        it(`204: ${cell}`, async () => {
+          await expectTheNotJsonError(s, contentType, Buffer.alloc(0), 204)
         })
       }
     })
