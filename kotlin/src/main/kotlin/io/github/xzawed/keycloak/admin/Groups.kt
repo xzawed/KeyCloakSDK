@@ -37,12 +37,12 @@ public class GroupsResource internal constructor(
         }
     }
 
-    public suspend fun get(id: String): GroupRepresentation = adminCall { delegate.group(id).toRepresentation() }
+    public suspend fun get(id: String): GroupRepresentation = adminRead { delegate.group(id).toRepresentation() }
 
     public suspend fun list(
         first: Int,
         max: Int,
-    ): List<GroupRepresentation> = adminCall { delegate.groups(first, max) }
+    ): List<GroupRepresentation> = adminRead { delegate.groups(first, max) }
 
     /**
      * Updates the group, addressed by id. Giving a new name in representation.name makes it a rename.

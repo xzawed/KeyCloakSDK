@@ -16,9 +16,9 @@ public class RolesResource internal constructor(
         adminCall { delegate.create(representation) }
     }
 
-    public suspend fun get(name: String): RoleRepresentation = adminCall { delegate.get(name).toRepresentation() }
+    public suspend fun get(name: String): RoleRepresentation = adminRead { delegate.get(name).toRepresentation() }
 
-    public suspend fun list(): List<RoleRepresentation> = adminCall { delegate.list() }
+    public suspend fun list(): List<RoleRepresentation> = adminRead { delegate.list() }
 
     /**
      * Updates the role, addressed by its current name. Giving a new name in representation.name makes it a rename.

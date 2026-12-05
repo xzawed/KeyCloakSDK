@@ -8,6 +8,8 @@ import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.exception.KeycloakAdminException;
 import io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException;
 import io.github.xzawed.keycloak.core.exception.KeycloakTransportException;
+import jakarta.ws.rs.ProcessingException;
+import jakarta.ws.rs.client.ResponseProcessingException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -48,6 +51,14 @@ import org.keycloak.representations.idm.UserRepresentation;
  * and gzip of UTF-16LE was used on all three; the facade read the UTF-16LE {@code []} that {@code raw()} reads. Already refused there, and pinned
  * here: bad UTF-8 in a bound or an unbound member and every ill-formed vector below — jackson-core 2.23.0 validates UTF-8 in
  * the strings it skips as well — and a 0x00 inside a string (an unescaped control character).
+ *
+ * <p>Batch v: the body is used only under media type {@code application/json} and only when it is not empty — else exactly
+ * the error of the {@code not json} control on the same surface. Measured on main f43ec4f5 (this class, before the fix): 15
+ * cells wrong, five on each surface — {@code application/problem+json} was used (RESTEasy's Jackson provider takes
+ * {@code +json}), {@code application/json, text/plain} escaped as a raw {@link IllegalArgumentException} (RESTEasy cannot parse
+ * it), a 0-byte and a whitespace-only body gave null ({@code search}) or a raw {@link NullPointerException} ({@code get}), and
+ * {@code application/json ;charset=utf-8} was refused. Already the control's error there: {@code text/plain} (with a charset
+ * too), no Content-Type and {@code application/jsonx} (no reader). {@code APPLICATION/JSON} was already used.
  */
 class AdminRestCharsetTest {
   private static final String TOKEN_PATH = "/realms/r/protocol/openid-connect/token";
@@ -61,9 +72,11 @@ class AdminRestCharsetTest {
   private static final byte[] BOM = bytes(0xEF, 0xBB, 0xBF);
   /** 0xC3 opens a two-byte UTF-8 sequence that 0x28 cannot end. */
   private static final byte[] BAD = bytes(0xC3, 0x28);
+  /** The value the media-type and empty-body cells carry (batch v) — a refusal must not quote it. */
+  private static final String MARKER = "v-marker";
   /** What a refusal must not quote — fragments of every body below (keys, values, the {@code not json} text). */
   private static final List<String> BODY_FRAGMENTS =
-      List.of("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã");
+      List.of("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã", MARKER);
 
   /** A facade read: the JSON text around the one string value it returns, the call, and how its result renders. */
   private record Surface(String name, String open, String close, Function<AdminClient, Object> call,
@@ -119,6 +132,46 @@ class AdminRestCharsetTest {
       new Cell("one 0x00 inside a UTF-8 string value", JSON,
           s -> concat(utf8(s.open() + "a"), bytes(0x00), utf8("b" + s.close()))),
       new Cell("control: not json", JSON, s -> utf8("not json")));
+
+  /** The {@code not json} control the media-type and empty-body cells are compared with — on the same surface, in the same test. */
+  private static final Cell NOT_JSON_CONTROL = new Cell("not json control", JSON, s -> utf8("not json"));
+
+  /**
+   * A media type that is not {@code application/json} — the body perfect JSON — and the lane's {@code not json} error. A null type
+   * sends no Content-Type at all.
+   */
+  private static final List<Cell> MEDIA_REFUSED_CELLS = List.of(
+      new Cell("text/plain", "text/plain", s -> s.text(MARKER)),
+      new Cell("text/plain; charset=utf-8", "text/plain; charset=utf-8", s -> s.text(MARKER)),
+      new Cell("no Content-Type", null, s -> s.text(MARKER)),
+      new Cell("application/problem+json", "application/problem+json", s -> s.text(MARKER)),
+      new Cell("application/jsonx", "application/jsonx", s -> s.text(MARKER)),
+      new Cell("application/json, text/plain (one line)", "application/json, text/plain", s -> s.text(MARKER)));
+
+  /** {@code application/json} in another case or with OWS before the {@code ;} — the value is returned. */
+  private static final List<Cell> MEDIA_USED_CELLS = List.of(
+      new Cell("APPLICATION/JSON", "APPLICATION/JSON", s -> s.text(MARKER)),
+      new Cell("application/json ;charset=utf-8", JSON + " ;charset=utf-8", s -> s.text(MARKER)));
+
+  /** An {@code application/json} body that is not JSON text (RFC 8259 §2: {@code ws value ws}) — the lane's {@code not json} error. */
+  private static final List<Cell> EMPTY_CELLS = List.of(
+      new Cell("a 0-byte body (Content-Length: 0)", JSON, s -> new byte[0]),
+      new Cell("a body of only SP HTAB CR LF SP", JSON, s -> utf8(" \t\r\n ")));
+
+  /**
+   * A 204 on a facade read — no body at all. RESTEasy returns null for it without a read ({@code BuiltResponse.readEntity}), so no
+   * reader or interceptor sees it; the read itself refuses the null (batch v, JVM-only cells beyond the shared set).
+   */
+  private static final List<Cell> NO_CONTENT_CELLS = List.of(
+      new Cell("204 No Content, no Content-Type", null, s -> new byte[0]),
+      new Cell("204 No Content, application/json", JSON, s -> new byte[0]));
+
+  /**
+   * A JSON {@code null} — JSON text, but no representation: Jackson decodes it to null, which {@code search} returned and
+   * {@code get} met with a raw {@link NullPointerException} on main. A facade read has no null value, so it is refused like the
+   * 204 (JVM-only cell beyond the shared set — the side effect of refusing a null read).
+   */
+  private static final Cell JSON_NULL = new Cell("a JSON null body", JSON, s -> utf8("null"));
 
   /** An error status on a facade read, and the lane's error for it. */
   private record ErrorStatus(Surface surface, int status, Class<? extends KeycloakAdminException> type) {}
@@ -176,10 +229,11 @@ class AdminRestCharsetTest {
     }
   }
 
+  /** {@code type} null sends no Content-Type; an empty body is sent as Content-Length: 0 (the server's -1 — 0 would be chunked). */
   private static void send(HttpExchange ex, int status, String type, String encoding, byte[] body) throws IOException {
-    ex.getResponseHeaders().add("Content-Type", type);
+    if (type != null) ex.getResponseHeaders().add("Content-Type", type);
     if (encoding != null) ex.getResponseHeaders().add("Content-Encoding", encoding);
-    ex.sendResponseHeaders(status, body.length);
+    ex.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
     try (OutputStream out = ex.getResponseBody()) {
       out.write(body);
     }
@@ -212,6 +266,11 @@ class AdminRestCharsetTest {
     if (!(got instanceof Throwable t)) return "must be refused — used: " + got;
     if (t.getClass() != KeycloakTransportException.class) return "must be KeycloakTransportException — " + t;
     if (!NOT_JSON_MESSAGE.equals(t.getMessage())) return "message must be 「" + NOT_JSON_MESSAGE + "」 — " + t.getMessage();
+    return quotesTheBody(t);
+  }
+
+  /** Whether the refusal {@code t} lets the body out — a message of its cause chain, or the judgement's own exception; null when not. */
+  private static String quotesTheBody(Throwable t) {
     for (Throwable link : chain(t)) {
       // The judgement's own exception stays out of the SDK exception's reach (FacadeDumpTest exempts it on that ground).
       if (link instanceof AdminJsonBody.NotUtf8Json) return "the original refusal is reachable from the SDK exception — " + link;
@@ -221,6 +280,21 @@ class AdminRestCharsetTest {
       }
     }
     return null;
+  }
+
+  /**
+   * The verdict for a cell that must fail exactly as the {@code not json} control did on the same surface — the same class and
+   * the same message (compared with the captured control, not a second copy of it), no body text in the cause chain — null
+   * when right.
+   */
+  private static String likeTheControl(Object control, Object got) {
+    if (!(control instanceof Throwable c)) return "the not json control must fail — used: " + control;
+    if (!(got instanceof Throwable t)) return "must fail like the not json control — used: " + got;
+    if (t.getClass() != c.getClass()) return "must be " + c.getClass().getName() + " like the not json control — " + t;
+    if (!Objects.equals(c.getMessage(), t.getMessage())) {
+      return "message must be the not json control's 「" + c.getMessage() + "」 — " + t.getMessage();
+    }
+    return quotesTheBody(t);
   }
 
   /** The verdict for an error status: the lane's error for it, with the body read as on main — null when right. */
@@ -258,6 +332,52 @@ class AdminRestCharsetTest {
       }
     }
     report("refused", table, wrong);
+  }
+
+  /**
+   * Batch v — a facade read uses a 2xx body only under media type {@code application/json} (the token-response judge
+   * {@link TokenResponseGuard#isJsonMediaType}: all Content-Type lines joined, a comma anywhere is not, the text before the
+   * first {@code ;} trimmed of SP and HTAB, ASCII case ignored; no Content-Type is not) and only when it is JSON text — an empty
+   * or whitespace-only body is not. Each refusal is exactly the {@code not json} control's error on the same surface.
+   */
+  @Test void adminRestCharset_otherMediaTypesAndEmptyBodies_failLikeNotJson_onEverySurface() {
+    List<String> table = new ArrayList<>();
+    List<String> wrong = new ArrayList<>();
+    for (Surface s : SURFACES) {
+      Object control = attempt(s, new Reply(NOT_JSON_CONTROL.type(), null, NOT_JSON_CONTROL.body().apply(s)));
+      record(table, wrong, s.name() + " · " + NOT_JSON_CONTROL.id(),
+          control instanceof Throwable t ? quotesTheBody(t) : "the not json control must fail — used: " + control);
+      for (Cell c : MEDIA_REFUSED_CELLS) {
+        record(table, wrong, s.name() + " · " + c.id(),
+            likeTheControl(control, attempt(s, new Reply(c.type(), null, c.body().apply(s)))));
+      }
+      for (Cell c : EMPTY_CELLS) {
+        record(table, wrong, s.name() + " · " + c.id(),
+            likeTheControl(control, attempt(s, new Reply(c.type(), null, c.body().apply(s)))));
+      }
+      for (Cell c : NO_CONTENT_CELLS) {
+        status = 204;
+        Object got = attempt(s, new Reply(c.type(), null, c.body().apply(s)));
+        status = 200;
+        record(table, wrong, s.name() + " · " + c.id(), likeTheControl(control, got));
+      }
+      record(table, wrong, s.name() + " · " + JSON_NULL.id(),
+          likeTheControl(control, attempt(s, new Reply(JSON_NULL.type(), null, JSON_NULL.body().apply(s)))));
+    }
+    report("media type · empty body", table, wrong);
+  }
+
+  /** Batch v — {@code application/json} in any ASCII case, OWS before the {@code ;} included, is used. */
+  @Test void adminRestCharset_applicationJsonInAnyCase_isUsed_onEverySurface() {
+    List<String> table = new ArrayList<>();
+    List<String> wrong = new ArrayList<>();
+    for (Surface s : SURFACES) {
+      for (Cell c : MEDIA_USED_CELLS) {
+        record(table, wrong, s.name() + " · " + c.id(),
+            used(attempt(s, new Reply(c.type(), null, c.body().apply(s))), s.expected(MARKER)));
+      }
+    }
+    report("media type used", table, wrong);
   }
 
   /**
@@ -376,6 +496,55 @@ class AdminRestCharsetTest {
     }
     assertTrue(wrong.isEmpty(), () -> String.join("\n", wrong));
   }
+
+  /**
+   * Batch v — {@code raw()} keeps its behaviour under another media type too. Measured on main f43ec4f5 (a probe on this
+   * harness): {@code text/plain} + JSON through {@code raw()} throws {@link ResponseProcessingException} around a
+   * {@link ProcessingException} 「RESTEASY003145: Unable to find a MessageBodyReader of content-type text/plain …」 — RESTEasy
+   * has no reader for it. The facade on the same client fails like its {@code not json} control.
+   */
+  @Test void adminRestCharset_rawIsLeftAlone_underAnotherMediaType() {
+    List<String> wrong = new ArrayList<>();
+    try (AdminClient admin = admin()) {
+      reply = new Reply(JSON, null, utf8("not json"));
+      Object control = facadeSearch(admin);
+      reply = new Reply("text/plain", null, SURFACES.get(0).text(MARKER));
+      String bad = rawAsOnMain(admin);
+      if (bad != null) wrong.add("raw(): " + bad);
+      bad = likeTheControl(control, facadeSearch(admin));
+      if (bad != null) wrong.add("facade: " + bad);
+      bad = rawAsOnMain(admin);
+      if (bad != null) wrong.add("raw() after the facade call: " + bad);
+    }
+    assertTrue(wrong.isEmpty(), () -> String.join("\n", wrong));
+  }
+
+  private static Object facadeSearch(AdminClient admin) {
+    try {
+      return admin.users().search("alice", 0, 10);
+    } catch (RuntimeException e) {
+      return e;
+    }
+  }
+
+  /** {@code raw()} users.search under {@code text/plain} — RESTEasy's no-reader failure, as on main; null when so. */
+  private static String rawAsOnMain(AdminClient admin) {
+    try {
+      return "must fail as on main (no reader for text/plain) — read " + admin.raw().realm("r").users().search("alice", 0, 10);
+    } catch (RuntimeException e) {
+      if (e.getClass() != ResponseProcessingException.class) return "must be ResponseProcessingException as on main — " + e;
+      Throwable cause = e.getCause();
+      if (cause == null || cause.getClass() != ProcessingException.class
+          || !String.valueOf(cause.getMessage()).startsWith(NO_TEXT_PLAIN_READER)) {
+        return "the cause must be RESTEasy's 「" + NO_TEXT_PLAIN_READER + " …」 as on main — " + cause;
+      }
+      return null;
+    }
+  }
+
+  /** RESTEasy's message when no reader takes {@code text/plain} — what {@code raw()} gives on main. */
+  private static final String NO_TEXT_PLAIN_READER =
+      "RESTEASY003145: Unable to find a MessageBodyReader of content-type text/plain";
 
   private static void record(List<String> table, List<String> wrong, String cell, String bad) {
     table.add(cell + (bad == null ? " ok" : " WRONG — " + bad));

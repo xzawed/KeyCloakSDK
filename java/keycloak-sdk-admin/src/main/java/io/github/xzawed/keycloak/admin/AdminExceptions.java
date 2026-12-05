@@ -4,6 +4,7 @@ import io.github.xzawed.keycloak.core.exception.*;
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.RedirectionException;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.client.ResponseProcessingException;
 import jakarta.ws.rs.core.Response;
 import java.net.URI;
 import java.util.function.Supplier;
@@ -48,6 +49,23 @@ final class AdminExceptions {
     } finally {
       REDIRECTED.remove(); // 파사드 호출 밖에는 칸이 없다 — 응답을 쥐고 있지 않는다
     }
+  }
+
+  /**
+   * 파사드 <b>읽기</b> — 값은 디코드한 2xx 본문이고 null 이 아니다(묶음 v). RESTEasy 는 엔티티 없는 204 에 리더를 부르지 않고 null 을
+   * 돌려주고({@code BuiltResponse.readEntity} — {@link AdminJsonBody} 의 판정이 닿지 않는다), Jackson 은 JSON {@code null} 을 null 로
+   * 읽는다. 어느 쪽도 표현이 아니다 — JSON 이 아닌 2xx 본문과 같은 실패다: 결합이 본문을 못 읽었을 때와 같은
+   * {@link ResponseProcessingException} 으로 던져 {@link #call} 이 같은 「admin transport failure」 로 바꾸고 원인 사슬은 SDK 예외의
+   * 생성자가 거른다. 수정 전(main f43ec4f5)에는 {@code search} 가 null 을 돌려주고 {@code get} 은 {@code Optional.of} 의 날것
+   * {@link NullPointerException} 이었다(실측 {@code AdminRestCharsetTest}). 쓰기(create · update · delete)는 {@link #call} · {@link #run}
+   * 그대로다 — 그 204 는 성공이다.
+   */
+  static <T> T read(Supplier<T> action) {
+    return call(() -> {
+      T value = action.get();
+      if (value == null) throw new ResponseProcessingException(null, new AdminJsonBody.NotUtf8Json());
+      return value;
+    });
   }
 
   /**

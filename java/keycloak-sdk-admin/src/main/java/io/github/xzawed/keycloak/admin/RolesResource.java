@@ -27,11 +27,11 @@ public final class RolesResource {
   }
 
   public Optional<RoleRepresentation> get(String name) {
-    return Optional.of(AdminExceptions.call(() -> delegate.get(name).toRepresentation()));
+    return Optional.of(AdminExceptions.read(() -> delegate.get(name).toRepresentation()));
   }
 
   public List<RoleRepresentation> list() {
-    return AdminExceptions.call(delegate::list);
+    return AdminExceptions.read(delegate::list);
   }
 
   /**

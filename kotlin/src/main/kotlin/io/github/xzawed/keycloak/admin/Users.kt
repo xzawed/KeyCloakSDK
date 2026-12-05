@@ -37,13 +37,13 @@ public class UsersResource internal constructor(
         }
     }
 
-    public suspend fun get(id: String): UserRepresentation = adminCall { delegate.get(id).toRepresentation() }
+    public suspend fun get(id: String): UserRepresentation = adminRead { delegate.get(id).toRepresentation() }
 
     public suspend fun search(
         username: String,
         first: Int,
         max: Int,
-    ): List<UserRepresentation> = adminCall { delegate.search(username, first, max) }
+    ): List<UserRepresentation> = adminRead { delegate.search(username, first, max) }
 
     public suspend fun update(
         id: String,

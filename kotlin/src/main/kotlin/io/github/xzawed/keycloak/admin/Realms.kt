@@ -18,10 +18,10 @@ public class RealmsResource internal constructor(
         adminCall { delegate.create(representation) }
     }
 
-    public suspend fun get(realmName: String): RealmRepresentation = adminCall { delegate.realm(realmName).toRepresentation() }
+    public suspend fun get(realmName: String): RealmRepresentation = adminRead { delegate.realm(realmName).toRepresentation() }
 
     /** Only the realms the calling service account can see come back (usually its own realm). */
-    public suspend fun list(): List<RealmRepresentation> = adminCall { delegate.findAll() }
+    public suspend fun list(): List<RealmRepresentation> = adminRead { delegate.findAll() }
 
     /**
      * Updates the realm, addressed by its current name. Giving a new name in representation.realm makes it a rename.

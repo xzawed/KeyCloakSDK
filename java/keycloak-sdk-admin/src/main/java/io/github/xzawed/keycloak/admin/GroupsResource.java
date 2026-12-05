@@ -42,11 +42,11 @@ public final class GroupsResource {
   }
 
   public Optional<GroupRepresentation> get(String id) {
-    return Optional.of(AdminExceptions.call(() -> delegate.group(id).toRepresentation()));
+    return Optional.of(AdminExceptions.read(() -> delegate.group(id).toRepresentation()));
   }
 
   public List<GroupRepresentation> list(int first, int max) {
-    return AdminExceptions.call(() -> delegate.groups(first, max));
+    return AdminExceptions.read(() -> delegate.groups(first, max));
   }
 
   /**
