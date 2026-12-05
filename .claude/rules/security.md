@@ -10,18 +10,18 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=8970 -->
+<!-- doc-budget: max-bytes=9267 -->
 <!-- 8973 → 8970 (2026-12-05 · 묶음 v #1318 – #1322): 「Admin success body」 의 한정어 둘(「non-empty」 · 「`application/json`」)을
      규칙으로 바꿨다 — 미디어 타입은 토큰 응답과 같은 판정(아래 「OAuth error code」 의 「all its Content-Type lines joined — a comma
      anywhere is not」)이고, 빈 본문은 204 를 포함해 not json 이다(204 는 내용이 없다 — RFC 9110 §15.3.5). 아홉 레인의
      `admin.?rest.?charset` 시험이 미디어 타입 칸과 빈 본문 · 204 칸을 잰다. 증가분 12B 는 「Success status」 줄의 「names matching 」
      (15B)을 이 줄과 같은 꼴로 맞춰 갚았다 — 판정(정규식)은 그대로다. 「본문을 인용하지 않는다」는 여전히 적지 않는다 — go 만 고정
      문구로 바꿨고(#1319) 다른 레인의 원인 사슬은 재지 않았다. -->
-<!-- 8674 → 8973 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 새 「Admin success body」 줄은 아홉
-     언어 시험이 잰다 — 이름이 `admin.?rest.?charset` 에 맞는 것(python · ruby #1307 #1310 · node #1313 · go · .NET #1314 · java ·
-     kotlin #1315 · php · rust #1316). 수정 전에는 여섯 레인(node · go · .NET · java · kotlin · rust)에 RED 칸이 있었고 php 는
-     고정이다(등록부 jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string). 한정어 둘의 경위는 git log(#1317).
-     **교환** — 이 변경으로 거짓이 된 문장은 이 파일에 없어(그 규칙은 등록부 ruby-admin-rest-charset 에만 있었다) 겹빈 줄 둘을 덜었다. -->
+<!-- 8970 → 9267 (2026-12-06 · 묶음 w): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 새 「Admin path」 줄은
+     아홉 언어 시험이 잰다 — 이름이 `admin.?path.?segment` 에 맞는 것(go · .NET #1328 · java · kotlin #1329 · node · ruby · rust #1330 ·
+     php #1331 · python #1332). 수정 전 RED: node · ruby · rust · php · python · .NET 은 `..` 가 realm 경로로 접혔고 java · kotlin · go
+     는 `..` 를 날것으로(Keycloak 400) 보냈다. 「Admin success body」 의 「top level」 칸은 `admin.?rest.?charset` 시험이 잰다(#1325 –
+     #1327). 판정 방법(날것 요청 대상 · 고정 문구 · 대문자 16진)은 시험과 아래 주석에 있다. 옛 이력(8674 → 8973)은 git log(f43ec4f5). -->
 <!-- 8535 → 8674 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 쓸 수 없는 본문에 0x00 을 넣었고
      (BOM 없는 UTF-16 도 이것으로 덮인다), Content-Type 은 모든 줄을 이어 판정하며 쉼표가 어디든 있으면 application/json 이 아니라고
      적었다. 둘 다 아홉 언어 시험이 잰다 — 이름이 `nul.?byte` · `duplicate.?content.?type` 에 맞는 것. 쉼표 규칙은 수정 전 main
@@ -176,7 +176,17 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## Admin success body
 
-⚠️ **A facade read uses a 2xx body only as `application/json` (as below) UTF-8 JSON text at any `charset` — not empty, no leading EF BB BF or 0x00, valid UTF-8 in unbound members too — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
+⚠️ **A facade read uses a 2xx body only as `application/json` (as below) UTF-8 JSON text at any `charset` — not empty, no leading EF BB BF or 0x00, valid UTF-8 in unbound members too, top level array (list) or object (get) — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
+
+## Admin path
+
+⚠️ **A facade get · update · delete sends an id/name as one segment, UTF-8 bytes outside `A-Z a-z 0-9 - . _ ~` as `%XX` (raw target), and refuses exactly `.` · `..` pre-send with its transport error.** Tests: `admin.?path.?segment`.
+<!-- 왜: HTTP 클라이언트가 점 조각을 풀어 users.delete("..") 가 DELETE /admin/realms/<realm>/ 이 됐고, Keycloak 26.6 은 그 요청에
+     204 로 realm 을 지운다(docker 실측, 묶음 w). 「풀면 값이 돌아온다」 판정은 `\` · `.%2E` 를 놓친다 — WHATWG 파서와 curl 이 그것을
+     `/` · `..` 로 읽는다. %XX 는 대문자 16진, 거부 문구는 아홉이 같다: `admin request failed: a path segment cannot be "." or ".."`
+     (시험이 고정한다). get 의 `null` 은 배열도 객체도 아니다. 아직 밖: 설정 realm 과 인자가 아닌 경로 값(등록부
+     `admin-path-value-outside-argument`). -->
+
 
 ## OAuth error code
 
