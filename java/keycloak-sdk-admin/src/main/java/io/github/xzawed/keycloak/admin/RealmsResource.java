@@ -2,6 +2,8 @@ package io.github.xzawed.keycloak.admin;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
+import org.keycloak.admin.client.resource.RealmResource;
 import org.keycloak.representations.idm.RealmRepresentation;
 
 /**
@@ -11,16 +13,21 @@ import org.keycloak.representations.idm.RealmRepresentation;
  *
  * <p>⚠️ API deviation: {@code RealmsResource} has no {@code get(String)}/{@code delete(String)} directly
  * (it only has {@code create(RealmRepresentation)}, and its return type is {@code void}, not {@code Response}).
- * Looking up/deleting an individual realm delegates to {@code realm(name).toRepresentation()}/{@code remove()}.
+ * Looking up/updating/deleting an individual realm is {@code RealmResource.toRepresentation()}/{@code update}/{@code remove()}
+ * on {@code /admin/realms/<name>}, the name as exactly one path segment ({@link AdminPath#segment} ·
+ * {@link AdminPath#items}) — not the admin-client's {@code realm(String)}, whose {@code @PathParam} re-encodes it.
  * {@link #get(String)} follows the same policy as {@link UsersResource#get(String)}: if the target does not
  * exist, it propagates {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException}.
  */
 public final class RealmsResource {
 
   private final org.keycloak.admin.client.resource.RealmsResource delegate;
+  /** One realm, addressed by an encoded path segment ({@link AdminPath#items}). */
+  private final Function<String, RealmResource> items;
 
-  RealmsResource(org.keycloak.admin.client.resource.RealmsResource delegate) {
+  RealmsResource(org.keycloak.admin.client.resource.RealmsResource delegate, Function<String, RealmResource> items) {
     this.delegate = delegate;
+    this.items = items;
   }
 
   public void create(RealmRepresentation representation) {
@@ -29,7 +36,8 @@ public final class RealmsResource {
   }
 
   public Optional<RealmRepresentation> get(String realmName) {
-    return Optional.of(AdminExceptions.read(() -> delegate.realm(realmName).toRepresentation()));
+    String segment = AdminPath.segment(realmName);
+    return Optional.of(AdminExceptions.read(() -> items.apply(segment).toRepresentation()));
   }
 
   /**
@@ -47,11 +55,13 @@ public final class RealmsResource {
    * rename into a silent no-op.
    */
   public void update(String realmName, RealmRepresentation representation) {
+    String segment = AdminPath.segment(realmName);
     EncodableBody.require(representation);
-    AdminExceptions.run(() -> delegate.realm(realmName).update(representation));
+    AdminExceptions.run(() -> items.apply(segment).update(representation));
   }
 
   public void delete(String realmName) {
-    AdminExceptions.run(() -> delegate.realm(realmName).remove());
+    String segment = AdminPath.segment(realmName);
+    AdminExceptions.run(() -> items.apply(segment).remove());
   }
 }

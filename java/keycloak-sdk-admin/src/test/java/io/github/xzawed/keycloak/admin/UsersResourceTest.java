@@ -29,7 +29,7 @@ class UsersResourceTest {
     Response created = Response.created(URI.create("https://kc.example.com/admin/realms/r/users/abc-123")).build();
     when(kc.create(rep)).thenReturn(created);
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     assertEquals("abc-123", users.create(rep));
   }
 
@@ -46,7 +46,7 @@ class UsersResourceTest {
         LocationVectors.created(LocationVectors.BASE + "/admin/realms/r/users/abc 123"),
         LocationVectors.created("mailto:abc-123"));
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     assertNull(users.create(rep));
     assertNull(users.create(rep));
   }
@@ -60,7 +60,7 @@ class UsersResourceTest {
         LocationVectors.created(" \t/admin/realms/r/users/abc-123\t "),
         LocationVectors.created(" \t "));
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     assertEquals("abc-123", users.create(rep));
     assertNull(users.create(rep));
   }
@@ -74,7 +74,7 @@ class UsersResourceTest {
     UserRepresentation rep = new UserRepresentation();
     when(kc.create(rep)).thenReturn(LocationVectors.created(location));
 
-    assertEquals(id, new UsersResource(kc, USERS).create(rep), vector);
+    assertEquals(id, new UsersResource(kc, USERS, kc::get).create(rep), vector);
   }
 
   @Test void get_existingUser_returnsRepresentation() {
@@ -86,7 +86,7 @@ class UsersResourceTest {
     when(kc.get("u1")).thenReturn(ur);
     when(ur.toRepresentation()).thenReturn(rep);
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     Optional<UserRepresentation> result = users.get("u1");
     assertTrue(result.isPresent());
     assertEquals("u1", result.get().getId());
@@ -99,7 +99,7 @@ class UsersResourceTest {
     when(kc.get("missing")).thenReturn(ur);
     when(ur.toRepresentation()).thenThrow(new NotFoundException());
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     assertThrows(KeycloakNotFoundException.class, () -> users.get("missing"));
   }
 
@@ -109,7 +109,7 @@ class UsersResourceTest {
     UserRepresentation rep = new UserRepresentation();
     when(kc.search("alice", 0, 10)).thenReturn(List.of(rep));
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     List<UserRepresentation> result = users.search("alice", 0, 10);
     assertEquals(1, result.size());
     verify(kc).search("alice", 0, 10);
@@ -122,27 +122,32 @@ class UsersResourceTest {
     UserRepresentation rep = new UserRepresentation();
     when(kc.get("u1")).thenReturn(ur);
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     users.update("u1", rep);
     verify(ur).update(rep);
   }
 
+  /** delete 는 그 사용자의 {@code remove()} 다(묶음 w — 직접 {@code @PathParam} 메서드 {@code delete(id)} 는 {@code /} 를 날것으로 보냈다). */
   @Test void delete_success_noThrow() {
     org.keycloak.admin.client.resource.UsersResource kc =
         mock(org.keycloak.admin.client.resource.UsersResource.class);
-    when(kc.delete("u1")).thenReturn(Response.noContent().build());
+    UserResource ur = mock(UserResource.class);
+    when(kc.get("u1")).thenReturn(ur);
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     assertDoesNotThrow(() -> users.delete("u1"));
-    verify(kc).delete("u1");
+    verify(ur).remove();
+    verify(kc, never()).delete(anyString());
   }
 
-  @Test void delete_notFoundResponse_translatesNotFound() {
+  @Test void delete_notFound_translatesNotFound() {
     org.keycloak.admin.client.resource.UsersResource kc =
         mock(org.keycloak.admin.client.resource.UsersResource.class);
-    when(kc.delete("missing")).thenReturn(Response.status(Response.Status.NOT_FOUND).build());
+    UserResource ur = mock(UserResource.class);
+    when(kc.get("missing")).thenReturn(ur);
+    doThrow(new NotFoundException()).when(ur).remove();
 
-    UsersResource users = new UsersResource(kc, USERS);
+    UsersResource users = new UsersResource(kc, USERS, kc::get);
     assertThrows(KeycloakNotFoundException.class, () -> users.delete("missing"));
   }
 }

@@ -3,6 +3,7 @@ package io.github.xzawed.keycloak.admin
 import com.sun.net.httpserver.HttpServer
 import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.KeycloakTransportException
+import io.github.xzawed.keycloak.adminPathSegment
 import kotlinx.coroutines.runBlocking
 import org.keycloak.representations.idm.ClientRepresentation
 import org.keycloak.representations.idm.GroupRepresentation
@@ -167,6 +168,31 @@ internal class AdminPathSegmentTest {
             }
             assertEquals(listOf(), wrong, wrong.joinToString("\n"))
         }
+
+    // 조각 하나를 만드는 자리(adminPathSegment) 그 자체 — ASCII 128 개 하나하나(앞에 `a` 를 붙여 `.` 하나가 거부 칸이 되지 않게)와 UTF-8
+    // 두 · 세 · 네 바이트. 기대값은 unreserved 를 범위로 따로 적는다(구현의 목록을 다시 쓰지 않는다).
+    @Test
+    fun `the segment writes every byte outside unreserved as uppercase hex`() {
+        val wrong = mutableListOf<String>()
+        for (c in 0 until 0x80) {
+            val ch = c.toChar()
+            val unreserved = ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '.' || ch == '_' || ch == '~'
+            val expected = "a" + if (unreserved) ch.toString() else "%%%02X".format(c)
+            val got = adminPathSegment("a$ch")
+            if (got != expected) wrong += "U+${"%04X".format(c)} → $got (expected $expected)"
+        }
+        val multiByte =
+            mapOf(
+                String(Character.toChars(0xE9)) to "%C3%A9",
+                String(Character.toChars(0x20AC)) to "%E2%82%AC",
+                String(Character.toChars(0x1F600)) to "%F0%9F%98%80",
+            )
+        for ((value, expected) in multiByte) {
+            val got = adminPathSegment(value)
+            if (got != expected) wrong += "${value.codePointAt(0)} → $got (expected $expected)"
+        }
+        assertEquals(listOf(), wrong, wrong.joinToString("\n"))
+    }
 
     // ENCODED 칸 — 그 밖의 값은 그 메서드의 동사로 admin 요청 정확히 하나, 대상의 마지막 조각이 규칙의 인코딩 그대로다.
     @Test

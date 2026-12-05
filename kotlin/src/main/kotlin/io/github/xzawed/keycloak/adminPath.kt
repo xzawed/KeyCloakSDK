@@ -1,0 +1,62 @@
+package io.github.xzawed.keycloak
+
+import org.keycloak.admin.client.Keycloak
+import java.net.URI
+
+// adminPath.kt — 호출자 값을 URL 경로 조각 하나로 바꾸는 자리(묶음 w, Java `AdminPath` 동형). 값을 경로에 넣는 파사드 메서드 열다섯
+// (get · update · delete × users · clients · groups · roles(이름) · realms(realm 이름))이 모두 이것을 지난다 — admin 패키지는 통째로
+// Kover 게이트 밖이라 여기 산다(encodableBody.kt 와 같은 까닭). 두 가지를 함께 한다:
+//  · 값 `.` · `..`(정확히 그 문자열)는 admin 요청 전에 KeycloakTransportException(원인 없음 — 값을 인용하지 않는다)이다. 다른 레인에서는
+//    HTTP 클라이언트가 점 조각을 풀어 `users.delete("..")` 가 `DELETE /admin/realms/<realm>/` 이 되었고 실 Keycloak 26.6 이 그 realm 을
+//    지웠다.
+//  · 그 밖의 값은 정확히 **한** 조각이다 — UTF-8 바이트 중 RFC 3986 unreserved(`A-Z a-z 0-9 - . _ ~`) 밖은 전부 대문자 `%XX`.
+//
+// ⚠️ 인코딩한 조각을 admin-client 의 `@PathParam` 에 넘기면 안 된다 — RESTEasy 6.2 의 클라이언트 프록시는 그 값을 다시 인코딩해 `%` 가
+// `%25` 가 되고(이중 인코딩) sub-delims(`! $ & ' ( ) * + , ; =`)와 `: @` 는 날것으로 둔다(`;` 는 서버에서 행렬 매개변수의 시작이다).
+// 게다가 하위 자원 로케이터(`get(id)`)는 `/` 를 인코딩하지만 직접 메서드(`delete(id)` · `deleteRole(name)`)는 `/` 를 날것으로 보냈다
+// (`ProcessorFactory` 가 `@Encoded` 여부를 encodeSlashInPath 자리에 넘긴다). 그래서 대상 URL 을 여기서 지어([adminItems]) admin-client 의
+// 공개 `Keycloak.proxy(Class, URI)` 로 그 자원 프록시를 얻는다 — 같은 클라이언트 · 같은 토큰 필터이고, 날것 URI 는 엔진까지 그대로 간다
+// (`AdminPathSegmentTest` 가 서버가 받은 날것 대상으로 잰다).
+
+private const val DOT_SEGMENT = "admin request failed: a path segment cannot be \".\" or \"..\""
+
+// RFC 3986 unreserved — 그대로 나가는 바이트는 이것뿐이다.
+private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+
+private const val HEX = "0123456789ABCDEF"
+
+/** [value] 를 경로 조각 하나로 — `.` · `..` 는 [KeycloakTransportException]. 요청은 아무것도 나가지 않는다. */
+internal fun adminPathSegment(value: String): String {
+    if (value == "." || value == "..") throw KeycloakTransportException(DOT_SEGMENT)
+    val bytes = value.toByteArray(Charsets.UTF_8)
+    val out = StringBuilder(bytes.size * 3)
+    for (b in bytes) {
+        val c = b.toInt() and 0xFF
+        if (UNRESERVED.indexOf(c.toChar()) >= 0) {
+            out.append(c.toChar())
+        } else {
+            out.append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])
+        }
+    }
+    return out.toString()
+}
+
+/**
+ * [collection] 아래 한 자원 — [adminPathSegment] 가 낸 조각 하나를 받아 `<collection>/<조각>` 에 겨눈 admin-client 프록시를 돌려준다.
+ * 프록시를 짓는 것은 요청을 보내지 않는다(요청은 그 프록시의 메서드가 보낸다).
+ */
+internal fun <T> adminItems(
+    keycloak: Keycloak,
+    collection: URI,
+    type: Class<T>,
+): (String) -> T = AdminItems(keycloak, collection.toString(), type)
+
+// adminItems 의 함수 — 람다가 아니라 이름 있는 클래스다(Java `AdminPath.Items` 동형). 파사드가 이것을 필드로 쥐므로 FacadeDumpTest 의
+// 걷기가 닿는데, 람다(Kotlin 2 는 invokedynamic)의 숨은 클래스는 그 이름으로 다시 읽히지 않는다(Java 실측: ClassNotFoundException).
+private class AdminItems<T>(
+    private val keycloak: Keycloak,
+    private val base: String,
+    private val type: Class<T>,
+) : (String) -> T {
+    override fun invoke(segment: String): T = keycloak.proxy(type, URI.create("$base/$segment"))
+}

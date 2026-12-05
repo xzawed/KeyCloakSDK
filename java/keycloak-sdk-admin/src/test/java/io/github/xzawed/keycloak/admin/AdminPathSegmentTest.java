@@ -159,6 +159,31 @@ class AdminPathSegmentTest {
     assertEquals(List.of(), wrong, () -> String.join("\n", wrong));
   }
 
+  /**
+   * 조각 하나를 만드는 자리({@link AdminPath#segment}) 그 자체 — ASCII 128 개 하나하나(앞에 {@code a} 를 붙여 {@code .} 하나가 거부 칸이
+   * 되지 않게)와 UTF-8 두 · 세 · 네 바이트. 기대값은 unreserved 를 범위로 따로 적는다(구현의 목록을 다시 쓰지 않는다).
+   */
+  @Test
+  void segment_writesEveryByteOutsideUnreservedAsUppercaseHex() {
+    List<String> wrong = new ArrayList<>();
+    for (int c = 0; c < 0x80; c++) {
+      boolean unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+          || c == '-' || c == '.' || c == '_' || c == '~';
+      String expected = "a" + (unreserved ? String.valueOf((char) c) : String.format("%%%02X", c));
+      String got = AdminPath.segment("a" + (char) c);
+      if (!expected.equals(got)) wrong.add(String.format("U+%04X → %s (expected %s)", c, got, expected));
+    }
+    Map<String, String> multiByte = Map.of(
+        new String(Character.toChars(0xE9)), "%C3%A9",
+        new String(Character.toChars(0x20AC)), "%E2%82%AC",
+        new String(Character.toChars(0x1F600)), "%F0%9F%98%80");
+    multiByte.forEach((value, expected) -> {
+      String got = AdminPath.segment(value);
+      if (!expected.equals(got)) wrong.add(value.codePointAt(0) + " → " + got + " (expected " + expected + ")");
+    });
+    assertEquals(List.of(), wrong, () -> String.join("\n", wrong));
+  }
+
   /** ENCODED 칸 — 그 밖의 값은 그 메서드의 동사로 admin 요청 정확히 하나, 대상의 마지막 조각이 규칙의 인코딩 그대로다. */
   @Test
   void everyOtherValue_goesOutAsExactlyOneEncodedSegment() {
