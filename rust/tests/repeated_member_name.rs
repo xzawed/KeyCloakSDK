@@ -193,6 +193,17 @@ async fn mount_labelled(
 
 /// [`mount`] with both answers carrying one `Content-Type` field line per entry of `lines`, in order.
 async fn mount_lines(server: &MockServer, answer: &Answer, times: Option<u64>, lines: &[&str]) {
+    let lines: Vec<&[u8]> = lines.iter().map(|line| line.as_bytes()).collect();
+    mount_raw_lines(server, answer, times, &lines).await;
+}
+
+/// [`mount_lines`] with each field line given as its bytes — sent as they are, obs-text (RFC 9110 §5.5) too.
+async fn mount_raw_lines(
+    server: &MockServer,
+    answer: &Answer,
+    times: Option<u64>,
+    lines: &[&[u8]],
+) {
     for (endpoint, body) in [
         (TOKEN_PATH, &answer.token),
         (INTROSPECTION_PATH, &answer.introspection),
@@ -200,7 +211,12 @@ async fn mount_lines(server: &MockServer, answer: &Answer, times: Option<u64>, l
         // wiremock writes a non-empty `set_body_raw` mime over every `content-type` appended — so none, and the lines.
         let template = lines.iter().fold(
             ResponseTemplate::new(answer.status).set_body_raw(body.clone(), ""),
-            |template, line| template.append_header("content-type", *line),
+            |template, line| {
+                template.append_header(
+                    "content-type",
+                    reqwest::header::HeaderValue::from_bytes(line).expect("field line"),
+                )
+            },
         );
         let mock = Mock::given(method("POST"))
             .and(path(endpoint))
@@ -260,8 +276,18 @@ async fn outcome_lines(
     answer: &Answer,
     lines: &[&str],
 ) -> (Result<String, KeycloakError>, usize) {
+    let lines: Vec<&[u8]> = lines.iter().map(|line| line.as_bytes()).collect();
+    outcome_raw_lines(lane, answer, &lines).await
+}
+
+/// [`outcome_lines`] with each field line given as its bytes ([`mount_raw_lines`]).
+async fn outcome_raw_lines(
+    lane: &str,
+    answer: &Answer,
+    lines: &[&[u8]],
+) -> (Result<String, KeycloakError>, usize) {
     let server = MockServer::start().await;
-    mount_lines(&server, answer, None, lines).await;
+    mount_raw_lines(&server, answer, None, lines).await;
     mount_admin(&server).await;
     let cfg = config(&server);
     let client = KeycloakClient::new(cfg.clone()).expect("client");
@@ -908,6 +934,59 @@ async fn duplicate_content_type_oauth_error_still_counts_on_every_lane() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+// Obs-text in the Content-Type (batch u U1). A field line may carry a byte outside visible ASCII (obs-text, RFC 9110
+// §5.5); the media type is still the text before the first `;` and parameters are not validated, so a 200 whose media
+// type is application/json is used whatever byte a parameter holds — as the other eight SDKs do. On main 91e6f67a every
+// lane refused `application/json; x=<0x80>` with its Content-Type wording (`HeaderValue::to_str` fails on obs-text).
+
+/// U1: a parameter holding 0x80 — bare or in a quoted-string — is used; the control, 0x80 inside the media type itself,
+/// is refused for its Content-Type on main and after, with no admin request.
+/// Used cells: [`LANES`] only (the nonce lane needs an id_token, which [`good`] lacks); the control: all nine.
+#[tokio::test]
+async fn token_content_type_obs_text_parameter_is_used_on_every_lane() {
+    const USED: [(&str, &[u8]); 2] = [
+        ("application/json; x=<0x80>", b"application/json; x=\x80"),
+        (
+            "application/json; x=\"<0x80>\"",
+            b"application/json; x=\"\x80\"",
+        ),
+    ];
+    const CONTROL: &[u8] = b"application/json\x80";
+    let mut wrong = Vec::new();
+    for (lane, family) in LANES {
+        let want = success_value(family, lane);
+        for (cell, line) in USED {
+            match outcome_raw_lines(lane, &good(), &[line]).await {
+                (Ok(value), _) if value == want => {}
+                other => wrong.push(format!("{lane} · {cell}: want {want:?}, got {other:?}")),
+            }
+        }
+    }
+    let lanes = duplicate_content_type_lanes();
+    for (lane, family) in &lanes {
+        let (got, admin_requests) = outcome_raw_lines(lane, &good(), &[CONTROL]).await;
+        let why = match &got {
+            Ok(value) => Some(format!("used the body: {value:?}")),
+            Err(e) => mismatch(e, content_type_message(*family)),
+        };
+        if let Some(why) = why {
+            wrong.push(format!("{lane} · control application/json<0x80>: {why}"));
+        }
+        if admin_requests != 0 {
+            wrong.push(format!(
+                "{lane} · control application/json<0x80>: {admin_requests} admin requests"
+            ));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong in {} cells:\n{}",
+        wrong.len(),
+        LANES.len() * USED.len() + lanes.len(),
+        wrong.join("\n")
+    );
 }
 
 // Nul byte (batch t N — pins only). A token or introspection body holding a 0x00 byte cannot be used: at 200
