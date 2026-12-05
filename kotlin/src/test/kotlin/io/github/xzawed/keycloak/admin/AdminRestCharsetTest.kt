@@ -233,8 +233,14 @@ class AdminRestCharsetTest {
                 val control = attempt(s, Reply(NOT_JSON_CONTROL.type, null, NOT_JSON_CONTROL.body(s)))
                 val controlBad = if (control is Throwable) quotesTheBody(control) else "the not json control must fail — used: $control"
                 record(table, wrong, "${s.name} · ${NOT_JSON_CONTROL.id}", controlBad)
-                for (c in MEDIA_REFUSED_CELLS + EMPTY_CELLS) {
+                for (c in MEDIA_REFUSED_CELLS + EMPTY_CELLS + JSON_NULL) {
                     record(table, wrong, "${s.name} · ${c.id}", likeTheControl(control, attempt(s, Reply(c.type, null, c.body(s)))))
+                }
+                for (c in NO_CONTENT_CELLS) {
+                    status = 204
+                    val got = attempt(s, Reply(c.type, null, c.body(s)))
+                    status = 200
+                    record(table, wrong, "${s.name} · ${c.id}", likeTheControl(control, got))
                 }
             }
             report("media type · empty body", table, wrong)
@@ -514,6 +520,23 @@ class AdminRestCharsetTest {
                 Cell("a 0-byte body (Content-Length: 0)", JSON) { ByteArray(0) },
                 Cell("a body of only SP HTAB CR LF SP", JSON) { utf8(" \t\r\n ") },
             )
+
+        /**
+         * A 204 on a facade read — no body at all. RESTEasy returns null for it without a read (`BuiltResponse.readEntity`), so no
+         * reader or interceptor sees it; the read itself refuses the null (batch v, JVM-only cells beyond the shared set).
+         */
+        val NO_CONTENT_CELLS =
+            listOf(
+                Cell("204 No Content, no Content-Type", null) { ByteArray(0) },
+                Cell("204 No Content, application/json", JSON) { ByteArray(0) },
+            )
+
+        /**
+         * A JSON `null` — JSON text, but no representation: Jackson decodes it to null, which met the facade's non-null return with a
+         * raw `NullPointerException` on main. A facade read has no null value, so it is refused like the 204 (JVM-only cell beyond the
+         * shared set — the side effect of refusing a null read).
+         */
+        val JSON_NULL = Cell("a JSON null body", JSON) { utf8("null") }
 
         /** Well-formed UTF-8 in a member the representation does not bind — used. */
         val WELL_FORMED =

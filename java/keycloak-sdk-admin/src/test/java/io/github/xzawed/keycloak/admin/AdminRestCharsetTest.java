@@ -158,6 +158,21 @@ class AdminRestCharsetTest {
       new Cell("a 0-byte body (Content-Length: 0)", JSON, s -> new byte[0]),
       new Cell("a body of only SP HTAB CR LF SP", JSON, s -> utf8(" \t\r\n ")));
 
+  /**
+   * A 204 on a facade read — no body at all. RESTEasy returns null for it without a read ({@code BuiltResponse.readEntity}), so no
+   * reader or interceptor sees it; the read itself refuses the null (batch v, JVM-only cells beyond the shared set).
+   */
+  private static final List<Cell> NO_CONTENT_CELLS = List.of(
+      new Cell("204 No Content, no Content-Type", null, s -> new byte[0]),
+      new Cell("204 No Content, application/json", JSON, s -> new byte[0]));
+
+  /**
+   * A JSON {@code null} — JSON text, but no representation: Jackson decodes it to null, which {@code search} returned and
+   * {@code get} met with a raw {@link NullPointerException} on main. A facade read has no null value, so it is refused like the
+   * 204 (JVM-only cell beyond the shared set — the side effect of refusing a null read).
+   */
+  private static final Cell JSON_NULL = new Cell("a JSON null body", JSON, s -> utf8("null"));
+
   /** An error status on a facade read, and the lane's error for it. */
   private record ErrorStatus(Surface surface, int status, Class<? extends KeycloakAdminException> type) {}
 
@@ -340,6 +355,14 @@ class AdminRestCharsetTest {
         record(table, wrong, s.name() + " · " + c.id(),
             likeTheControl(control, attempt(s, new Reply(c.type(), null, c.body().apply(s)))));
       }
+      for (Cell c : NO_CONTENT_CELLS) {
+        status = 204;
+        Object got = attempt(s, new Reply(c.type(), null, c.body().apply(s)));
+        status = 200;
+        record(table, wrong, s.name() + " · " + c.id(), likeTheControl(control, got));
+      }
+      record(table, wrong, s.name() + " · " + JSON_NULL.id(),
+          likeTheControl(control, attempt(s, new Reply(JSON_NULL.type(), null, JSON_NULL.body().apply(s)))));
     }
     report("media type · empty body", table, wrong);
   }
