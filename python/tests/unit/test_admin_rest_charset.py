@@ -21,6 +21,14 @@ Measured on main f8b514c6 (users.search · users.get · groups.get answering 200
 
 The rule, sync and aio alike: a body that is no UTF-8 JSON text gets exactly what the lane gives a
 2xx body `not json` today — that error is the control here, measured on main and kept.
+
+Batch v adds the media type and the empty body: a facade read uses a 2xx body only under a
+Content-Type that is `application/json` by the token path's judge (`is_json_media_type` — ASCII case
+ignored, SP · HTAB trimmed before the first `;`, a comma anywhere is not, no header is not), and
+never a 0-byte or whitespace-only body (RFC 8259 §2 — not JSON text). Each refused cell is compared
+with the `not json` control called first in the same test on the same surface — same class, same
+message, and no message on the chain quotes the body. Measured on main f43ec4f5: every other media
+type with a perfect JSON body was used (sync and aio); the empty bodies were already refused.
 """
 
 from __future__ import annotations
@@ -38,7 +46,7 @@ from keycloak_sdk import KeycloakClient, KeycloakConfig
 from keycloak_sdk.aio import AsyncKeycloakClient
 from keycloak_sdk.exceptions import KeycloakTransportError
 
-from .test_admin_grant import LANES, _attempt
+from .test_admin_grant import LANES, _attempt, _chain
 
 pytestmark = pytest.mark.usefixtures("fast_tls")
 
@@ -111,10 +119,59 @@ REFUSED_CELLS: dict[str, tuple[str, Callable[[str], bytes]]] = {
     "control: not json": (JSON, lambda _text: b"not json"),
 }
 
+#: the text batch v's cells carry in the surface's name member — read back when used, and never
+#: quoted by an error
+MARKER = "v-marker"
+#: surface → (perfect UTF-8 JSON holding the marker, the value it returns for that text)
+MARKED: dict[str, tuple[str, object]] = {
+    "users.search (a list)": (
+        '[{"id":"u1","username":"' + MARKER + '"}]',
+        [{"id": "u1", "username": MARKER}],
+    ),
+    "users.get (an object)": (
+        '{"id":"u1","username":"' + MARKER + '"}',
+        {"id": "u1", "username": MARKER},
+    ),
+    "groups.get (an object, read with response.json())": (
+        '{"id":"g1","name":"' + MARKER + '"}',
+        {"id": "g1", "name": MARKER},
+    ),
+}
+
+#: cell → the Content-Type (None: no header) of a perfect JSON body — the lane's `not json` error
+MEDIA_REFUSED: dict[str, str | None] = {
+    "text/plain": "text/plain",
+    "text/plain; charset=utf-8": "text/plain; charset=utf-8",
+    "no Content-Type": None,
+    "application/problem+json": "application/problem+json",
+    "application/jsonx": "application/jsonx",
+    "application/json, text/plain (one line)": "application/json, text/plain",
+}
+
+#: cell → a Content-Type that is `application/json` by the judge — the value is used
+MEDIA_USED: dict[str, str] = {
+    "APPLICATION/JSON": "APPLICATION/JSON",
+    "application/json ;charset=utf-8": "application/json ;charset=utf-8",
+}
+
+#: cell → an `application/json` body that is no JSON text — the lane's `not json` error
+EMPTY: dict[str, bytes] = {
+    "a 0-byte body": b"",
+    "only whitespace": b" \t\r\n ",
+}
+
+#: cell → the Content-Type (None: no header) of a 204 — it cannot contain content (RFC 9110
+#: §15.3.5), so there is no JSON text: the lane's `not json` error
+NO_CONTENT: dict[str, str | None] = {
+    "204 with no Content-Type": None,
+    "204 with Content-Type application/json": JSON,
+}
+
 
 @contextlib.contextmanager
-def _idp(content_type: str, body: bytes) -> Iterator[str]:
-    """The token endpoint grants; every admin GET answers 200 with this Content-Type and body."""
+def _idp(content_type: str | None, body: bytes, status: int = 200) -> Iterator[str]:
+    """The token endpoint grants; every admin GET answers `status` with this Content-Type (None: no
+    Content-Type line) and body (a 204 carries neither body nor Content-Length)."""
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -122,12 +179,15 @@ def _idp(content_type: str, body: bytes) -> Iterator[str]:
         def log_message(self, *_args: Any) -> None:
             pass
 
-        def _answer(self, kind: str, payload: bytes) -> None:
-            self.send_response(200)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(payload)))
+        def _answer(self, kind: str | None, payload: bytes, code: int = 200) -> None:
+            self.send_response(code)
+            if kind is not None:
+                self.send_header("Content-Type", kind)
+            if code != 204:
+                self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            self.wfile.write(payload)
+            if code != 204:
+                self.wfile.write(payload)
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
@@ -137,7 +197,7 @@ def _idp(content_type: str, body: bytes) -> Iterator[str]:
 
         def do_GET(self) -> None:
             assert urlsplit(self.path).path.startswith("/admin/")
-            self._answer(content_type, body)
+            self._answer(content_type, body, status)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
@@ -148,10 +208,12 @@ def _idp(content_type: str, body: bytes) -> Iterator[str]:
         server.server_close()
 
 
-async def _run(lane: str, surface: str, content_type: str, body: bytes) -> tuple[Any, Any]:
+async def _run(
+    lane: str, surface: str, content_type: str | None, body: bytes, status: int = 200
+) -> tuple[Any, Any]:
     """(result, error) — one admin call on a new client."""
     act = SURFACES[surface][0]
-    with _idp(content_type, body) as url:
+    with _idp(content_type, body, status) as url:
         cfg = KeycloakConfig(server_url=url, realm="r", client_id="c", client_secret="s")
         if lane == "sync":
             with KeycloakClient.create(cfg) as kc:
@@ -185,3 +247,69 @@ async def test_admin_rest_charset_body_not_utf8_json_is_the_not_json_error(
     result, err = await _run(lane, surface, content_type, encode(text))
     assert type(err) is KeycloakTransportError, (repr(err), result)
     assert str(err) == not_json
+
+
+async def _not_json_control(lane: str, surface: str) -> BaseException:
+    """The lane's error for an `application/json` 2xx whose body is the 8 bytes `not json`."""
+    result, control = await _run(lane, surface, JSON, b"not json")
+    assert type(control) is KeycloakTransportError, (repr(control), result)
+    return control
+
+
+def _like_the_control(err: BaseException | None, control: BaseException, result: object) -> None:
+    """The same class and message as the control, and nothing on the chain quotes the body."""
+    assert err is not None, f"used: {result!r}"
+    assert (type(err), str(err)) == (type(control), str(control)), repr(err)
+    for link in [err, *_chain(err)]:
+        assert MARKER not in str(link), repr(link)
+        assert all(MARKER not in str(arg) for arg in link.args), repr(link)
+
+
+@pytest.mark.parametrize("cell", list(MEDIA_USED))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_application_json_media_type_is_used(
+    lane: str, surface: str, cell: str
+) -> None:
+    """ASCII case ignored, SP · HTAB before the first `;` trimmed — the token path's judge."""
+    text, value = MARKED[surface]
+    result, err = await _run(lane, surface, MEDIA_USED[cell], _utf8(text))
+    assert err is None, repr(err)
+    assert result == value
+
+
+@pytest.mark.parametrize("cell", list(MEDIA_REFUSED))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_other_media_type_is_the_not_json_error(
+    lane: str, surface: str, cell: str
+) -> None:
+    """A perfect JSON body under any other media type, or none, is not used."""
+    control = await _not_json_control(lane, surface)
+    text, _ = MARKED[surface]
+    result, err = await _run(lane, surface, MEDIA_REFUSED[cell], _utf8(text))
+    _like_the_control(err, control, result)
+
+
+@pytest.mark.parametrize("cell", list(EMPTY))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_empty_body_is_the_not_json_error(
+    lane: str, surface: str, cell: str
+) -> None:
+    """RFC 8259 §2: `JSON-text = ws value ws` — no value, no JSON text."""
+    control = await _not_json_control(lane, surface)
+    result, err = await _run(lane, surface, JSON, EMPTY[cell])
+    _like_the_control(err, control, result)
+
+
+@pytest.mark.parametrize("cell", list(NO_CONTENT))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_204_is_the_not_json_error(
+    lane: str, surface: str, cell: str
+) -> None:
+    """A facade read's 204 has no JSON text — python-keycloak's `{}` for a 204 is not a value."""
+    control = await _not_json_control(lane, surface)
+    result, err = await _run(lane, surface, NO_CONTENT[cell], b"", status=204)
+    _like_the_control(err, control, result)

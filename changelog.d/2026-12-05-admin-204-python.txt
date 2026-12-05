@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+관리자 파사드 읽기(sync·aio)가 204 를 받으면 더는 빈 값({})을 돌려주지 않고 본문이 not json 일 때와 같은 KeycloakTransportError(「Keycloak admin API returned an unusable response (…)」)입니다 — 204 는 내용을 담을 수 없어 JSON 텍스트가 없습니다(RFC 9110 §15.3.5). 쓰기(update·delete)의 204 와 raw() 는 그대로입니다.
