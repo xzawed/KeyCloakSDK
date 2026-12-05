@@ -39,12 +39,12 @@ final class GroupsResource
 
     public function get(string $groupId): Group
     {
-        return ErrorTranslation::read($this->kc, AdminResponseBody::OBJECT, fn (): Group => $this->kc->groups()->get($this->realm, $groupId));
+        return ErrorTranslation::read(AdminResponseBody::OBJECT, $this->kc->getVersion(...), fn (): Group => $this->kc->groups()->get($this->realm, $groupId));
     }
 
     public function all(): GroupCollection
     {
-        return ErrorTranslation::read($this->kc, AdminResponseBody::LIST, fn (): GroupCollection => $this->kc->groups()->all($this->realm));
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): GroupCollection => $this->kc->groups()->all($this->realm));
     }
 
     public function delete(string $groupId): void

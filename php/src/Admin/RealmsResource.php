@@ -33,13 +33,13 @@ final class RealmsResource
 
     public function get(string $realm): Realm
     {
-        return ErrorTranslation::read($this->kc, AdminResponseBody::OBJECT, fn (): Realm => $this->kc->realms()->get($realm));
+        return ErrorTranslation::read(AdminResponseBody::OBJECT, $this->kc->getVersion(...), fn (): Realm => $this->kc->realms()->get($realm));
     }
 
     /** Isomorphic with ClientsResource::all() — named all, returns *Collection, optional Criteria (it goes into the query, so it is hidden too). */
     public function all(#[\SensitiveParameter] ?Criteria $criteria = null): RealmCollection
     {
-        return ErrorTranslation::read($this->kc, AdminResponseBody::LIST, fn (): RealmCollection => $this->kc->realms()->all($criteria));
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): RealmCollection => $this->kc->realms()->all($criteria));
     }
 
     /**

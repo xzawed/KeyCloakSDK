@@ -39,12 +39,12 @@ final class RolesResource
 
     public function get(string $roleName): Role
     {
-        return ErrorTranslation::read($this->kc, AdminResponseBody::OBJECT, fn (): Role => $this->kc->roles()->get($this->realm, $roleName));
+        return ErrorTranslation::read(AdminResponseBody::OBJECT, $this->kc->getVersion(...), fn (): Role => $this->kc->roles()->get($this->realm, $roleName));
     }
 
     public function all(): RoleCollection
     {
-        return ErrorTranslation::read($this->kc, AdminResponseBody::LIST, fn (): RoleCollection => $this->kc->roles()->all($this->realm));
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): RoleCollection => $this->kc->roles()->all($this->realm));
     }
 
     public function delete(string $roleName): void

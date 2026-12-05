@@ -6,7 +6,6 @@ namespace Xzawed\Keycloak\Admin;
 
 use Fschmtt\Keycloak\Exception\BuilderException;
 use Fschmtt\Keycloak\Exception\VersionDetectionException;
-use Fschmtt\Keycloak\Keycloak;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ConnectException;
@@ -162,18 +161,23 @@ final class ErrorTranslation
      * One facade read — `call()`, whose read GET is used only when its 2xx body's top-level JSON value has `$shape` (an
      * array for a list read, an object for a get read — `AdminResponseBody::shaped`); any other is the `not json` error.
      *
-     * fschmtt's version detection (`GET /admin/serverinfo`) runs on the first resource access, so it is done first, outside
-     * the shaped scope: the version is then cached and `$fn`'s resource access sends nothing.
+     * fschmtt's version detection (`GET /admin/serverinfo`) runs on the first resource access, so `$detectVersion` (the
+     * resource's `Keycloak::getVersion(...)`) runs first, outside the shaped scope: the version is then cached and `$fn`'s
+     * resource access sends nothing.
+     *
+     * ⚠️ `$detectVersion` is bound to the fschmtt client, which holds the credentials and the admin token — as a trace
+     * argument of the SDK exception it printed them (`AdminFacadeErrorLeakTest`); `$fn` for the same reason as `call()`.
      *
      * @template T
      * @param AdminResponseBody::LIST|AdminResponseBody::OBJECT $shape
+     * @param callable(): mixed $detectVersion
      * @param callable():T $fn
      * @return T
      */
-    public static function read(Keycloak $kc, string $shape, #[\SensitiveParameter] callable $fn): mixed
+    public static function read(string $shape, #[\SensitiveParameter] callable $detectVersion, #[\SensitiveParameter] callable $fn): mixed
     {
-        return self::call(static function () use ($kc, $shape, $fn): mixed {
-            $kc->getVersion();
+        return self::call(static function () use ($shape, $detectVersion, $fn): mixed {
+            $detectVersion();
 
             return AdminResponseBody::shaped($shape, $fn);
         });
