@@ -647,7 +647,7 @@ mod tests {
         };
         /// (name, lines, field value, is JSON)
         type Row<'a> = (&'a str, &'a [&'a [u8]], Option<&'a str>, bool);
-        let rows: [Row; 14] = [
+        let rows: [Row; 17] = [
             ("absent", &[], None, false),
             (
                 "one line",
@@ -726,6 +726,24 @@ mod tests {
                 &[b"application/json\x80"],
                 Some("application/json\u{80}"),
                 false,
+            ),
+            (
+                "NBSP before the media type",
+                &[b"\xa0application/json"],
+                Some("\u{a0}application/json"),
+                false,
+            ),
+            (
+                "NEL between the media type and ;",
+                &[b"application/json\x85; x=1"],
+                Some("application/json\u{85}; x=1"),
+                false,
+            ),
+            (
+                "NBSP in a parameter",
+                &[b"application/json; x=\xa0"],
+                Some("application/json; x=\u{a0}"),
+                true,
             ),
         ];
         let wrong: Vec<String> = rows
