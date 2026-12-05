@@ -50,7 +50,7 @@ module KeycloakSdk
         Http.build(config, base_url: "#{config.server_url}/") do |f|
           f.headers["Accept-Encoding"] = "identity"
           f.request :json
-          f.response :json, content_type: /\bjson$/
+          f.response :json, content_type: SettleBody::JSON_TYPE # SettleBody 가 이 본문을 UTF-8 로 넘긴다
           f.use BearerAuth, token_provider
           f.use SettleBody
         end
