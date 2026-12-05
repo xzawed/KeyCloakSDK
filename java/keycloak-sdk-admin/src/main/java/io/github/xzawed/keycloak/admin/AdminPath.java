@@ -1,0 +1,85 @@
+package io.github.xzawed.keycloak.admin;
+
+import io.github.xzawed.keycloak.core.exception.KeycloakTransportException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.function.Function;
+import org.keycloak.admin.client.Keycloak;
+
+/**
+ * 호출자 값을 URL 경로 조각 하나로 바꾸는 자리 — 값을 경로에 넣는 파사드 메서드 열다섯(get · update · delete × users · clients · groups ·
+ * roles(이름) · realms(realm 이름))이 모두 이것을 지난다(묶음 w, 아홉 언어 공통 계약). 두 가지를 함께 한다:
+ * <ol>
+ *   <li>값 {@code .} · {@code ..}(정확히 그 문자열)는 admin 요청 전에 {@link KeycloakTransportException}({@link #DOT_SEGMENT}, 원인
+ *       없음 — 값을 인용하지 않는다)이다. 다른 레인에서는 HTTP 클라이언트가 점 조각을 풀어 {@code users.delete("..")} 가
+ *       {@code DELETE /admin/realms/<realm>/} 이 되었고 실 Keycloak 26.6 이 그 realm 을 지웠다.</li>
+ *   <li>그 밖의 값은 정확히 <b>한</b> 조각이다 — UTF-8 바이트 중 RFC 3986 unreserved({@code A-Z a-z 0-9 - . _ ~}) 밖은 전부 대문자
+ *       {@code %XX}.</li>
+ * </ol>
+ *
+ * <p>⚠️ 인코딩한 조각을 admin-client 의 {@code @PathParam} 에 넘기면 안 된다 — RESTEasy 6.2 의 클라이언트 프록시는 그 값을
+ * {@code Encode.encodePath(Segment)AsIs} 로 다시 인코딩해 {@code %} 가 {@code %25} 가 되고(이중 인코딩), sub-delims
+ * ({@code ! $ & ' ( ) * + , ; =})와 {@code : @} 는 날것으로 둔다({@code ;} 는 서버에서 행렬 매개변수의 시작이다). 게다가 하위 자원
+ * 로케이터({@code get(id)})는 {@code /} 를 인코딩하지만 직접 메서드({@code delete(id)} · {@code deleteRole(name)})는 {@code @Encoded}
+ * 여부를 encodeSlashInPath 자리에 넘겨 {@code /} 를 날것으로 보냈다({@code ProcessorFactory} → {@code PathParamProcessor}). 그래서
+ * 대상 URL 을 여기서 지어({@link #items}) admin-client 의 공개 {@link Keycloak#proxy(Class, URI)} 로 그 자원 프록시를 얻는다 — 같은
+ * 클라이언트 · 같은 토큰 필터이고, 날것 URI 는 엔진까지 그대로 간다({@code AdminPathSegmentTest} 가 서버가 받은 날것 대상으로 잰다).
+ */
+final class AdminPath {
+  static final String DOT_SEGMENT = "admin request failed: a path segment cannot be \".\" or \"..\"";
+
+  /** RFC 3986 unreserved — 그대로 나가는 바이트는 이것뿐이다. */
+  private static final String UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+
+  private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+
+  private AdminPath() {}
+
+  /** {@code value} 를 경로 조각 하나로 — {@code .} · {@code ..} 는 {@link KeycloakTransportException}. 요청은 아무것도 나가지 않는다. */
+  static String segment(String value) {
+    if (".".equals(value) || "..".equals(value)) {
+      throw new KeycloakTransportException(DOT_SEGMENT, null);
+    }
+    byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+    StringBuilder out = new StringBuilder(bytes.length * 3);
+    for (byte b : bytes) {
+      int c = b & 0xFF;
+      if (UNRESERVED.indexOf(c) >= 0) {
+        out.append((char) c);
+      } else {
+        out.append('%').append(HEX[c >> 4]).append(HEX[c & 0xF]);
+      }
+    }
+    return out.toString();
+  }
+
+  /**
+   * {@code collection} 아래 한 자원 — {@link #segment} 가 낸 조각 하나를 받아 {@code <collection>/<조각>} 에 겨눈 admin-client 프록시를
+   * 돌려준다. 프록시를 짓는 것은 요청을 보내지 않는다(요청은 그 프록시의 메서드가 보낸다).
+   */
+  static <T> Function<String, T> items(Keycloak keycloak, URI collection, Class<T> type) {
+    return new Items<>(keycloak, collection.toString(), type);
+  }
+
+  /**
+   * {@link #items} 의 함수 — 람다가 아니라 이름 있는 클래스다. 파사드가 이것을 필드로 쥐므로 {@code FacadeDumpTest} 의 걷기가 닿고,
+   * {@code HostilePathMatrixTest} 가 닿은 타입을 이름으로 다시 읽는다 — 람다의 숨은 클래스({@code AdminPath$$Lambda/0x…})는 그 이름으로
+   * 읽히지 않는다(실측: {@code ClassNotFoundException}).
+   */
+  private static final class Items<T> implements Function<String, T> {
+    private final Keycloak keycloak;
+    private final String base;
+    private final Class<T> type;
+
+    Items(Keycloak keycloak, String base, Class<T> type) {
+      this.keycloak = keycloak;
+      this.base = base;
+      this.type = type;
+    }
+
+    @Override
+    public T apply(String segment) {
+      return keycloak.proxy(type, URI.create(base + "/" + segment));
+    }
+  }
+}

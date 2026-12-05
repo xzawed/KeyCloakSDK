@@ -19,7 +19,7 @@ class RolesResourceTest {
     RoleRepresentation rep = new RoleRepresentation();
     rep.setName("admin-role");
 
-    RolesResource roles = new RolesResource(kc);
+    RolesResource roles = new RolesResource(kc, kc::get);
     roles.create(rep);
     verify(kc).create(rep);
   }
@@ -33,7 +33,7 @@ class RolesResourceTest {
     when(kc.get("admin-role")).thenReturn(rr);
     when(rr.toRepresentation()).thenReturn(rep);
 
-    RolesResource roles = new RolesResource(kc);
+    RolesResource roles = new RolesResource(kc, kc::get);
     Optional<RoleRepresentation> result = roles.get("admin-role");
     assertTrue(result.isPresent());
     assertEquals("admin-role", result.get().getName());
@@ -46,7 +46,7 @@ class RolesResourceTest {
     when(kc.get("missing")).thenReturn(rr);
     when(rr.toRepresentation()).thenThrow(new NotFoundException());
 
-    RolesResource roles = new RolesResource(kc);
+    RolesResource roles = new RolesResource(kc, kc::get);
     assertThrows(KeycloakNotFoundException.class, () -> roles.get("missing"));
   }
 
@@ -56,27 +56,33 @@ class RolesResourceTest {
     RoleRepresentation rep = new RoleRepresentation();
     when(kc.list()).thenReturn(List.of(rep));
 
-    RolesResource roles = new RolesResource(kc);
+    RolesResource roles = new RolesResource(kc, kc::get);
     List<RoleRepresentation> result = roles.list();
     assertEquals(1, result.size());
     verify(kc).list();
   }
 
-  @Test void delete_delegatesToDeleteRole() {
+  /** delete 는 그 역할의 {@code remove()} 다(묶음 w — 직접 {@code @PathParam} 메서드 {@code deleteRole(name)} 은 {@code /} 를 날것으로 보냈다). */
+  @Test void delete_delegatesToRoleResourceRemove() {
     org.keycloak.admin.client.resource.RolesResource kc =
         mock(org.keycloak.admin.client.resource.RolesResource.class);
+    RoleResource rr = mock(RoleResource.class);
+    when(kc.get("admin-role")).thenReturn(rr);
 
-    RolesResource roles = new RolesResource(kc);
+    RolesResource roles = new RolesResource(kc, kc::get);
     roles.delete("admin-role");
-    verify(kc).deleteRole("admin-role");
+    verify(rr).remove();
+    verify(kc, never()).deleteRole(anyString());
   }
 
   @Test void delete_missingRole_translatesNotFound() {
     org.keycloak.admin.client.resource.RolesResource kc =
         mock(org.keycloak.admin.client.resource.RolesResource.class);
-    doThrow(new NotFoundException()).when(kc).deleteRole("missing");
+    RoleResource rr = mock(RoleResource.class);
+    when(kc.get("missing")).thenReturn(rr);
+    doThrow(new NotFoundException()).when(rr).remove();
 
-    RolesResource roles = new RolesResource(kc);
+    RolesResource roles = new RolesResource(kc, kc::get);
     assertThrows(KeycloakNotFoundException.class, () -> roles.delete("missing"));
   }
 
@@ -90,7 +96,7 @@ class RolesResourceTest {
     RoleRepresentation rep = new RoleRepresentation();
     rep.setName("r1-renamed");
 
-    new RolesResource(kc).update("r1", rep);
+    new RolesResource(kc, kc::get).update("r1", rep);
 
     verify(kc).get("r1");
     verify(rr).update(rep);

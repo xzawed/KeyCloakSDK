@@ -29,7 +29,7 @@ class ClientsResourceTest {
     Response created = Response.created(URI.create("https://kc.example.com/admin/realms/r/clients/def-456")).build();
     when(kc.create(rep)).thenReturn(created);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS);
+    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
     assertEquals("def-456", clients.create(rep));
   }
 
@@ -46,7 +46,7 @@ class ClientsResourceTest {
     ClientRepresentation rep = new ClientRepresentation();
     when(kc.create(rep)).thenReturn(LocationVectors.created(location));
 
-    assertEquals(id, new ClientsResource(kc, CLIENTS).create(rep), vector);
+    assertEquals(id, new ClientsResource(kc, CLIENTS, kc::get).create(rep), vector);
   }
 
   @Test void get_existingClient_returnsRepresentation() {
@@ -58,7 +58,7 @@ class ClientsResourceTest {
     when(kc.get("c1")).thenReturn(cr);
     when(cr.toRepresentation()).thenReturn(rep);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS);
+    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
     Optional<ClientRepresentation> result = clients.get("c1");
     assertTrue(result.isPresent());
     assertEquals("c1", result.get().getId());
@@ -71,7 +71,7 @@ class ClientsResourceTest {
     when(kc.get("missing")).thenReturn(cr);
     when(cr.toRepresentation()).thenThrow(new NotFoundException());
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS);
+    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
     assertThrows(KeycloakNotFoundException.class, () -> clients.get("missing"));
   }
 
@@ -81,7 +81,7 @@ class ClientsResourceTest {
     ClientRepresentation rep = new ClientRepresentation();
     when(kc.findByClientId("my-app")).thenReturn(List.of(rep));
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS);
+    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
     List<ClientRepresentation> result = clients.findByClientId("my-app");
     assertEquals(1, result.size());
     verify(kc).findByClientId("my-app");
@@ -94,27 +94,32 @@ class ClientsResourceTest {
     ClientRepresentation rep = new ClientRepresentation();
     when(kc.get("c1")).thenReturn(cr);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS);
+    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
     clients.update("c1", rep);
     verify(cr).update(rep);
   }
 
+  /** delete 는 그 클라이언트의 {@code remove()} 다(묶음 w — 직접 {@code @PathParam} 메서드 {@code delete(id)} 는 {@code /} 를 날것으로 보냈다). */
   @Test void delete_success_noThrow() {
     org.keycloak.admin.client.resource.ClientsResource kc =
         mock(org.keycloak.admin.client.resource.ClientsResource.class);
-    when(kc.delete("c1")).thenReturn(Response.noContent().build());
+    ClientResource cr = mock(ClientResource.class);
+    when(kc.get("c1")).thenReturn(cr);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS);
+    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
     assertDoesNotThrow(() -> clients.delete("c1"));
-    verify(kc).delete("c1");
+    verify(cr).remove();
+    verify(kc, never()).delete(anyString());
   }
 
-  @Test void delete_notFoundResponse_translatesNotFound() {
+  @Test void delete_notFound_translatesNotFound() {
     org.keycloak.admin.client.resource.ClientsResource kc =
         mock(org.keycloak.admin.client.resource.ClientsResource.class);
-    when(kc.delete("missing")).thenReturn(Response.status(Response.Status.NOT_FOUND).build());
+    ClientResource cr = mock(ClientResource.class);
+    when(kc.get("missing")).thenReturn(cr);
+    doThrow(new NotFoundException()).when(cr).remove();
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS);
+    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
     assertThrows(KeycloakNotFoundException.class, () -> clients.delete("missing"));
   }
 }

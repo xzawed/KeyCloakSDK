@@ -3,12 +3,17 @@ package io.github.xzawed.keycloak.admin;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
+import org.keycloak.admin.client.resource.ClientResource;
 import org.keycloak.representations.idm.ClientRepresentation;
 
 /**
  * {@code clients()} resource facade (WBS 4.4). Wraps the official admin-client's
  * {@link org.keycloak.admin.client.resource.ClientsResource} and converts every call at the boundary through
  * {@link AdminExceptions#call}/{@link AdminExceptions#run}.
+ *
+ * <p>{@link #get(String)} · {@link #update} · {@link #delete(String)} put the id into the path as exactly one segment
+ * ({@link AdminPath#segment}) and address that client through {@link AdminPath#items}.
  *
  * <p>{@link #get(String)} follows the same policy as {@link UsersResource#get(String)}: if the target does not
  * exist, it propagates {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException}.
@@ -18,10 +23,14 @@ public final class ClientsResource {
   private final org.keycloak.admin.client.resource.ClientsResource delegate;
   /** The URL a create is sent to — the clients collection ({@link AdminClient#clients()}). */
   private final URI collection;
+  /** One client, addressed by an encoded path segment ({@link AdminPath#items}). */
+  private final Function<String, ClientResource> items;
 
-  ClientsResource(org.keycloak.admin.client.resource.ClientsResource delegate, URI collection) {
+  ClientsResource(org.keycloak.admin.client.resource.ClientsResource delegate, URI collection,
+                  Function<String, ClientResource> items) {
     this.delegate = delegate;
     this.collection = collection;
+    this.items = items;
   }
 
   /**
@@ -39,7 +48,8 @@ public final class ClientsResource {
   }
 
   public Optional<ClientRepresentation> get(String id) {
-    return Optional.of(AdminExceptions.read(() -> delegate.get(id).toRepresentation()));
+    String segment = AdminPath.segment(id);
+    return Optional.of(AdminExceptions.read(() -> items.apply(segment).toRepresentation()));
   }
 
   public List<ClientRepresentation> findByClientId(String clientId) {
@@ -47,27 +57,19 @@ public final class ClientsResource {
   }
 
   public void update(String id, ClientRepresentation representation) {
+    String segment = AdminPath.segment(id);
     EncodableBody.require(representation);
-    AdminExceptions.run(() -> delegate.get(id).update(representation));
+    AdminExceptions.run(() -> items.apply(segment).update(representation));
   }
 
   /**
-   * admin-client's {@code delegate.delete(id)} is a JAX-RS proxy method that returns a
-   * {@link jakarta.ws.rs.core.Response}, so it does not throw even on a 4xx/5xx response (only
-   * {@code void}-returning methods throw automatically). The status code is therefore checked directly, and on
-   * failure a {@link jakarta.ws.rs.WebApplicationException} is thrown, which the {@link AdminExceptions} boundary
-   * converts to an SDK exception.
+   * Deletes the client through {@code ClientResource.remove()} — a {@code void} proxy method, so a 4xx/5xx throws a
+   * {@link jakarta.ws.rs.WebApplicationException} that the {@link AdminExceptions} boundary converts. It used to be
+   * {@code ClientsResource.delete(id)}, a direct {@code @PathParam} method that sent a {@code /} in the id unencoded
+   * ({@link AdminPath}).
    */
   public void delete(String id) {
-    AdminExceptions.run(() -> {
-      try (jakarta.ws.rs.core.Response resp = delegate.delete(id)) {
-        if (resp.getStatus() >= 400) {
-          // TWR close 전에 엔티티를 버퍼링해야 경계 safeBody가 Keycloak 에러 본문을 읽을 수 있다
-          // (버퍼링된 스트림은 close 영향을 받지 않음 — create/get/update 경로와 진단 품질 일치).
-          resp.bufferEntity();
-          throw new jakarta.ws.rs.WebApplicationException(resp);
-        }
-      }
-    });
+    String segment = AdminPath.segment(id);
+    AdminExceptions.run(() -> items.apply(segment).remove());
   }
 }
