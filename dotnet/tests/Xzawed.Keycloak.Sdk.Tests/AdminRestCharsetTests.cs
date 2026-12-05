@@ -170,6 +170,47 @@ public sealed class AdminRestCharsetTests
         string? got = null;
         var ex = await Record.ExceptionAsync(async () => got = await MediaReadAsync(surface, MediaRefused.Single(c => c.Name == cell)));
 
+        AssertTheNotJsonError(control, ex, got);
+    }
+
+    [Theory]
+    [MemberData(nameof(MediaUsedRows))]
+    public async Task Application_json_in_any_case_and_spacing_is_used(string surface, string cell)
+    {
+        var got = await MediaReadAsync(surface, MediaUsed.Single(c => c.Name == cell));
+        Assert.Equal(Marker, got);
+    }
+
+    // A 204 cannot contain content (RFC 9110 §15.3.5), so a facade read answered 204 holds no JSON
+    // text, whatever its Content-Type: the not json control's error on the same surface. KeepAliveIdp
+    // frames it with Content-Length: 0 — no body bytes go out.
+
+    private static readonly (string Name, string? ContentType)[] NoContent =
+    {
+        ("204 with Content-Type application/json", Json),
+        ("204 with no Content-Type", null),
+    };
+
+    public static IEnumerable<object[]> NoContentRows() =>
+        from surface in Surfaces from cell in NoContent select new object[] { surface.Name, cell.Name };
+
+    [Theory]
+    [MemberData(nameof(NoContentRows))]
+    public async Task Admin_rest_charset_204_is_the_not_json_error(string surface, string cell)
+    {
+        var control = await Record.ExceptionAsync(() => MediaReadAsync(surface, NotJsonControl));
+        var chosen = NoContent.Single(c => c.Name == cell);
+        string? got = null;
+        var ex = await Record.ExceptionAsync(async () =>
+            got = await MediaReadAsync(surface, (chosen.Name, chosen.ContentType, _ => Array.Empty<byte>()), status: 204));
+
+        AssertTheNotJsonError(control, ex, got);
+    }
+
+    /// <summary>The pinned comparison: the cell's error is the not json control's — same class, same status, same
+    /// message — and nothing on its chain quotes the body.</summary>
+    private static void AssertTheNotJsonError(Exception? control, Exception? ex, string? got)
+    {
         Assert.NotNull(control);
         Assert.True(ex is not null, $"the read returned \"{got}\"");
         Assert.Equal(control.GetType(), ex.GetType());
@@ -184,14 +225,6 @@ public sealed class AdminRestCharsetTests
         }
     }
 
-    [Theory]
-    [MemberData(nameof(MediaUsedRows))]
-    public async Task Application_json_in_any_case_and_spacing_is_used(string surface, string cell)
-    {
-        var got = await MediaReadAsync(surface, MediaUsed.Single(c => c.Name == cell));
-        Assert.Equal(Marker, got);
-    }
-
     /// <summary><see cref="AdminClient.Raw"/> keeps the typed client's own reading of a text/plain 2xx: it is used.</summary>
     [Fact]
     public async Task Raw_still_uses_a_text_plain_body()
@@ -204,13 +237,16 @@ public sealed class AdminRestCharsetTests
         Assert.Equal(Marker, one.Username);
     }
 
-    /// <summary>One read of <paramref name="surface"/> answered 200 with <paramref name="cell"/>'s Content-Type (none when
-    /// null) and body — the surface's JSON with <see cref="Marker"/> in place of its name.</summary>
-    private static async Task<string> MediaReadAsync(string surface, (string Name, string? ContentType, Func<string, byte[]> Body) cell)
+    /// <summary>One read of <paramref name="surface"/> answered <paramref name="status"/> with <paramref name="cell"/>'s
+    /// Content-Type (none when null) and body — the surface's JSON with <see cref="Marker"/> in place of its name.</summary>
+    private static async Task<string> MediaReadAsync(
+        string surface,
+        (string Name, string? ContentType, Func<string, byte[]> Body) cell,
+        int status = 200)
     {
         var spec = Surfaces.Single(s => s.Name == surface);
         var body = cell.Body(spec.Text.Replace(EAcute, Marker, StringComparison.Ordinal));
-        using var idp = new KeepAliveIdp(_ => new KeepAliveIdp.Resp(body, 0, false, ContentType: cell.ContentType));
+        using var idp = new KeepAliveIdp(_ => new KeepAliveIdp.Resp(body, 0, false, status, ContentType: cell.ContentType));
         await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
         return await spec.Read(admin);
     }
