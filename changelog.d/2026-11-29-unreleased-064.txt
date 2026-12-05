@@ -1,4 +1,0 @@
-langs: php
-section: Fixed
----
-admin 파사드의 25 호출이 3xx(300 · 302 · 399 — 리다이렉트는 따라가지 않습니다)를 성공으로 읽었습니다 — 조회 다섯과 clients · realms 의 import 는 그 3xx 본문으로 만든 표현을, 목록 다섯은 그 본문의 컬렉션을, 나머지 열셋은 `null` 을 돌려줬습니다(curl · stream 둘 다). 이제 그 상태를 실은 `KeycloakAdminError`(`admin request failed: HTTP 3xx`)로, 제 형이 없는 4xx 와 같습니다. 토큰 부여의 3xx 와 `raw()` 는 그대로입니다.

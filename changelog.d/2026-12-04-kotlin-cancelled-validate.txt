@@ -1,4 +1,0 @@
-langs: kotlin
-section: Fixed
----
-취소된 코루틴의 `validate`(와 인증 호출)는 이미 시작한 JWKS 조회가 끝나기를 기다린 뒤(캐시를 채우고 재조회 창을 지키려는 의도된 동작) `CancellationException` 으로 끝납니다 — 전에는 그 조회의 실패를 `TokenValidationException` 으로 냈습니다.

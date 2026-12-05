@@ -1,4 +1,0 @@
-langs: go dotnet
-section: Fixed
----
-토큰·인트로스펙션 응답(그랜트, 인트로스펙션, 토큰 공급자, 관리자 자기 부여)에서 한 JSON 객체가 같은 멤버를 두 번 이상 이름 지으면(중첩·배열 포함, 이름은 이스케이프를 푼 뒤 비교) 그 본문은 쓸 수 없습니다. 전에는 Go·.NET 이 마지막 값을 받아 200 은 성공이고 400 은 error 코드를 실었습니다. 이제 200 은 코드 없는 인증 오류이고 메시지는 token response names a member more than once 로 끝납니다(인트로스펙션은 introspection response names a member more than once). 다른 객체의 같은 이름은 쓸 수 있습니다. 200 이 아니면 UTF-8 실패·짝 없는 서로게이트·이름 반복은 OAuth 코드가 없고 상태 판정은 그대로입니다. application/json 이 아닌 200 은 본문보다 먼저 거부되고(쓸 수 있는 본문의 error 는 그보다 앞섭니다), 미디어 타입은 SP·HTAB 만 잘라 비교합니다.

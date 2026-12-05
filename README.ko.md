@@ -53,7 +53,7 @@
 **누구를 위한 것인가:** 여러 언어로 작성한 서비스들의 인증을 Keycloak으로 처리하면서, 스택마다 클라이언트를 새로 익히고 JWT 검증 방식을 매번 다시 정하고 싶지 않은 팀.
 
 > [!NOTE]
-> **아홉 언어 전부 정식 릴리스를 냈고, 번호는 갈렸습니다** — PHP `1.5.2`, Ruby `1.4.1`, Go `1.2.5`, Java `1.2.4`, Rust `1.1.5`, Kotlin `1.0.9`, Python · .NET · Node `1.0.7`입니다. **함대로 움직이지 않습니다**: 소비자에게 보이는 변경이 있는 언어만 번호가 올라가고, 모든 배포는 사람 승인 게이트를 거칩니다. `1.0`이 무엇을 보증하는지는 [현재 상태](#현재-상태)에 있습니다.
+> **아홉 언어 전부 정식 릴리스를 냈고, 번호는 갈렸습니다** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`입니다. **함대로 움직이지 않습니다**: 소비자에게 보이는 변경이 있는 언어만 번호가 올라가고, 모든 배포는 사람 승인 게이트를 거칩니다. `1.0`이 무엇을 보증하는지는 [현재 상태](#현재-상태)에 있습니다.
 
 ---
 
@@ -78,7 +78,7 @@
 ```bash
 pip install keycloak-sdk                              # Python
 npm install @xzawed/keycloak-sdk                      # Node
-go get github.com/xzawed/KeyCloakSDK/go@v1.2.5        # Go
+go get github.com/xzawed/KeyCloakSDK/go@v1.3.0        # Go
 dotnet add package Xzawed.Keycloak.Sdk                # C# / .NET
 composer require xzawed/keycloak-sdk                  # PHP
 cargo add keycloak-sdk                                # Rust
@@ -88,8 +88,8 @@ gem install keycloak-sdk                              # Ruby
 JVM은 빌드 파일에 좌표를 추가합니다:
 
 ```
-io.github.xzawed:keycloak-sdk:1.2.4                   # Java   (Maven Central)
-io.github.xzawed:keycloak-sdk-kotlin:1.0.9            # Kotlin (Maven Central)
+io.github.xzawed:keycloak-sdk:1.3.0                   # Java   (Maven Central)
+io.github.xzawed:keycloak-sdk-kotlin:1.1.0            # Kotlin (Maven Central)
 ```
 
 빌드 도구별 전체 스니펫(Maven XML · Gradle Kotlin DSL · `Gemfile` · `Cargo.toml`)은 [시작 가이드](docs/guides/getting-started.md)에 있습니다.

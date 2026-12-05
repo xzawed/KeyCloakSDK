@@ -1,4 +1,0 @@
-langs: php
-section: Fixed
----
-3xx · 4xx · 5xx 응답이 `access_token` 을 싣고 `error` 가 없으면 `clientCredentialsToken()` · `refresh()` · `exchangeCode()` 가 그 토큰으로 **성공**했습니다(`ClientCredentialsTokenProvider` 와 admin 은 거부했습니다). 이제 상태가 먼저 판정해 `KeycloakAuthError`(`token request rejected`)입니다.

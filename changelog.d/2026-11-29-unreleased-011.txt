@@ -1,4 +1,0 @@
-langs: python dotnet ruby rust java kotlin go php
-section: Changed
----
-⚠️ 인가 요청이 RFC 6749 §3.1.2 가 금지한 redirect URI 를 URL 을 만들기 전에 설정 오류로 거부합니다 — 절대 URI 가 아닌 값(`cb` · `/cb` · `//app/cb` · 빈 문자열)과 fragment(빈 `#` 도). 값을 그대로 싣는 여섯(.NET · Python · Ruby · PHP · Go · Rust)은 Keycloak 의 `URI.create` 가 어떤 등록으로도 받지 않는 값도 거부합니다 — 공백 · 제어문자 · 공백류 문자 · `"<>\^`{|}` · 깨진 `%` · 잘못된 UTF-8 · 짝 없는 서로게이트. 값은 고치지 않습니다(PHP 설정의 `redirectUri` 와 Rust 설정의 `redirect_uri` 는 생성 때 검사합니다). Keycloak 은 등록 항목이 원문과 맞으면(`*` 등) 상대 redirect_uri 를 root URL 기준으로 받아 왔는데, 그런 설정은 이제 SDK 호출에서 실패합니다. Node 는 이미 그렇습니다(#1133).

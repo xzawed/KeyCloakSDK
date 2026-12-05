@@ -1,4 +1,0 @@
-langs: dotnet
-section: Fixed
----
-.NET 관리자 파사드의 2xx 본문(목록·단건, typed·GetJsonAsync)은 charset 과 무관하게 UTF-8 JSON 텍스트일 때만 읽습니다. 전에는 앞머리 UTF-8 BOM 을 건너뛰어 사용했고, 묶이지 않는 멤버 안의 잘못된 UTF-8 도 사용했습니다. 이제 그런 본문은 JSON 이 아닌 본문과 같은 KeycloakAdminException(500, admin response body could not be decoded)이고 연쇄 메시지가 본문을 인용하지 않습니다. Raw 는 바뀌지 않습니다.

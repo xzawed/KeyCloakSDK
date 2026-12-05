@@ -1,4 +1,0 @@
-langs: node
-section: Changed
----
-⚠️ 토큰·인트로스펙션·로그아웃·discovery 응답이 **끝까지 오지 않으면** `KeycloakAuthError` 가 아니라 `KeycloakTransportError` 입니다 — 네트워크 실패(`fetch failed` · 연결 끊김) · 읽기 타임아웃 · 1,048,576 바이트 상한 초과. 세 그랜트와 `introspect` · `logout`, admin 의 자기 토큰이 그렇습니다(지금까지는 discovery 의 네트워크 실패만 transport 였습니다). 끝까지 왔지만 쓸 수 없는 응답(503 HTML · 깨진 JSON · `access_token` 없음 · 비-2xx)은 그대로 `KeycloakAuthError` 이고, 메시지는 계급과 상관없이 그대로입니다. 그 실패를 auth 로 잡아 재시도를 가르던 코드는 transport 쪽을 보십시오. `1.0.4` 노트의 「상한을 넘는 응답은 `KeycloakAuthError`」는 이제 `KeycloakTransportError` 입니다.

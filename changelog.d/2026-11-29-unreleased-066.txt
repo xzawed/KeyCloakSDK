@@ -1,4 +1,0 @@
-langs: node
-section: Fixed
----
-JWKS 의 `keys` 에 JWK 가 아닌 원소(문자열 · 숫자 · null · 배열)가 하나라도 있으면 jose 가 키셋 전체를 「JSON Web Key Set malformed」로 거부해, 같은 키셋의 지원되는 키로 서명한 토큰까지 `KeycloakTokenValidationError` 였습니다. 이제 그런 원소는 건너뜁니다(RFC 7517 §5 — 지원 밖 `kty` · 곡선 · 기형 멤버는 jose 가 이미 건너뜁니다). 남는 원소가 없으면 빈 키셋처럼 조회 실패이고 이전 키 캐시를 덮지 않습니다.

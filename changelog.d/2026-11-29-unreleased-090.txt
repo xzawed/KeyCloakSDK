@@ -1,4 +1,0 @@
-langs: java kotlin
-section: Security
----
-`com.nimbusds:oauth2-oidc-sdk` 를 11.38.2 에서 **11.39** 로 올립니다 — 상류가 `IDTokenValidator` · `LogoutTokenValidator` 에서 JWE `cty: JWT` 없는 암호화 토큰이 JWS 검증을 건너뛰던 것을 막았습니다(iss #5PWT). SDK 의 id_token 검증은 그 두 클래스를 쓰지 않고 서명된 JWT 만 받으므로(`JWTParser.parse` 뒤 `SignedJWT` 가 아니면 거부) 동작은 그대로입니다 — 그 클래스를 직접 쓰는 앱이 이 SDK 를 거쳐 받는 판이 올라갑니다.

@@ -1,4 +1,0 @@
-langs: php
-section: Changed
----
-⚠️ admin 의 자기 토큰 요청이 끝까지 온 응답으로 실패하면 `KeycloakAuthError` 입니다 — 오류 상태든, 3xx 든, 쓸 수 없는 2xx(JSON 아님 · 잘못된 UTF-8 · `access_token` 없음 · JWT 로 읽히지 않는 access token 이나 refresh token)든. 지금까지는 상태로 형을 골라 토큰 엔드포인트의 404 가 `KeycloakNotFoundError` 였고, 토큰을 받지 못한 `delete()` 가 admin 요청 없이 「이미 없음」으로 읽혔습니다(403 · 409 도 같은 모양). 토큰을 실은 302 는 받아들여졌고, 읽히지 않는 refresh token 은 access token 을 남겨 다음 호출이 그것으로 나갔습니다. 상태는 메시지에, OAuth 코드는 `oauthError` 에 남습니다 — admin 호출을 `KeycloakAdminError` 로만 잡던 코드는 `KeycloakAuthError` 도 잡으십시오.

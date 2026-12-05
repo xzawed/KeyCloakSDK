@@ -1,4 +1,0 @@
-langs: go dotnet
-section: Security
----
-Go · .NET admin 파사드에서 호출자 값을 경로에 넣는 열다섯 메서드(users · clients · groups 는 id, roles 는 이름, realms 는 realm 이름의 get · update · delete)는 이제 `.` · `..` 를 어떤 요청도 내기 전에 transport 오류 「admin request failed: a path segment cannot be "." or ".."」로 거부하고, 그 밖의 값은 unreserved 밖 바이트를 전부 대문자 %XX 로 쓴 한 조각으로 보냅니다. 전에는 .NET 이 `..`(와 `x\..\..` · `%2E%2E`)를 realm 경로로 접어 `DELETE /admin/realms/<realm>/` 을 보냈고 Keycloak 26.6 은 그 요청에 204 로 답하며 realm 을 지웁니다. Go 는 `..` 를 그대로 보냈고 `; ? #` 같은 바이트를 인코딩하지 않았습니다.

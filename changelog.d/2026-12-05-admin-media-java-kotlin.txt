@@ -1,4 +1,0 @@
-langs: java kotlin
-section: Fixed
----
-Java·Kotlin 관리자 파사드 읽기는 2xx 본문을 Content-Type 이 application/json 일 때만 쓰고, 다른 미디어 타입(application/problem+json·「application/json, text/plain」 등)·Content-Type 없음·빈 본문(0 바이트·공백뿐·204)·JSON null 은 JSON 이 아닌 본문과 같은 KeycloakTransportException(Java 「admin transport failure」·Kotlin 「Admin request failed」)으로 거부합니다 — 전에는 problem+json 을 썼고 쉼표 값은 날것 IllegalArgumentException, 빈 본문은 null·NullPointerException 이었습니다. raw()와 오류 상태의 본문은 그대로입니다.

@@ -1,4 +1,0 @@
-langs: ruby
-section: Changed
----
-⚠️ 토큰·인트로스펙션 응답이 **끝까지 왔지만 읽을 수 없으면** `TransportError` 가 아니라 `AuthError` 입니다 — JSON 이라고 적은 200 본문이 JSON 으로 해석되지 않으면 `token response is not valid JSON`, 문자열이 잘못된 UTF-8 이면 `token response is not valid UTF-8`(인트로스펙션은 `introspection response …`)입니다. JSON 이라고 적었는데 그런 본문을 실은 오류 응답은 JSON 이 아닌 오류 응답처럼 상태로 판정합니다. 세 그랜트 · `ClientCredentialsTokenProvider`(admin 의 자기 토큰) · `introspect` 가 그렇습니다. 서버가 `Content-Length` 보다 짧게 끊은 본문은 지금까지처럼 `TransportError` 입니다(네트워크 실패 · 타임아웃 · 1,048,576 바이트 상한 초과도 그대로) — `logout` 은 그대로입니다. 그 응답을 transport 로 잡아 재시도하던 코드는 auth 쪽을 보십시오.

@@ -1,4 +1,0 @@
-langs: java kotlin
-section: Fixed
----
-admin 파사드의 update 다섯 · delete 다섯과 realms · roles 의 create 가 따라가지 않은 3xx(300 · `Location` 없는 302 · 399)에 오류 없이 끝났습니다 — RESTEasy 는 엔티티를 돌려주는 메서드에서만 3xx 에 던집니다. 이제 25 호출 전부 404 처럼 그 상태의 admin 예외입니다(Java `KeycloakAdminException` · Kotlin `KeycloakAdminException.Other`). 이미 오류였던 users · clients · groups 의 create 3xx 는 `keycloakError` 가 admin-client 의 문구 대신 응답 본문(오류 본문 상한 안)이 됩니다. `raw()` 는 그대로입니다.

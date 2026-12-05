@@ -1,4 +1,0 @@
-langs: python php
-section: Fixed
----
-토큰 그랜트 · introspection · admin 자기 그랜트의 응답 본문에서 어느 JSON 객체가 같은 이름을 두 번 실으면(이스케이프를 푼 뒤, 깊이 무관) 그 본문을 쓰지 않습니다 — 전에는 뒤의 값을 써서 `"active":false,…,"active":true` 를 활성으로 읽고 두 `access_token` 중 뒤의 것으로 admin 요청을 보냈습니다. 이제 200 은 코드 없는 인증 오류(메시지 끝 `token response names a member more than once` · `introspection response names a member more than once`)이고, 오류 상태에서는 그런 본문 · UTF-8 이 아닌 본문 · 짝 없는 서로게이트 이스케이프를 품은 본문이 OAuth 코드를 싣지 않습니다. `application/json` 이 아닌 200 은 본문이 무엇이든(JSON 이 아니어도) `Content-Type is not application/json` 으로 거부합니다.

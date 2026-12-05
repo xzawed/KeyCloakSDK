@@ -1,4 +1,0 @@
-langs: node
-section: Added
----
-`KeycloakAdminError` 가 실패한 admin 응답의 HTTP 상태를 **`status`** 필드로 싣습니다 — `KeycloakNotFoundError` · `KeycloakConflictError` · `KeycloakForbiddenError` 는 늘 404 · 409 · 403 입니다. 지금까지는 아홉 언어 중 node 만 상태 필드가 없어, 그 셋은 클래스로만, 나머지 상태는 메시지 머리 `HTTP <상태>:` 로만 드러났습니다. 클래스 · 메시지 · `cause` 는 그대로이고, 상태 없이 만든 `new KeycloakAdminError(message)` 는 `status` 가 `undefined` 입니다.

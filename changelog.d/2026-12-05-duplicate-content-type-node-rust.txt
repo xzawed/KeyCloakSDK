@@ -1,4 +1,0 @@
-langs: node rust
-section: Fixed
----
-토큰·인트로스펙션 200 응답(모든 그랜트, 토큰 공급자, 관리자 자기 부여)의 Content-Type 은 받은 순서의 모든 줄을 ", " 로 이은 값으로 가르고, 그 값에 쉼표가 어디든(따옴표 문자열 안도) 있으면 application/json 이 아니라고 거부합니다. 전에는 Rust 가 첫 줄만 보아 application/json 뒤에 text/plain 줄이 더 와도 토큰을 썼고, Node·Rust 모두 application/json; charset=utf-8, text/plain 처럼 ; 뒤에 쉼표가 있는 값을 썼습니다. 이제 코드 없는 인증 오류이고 메시지는 Content-Type is not application/json 으로 끝나며, 토큰을 캐시하지 않고 관리자 요청도 보내지 않습니다. 오류 응답의 OAuth error 는 어느 Content-Type 에서도 전처럼 코드로 실립니다.

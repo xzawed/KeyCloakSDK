@@ -34,7 +34,7 @@ dependencies {
     // `security-audit.yml` 의 harness-kotlin 잡이 컨테이너 밖에서 해석하는 값이기도 하다 —
     // 그래서 SDK 버전과 **문자열까지** 같아야 한다(`check-versions.mjs` 가 강제한다 — 낡으면 그 감사가
     // 지원하지 않는 판의 트리를 잰다). 범프 → Portal Publish 사이에는 Central 에 없어 그 감사가 빨갛다(그 잡의 창 메시지).
-    implementation("io.github.xzawed:keycloak-sdk-kotlin:1.0.9")
+    implementation("io.github.xzawed:keycloak-sdk-kotlin:1.1.0")
     implementation("io.ktor:ktor-server-core:$ktorVersion")
     implementation("io.ktor:ktor-server-netty:$ktorVersion")
     implementation("io.ktor:ktor-server-content-negotiation:$ktorVersion")

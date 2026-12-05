@@ -1,4 +1,0 @@
-langs: go
-section: Fixed
----
-admin 파사드가 2xx 가 아닌 응답을 끝까지 받고도 상태 없는 `*TransportError` 로 보고하던 두 경우가 이제 그 상태의 `*AdminError` 입니다(25 호출 전부 · 404 면 `errors.Is(err, ErrNotFound)`) — 오류 본문의 JSON 이 객체가 아니거나(배열 · 문자열 · 수 · 참거짓 · 깊은 중첩) 필드 형이 맞지 않으면 gocloak 이 결합에 실패해 상태를 버렸고, 따라가지 않고 거부한 리다이렉트(`Location` 이 있는 301 · 302 · 303 · 307 · 308)도 상태 없는 전송 오류였습니다. 다른 여덟 언어는 둘 다 그 상태의 admin 오류입니다. 끊긴 응답과 2xx 본문을 못 쓴 실패는 그대로 `*TransportError` 입니다.

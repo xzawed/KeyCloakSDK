@@ -58,7 +58,7 @@ Issue a token, validate it safely and drive the Admin REST API — same concepts
 **Who it's for:** teams running Keycloak behind services written in more than one language, who would rather not re-learn a client — and re-decide JWT validation — in every stack.
 
 > [!NOTE]
-> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.5.2`, Ruby `1.4.1`, Go `1.2.5`, Java `1.2.4`, Rust `1.1.5`, Kotlin `1.0.9`, Python · .NET · Node `1.0.7`. **They do not move as a fleet**: a language gets a new number only when something consumer-visible changed in it, and every release is human-gated. What `1.0` guarantees is under [Status](#status).
+> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. **They do not move as a fleet**: a language gets a new number only when something consumer-visible changed in it, and every release is human-gated. What `1.0` guarantees is under [Status](#status).
 
 ---
 
@@ -83,7 +83,7 @@ Four steps from nothing to the three calls: install the package, start a throwaw
 ```bash
 pip install keycloak-sdk                              # Python
 npm install @xzawed/keycloak-sdk                      # Node
-go get github.com/xzawed/KeyCloakSDK/go@v1.2.5        # Go
+go get github.com/xzawed/KeyCloakSDK/go@v1.3.0        # Go
 dotnet add package Xzawed.Keycloak.Sdk                # C# / .NET
 composer require xzawed/keycloak-sdk                  # PHP
 cargo add keycloak-sdk                                # Rust
@@ -93,8 +93,8 @@ gem install keycloak-sdk                              # Ruby
 JVM — add the coordinate to your build file:
 
 ```
-io.github.xzawed:keycloak-sdk:1.2.4                   # Java   (Maven Central)
-io.github.xzawed:keycloak-sdk-kotlin:1.0.9            # Kotlin (Maven Central)
+io.github.xzawed:keycloak-sdk:1.3.0                   # Java   (Maven Central)
+io.github.xzawed:keycloak-sdk-kotlin:1.1.0            # Kotlin (Maven Central)
 ```
 
 Full snippets per build tool (Maven XML, Gradle Kotlin DSL, `Gemfile`, `Cargo.toml`) are in the [getting-started guide](docs/guides/getting-started.md).

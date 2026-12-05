@@ -1,4 +1,0 @@
-langs: python dotnet ruby node rust java kotlin go
-section: Fixed
----
-admin users · clients · groups create 의 id 를 201 의 `Location` 을 요청 URL 에 대해 푼(RFC 9110 §10.2.2) 경로에서 읽습니다 — 마지막 조각이 id 이고 그 앞 조각은 보낸 컬렉션이어야 합니다. 상대 `Location` 도 읽고(.NET 은 서버가 만든 뒤 500 이었습니다), 쿼리 · 조각은 id 가 아니며, 끝 `/` 는 빈 id 가 아니고, 퍼센트 인코딩은 풀지 않습니다. 다른 컬렉션이나 아무것도 이름하지 않는 `Location` 은 `Location` 이 없을 때의 그 답입니다(.NET · Node · Python 은 오류, Java `null` · Go `""` · Rust `None` · Ruby `nil`) — Kotlin 은 날 `NullPointerException` 대신 `KeycloakAdminException.Other(500)`, Python `groups.create` 는 `None` 대신 오류입니다. 이름으로 주소를 잡는 roles · realms 의 create 는 그대로입니다.

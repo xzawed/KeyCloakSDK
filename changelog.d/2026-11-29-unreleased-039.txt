@@ -1,4 +1,0 @@
-langs: php
-section: Fixed
----
-admin 자기 토큰 요청의 3xx 메시지가 4xx 처럼 코드를 싣습니다(`… HTTP 302 (<코드>)`).

@@ -1,4 +1,0 @@
-langs: node
-section: Fixed
----
-토큰·인트로스펙션 응답(그랜트, 인트로스펙션, 토큰 공급자, 관리자 자기 부여)의 본문이 UTF-8 BOM(EF BB BF)으로 시작하면 그 본문은 쓸 수 없습니다. 전에는 Node 가 BOM 을 떼고 읽어 application/json 200 은 성공이었고 400 은 error 코드를 실었습니다. 이제 application/json 200 은 코드 없는 인증 오류이고 메시지는 JSON 이 아닌 본문의 200 과 같이 parsing error occured 로 끝납니다(BOM 뒤가 이름을 두 번 대거나 error 를 실어도 같습니다). 200 이 아니면 OAuth 코드가 없고 상태 판정은 그대로이며, application/json 이 아닌 200 은 Content-Type 끝말입니다. 순서는 UTF-8 아님, 앞머리 BOM, 짝 없는 서로게이트, 이름 반복이고 바이트 0 의 BOM 만 셉니다.

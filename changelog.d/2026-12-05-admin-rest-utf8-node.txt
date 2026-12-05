@@ -1,4 +1,0 @@
-langs: node
-section: Fixed
----
-Node 관리자 파사드가 받은 2xx 본문(목록·단건)은 선언된 charset 과 무관하게 UTF-8 JSON 텍스트일 때만 씁니다. 전에는 JSON 이 아닌 본문(UTF-16 본문·not json·빈 본문·0x00 을 품은 본문)을 그 텍스트 그대로 표현 타입인 양 문자열로 돌려줬고, 앞머리 BOM 은 떼고 잘못된 바이트는 U+FFFD 로 바꿔 값으로 썼습니다. 이제 그런 본문은 원인 없는 KeycloakTransportError(admin response is not UTF-8 JSON)입니다. raw() 탈출구와 오류 상태의 본문은 바뀌지 않습니다.

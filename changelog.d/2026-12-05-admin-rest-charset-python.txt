@@ -1,4 +1,0 @@
-langs: python
-section: Fixed
----
-관리자 파사드가 받은 2xx JSON 본문(목록·단건 — sync·aio)은 선언된 charset 과 무관하게 엄격한 UTF-8 로만 읽습니다. 전에는 sync 가 charset 을 따라 charset=utf-16·utf-32 인 UTF-8 본문을 unusable response 로 거부하고 iso-8859-1 이면 글자를 바꿔 읽었으며, 잘못된 바이트는 U+FFFD 로 바꿔 받았습니다. aio 는 인코딩을 짐작해 BOM 없는 UTF-16 본문과 앞머리 BOM 본문을 받아들였습니다. 이제 UTF-8 본문은 charset 이 무엇이든 그대로 쓰고, UTF-8 JSON 텍스트가 아닌 본문은 JSON 이 아닌 본문과 같은 KeycloakTransportError 입니다. raw() 탈출구와 오류 상태의 본문은 바뀌지 않습니다.

@@ -78,7 +78,7 @@ All nine SDKs have shipped a stable release to a public registry — PHP
 Node (npm), Java · Kotlin (Maven Central) and Go (the Go module
 proxy — for Go the git tag *is* the version, so the `go/v*` tag is the
 release).
-⚠️ **The numbers differ, because a language moves only when something consumer-visible changed in it** — PHP `1.5.2`, Ruby `1.4.1`, Go `1.2.5`, Java `1.2.4`, Rust `1.1.5`, Kotlin `1.0.9`, Python · .NET · Node `1.0.7`. They reached 1.0 together by earning the same guarantee; alignment was never a policy.
+⚠️ **The numbers differ, because a language moves only when something consumer-visible changed in it** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. They reached 1.0 together by earning the same guarantee; alignment was never a policy.
 **The newest released version of each language is the supported one** and the
 only one that receives fixes; anything older, including every `0.x` release and
 the release candidates, stays on its registry but is **not** supported. Each

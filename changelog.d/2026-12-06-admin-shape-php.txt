@@ -1,4 +1,0 @@
-langs: php
-section: Fixed
----
-PHP admin 파사드 읽기 열 개(목록 search·all · get)는 2xx application/json 본문의 최상위 값이 그 읽기의 모양(목록은 배열, get 은 객체)이 아니면 — null 포함 — 본문 not json 과 같은 KeycloakAdminError(admin request failed unexpectedly, 상태 없음)로 거부합니다. 전에는 fschmtt 가 어떤 값이든 표현·컬렉션으로 옮겨 빈 User·빈 컬렉션 따위를 돌려줬습니다. raw()·오류 응답·목록 원소는 그대로입니다.
