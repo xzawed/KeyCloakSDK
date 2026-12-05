@@ -6,6 +6,7 @@ namespace Xzawed\Keycloak\Admin;
 
 use Fschmtt\Keycloak\Exception\BuilderException;
 use Fschmtt\Keycloak\Exception\VersionDetectionException;
+use Fschmtt\Keycloak\Keycloak;
 use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ConnectException;
@@ -155,6 +156,27 @@ final class ErrorTranslation
             // 동형). ⚠️ 메시지는 옮기지 않는다 — 감사하지 않은 라이브러리가 만든 것이다(원본 클래스명은 원인에 남는다).
             throw new KeycloakAdminError('admin request failed unexpectedly', null, SanitizedCause::of($e));
         }
+    }
+
+    /**
+     * One facade read — `call()`, whose read GET is used only when its 2xx body's top-level JSON value has `$shape` (an
+     * array for a list read, an object for a get read — `AdminResponseBody::shaped`); any other is the `not json` error.
+     *
+     * fschmtt's version detection (`GET /admin/serverinfo`) runs on the first resource access, so it is done first, outside
+     * the shaped scope: the version is then cached and `$fn`'s resource access sends nothing.
+     *
+     * @template T
+     * @param AdminResponseBody::LIST|AdminResponseBody::OBJECT $shape
+     * @param callable():T $fn
+     * @return T
+     */
+    public static function read(Keycloak $kc, string $shape, #[\SensitiveParameter] callable $fn): mixed
+    {
+        return self::call(static function () use ($kc, $shape, $fn): mixed {
+            $kc->getVersion();
+
+            return AdminResponseBody::shaped($shape, $fn);
+        });
     }
 
     /**

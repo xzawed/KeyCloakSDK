@@ -7,6 +7,7 @@ namespace Xzawed\Keycloak\Admin;
 use Fschmtt\Keycloak\Keycloak;
 use Fschmtt\Keycloak\Representation\Role;
 use Fschmtt\Keycloak\Collection\RoleCollection;
+use Xzawed\Keycloak\Internal\AdminResponseBody;
 use Xzawed\Keycloak\Internal\EncodableBody;
 
 final class RolesResource
@@ -38,12 +39,12 @@ final class RolesResource
 
     public function get(string $roleName): Role
     {
-        return ErrorTranslation::call(fn (): Role => $this->kc->roles()->get($this->realm, $roleName));
+        return ErrorTranslation::read($this->kc, AdminResponseBody::OBJECT, fn (): Role => $this->kc->roles()->get($this->realm, $roleName));
     }
 
     public function all(): RoleCollection
     {
-        return ErrorTranslation::call(fn (): RoleCollection => $this->kc->roles()->all($this->realm));
+        return ErrorTranslation::read($this->kc, AdminResponseBody::LIST, fn (): RoleCollection => $this->kc->roles()->all($this->realm));
     }
 
     public function delete(string $roleName): void

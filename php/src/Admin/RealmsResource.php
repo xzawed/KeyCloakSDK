@@ -8,6 +8,7 @@ use Fschmtt\Keycloak\Collection\RealmCollection;
 use Fschmtt\Keycloak\Http\Criteria;
 use Fschmtt\Keycloak\Keycloak;
 use Fschmtt\Keycloak\Representation\Realm;
+use Xzawed\Keycloak\Internal\AdminResponseBody;
 use Xzawed\Keycloak\Internal\EncodableBody;
 
 final class RealmsResource
@@ -32,13 +33,13 @@ final class RealmsResource
 
     public function get(string $realm): Realm
     {
-        return ErrorTranslation::call(fn (): Realm => $this->kc->realms()->get($realm));
+        return ErrorTranslation::read($this->kc, AdminResponseBody::OBJECT, fn (): Realm => $this->kc->realms()->get($realm));
     }
 
     /** Isomorphic with ClientsResource::all() — named all, returns *Collection, optional Criteria (it goes into the query, so it is hidden too). */
     public function all(#[\SensitiveParameter] ?Criteria $criteria = null): RealmCollection
     {
-        return ErrorTranslation::call(fn (): RealmCollection => $this->kc->realms()->all($criteria));
+        return ErrorTranslation::read($this->kc, AdminResponseBody::LIST, fn (): RealmCollection => $this->kc->realms()->all($criteria));
     }
 
     /**

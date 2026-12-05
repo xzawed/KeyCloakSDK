@@ -8,6 +8,7 @@ use Fschmtt\Keycloak\Keycloak;
 use Fschmtt\Keycloak\Http\Criteria;
 use Fschmtt\Keycloak\Representation\User;
 use Fschmtt\Keycloak\Collection\UserCollection;
+use Xzawed\Keycloak\Internal\AdminResponseBody;
 use Xzawed\Keycloak\Internal\EncodableBody;
 
 final class UsersResource
@@ -46,7 +47,7 @@ final class UsersResource
 
     public function get(string $userId): User
     {
-        return ErrorTranslation::call(fn (): User => $this->kc->users()->get($this->realm, $userId));
+        return ErrorTranslation::read($this->kc, AdminResponseBody::OBJECT, fn (): User => $this->kc->users()->get($this->realm, $userId));
     }
 
     /**
@@ -62,7 +63,7 @@ final class UsersResource
     /** ⚠️ The search criteria go into the query — just as the cause copy strips the URL's query, they are hidden from a failure error's trace arguments too (findIdByUsername as well). */
     public function search(#[\SensitiveParameter] ?Criteria $criteria = null): UserCollection
     {
-        return ErrorTranslation::call(fn (): UserCollection => $this->kc->users()->search($this->realm, $criteria));
+        return ErrorTranslation::read($this->kc, AdminResponseBody::LIST, fn (): UserCollection => $this->kc->users()->search($this->realm, $criteria));
     }
 
     public function delete(string $userId): void
