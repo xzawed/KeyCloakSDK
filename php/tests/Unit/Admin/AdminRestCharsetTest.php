@@ -14,7 +14,9 @@ use Xzawed\Keycloak\Admin\GroupsResource;
 use Xzawed\Keycloak\Admin\RealmsResource;
 use Xzawed\Keycloak\Admin\RolesResource;
 use Xzawed\Keycloak\Admin\UsersResource;
+use Xzawed\Keycloak\Exception\KeycloakAdminError;
 use Xzawed\Keycloak\Exception\KeycloakException;
+use Xzawed\Keycloak\Exception\SanitizedCause;
 use Xzawed\Keycloak\KeycloakClient;
 use Xzawed\Keycloak\KeycloakConfig;
 
@@ -43,8 +45,9 @@ use Xzawed\Keycloak\KeycloakConfig;
  * Batch w adds the top-level shape, on every one of the ten facade reads (`reads()` — a guard below keeps it complete): a
  * list read uses an `application/json` body only when its top-level value is a JSON array, a get read only when it is a
  * JSON object. Any other top-level value (`null` included) is the same `not json` error, compared with the control on the
- * same read. Keycloak 26.6 answers all ten with that shape; fschmtt maps any value into a representation or collection
- * (a string read as a get → an empty User · an object read as a list → a collection of empty Users).
+ * same read (class, message, code, admin status). Keycloak 26.6 answers all ten with that shape; fschmtt maps any value
+ * into a representation or collection (a string read as a get → an empty User · an object read as a list → a collection of
+ * empty Users). A body that is no JSON text — the control `not json` itself — still reaches fschmtt's decoder, as on main.
  */
 final class AdminRestCharsetTest extends TestCase
 {
@@ -517,8 +520,64 @@ final class AdminRestCharsetTest extends TestCase
     }
 
     /**
+     * Batch w — cell → an `application/json` body that is no JSON text, whatever its first byte: the shape check leaves it to
+     * fschmtt's decoder.
+     *
+     * @return array<string, string>
+     */
+    private static function noJsonTextCells(): array
+    {
+        return [
+            'control: not json' => 'not json',
+            'an array opening, then no JSON' => '[x',
+            'an object opening, then no JSON' => '{x',
+            'a truncated array' => '[{"id":"' . self::W_MARKER . '"}',
+            'a truncated object' => '{"id":"' . self::W_MARKER . '"',
+        ];
+    }
+
+    /** @return array<string, array{string, string}> read, cell */
+    public static function noJsonTextRows(): array
+    {
+        $rows = [];
+        foreach (array_keys(self::reads()) as $read) {
+            foreach (array_keys(self::noJsonTextCells()) as $cell) {
+                $rows["$read · $cell"] = [$read, $cell];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * A body that is no JSON text — the `not json` control itself — is not changed by the shape check: it still reaches
+     * fschmtt's decoder, as on main. The tuple is a literal measured on main 2c48156a (all ten reads × these five bodies gave
+     * it): the class, message, code and admin status of the SDK error, and its `getPrevious()` — the sanitized copy of
+     * fschmtt's (Symfony serializer) decode failure.
+     */
+    #[DataProvider('noJsonTextRows')]
+    public function testAdminRestCharsetNoJsonTextIsMainsDecoderErrorOnEveryRead(string $read, string $cell): void
+    {
+        [$result, $error] = self::outcome($read, self::JSON, self::noJsonTextCells()[$cell]);
+
+        self::assertNotNull($error, 'used: ' . json_encode($result));
+        $previous = $error->getPrevious();
+        self::assertSame(
+            [
+                KeycloakAdminError::class,
+                'admin request failed unexpectedly',
+                0,
+                null,
+                SanitizedCause::class,
+                'Symfony\Component\Serializer\Exception\NotEncodableValueException: (message withheld: thrown outside the audited libraries)',
+            ],
+            [$error::class, $error->getMessage(), $error->getCode(), self::statusOf($error), $previous === null ? null : $previous::class, $previous?->getMessage()],
+        );
+    }
+
+    /**
      * The pinned comparison rule — on this surface, the `not json` control first, then the cell, answered `$status`, must give
-     * the same error (class, message, code), quoting no body.
+     * the same error (class, message, code, admin status), quoting no body.
      */
     private static function assertRefusedLikeNotJson(string $surface, ?string $type, string $body, int $status = 200): void
     {
@@ -530,11 +589,17 @@ final class AdminRestCharsetTest extends TestCase
 
         self::assertNotNull($error, 'used: ' . json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE));
         self::assertSame(
-            [$notJson::class, $notJson->getMessage(), $notJson->getCode()],
-            [$error::class, $error->getMessage(), $error->getCode()],
+            [$notJson::class, $notJson->getMessage(), $notJson->getCode(), self::statusOf($notJson)],
+            [$error::class, $error->getMessage(), $error->getCode(), self::statusOf($error)],
             'the same error as a 2xx body `not json`',
         );
         self::assertQuotesNoBody($error);
+    }
+
+    /** The admin status an SDK error carries — `KeycloakAdminError::getStatusCode()`; other classes carry none. */
+    private static function statusOf(KeycloakException $e): int|string|null
+    {
+        return $e instanceof KeycloakAdminError ? $e->getStatusCode() : 'no admin status';
     }
 
     /**
