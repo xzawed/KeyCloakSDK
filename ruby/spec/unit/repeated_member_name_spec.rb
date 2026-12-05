@@ -193,6 +193,48 @@ module NotUtf8FirstCells
   }.freeze
 end
 
+# N (batch t · registry body-nul-tests-unpinned) — a body holding a 0x00 byte cannot be used. Each builds a body around
+# an object's members (a lane's head, or an `error`). The 0x00 inside a string is unescaped.
+module NulByteCells
+  NUL = 0x00.chr
+  ERROR = '"error":"invalid_grant"'
+
+  def self.bytes(*parts) = parts.map(&:b).join
+
+  CELLS = {
+    "one 0x00 after the JSON value" => ->(members) { bytes("{#{members}}", NUL) },
+    "an unescaped 0x00 inside a string value" => ->(members) { bytes("{#{members},\"x\":\"a", NUL, 'b"}') },
+    "the JSON text in UTF-16LE without a BOM" => ->(members) { "{#{members}}".encode(Encoding::UTF_16LE).b },
+    "the JSON text in UTF-16BE without a BOM" => ->(members) { "{#{members}}".encode(Encoding::UTF_16BE).b }
+  }.freeze
+end
+
+# C1 (batch t · registry content-type-duplicate-divergent) — the Content-Type field line(s) of a 200 whose body is
+# usable. Every cell is refused with the Content-Type suffix; the controls (one line, no comma) are still used.
+module DuplicateContentTypeCells
+  CELLS = {
+    "D1 application/json twice" => ["application/json", "application/json"],
+    "D2 application/json then text/plain" => ["application/json", "text/plain"],
+    "D3 text/plain then application/json" => ["text/plain", "application/json"],
+    "D4 application/json then application/json; charset=utf-8" =>
+      ["application/json", "application/json; charset=utf-8"],
+    "D6 one line application/json, text/plain" => ["application/json, text/plain"],
+    "D7 application/json; charset=utf-8 then text/plain" => ["application/json; charset=utf-8", "text/plain"],
+    "D8 one line application/json; charset=utf-8, text/plain" => ["application/json; charset=utf-8, text/plain"],
+    "D9 one line application/json; x=\"a,b\"" => ['application/json; x="a,b"']
+  }.freeze
+  CONTROLS = {
+    "application/json" => ["application/json"],
+    "application/json; charset=utf-8" => ["application/json; charset=utf-8"],
+    "Application/JSON" => ["Application/JSON"],
+    "SP around application/json" => [" application/json "]
+  }.freeze
+  # Every call path of C1 — the three grants (the code exchange with and without a nonce), the provider, the admin
+  # facade's own grant and introspection.
+  LANES = ["client_credentials", "refresh", "exchange_code", "exchange_code with nonce", "provider", "admin self-grant",
+           "introspect"].freeze
+end
+
 RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
   let(:spec) { RepeatedMemberNameSpec }
 
@@ -371,6 +413,32 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
             expect_no_admin_request
           end
         end
+
+        # N (batch t · registry body-nul-tests-unpinned) — a body holding a 0x00 byte is unusable: at 200
+        # application/json it is refused exactly like a body that is not JSON (around a usable body or an `error`), at
+        # any other status it carries no code. A pin — Ruby met every cell on main f8b514c6 (json refuses each body).
+        NulByteCells::CELLS.each do |cell, build|
+          ["a usable body", "an error"].each do |inner|
+            it "nul_byte: refuses #{cell} around #{inner} at 200 like a body that is not JSON on #{lane}" do
+              stub_lane(lane, status: 200, body: "not json")
+              not_json = failure(lane).message
+              members = inner == "an error" ? NulByteCells::ERROR : head(lane)
+              stub_lane(lane, status: 200, body: build.call(members))
+              err = failure(lane)
+              expect(err.message).to eq(not_json)
+              expect(err.oauth_error).to be_nil
+              expect_no_admin_request
+            end
+          end
+
+          it "nul_byte: carries no code for #{cell} around an error at 400 on #{lane}; the status decides" do
+            stub_lane(lane, status: 400, body: build.call(NulByteCells::ERROR))
+            err = failure(lane)
+            expect(err.oauth_error).to be_nil
+            expect(err.message).to include("HTTP 400")
+            expect_no_admin_request
+          end
+        end
       end
     end
   end
@@ -479,14 +547,75 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
       ["HTTP/1.1 #{status}\r\n#{head_lines}Content-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n", body]
     end
 
-    def lane_with(lane, head_lines)
-      body = "{#{head(lane)}}"
-      server.route(lane == "introspect" ? "#{oidc}/token/introspect" : "#{oidc}/token") { reply(head_lines, body) }
+    def lane_with(lane, head_lines, body: "{#{head(lane)}}", status: "200 OK")
+      path = lane == "introspect" ? "#{oidc}/token/introspect" : "#{oidc}/token"
+      server.route(path) { reply(head_lines, body, status: status) }
       server.route("/admin/realms/demo/users/u1") { reply("Content-Type: application/json\r\n", '{"id":"u1"}') }
+      return nonce_exchange(spec.config(server.url)) if lane == "exchange_code with nonce"
+
       spec.call(lane, spec.config(server.url))
     end
 
+    # The code exchange that also checks a nonce (C1's fourth grant shape).
+    def nonce_exchange(cfg)
+      KeycloakSdk::KeycloakClient.new(cfg).auth
+                                 .exchange_code(code: "code-value", code_verifier: spec::VERIFIER,
+                                                redirect_uri: "http://localhost/cb", expected_nonce: "nonce-value")
+                                 .access_token
+    end
+
     def admin_requests = server.requests.count { |r| r.path.start_with?("/admin/") }
+
+    def lane_error(lane, head_lines, **answer)
+      value = lane_with(lane, head_lines, **answer)
+      raise "no error — the lane returned #{value.inspect}"
+    rescue KeycloakSdk::AuthError => e
+      e
+    end
+
+    def content_type_lines(values) = values.map { |v| "Content-Type: #{v}\r\n" }.join
+
+    # C1 (batch t · registry content-type-duplicate-divergent) — the value judged is the Content-Type field's value as
+    # RFC 9110 §5.3 combines it: every Content-Type line in received order, joined with ", " (net-http's
+    # `Net::HTTPHeader#[]` · `each_header` join exactly so — measured on main f8b514c6). A comma anywhere in it — a
+    # second line, a list on one line, inside a quoted parameter — is not application/json. On main D1–D4 · D6 were
+    # refused (the text before the first `;` held the comma), D7 only because the SDK also judges each raw line and
+    # `text/plain` failed on its own (R5); D8 · D9 were used — the text before the first `;` was application/json in
+    # the joined value and in the one raw line.
+    DuplicateContentTypeCells::CELLS.each do |shape, values|
+      DuplicateContentTypeCells::LANES.each do |lane|
+        it "duplicate_content_type: refuses #{shape} at 200 on #{lane} with the Content-Type suffix" do
+          err = lane_error(lane, content_type_lines(values))
+          expect(err.message).to end_with(content_type_suffix(lane))
+          expect(err.oauth_error).to be_nil
+          expect(admin_requests).to eq(0)
+        end
+      end
+    end
+
+    # The order of checks does not move: a usable body's `error` counts at any Content-Type — at 400, and at 200 before
+    # the Content-Type gate (controls; they pass on main too).
+    DuplicateContentTypeCells::LANES.each do |lane|
+      ["400 Bad Request", "200 OK"].each do |status|
+        it "duplicate_content_type: still carries invalid_grant at #{status[0, 3]} under text/plain + " \
+           "application/json on #{lane} (control)" do
+          lines = content_type_lines(["text/plain", "application/json"])
+          err = lane_error(lane, lines, body: '{"error":"invalid_grant"}', status: status)
+          expect(err.oauth_error).to eq("invalid_grant")
+          expect(admin_requests).to eq(0)
+        end
+      end
+    end
+
+    # Controls — one line without a comma is still used (the code exchange with a nonce needs a signed id_token to
+    # succeed, so it has refusal cells only).
+    DuplicateContentTypeCells::CONTROLS.each do |shape, values|
+      (DuplicateContentTypeCells::LANES - ["exchange_code with nonce"]).each do |lane|
+        it "duplicate_content_type: still accepts one line #{shape} on #{lane} (control)" do
+          expect(lane_with(lane, content_type_lines(values))).to be_truthy
+        end
+      end
+    end
 
     {
       "t1/u1 a VT after the media type" => "Content-Type: application/json\v\r\n",
