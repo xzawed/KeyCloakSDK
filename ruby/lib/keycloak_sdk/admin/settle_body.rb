@@ -11,8 +11,8 @@ module KeycloakSdk
     # 있으니 다른 요청(토큰 공급자가 보내는 것 포함)에는 닿지 않는다. `BearerAuth` 뒤·어댑터 바로 앞에 선다.
     #
     # 그리고 읽은 JSON 본문을 **UTF-8 로** 넘긴다(`utf8_json!` — 등록부 ruby-admin-rest-charset). 커넥션의 json 미들웨어보다
-    # 안쪽이라 그것이 해석하기 전이다. 파사드 읽기(요청에 단 `READ` 표시)의 2xx 는 미디어 타입과 빈 본문을 먼저 가른다
-    # (`facade_json!`).
+    # 안쪽이라 그것이 해석하기 전이다. 파사드 읽기(요청에 단 `LIST` · `ONE` 표시)의 2xx 는 미디어 타입과 빈 본문을 먼저 가르고
+    # 여기서 해석해 최상위 모양을 본다(`facade_json!`).
     class SettleBody < Faraday::Middleware
       UNREAD = :kcsdk_unread
       FACADE_READ = :kcsdk_facade_read
@@ -29,8 +29,10 @@ module KeycloakSdk
 
       # 파사드 쓰기가 요청에 다는 표시(`@conn.post(path, body, &MARK)`).
       MARK = ->(req) { req.options.context = (req.options.context || {}).merge(UNREAD => true) }
-      # 파사드 읽기가 요청에 다는 표시(`@conn.get(path, &READ)`) — `raw` 로 보낸 요청에는 없다.
-      READ = ->(req) { req.options.context = (req.options.context || {}).merge(FACADE_READ => true) }
+      # 파사드 읽기가 요청에 다는 표시 — 그 읽기가 쓰는 본문의 최상위 모양이다: 목록 읽기(`@conn.get(path, &LIST)`)는 배열,
+      # get(`@conn.get(path, &ONE)`)은 객체. `raw` 로 보낸 요청에는 없다.
+      LIST = ->(req) { req.options.context = (req.options.context || {}).merge(FACADE_READ => Array) }
+      ONE = ->(req) { req.options.context = (req.options.context || {}).merge(FACADE_READ => Hash) }
 
       # 흘려 받는 요청(`on_data` — `raw` 호출자만 쓴다)은 정하지 않는다: 본문은 오는 대로 호출자에게 가고 Faraday 는 쥐지
       # 않는다. 정하면 어댑터가 읽은 응답을 다시 읽어 IOError(read_body called twice)였다.
@@ -41,7 +43,8 @@ module KeycloakSdk
         context = {} unless context.is_a?(Hash)
         response = Http.settling(context[UNREAD] == true) { @app.call(env) }
         utf8_json!(env)
-        facade_json!(env, response) if context[FACADE_READ] == true && response.success?
+        shape = context[FACADE_READ]
+        facade_json!(env, response, shape) if [Array, Hash].include?(shape) && response.success?
         response
       end
 
@@ -52,17 +55,19 @@ module KeycloakSdk
       # 있으면 아니다, 첫 `;` 앞의 SP · HTAB 를 뗀 값이 ASCII 대소문자를 무시해 `application/json`, 헤더가 없으면 아니다). 본문보다
       # 먼저 본다. 0 바이트 · 공백만인 본문은 JSON 텍스트가 아니다(RFC 8259 §2 — json 미들웨어는 그것을 nil 로 넘겼다). 아니면
       # 본문이 `not json` 일 때와 같은 해석 실패(`Faraday::ParsingError` ← `JSON::ParserError`)다 — 경계(`Call#request`)가 같은
-      # TransportError 로 옮긴다. 판정을 지난 본문을 json 미들웨어가 읽지 않으면(그 정규식은 대소문자를 가리고 `;` 앞을 다듬지
-      # 않는다 — `APPLICATION/JSON` · `application/json ;charset=utf-8`) 여기서 같은 해석기로 UTF-8 로 읽는다. 수정 전 main
-      # f43ec4f5 실측(`admin_rest_charset_spec.rb`): `text/plain` · `application/jsonx` · 헤더 없음 · 쉼표를 품은 값은 본문
-      # String 을, `application/problem+json` 은 해석한 값을, 빈 본문은 nil 을, 그 둘은 해석하지 않은 String 을 돌려줬다.
-      # `raw` 는 표시가 없어 예전 그대로다.
-      def facade_json!(env, response)
+      # TransportError 로 옮긴다. 판정을 지난 본문은 여기서 json 미들웨어와 같은 해석기로 UTF-8 로 읽는다(그 미들웨어는 해석된
+      # 본문을 다시 읽지 않는다 — String 만 읽는다). 수정 전 main f43ec4f5 실측(`admin_rest_charset_spec.rb`): `text/plain` ·
+      # `application/jsonx` · 헤더 없음 · 쉼표를 품은 값은 본문 String 을, `application/problem+json` 은 해석한 값을, 빈 본문은
+      # nil 을, `APPLICATION/JSON` · `application/json ;charset=utf-8` 은 해석하지 않은 String 을 돌려줬다.
+      #
+      # ⚠️ **해석한 최상위 값이 그 읽기의 모양(`shape` — 목록 Array · get Hash)이 아니어도 같은 해석 실패다**(묶음 w · 등록부
+      # admin-json-null-2xx-divergent) — Keycloak 26.6 은 열 읽기 모두 그 모양으로 답한다. 수정 전 main 2c48156a 는 어떤 값이든
+      # 그대로 돌려줬다(`null` 은 nil). 목록의 원소는 보지 않는다. `raw` 는 표시가 없어 예전 그대로다.
+      def facade_json!(env, response, shape)
         refuse!(response) unless TokenResponse.json_typed?(response) && !blank?(env.body)
-        return if JSON_TYPE.match?(media_type(env))
-
-        env.body = env.body.b.force_encoding(Encoding::UTF_8)
+        env.body = env.body.b.force_encoding(Encoding::UTF_8) unless JSON_TYPE.match?(media_type(env))
         FACADE_JSON.on_complete(env)
+        refuse!(response) unless env.body.is_a?(shape)
       end
 
       # 바이트로 훑는다 — 선언된 charset 의 이름표와 무관하게, 복사 없이(첫 바이트가 대개 `[` · `{` 다).

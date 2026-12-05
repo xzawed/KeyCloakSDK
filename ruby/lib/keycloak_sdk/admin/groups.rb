@@ -18,11 +18,11 @@ module KeycloakSdk
       end
 
       def get(id)
-        request { @conn.get("admin/realms/#{esc(@realm)}/groups/#{esc(id)}", &SettleBody::READ) }.body
+        request { @conn.get("admin/realms/#{esc(@realm)}/groups/#{esc(id)}", &SettleBody::ONE) }.body
       end
 
       def list(**params)
-        request { @conn.get("admin/realms/#{esc(@realm)}/groups", params, &SettleBody::READ) }.body
+        request { @conn.get("admin/realms/#{esc(@realm)}/groups", params, &SettleBody::LIST) }.body
       end
 
       def update(id, representation)

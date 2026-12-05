@@ -18,12 +18,12 @@ module KeycloakSdk
       end
 
       def get(id)
-        request { @conn.get("admin/realms/#{esc(@realm)}/clients/#{esc(id)}", &SettleBody::READ) }.body
+        request { @conn.get("admin/realms/#{esc(@realm)}/clients/#{esc(id)}", &SettleBody::ONE) }.body
       end
 
       # Lookup by client_id: list + filter (admin keys on the internal uuid).
       def list(**params)
-        request { @conn.get("admin/realms/#{esc(@realm)}/clients", params, &SettleBody::READ) }.body
+        request { @conn.get("admin/realms/#{esc(@realm)}/clients", params, &SettleBody::LIST) }.body
       end
 
       def update(id, representation)
