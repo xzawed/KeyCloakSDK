@@ -18,7 +18,7 @@ class RealmsResourceTest {
     RealmRepresentation rep = new RealmRepresentation();
     rep.setRealm("new-realm");
 
-    RealmsResource realms = new RealmsResource(kc);
+    RealmsResource realms = new RealmsResource(kc, kc::realm);
     realms.create(rep);
     verify(kc).create(rep);
   }
@@ -32,7 +32,7 @@ class RealmsResourceTest {
     when(kc.realm("r1")).thenReturn(rr);
     when(rr.toRepresentation()).thenReturn(rep);
 
-    RealmsResource realms = new RealmsResource(kc);
+    RealmsResource realms = new RealmsResource(kc, kc::realm);
     Optional<RealmRepresentation> result = realms.get("r1");
     assertTrue(result.isPresent());
     assertEquals("r1", result.get().getRealm());
@@ -45,7 +45,7 @@ class RealmsResourceTest {
     when(kc.realm("missing")).thenReturn(rr);
     when(rr.toRepresentation()).thenThrow(new NotFoundException());
 
-    RealmsResource realms = new RealmsResource(kc);
+    RealmsResource realms = new RealmsResource(kc, kc::realm);
     assertThrows(KeycloakNotFoundException.class, () -> realms.get("missing"));
   }
 
@@ -55,7 +55,7 @@ class RealmsResourceTest {
     RealmResource rr = mock(RealmResource.class);
     when(kc.realm("r1")).thenReturn(rr);
 
-    RealmsResource realms = new RealmsResource(kc);
+    RealmsResource realms = new RealmsResource(kc, kc::realm);
     realms.delete("r1");
     verify(rr).remove();
   }
@@ -67,7 +67,7 @@ class RealmsResourceTest {
     when(kc.realm("missing")).thenReturn(rr);
     doThrow(new NotFoundException()).when(rr).remove();
 
-    RealmsResource realms = new RealmsResource(kc);
+    RealmsResource realms = new RealmsResource(kc, kc::realm);
     assertThrows(KeycloakNotFoundException.class, () -> realms.delete("missing"));
   }
 
@@ -76,7 +76,7 @@ class RealmsResourceTest {
         mock(org.keycloak.admin.client.resource.RealmsResource.class);
     when(kc.findAll()).thenReturn(java.util.List.of(new RealmRepresentation()));
 
-    assertEquals(1, new RealmsResource(kc).list().size());
+    assertEquals(1, new RealmsResource(kc, kc::realm).list().size());
     verify(kc).findAll();
   }
 
@@ -89,7 +89,7 @@ class RealmsResourceTest {
     RealmRepresentation rep = new RealmRepresentation();
     rep.setRealm("r1-renamed");
 
-    new RealmsResource(kc).update("r1", rep);
+    new RealmsResource(kc, kc::realm).update("r1", rep);
 
     verify(kc).realm("r1");
     verify(rr).update(rep);

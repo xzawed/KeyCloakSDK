@@ -29,7 +29,7 @@ class GroupsResourceTest {
     Response created = Response.created(URI.create("https://kc.example.com/admin/realms/r/groups/ghi-789")).build();
     when(kc.add(rep)).thenReturn(created);
 
-    GroupsResource groups = new GroupsResource(kc, GROUPS);
+    GroupsResource groups = new GroupsResource(kc, GROUPS, kc::group);
     assertEquals("ghi-789", groups.create(rep));
   }
 
@@ -46,7 +46,7 @@ class GroupsResourceTest {
     GroupRepresentation rep = new GroupRepresentation();
     when(kc.add(rep)).thenReturn(LocationVectors.created(location));
 
-    assertEquals(id, new GroupsResource(kc, GROUPS).create(rep), vector);
+    assertEquals(id, new GroupsResource(kc, GROUPS, kc::group).create(rep), vector);
   }
 
   @Test void get_existingGroup_returnsRepresentation() {
@@ -58,7 +58,7 @@ class GroupsResourceTest {
     when(kc.group("g1")).thenReturn(gr);
     when(gr.toRepresentation()).thenReturn(rep);
 
-    GroupsResource groups = new GroupsResource(kc, GROUPS);
+    GroupsResource groups = new GroupsResource(kc, GROUPS, kc::group);
     Optional<GroupRepresentation> result = groups.get("g1");
     assertTrue(result.isPresent());
     assertEquals("g1", result.get().getId());
@@ -71,7 +71,7 @@ class GroupsResourceTest {
     when(kc.group("missing")).thenReturn(gr);
     when(gr.toRepresentation()).thenThrow(new NotFoundException());
 
-    GroupsResource groups = new GroupsResource(kc, GROUPS);
+    GroupsResource groups = new GroupsResource(kc, GROUPS, kc::group);
     assertThrows(KeycloakNotFoundException.class, () -> groups.get("missing"));
   }
 
@@ -81,7 +81,7 @@ class GroupsResourceTest {
     GroupRepresentation rep = new GroupRepresentation();
     when(kc.groups(0, 10)).thenReturn(List.of(rep));
 
-    GroupsResource groups = new GroupsResource(kc, GROUPS);
+    GroupsResource groups = new GroupsResource(kc, GROUPS, kc::group);
     List<GroupRepresentation> result = groups.list(0, 10);
     assertEquals(1, result.size());
     verify(kc).groups(0, 10);
@@ -93,7 +93,7 @@ class GroupsResourceTest {
     GroupResource gr = mock(GroupResource.class);
     when(kc.group("g1")).thenReturn(gr);
 
-    GroupsResource groups = new GroupsResource(kc, GROUPS);
+    GroupsResource groups = new GroupsResource(kc, GROUPS, kc::group);
     groups.delete("g1");
     verify(gr).remove();
   }
@@ -105,7 +105,7 @@ class GroupsResourceTest {
     when(kc.group("missing")).thenReturn(gr);
     doThrow(new NotFoundException()).when(gr).remove();
 
-    GroupsResource groups = new GroupsResource(kc, GROUPS);
+    GroupsResource groups = new GroupsResource(kc, GROUPS, kc::group);
     assertThrows(KeycloakNotFoundException.class, () -> groups.delete("missing"));
   }
 
@@ -119,7 +119,7 @@ class GroupsResourceTest {
     GroupRepresentation rep = new GroupRepresentation();
     rep.setName("team-renamed");
 
-    new GroupsResource(kc, GROUPS).update("g-1", rep);
+    new GroupsResource(kc, GROUPS, kc::group).update("g-1", rep);
 
     verify(kc).group("g-1");
     verify(gr).update(rep);

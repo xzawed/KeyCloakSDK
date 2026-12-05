@@ -3,6 +3,8 @@ package io.github.xzawed.keycloak.admin;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
+import org.keycloak.admin.client.resource.GroupResource;
 import org.keycloak.representations.idm.GroupRepresentation;
 
 /**
@@ -10,9 +12,10 @@ import org.keycloak.representations.idm.GroupRepresentation;
  * {@link org.keycloak.admin.client.resource.GroupsResource} and converts every call at the boundary through
  * {@link AdminExceptions#call}/{@link AdminExceptions#run}.
  *
- * <p>⚠️ API deviation: the creation method is named {@code add(GroupRepresentation)}, not {@code create}, and
- * the single-group accessor is {@code group(String)}, not {@code get} ({@code delete} does not exist directly
- * either, so it delegates to {@code group(id).remove()}). {@link #get(String)} follows the same policy as
+ * <p>⚠️ API deviation: the creation method is named {@code add(GroupRepresentation)}, not {@code create}. A single
+ * group ({@link #get(String)} · {@link #update} · {@link #delete(String)}) is a {@code GroupResource} addressed by the id
+ * as exactly one path segment ({@link AdminPath#segment} · {@link AdminPath#items}) — not the admin-client's
+ * {@code group(String)}, whose {@code @PathParam} re-encodes it. {@link #get(String)} follows the same policy as
  * {@link UsersResource#get(String)}: if the target does not exist, it propagates
  * {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException}.
  */
@@ -21,10 +24,14 @@ public final class GroupsResource {
   private final org.keycloak.admin.client.resource.GroupsResource delegate;
   /** The URL a create is sent to — the groups collection ({@link AdminClient#groups()}). */
   private final URI collection;
+  /** One group, addressed by an encoded path segment ({@link AdminPath#items}). */
+  private final Function<String, GroupResource> items;
 
-  GroupsResource(org.keycloak.admin.client.resource.GroupsResource delegate, URI collection) {
+  GroupsResource(org.keycloak.admin.client.resource.GroupsResource delegate, URI collection,
+                 Function<String, GroupResource> items) {
     this.delegate = delegate;
     this.collection = collection;
+    this.items = items;
   }
 
   /**
@@ -42,7 +49,8 @@ public final class GroupsResource {
   }
 
   public Optional<GroupRepresentation> get(String id) {
-    return Optional.of(AdminExceptions.read(() -> delegate.group(id).toRepresentation()));
+    String segment = AdminPath.segment(id);
+    return Optional.of(AdminExceptions.read(() -> items.apply(segment).toRepresentation()));
   }
 
   public List<GroupRepresentation> list(int first, int max) {
@@ -55,11 +63,13 @@ public final class GroupsResource {
    * <p>⚠️ Do not merge the path ({@code id}) and the body ({@code representation}).
    */
   public void update(String id, GroupRepresentation representation) {
+    String segment = AdminPath.segment(id);
     EncodableBody.require(representation);
-    AdminExceptions.run(() -> delegate.group(id).update(representation));
+    AdminExceptions.run(() -> items.apply(segment).update(representation));
   }
 
   public void delete(String id) {
-    AdminExceptions.run(() -> delegate.group(id).remove());
+    String segment = AdminPath.segment(id);
+    AdminExceptions.run(() -> items.apply(segment).remove());
   }
 }

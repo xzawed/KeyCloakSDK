@@ -1,8 +1,9 @@
 package io.github.xzawed.keycloak.admin
 
+import io.github.xzawed.keycloak.adminPathSegment
 import io.github.xzawed.keycloak.createdId
 import io.github.xzawed.keycloak.requireEncodableBody
-import jakarta.ws.rs.WebApplicationException
+import org.keycloak.admin.client.resource.UserResource
 import org.keycloak.representations.idm.UserRepresentation
 import java.net.URI
 
@@ -12,13 +13,29 @@ import java.net.URI
 //
 // get()은 대상이 없으면 삼키지 않고 KeycloakAdminException.NotFound를 그대로 전파한다(Java의
 // Optional.of(...) 래핑은 항상 non-empty라 사실상 무의미한 관용이었다 — Kotlin은 값을 직접 반환한다).
+//
+// get · update · delete 는 id 를 경로 조각 하나로 넣는다(adminPathSegment — `.` · `..` 는 요청 전 거부, 묶음 w). AdminClient 가 만든
+// 파사드는 그 조각에 겨눈 프록시로 간다(adminItems). 1.0.9 생성자로 만든 것(items 없음)은 admin-client 의 하위 자원 로케이터
+// `get(id)` 로 간다 — 값을 그대로 넘기고 RESTEasy 가 인코딩한다(sub-delims · `:` `@` 는 날것 — 그 생성자는 그 밖의 길이 없다).
 public class UsersResource internal constructor(
     private val delegate: org.keycloak.admin.client.resource.UsersResource,
     // create 를 보내는 URL — users 컬렉션(AdminClient.users()). null 이면 아래 1.0.9 생성자로 만든 것이다(createdId.kt).
     private val collection: URI?,
 ) {
+    // 인코딩된 조각 하나가 가리키는 그 사용자 — AdminClient 의 생성자만 준다(adminItems).
+    private var items: ((String) -> UserResource)? = null
+
     // 1.0.9 의 생성자 그대로 — 바이트코드에서 public 인 게시된 API 다(Clients.kt 의 같은 자리). create 는 이름 `users` 로 판정한다.
     internal constructor(delegate: org.keycloak.admin.client.resource.UsersResource) : this(delegate, null)
+
+    // AdminClient.users() 의 생성자 — get · update · delete 가 그 사용자를 인코딩된 조각 하나로 겨눈다.
+    internal constructor(
+        delegate: org.keycloak.admin.client.resource.UsersResource,
+        collection: URI,
+        items: (String) -> UserResource,
+    ) : this(delegate, collection) {
+        this.items = items
+    }
 
     /**
      * Creates a user and returns the new user's id — the one the response's Location header names, resolved against the
@@ -37,7 +54,10 @@ public class UsersResource internal constructor(
         }
     }
 
-    public suspend fun get(id: String): UserRepresentation = adminRead { delegate.get(id).toRepresentation() }
+    public suspend fun get(id: String): UserRepresentation {
+        val segment = adminPathSegment(id)
+        return adminRead { user(segment, id).toRepresentation() }
+    }
 
     public suspend fun search(
         username: String,
@@ -49,28 +69,24 @@ public class UsersResource internal constructor(
         id: String,
         representation: UserRepresentation,
     ) {
+        val segment = adminPathSegment(id)
         requireEncodableBody(representation)
-        adminCall { delegate.get(id).update(representation) }
+        adminCall { user(segment, id).update(representation) }
     }
 
     /**
-     * admin-client's `delegate.delete(id)` is a JAX-RS proxy method that returns a [jakarta.ws.rs.core.Response], so it
-     * does not throw even on a 4xx/5xx response (only void-returning methods throw automatically). The status code is
-     * checked directly, and on failure a [WebApplicationException] is thrown, which the [adminCall] boundary converts to
-     * an SDK exception.
+     * Deletes the user through `UserResource.remove()` — a void proxy method, so a 4xx/5xx throws a
+     * [jakarta.ws.rs.WebApplicationException] that the [adminCall] boundary converts (the same path as groups and realms). It
+     * used to be `UsersResource.delete(id)`, a direct `@PathParam` method that sent a `/` in the id unencoded.
      */
     public suspend fun delete(id: String) {
-        adminCall {
-            val response = delegate.delete(id)
-            try {
-                if (response.status >= 400) {
-                    // close 전에 버퍼링해야 경계 변환이 Keycloak 에러 본문을 읽을 수 있다(getCreatedId와 동일 관용).
-                    response.bufferEntity()
-                    throw WebApplicationException(response)
-                }
-            } finally {
-                response.close()
-            }
-        }
+        val segment = adminPathSegment(id)
+        adminCall { user(segment, id).remove() }
     }
+
+    // 그 사용자 — [segment] 는 [id] 를 adminPathSegment 로 바꾼 것이다(위 머리 주석).
+    private fun user(
+        segment: String,
+        id: String,
+    ): UserResource = items?.invoke(segment) ?: delegate.get(id)
 }

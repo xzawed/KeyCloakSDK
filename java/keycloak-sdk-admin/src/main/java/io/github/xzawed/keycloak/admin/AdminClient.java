@@ -31,6 +31,11 @@ import org.keycloak.OAuth2Constants;
 import org.keycloak.admin.client.JacksonProvider;
 import org.keycloak.admin.client.Keycloak;
 import org.keycloak.admin.client.KeycloakBuilder;
+import org.keycloak.admin.client.resource.ClientResource;
+import org.keycloak.admin.client.resource.GroupResource;
+import org.keycloak.admin.client.resource.RealmResource;
+import org.keycloak.admin.client.resource.RoleResource;
+import org.keycloak.admin.client.resource.UserResource;
 import org.keycloak.admin.client.spi.StreamMessageBodyReader;
 
 /**
@@ -203,33 +208,42 @@ public final class AdminClient implements AutoCloseable {
 
   /** User CRUD facade (WBS 4.3). */
   public UsersResource users() {
-    return new UsersResource(raw().realm(config.getRealm()).users(), collection("users"));
+    URI users = collection("users");
+    return new UsersResource(raw().realm(config.getRealm()).users(), users,
+        AdminPath.items(keycloak, users, UserResource.class));
   }
 
   /** Client CRUD facade (WBS 4.4). */
   public ClientsResource clients() {
-    return new ClientsResource(raw().realm(config.getRealm()).clients(), collection("clients"));
+    URI clients = collection("clients");
+    return new ClientsResource(raw().realm(config.getRealm()).clients(), clients,
+        AdminPath.items(keycloak, clients, ClientResource.class));
   }
 
-  /** Realm lookup/create/delete facade (WBS 4.5). */
+  /** Realm lookup/create/delete facade (WBS 4.5). A realm is {@code {serverUrl}/admin/realms/{name}}. */
   public RealmsResource realms() {
-    return new RealmsResource(raw().realms());
+    URI realms = UriBuilder.fromUri(config.getServerUrl()).path("/admin/realms").build();
+    return new RealmsResource(raw().realms(), AdminPath.items(keycloak, realms, RealmResource.class));
   }
 
   /** Role CRUD facade (WBS 4.6). */
   public RolesResource roles() {
-    return new RolesResource(raw().realm(config.getRealm()).roles());
+    return new RolesResource(raw().realm(config.getRealm()).roles(),
+        AdminPath.items(keycloak, collection("roles"), RoleResource.class));
   }
 
   /** Group CRUD facade (WBS 4.7). */
   public GroupsResource groups() {
-    return new GroupsResource(raw().realm(config.getRealm()).groups(), collection("groups"));
+    URI groups = collection("groups");
+    return new GroupsResource(raw().realm(config.getRealm()).groups(), groups,
+        AdminPath.items(keycloak, groups, GroupResource.class));
   }
 
   /**
    * {@code {serverUrl}/admin/realms/{realm}/{name}} — the URL a create of that collection is sent to, built the way the
    * admin-client's proxy builds it (its {@code RealmsResource} path, the realm as one encoded segment, the collection). A
-   * create resolves its answer's {@code Location} against it ({@link CreatedIds}).
+   * create resolves its answer's {@code Location} against it ({@link CreatedIds}); a single item is that URL plus one
+   * encoded segment ({@link AdminPath#items}).
    */
   private URI collection(String name) {
     return UriBuilder.fromUri(config.getServerUrl()).path("/admin/realms/{realm}").path(name).build(config.getRealm());

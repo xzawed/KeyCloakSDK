@@ -15,6 +15,7 @@ import io.github.xzawed.keycloak.RedactedCause
 import io.github.xzawed.keycloak.RefusedTokenResponse
 import io.github.xzawed.keycloak.TOKEN_RESPONSE_MAX_BYTES
 import io.github.xzawed.keycloak.TokenCodingGuard
+import io.github.xzawed.keycloak.adminItems
 import io.github.xzawed.keycloak.judgedGrantCode
 import io.github.xzawed.keycloak.onIo
 import jakarta.ws.rs.Priorities
@@ -54,6 +55,11 @@ import org.keycloak.OAuth2Constants
 import org.keycloak.admin.client.JacksonProvider
 import org.keycloak.admin.client.Keycloak
 import org.keycloak.admin.client.KeycloakBuilder
+import org.keycloak.admin.client.resource.ClientResource
+import org.keycloak.admin.client.resource.GroupResource
+import org.keycloak.admin.client.resource.RealmResource
+import org.keycloak.admin.client.resource.RoleResource
+import org.keycloak.admin.client.resource.UserResource
 import org.keycloak.admin.client.spi.StreamMessageBodyReader
 import java.io.IOException
 import java.io.InputStream
@@ -85,22 +91,39 @@ public class AdminClient internal constructor(
     public fun raw(): Keycloak = keycloak
 
     /** User CRUD facade (isomorphic with Java `UsersResource`). */
-    public fun users(): UsersResource = UsersResource(keycloak.realm(config.realm).users(), collection("users"))
+    public fun users(): UsersResource {
+        val users = collection("users")
+        return UsersResource(keycloak.realm(config.realm).users(), users, adminItems(keycloak, users, UserResource::class.java))
+    }
 
     /** Client CRUD facade (isomorphic with Java `ClientsResource`). */
-    public fun clients(): ClientsResource = ClientsResource(keycloak.realm(config.realm).clients(), collection("clients"))
+    public fun clients(): ClientsResource {
+        val clients = collection("clients")
+        return ClientsResource(keycloak.realm(config.realm).clients(), clients, adminItems(keycloak, clients, ClientResource::class.java))
+    }
 
-    /** Realm lookup/create/delete facade (isomorphic with Java `RealmsResource` — a top-level API with no realm scope). */
-    public fun realms(): RealmsResource = RealmsResource(keycloak.realms())
+    /**
+     * Realm lookup/create/delete facade (isomorphic with Java `RealmsResource` — a top-level API with no realm scope). A realm
+     * is `{serverUrl}/admin/realms/{name}`.
+     */
+    public fun realms(): RealmsResource {
+        val realms = UriBuilder.fromUri(config.serverUrl).path("/admin/realms").build()
+        return RealmsResource(keycloak.realms(), adminItems(keycloak, realms, RealmResource::class.java))
+    }
 
     /** Role CRUD facade (isomorphic with Java `RolesResource`). */
-    public fun roles(): RolesResource = RolesResource(keycloak.realm(config.realm).roles())
+    public fun roles(): RolesResource =
+        RolesResource(keycloak.realm(config.realm).roles(), adminItems(keycloak, collection("roles"), RoleResource::class.java))
 
     /** Group CRUD facade (isomorphic with Java `GroupsResource`). */
-    public fun groups(): GroupsResource = GroupsResource(keycloak.realm(config.realm).groups(), collection("groups"))
+    public fun groups(): GroupsResource {
+        val groups = collection("groups")
+        return GroupsResource(keycloak.realm(config.realm).groups(), groups, adminItems(keycloak, groups, GroupResource::class.java))
+    }
 
     // `{serverUrl}/admin/realms/{realm}/{name}` — 그 컬렉션의 create 가 가는 URL, admin-client 의 프록시가 짓는 그대로(그
-    // RealmsResource 경로 · 인코딩된 조각 하나인 realm · 컬렉션). create 는 답의 Location 을 이것에 대해 푼다(createdId.kt — Java 동형).
+    // RealmsResource 경로 · 인코딩된 조각 하나인 realm · 컬렉션). create 는 답의 Location 을 이것에 대해 풀고(createdId.kt — Java 동형),
+    // 한 자원은 이것에 인코딩된 조각 하나를 붙인 것이다(adminItems).
     private fun collection(name: String): URI =
         UriBuilder
             .fromUri(config.serverUrl)
