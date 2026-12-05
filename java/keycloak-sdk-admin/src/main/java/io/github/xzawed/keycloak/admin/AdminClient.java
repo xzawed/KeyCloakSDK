@@ -118,7 +118,8 @@ public final class AdminClient implements AutoCloseable {
    *
    * <p>{@link TokenResponseGuard}도 등록한다 — 내장 TokenManager 의 토큰 요청도 이 클라이언트로 나가고, 그 응답의
    * 숫자·불리언·빈 문자열 {@code access_token} 을 Jackson 이 문자열로 받아 admin API 를 그 값의 Bearer 로 불렀다. 응답 필터
-   * (범위)와 <b>가장 안쪽</b> ReaderInterceptor(판정 — 결합이 읽는 바이트, gzip 해제 뒤) 두 계약으로 건다.
+   * (범위)와 <b>가장 안쪽</b> ReaderInterceptor(판정 — 결합이 읽는 바이트, gzip 해제 뒤) 두 계약으로 건다. {@link AdminJsonBody} 도 같은
+   * 두 계약이다 — 파사드의 2xx 자원 본문이 UTF-8 JSON 텍스트인지 해제기 안쪽 · 토큰 가드 바로 바깥에서 판정한다({@code raw()} 는 그대로).
    *
    * <p>엔진은 RESTEasy 가 짓던 그대로 짓고({@code ClientHttpEngineBuilder43} — 빌더의 타임아웃·풀 크기 50 을 읽는다) 연결 구성에
    * 응답 틀의 한도만 더한다({@link ResponseLimits#MAX_LINE_LENGTH}·{@link ResponseLimits#MAX_HEADER_COUNT} — auth 레인과 같은 값).
@@ -157,6 +158,9 @@ public final class AdminClient implements AutoCloseable {
             ClientResponseFilter.class, Priorities.USER,
             ReaderInterceptor.class, TokenResponseGuard.READ_PRIORITY))
         .register(new TokenResponseGuard.CodingGuard(), TokenResponseGuard.CODING_PRIORITY)
+        .register(new AdminJsonBody(), Map.<Class<?>, Integer>of(
+            ClientResponseFilter.class, Priorities.USER,
+            ReaderInterceptor.class, AdminJsonBody.READ_PRIORITY))
         .build();
   }
 

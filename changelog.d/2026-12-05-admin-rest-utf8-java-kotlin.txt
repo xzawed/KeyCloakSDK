@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Fixed
+---
+Java·Kotlin 관리자 파사드가 받은 2xx JSON 본문(목록·단건)은 선언된 charset 과 무관하게 UTF-8 JSON 텍스트일 때만 쓰고, 전에는 받아들이던 BOM 없는 UTF-16(LE·BE) 본문과 맨 앞 UTF-8 BOM 본문은 이제 JSON 이 아닌 본문과 같은 KeycloakTransportException(Java 「admin transport failure」, Kotlin 「Admin request failed」)으로 거부합니다(raw() 탈출구와 오류 상태의 본문은 그대로입니다).
