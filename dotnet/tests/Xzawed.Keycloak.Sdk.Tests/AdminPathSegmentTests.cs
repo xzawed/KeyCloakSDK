@@ -64,6 +64,12 @@ public sealed class AdminPathSegmentTests
     public static IEnumerable<object[]> EncodedCells =>
         Methods.Keys.SelectMany(m => Encoded.Select(c => new object[] { m, c.Value, c.Segment }));
 
+    /// <summary>The methods that escaped their value with <c>Uri.EscapeDataString</c> on main (3b1aa2dd), which throws
+    /// <see cref="ArgumentNullException"/> for a null one before any request; the other ten interpolated it, so null went
+    /// out as <c>""</c> — the collection path (measured on main, net8.0 and net10.0).</summary>
+    private static readonly HashSet<string> NullThrewOnMain =
+        new() { "Roles.GetAsync", "Roles.UpdateAsync", "Roles.DeleteAsync", "Realms.UpdateAsync", "Realms.DeleteAsync" };
+
     /// <summary>GET answers an empty JSON object, every other verb 204 — the call succeeds whatever the path.</summary>
     private static KeepAliveIdp Idp() => new(req => req.Method == "GET"
         ? KeepAliveIdp.Resp.Json("{}")
@@ -102,6 +108,27 @@ public sealed class AdminPathSegmentTests
         Assert.True(ex is null && sent.Length == 1 && sent[0] == want,
             $"[{method}(\"{value}\")] want exactly \"{want}\" and no exception — got sent [{string.Join(", ", sent)}], "
             + $"{ex?.GetType().FullName ?? "no exception"} \"{ex?.Message}\"");
+    }
+
+    /// <summary>The rule leaves null as main had it: the collection path where main interpolated the value, the
+    /// <see cref="ArgumentNullException"/> with no request where main escaped it (<see cref="NullThrewOnMain"/>).</summary>
+    [Theory]
+    [MemberData(nameof(MethodNames))]
+    public async Task A_null_value_is_handled_as_on_main(string method)
+    {
+        using var idp = Idp();
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+        var m = Methods[method];
+
+        var ex = await Record.ExceptionAsync(() => m.Run(admin, null!));
+
+        var sent = AdminRequests(idp);
+        var shown = $"sent [{string.Join(", ", sent)}], {ex?.GetType().FullName ?? "no exception"} \"{ex?.Message}\"";
+        if (NullThrewOnMain.Contains(method))
+            Assert.True(ex is ArgumentNullException && sent.Length == 0, $"[{method}(null)] want ArgumentNullException and no admin request — got {shown}");
+        else
+            Assert.True(ex is null && sent.Length == 1 && sent[0] == $"{m.Verb} {m.Prefix}",
+                $"[{method}(null)] want exactly \"{m.Verb} {m.Prefix}\" and no exception — got {shown}");
     }
 
     /// <summary>Every ASCII byte after <c>v</c>, on every method: unreserved as is, anything else uppercase <c>%XX</c> — the
