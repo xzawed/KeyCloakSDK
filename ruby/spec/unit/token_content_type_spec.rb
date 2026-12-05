@@ -96,10 +96,14 @@ RSpec.describe "Token endpoint Content-Type" do # rubocop:disable RSpec/Describe
     end
 
     # C1 (batch t) — the value is the field's combined value (lines joined with ", "), and a comma anywhere in it is not
-    # application/json: after the first `;` too, inside a quoted parameter too. Main used the last three.
+    # application/json: after the first `;` too, inside a quoted parameter too. Main used the last three. The comma is
+    # what refuses each: the text before it is accepted.
     ["application/json, application/json", "application/json, application/json; charset=utf-8",
      "application/json; charset=utf-8, text/plain", 'application/json; x="a,b"', "application/json;,"].each do |value|
-      it("duplicate_content_type: refuses #{value.inspect}") { expect(rule.json_type?(value)).to be(false) }
+      it "duplicate_content_type: refuses #{value.inspect} for its comma" do
+        expect(rule.json_type?(value)).to be(false)
+        expect(rule.json_type?(value.split(",").first)).to be(true)
+      end
     end
 
     # 판정은 값의 길이에 선형이다 — 뒤 공백을 정규식(`[ \t]+\z`)으로 깎으면 탭이 길게 이어지다 공백 아닌 글자로 끝나는 값에서

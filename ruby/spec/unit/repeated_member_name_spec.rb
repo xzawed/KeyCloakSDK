@@ -100,41 +100,6 @@ module RepeatedMemberNameSpec
   # The second parser: json 2.x keeps the last value of a repeated name — so does json 3 given `allow_duplicate_key`.
   PARSERS = { "the locked json" => false, "a parser that keeps the last value (json 2.x)" => true }.freeze
 
-  # N (batch t · registry body-nul-tests-unpinned) — a body holding a 0x00 byte cannot be used. Each builds a body
-  # around an object's members (a lane's head, or an `error`). The 0x00 inside a string is unescaped.
-  NUL = 0x00.chr
-  NUL_BYTE = {
-    "one 0x00 after the JSON value" => ->(members) { bytes("{#{members}}", NUL) },
-    "an unescaped 0x00 inside a string value" => ->(members) { bytes("{#{members},\"x\":\"a", NUL, 'b"}') },
-    "the JSON text in UTF-16LE without a BOM" => ->(members) { "{#{members}}".encode(Encoding::UTF_16LE).b },
-    "the JSON text in UTF-16BE without a BOM" => ->(members) { "{#{members}}".encode(Encoding::UTF_16BE).b }
-  }.freeze
-  NUL_ERROR = '"error":"invalid_grant"'
-
-  # C1 (batch t · registry content-type-duplicate-divergent) — the Content-Type field line(s) of a 200 whose body is
-  # usable. Every cell is refused with the Content-Type suffix.
-  DUPLICATE_CONTENT_TYPE = {
-    "D1 application/json twice" => ["application/json", "application/json"],
-    "D2 application/json then text/plain" => ["application/json", "text/plain"],
-    "D3 text/plain then application/json" => ["text/plain", "application/json"],
-    "D4 application/json then application/json; charset=utf-8" => ["application/json", "application/json; charset=utf-8"],
-    "D6 one line application/json, text/plain" => ["application/json, text/plain"],
-    "D7 application/json; charset=utf-8 then text/plain" => ["application/json; charset=utf-8", "text/plain"],
-    "D8 one line application/json; charset=utf-8, text/plain" => ["application/json; charset=utf-8, text/plain"],
-    "D9 one line application/json; x=\"a,b\"" => ['application/json; x="a,b"']
-  }.freeze
-  # Controls — one line, no comma: still used.
-  DUPLICATE_CONTENT_TYPE_CONTROLS = {
-    "application/json" => ["application/json"],
-    "application/json; charset=utf-8" => ["application/json; charset=utf-8"],
-    "Application/JSON" => ["Application/JSON"],
-    "SP around application/json" => [" application/json "]
-  }.freeze
-  # Every call path of C1 — the three grants (the code exchange with and without a nonce), the provider, the admin
-  # facade's own grant and introspection.
-  DUPLICATE_CONTENT_TYPE_LANES = ["client_credentials", "refresh", "exchange_code", "exchange_code with nonce",
-                                  "provider", "admin self-grant", "introspect"].freeze
-
   module_function
 
   def scanner = KeycloakSdk.const_get(:TokenResponse)
@@ -165,9 +130,6 @@ module RepeatedMemberNameSpec
     case lane
     when "client_credentials" then auth.client_credentials_token
     when "refresh" then auth.refresh(refresh_token: "rt-value")
-    when "exchange_code with nonce"
-      auth.exchange_code(code: "code-value", code_verifier: VERIFIER, redirect_uri: "http://localhost/cb",
-                         expected_nonce: "nonce-value")
     else auth.exchange_code(code: "code-value", code_verifier: VERIFIER, redirect_uri: "http://localhost/cb")
     end
   end
@@ -229,6 +191,48 @@ module NotUtf8FirstCells
     "not UTF-8 beside an unpaired surrogate escape" =>
       ->(head) { bytes("{#{head},\"x\":\"", FF, "\",\"y\":\"#{BACKSLASH}ud800\"}") }
   }.freeze
+end
+
+# N (batch t · registry body-nul-tests-unpinned) — a body holding a 0x00 byte cannot be used. Each builds a body around
+# an object's members (a lane's head, or an `error`). The 0x00 inside a string is unescaped.
+module NulByteCells
+  NUL = 0x00.chr
+  ERROR = '"error":"invalid_grant"'
+
+  def self.bytes(*parts) = parts.map(&:b).join
+
+  CELLS = {
+    "one 0x00 after the JSON value" => ->(members) { bytes("{#{members}}", NUL) },
+    "an unescaped 0x00 inside a string value" => ->(members) { bytes("{#{members},\"x\":\"a", NUL, 'b"}') },
+    "the JSON text in UTF-16LE without a BOM" => ->(members) { "{#{members}}".encode(Encoding::UTF_16LE).b },
+    "the JSON text in UTF-16BE without a BOM" => ->(members) { "{#{members}}".encode(Encoding::UTF_16BE).b }
+  }.freeze
+end
+
+# C1 (batch t · registry content-type-duplicate-divergent) — the Content-Type field line(s) of a 200 whose body is
+# usable. Every cell is refused with the Content-Type suffix; the controls (one line, no comma) are still used.
+module DuplicateContentTypeCells
+  CELLS = {
+    "D1 application/json twice" => ["application/json", "application/json"],
+    "D2 application/json then text/plain" => ["application/json", "text/plain"],
+    "D3 text/plain then application/json" => ["text/plain", "application/json"],
+    "D4 application/json then application/json; charset=utf-8" =>
+      ["application/json", "application/json; charset=utf-8"],
+    "D6 one line application/json, text/plain" => ["application/json, text/plain"],
+    "D7 application/json; charset=utf-8 then text/plain" => ["application/json; charset=utf-8", "text/plain"],
+    "D8 one line application/json; charset=utf-8, text/plain" => ["application/json; charset=utf-8, text/plain"],
+    "D9 one line application/json; x=\"a,b\"" => ['application/json; x="a,b"']
+  }.freeze
+  CONTROLS = {
+    "application/json" => ["application/json"],
+    "application/json; charset=utf-8" => ["application/json; charset=utf-8"],
+    "Application/JSON" => ["Application/JSON"],
+    "SP around application/json" => [" application/json "]
+  }.freeze
+  # Every call path of C1 — the three grants (the code exchange with and without a nonce), the provider, the admin
+  # facade's own grant and introspection.
+  LANES = ["client_credentials", "refresh", "exchange_code", "exchange_code with nonce", "provider", "admin self-grant",
+           "introspect"].freeze
 end
 
 RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
@@ -413,12 +417,12 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
         # N (batch t · registry body-nul-tests-unpinned) — a body holding a 0x00 byte is unusable: at 200
         # application/json it is refused exactly like a body that is not JSON (around a usable body or an `error`), at
         # any other status it carries no code. A pin — Ruby met every cell on main f8b514c6 (json refuses each body).
-        RepeatedMemberNameSpec::NUL_BYTE.each do |cell, build|
+        NulByteCells::CELLS.each do |cell, build|
           ["a usable body", "an error"].each do |inner|
             it "nul_byte: refuses #{cell} around #{inner} at 200 like a body that is not JSON on #{lane}" do
               stub_lane(lane, status: 200, body: "not json")
               not_json = failure(lane).message
-              members = inner == "an error" ? spec::NUL_ERROR : head(lane)
+              members = inner == "an error" ? NulByteCells::ERROR : head(lane)
               stub_lane(lane, status: 200, body: build.call(members))
               err = failure(lane)
               expect(err.message).to eq(not_json)
@@ -428,7 +432,7 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
           end
 
           it "nul_byte: carries no code for #{cell} around an error at 400 on #{lane}; the status decides" do
-            stub_lane(lane, status: 400, body: build.call(RepeatedMemberNameSpec::NUL_ERROR))
+            stub_lane(lane, status: 400, body: build.call(NulByteCells::ERROR))
             err = failure(lane)
             expect(err.oauth_error).to be_nil
             expect(err.message).to include("HTTP 400")
@@ -547,7 +551,17 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
       path = lane == "introspect" ? "#{oidc}/token/introspect" : "#{oidc}/token"
       server.route(path) { reply(head_lines, body, status: status) }
       server.route("/admin/realms/demo/users/u1") { reply("Content-Type: application/json\r\n", '{"id":"u1"}') }
+      return nonce_exchange(spec.config(server.url)) if lane == "exchange_code with nonce"
+
       spec.call(lane, spec.config(server.url))
+    end
+
+    # The code exchange that also checks a nonce (C1's fourth grant shape).
+    def nonce_exchange(cfg)
+      KeycloakSdk::KeycloakClient.new(cfg).auth
+                                 .exchange_code(code: "code-value", code_verifier: spec::VERIFIER,
+                                                redirect_uri: "http://localhost/cb", expected_nonce: "nonce-value")
+                                 .access_token
     end
 
     def admin_requests = server.requests.count { |r| r.path.start_with?("/admin/") }
@@ -568,8 +582,8 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
     # refused (the text before the first `;` held the comma), D7 only because the SDK also judges each raw line and
     # `text/plain` failed on its own (R5); D8 · D9 were used — the text before the first `;` was application/json in
     # the joined value and in the one raw line.
-    RepeatedMemberNameSpec::DUPLICATE_CONTENT_TYPE.each do |shape, values|
-      RepeatedMemberNameSpec::DUPLICATE_CONTENT_TYPE_LANES.each do |lane|
+    DuplicateContentTypeCells::CELLS.each do |shape, values|
+      DuplicateContentTypeCells::LANES.each do |lane|
         it "duplicate_content_type: refuses #{shape} at 200 on #{lane} with the Content-Type suffix" do
           err = lane_error(lane, content_type_lines(values))
           expect(err.message).to end_with(content_type_suffix(lane))
@@ -581,7 +595,7 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
 
     # The order of checks does not move: a usable body's `error` counts at any Content-Type — at 400, and at 200 before
     # the Content-Type gate (controls; they pass on main too).
-    RepeatedMemberNameSpec::DUPLICATE_CONTENT_TYPE_LANES.each do |lane|
+    DuplicateContentTypeCells::LANES.each do |lane|
       ["400 Bad Request", "200 OK"].each do |status|
         it "duplicate_content_type: still carries invalid_grant at #{status[0, 3]} under text/plain + " \
            "application/json on #{lane} (control)" do
@@ -595,8 +609,8 @@ RSpec.describe "repeated member name" do # rubocop:disable RSpec/DescribeClass
 
     # Controls — one line without a comma is still used (the code exchange with a nonce needs a signed id_token to
     # succeed, so it has refusal cells only).
-    RepeatedMemberNameSpec::DUPLICATE_CONTENT_TYPE_CONTROLS.each do |shape, values|
-      (RepeatedMemberNameSpec::DUPLICATE_CONTENT_TYPE_LANES - ["exchange_code with nonce"]).each do |lane|
+    DuplicateContentTypeCells::CONTROLS.each do |shape, values|
+      (DuplicateContentTypeCells::LANES - ["exchange_code with nonce"]).each do |lane|
         it "duplicate_content_type: still accepts one line #{shape} on #{lane} (control)" do
           expect(lane_with(lane, content_type_lines(values))).to be_truthy
         end
