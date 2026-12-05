@@ -31,6 +31,8 @@ module KeycloakSdk
   # withholding that code.
   module OAuthErrorCode
     SHAPE = /\A[a-z_]{1,64}\z/
+    # The grant parameters that are secrets — with the client secret, what an echoed `error` is compared against.
+    GRANT_SECRETS = %i[refresh_token code code_verifier].freeze
 
     def self.carried(value, sent)
       return nil unless value.is_a?(String) && value.match?(SHAPE)
@@ -48,6 +50,7 @@ module KeycloakSdk
     end
     private_class_method :overlap?
   end
+  private_constant :OAuthErrorCode
 
   # Network transport failure (timeout/connection refused/DNS).
   class TransportError < Error; end

@@ -106,4 +106,5 @@ module KeycloakSdk
     end
     private_class_method :bracketed_host?
   end
+  private_constant :RedirectUri
 end
