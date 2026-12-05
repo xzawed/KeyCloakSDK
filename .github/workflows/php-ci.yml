@@ -179,3 +179,24 @@ jobs:
             --report "$RUNNER_TEMP/semver-report.txt" \
             --base "$RUNNER_TEMP/base/php" \
             --new php
+
+  # Packagist 의 배포물은 미러(= 이 저장소의 `php/` 서브트리 — php-release.yml 의 split)의 GitHub zipball 이고, zipball 은
+  # `git archive` 라 미러 루트의 `.gitattributes`(= `php/.gitattributes`)의 `export-ignore` 를 따른다. 그 최상위가 허용 목록과
+  # **같아야** 한다 — 부분집합이 아니라 같음이라 `src` 가 빠져도 빨갛다. php/ 에 개발 파일을 더하면 여기서 빨개진다.
+  dist-archive:
+    name: dist archive (Packagist zipball = git archive HEAD:php)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: 배포 아카이브의 최상위 = LICENSE · README.md · composer.json · src/
+        run: |
+          set -euo pipefail
+          # 디렉터리는 끝 `/` 까지 남긴다 — 첫 조각만 자르면 `src` 라는 파일도 `src` 디렉터리로 읽힌다(Grok 레그 지목, 변이 실측 SILENT).
+          got=$(git archive HEAD:php | tar -t | sed -E 's#^([^/]+/).*#\1#' | sort -u)
+          want=$(printf '%s\n' LICENSE README.md composer.json src/ | sort)
+          printf '배포 아카이브 최상위:\n%s\n' "$got"
+          if [ "$got" != "$want" ]; then
+            echo "::error::php 배포 아카이브의 최상위가 허용 목록과 다르다 — 개발 파일이면 php/.gitattributes 에 export-ignore 를, 패키지 파일이면 이 목록에 더한다"
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true
+            exit 1
+          fi

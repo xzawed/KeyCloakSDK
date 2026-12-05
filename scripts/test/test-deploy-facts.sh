@@ -182,7 +182,8 @@ for _ab in $DEPLOY_LANGS; do
     node)   _ab_got="$(grep -oE "BASELINE: '[^']*'" "$_ab_root/.github/workflows/node-ci.yml"   | sed "s/.*'\\(.*\\)'/\\1/")" ;;
     ruby)   _ab_got="$(grep -oE "BASELINE: '[^']*'" "$_ab_root/.github/workflows/ruby-ci.yml"   | sed "s/.*'\\(.*\\)'/\\1/")" ;;
     python) _ab_got="$(grep -oE -- '--against [A-Za-z0-9.-]*' "$_ab_root/.github/workflows/python-ci.yml" | sed 's/--against //')" ;;
-    php)    _ab_got="$(grep -oE 'git archive [A-Za-z0-9.-]*'  "$_ab_root/.github/workflows/php-ci.yml"    | sed 's/git archive //')" ;;
+    # php: 기준선은 `php-v` 태그다 — 같은 파일의 `git archive HEAD:php`(dist-archive 잡)는 기준선이 아니다(묶음 w).
+    php)    _ab_got="$(grep -oE 'git archive php-v[A-Za-z0-9.-]*'  "$_ab_root/.github/workflows/php-ci.yml"    | sed 's/git archive //')" ;;
     dotnet) _ab_got="$(grep -oE '<PackageValidationBaselineVersion>[^<]*' "$_ab_root/dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj" | sed 's/.*>//')" ;;
     *)      _ab_got="" ;;   # rust·go — 자리 없음
   esac
