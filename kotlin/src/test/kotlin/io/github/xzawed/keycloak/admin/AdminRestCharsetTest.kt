@@ -1,0 +1,405 @@
+package io.github.xzawed.keycloak.admin
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import io.github.xzawed.keycloak.KeycloakConfig
+import io.github.xzawed.keycloak.KeycloakException
+import io.github.xzawed.keycloak.KeycloakTransportException
+import kotlinx.coroutines.runBlocking
+import org.keycloak.representations.idm.GroupRepresentation
+import org.keycloak.representations.idm.UserRepresentation
+import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.nio.charset.Charset
+import java.time.Duration
+import java.util.IdentityHashMap
+import java.util.concurrent.Executors
+import java.util.zip.GZIPOutputStream
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * An admin facade 2xx JSON body is read as UTF-8 JSON text whatever `charset` its Content-Type names, and never by guessing an
+ * encoding from the bytes (registry `ruby-admin-rest-charset` — python's `test_admin_rest_charset.py` is the reference, this is
+ * the kotlin twin of Java `AdminRestCharsetTest`). RFC 8259 §8.1: JSON between systems is UTF-8; §11: `application/json` has no
+ * charset parameter, adding one has no effect.
+ *
+ * A body that is not UTF-8 JSON text — a leading EF BB BF, a 0x00 byte anywhere, bytes that are not well-formed UTF-8 anywhere
+ * (in a member the target type does not bind too) — gets exactly what the lane gives a 2xx `not json` body:
+ * [KeycloakTransportException] [NOT_JSON_MESSAGE], no part of the body in any message of its cause chain. `raw()` keeps its
+ * behaviour.
+ *
+ * Measured on main 91e6f67a (this class, before the fix): 15 of 27 refused cells were used, the same five on each surface —
+ * RESTEasy's Jackson provider sniffed UTF-16 from the 0x00 pattern (n2 · n4 · n7 · utf-16be) and skipped a leading BOM (n5) —
+ * and gzip of UTF-16LE was used on all three; the facade read the UTF-16LE `[]` that `raw()` reads. Already refused there, and
+ * pinned here: bad UTF-8 in a bound or an unbound member and every ill-formed vector below — jackson-core 2.23.0 validates
+ * UTF-8 in the strings it skips as well — and a 0x00 inside a string (an unescaped control character).
+ */
+class AdminRestCharsetTest {
+    /** A facade read: the JSON text around the one string value it returns, the call, and how its result renders. */
+    private class Surface(
+        val name: String,
+        val open: String,
+        val close: String,
+        val id: String,
+        val call: suspend (AdminClient) -> String,
+    ) {
+        fun text(
+            value: String,
+            charset: Charset = Charsets.UTF_8,
+        ): ByteArray = (open + value + close).toByteArray(charset)
+
+        /** The text with value `alice` and one more member `x` the representation does not bind, holding [raw]. */
+        fun unbound(raw: ByteArray): ByteArray = concat(utf8(open + "alice\",\"x\":\""), raw, utf8(close))
+
+        fun expected(value: String): String = "$id=$value"
+    }
+
+    /** A cell: the Content-Type and the body bytes for a surface. */
+    private class Cell(
+        val id: String,
+        val type: String,
+        val body: (Surface) -> ByteArray,
+    )
+
+    /** What every admin GET answers — 200, this Content-Type, this Content-Encoding (null: none), these bytes. */
+    private class Reply(
+        val type: String,
+        val encoding: String?,
+        val body: ByteArray,
+    )
+
+    private lateinit var server: HttpServer
+    private val handlers = Executors.newCachedThreadPool()
+
+    @Volatile private var reply: Reply = Reply(JSON, null, utf8("[]"))
+
+    @BeforeTest
+    fun start() {
+        server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.executor = handlers
+        server.createContext("/") { handle(it) }
+        server.start()
+    }
+
+    @AfterTest
+    fun stop() {
+        server.stop(0)
+        handlers.shutdownNow()
+    }
+
+    private fun handle(ex: HttpExchange) {
+        ex.requestBody.readAllBytes()
+        val path = ex.requestURI.path
+        when {
+            ex.requestMethod == "POST" && path == TOKEN_PATH -> send(ex, 200, JSON, null, TOKEN)
+            path.startsWith("/admin/") -> reply.let { send(ex, 200, it.type, it.encoding, it.body) }
+            else -> send(ex, 404, JSON, null, utf8("{\"error\":\"not found\"}"))
+        }
+    }
+
+    private fun send(
+        ex: HttpExchange,
+        status: Int,
+        type: String,
+        encoding: String?,
+        body: ByteArray,
+    ) {
+        ex.responseHeaders.add("Content-Type", type)
+        encoding?.let { ex.responseHeaders.add("Content-Encoding", it) }
+        ex.sendResponseHeaders(status, body.size.toLong())
+        ex.responseBody.use { it.write(body) }
+    }
+
+    private fun admin(): AdminClient =
+        AdminClient(
+            KeycloakConfig(
+                serverUrl = "http://127.0.0.1:${server.address.port}",
+                realm = "r",
+                clientId = "app",
+                clientSecret = "s3cret".toCharArray(),
+                connectTimeout = Duration.ofSeconds(5),
+                readTimeout = Duration.ofSeconds(5),
+            ),
+        )
+
+    /** One facade call against [r] — its rendered value, or the exception it threw. */
+    private suspend fun attempt(
+        s: Surface,
+        r: Reply,
+    ): Any {
+        reply = r
+        return try {
+            admin().use { s.call(it) }
+        } catch (e: KeycloakException) {
+            e
+        }
+    }
+
+    private fun record(
+        table: MutableList<String>,
+        wrong: MutableList<String>,
+        cell: String,
+        bad: String?,
+    ) {
+        table += cell + (bad?.let { " WRONG — $it" } ?: " ok")
+        if (bad != null) wrong += "$cell: $bad"
+    }
+
+    private fun report(
+        what: String,
+        table: List<String>,
+        wrong: List<String>,
+    ) {
+        println("[AdminRestCharsetTest $what]\n  " + table.joinToString("\n  "))
+        assertTrue(wrong.isEmpty(), "${wrong.size} cells wrong:\n" + wrong.joinToString("\n"))
+    }
+
+    @Test
+    fun adminRestCharset_usedCells_returnTheValue_whateverTheCharset(): Unit =
+        runBlocking {
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            for (s in SURFACES) {
+                for (c in USED_CELLS) {
+                    record(table, wrong, "${s.name} · ${c.id}", used(attempt(s, Reply(c.type, null, c.body(s))), s.expected(E_ACUTE)))
+                }
+            }
+            report("used", table, wrong)
+        }
+
+    @Test
+    fun adminRestCharset_refusedCells_areTheNotJsonError_onEverySurface(): Unit =
+        runBlocking {
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            for (s in SURFACES) {
+                for (c in REFUSED_CELLS) {
+                    record(table, wrong, "${s.name} · ${c.id}", refused(attempt(s, Reply(c.type, null, c.body(s)))))
+                }
+            }
+            report("refused", table, wrong)
+        }
+
+    /**
+     * The judgement reads the bytes Jackson reads — after the content-coding is undone (`resteasy.allowGzip` →
+     * GZIPDecodingInterceptor). A gzip stream carries 0x00 bytes of its own, so a judgement of the bytes on the wire would refuse
+     * the UTF-8 cell.
+     */
+    @Test
+    fun adminRestCharset_judgesTheDecodedBytes_underGzip(): Unit =
+        runBlocking {
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            System.setProperty("resteasy.allowGzip", "true")
+            try {
+                for (s in SURFACES) {
+                    val plain = attempt(s, Reply(JSON, "gzip", gzip(s.text(E_ACUTE))))
+                    record(table, wrong, "${s.name} · gzip of UTF-8", used(plain, s.expected(E_ACUTE)))
+                    val utf16 = attempt(s, Reply(JSON, "gzip", gzip(s.text(E_ACUTE, Charsets.UTF_16LE))))
+                    record(table, wrong, "${s.name} · gzip of UTF-16LE", refused(utf16))
+                }
+            } finally {
+                System.clearProperty("resteasy.allowGzip")
+            }
+            report("gzip", table, wrong)
+        }
+
+    @Test
+    fun adminRestCharset_judgesEveryByte_ofAMemberTheTypeDoesNotBind(): Unit =
+        runBlocking {
+            val list = SURFACES.first()
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            for ((name, vector) in WELL_FORMED) {
+                val got = attempt(list, Reply(JSON, null, list.unbound(vector)))
+                record(table, wrong, "well-formed $name", used(got, list.expected("alice")))
+            }
+            for ((name, vector) in ILL_FORMED) {
+                record(table, wrong, "ill-formed $name", refused(attempt(list, Reply(JSON, null, list.unbound(vector)))))
+            }
+            // the body ends inside a sequence — the sequence is owed past the end
+            val cut = concat(utf8(list.open + "alice\",\"x\":\""), bytes(0xC3))
+            record(table, wrong, "truncated C3 at the end of the body", refused(attempt(list, Reply(JSON, null, cut))))
+            report("unbound member", table, wrong)
+        }
+
+    /**
+     * `raw()` keeps its behaviour — the same UTF-16LE `[]` it reads as an empty list is refused through the facade, on the same
+     * client (one RESTEasy client serves both).
+     */
+    @Test
+    fun adminRestCharset_rawIsLeftAlone(): Unit =
+        runBlocking {
+            reply = Reply(JSON, null, "[]".toByteArray(Charsets.UTF_16LE))
+            val wrong = mutableListOf<String>()
+            admin().use { admin ->
+                val rawUsers = admin.raw().realm("r").users()
+                val viaRaw = rawUsers.search("alice", 0, 10)
+                if (viaRaw.isNotEmpty()) wrong += "raw() must read the UTF-16LE [] as an empty list — read $viaRaw"
+                val viaFacade: Any =
+                    try {
+                        admin.users().search("alice", 0, 10)
+                    } catch (e: KeycloakException) {
+                        e
+                    }
+                refused(viaFacade)?.let { wrong += "facade: $it" }
+                val again = rawUsers.search("alice", 0, 10)
+                if (again.isNotEmpty()) wrong += "raw() after a facade refusal must still read [] — read $again"
+            }
+            assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+        }
+
+    private companion object {
+        const val TOKEN_PATH = "/realms/r/protocol/openid-connect/token"
+        val TOKEN =
+            utf8(
+                "{\"access_token\":\"eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJleHAiOjQxMDI0NDQ4MDB9.c2ln\"," +
+                    "\"token_type\":\"Bearer\",\"expires_in\":300}",
+            )
+        const val JSON = "application/json"
+        const val NOT_JSON_MESSAGE = "Admin request failed"
+
+        /** U+00E9 — the letter a charset-following decoder changes (`Ã©` in latin-1). Built from a number, no escape. */
+        val E_ACUTE = 0xE9.toChar().toString()
+
+        /** The UTF-8 byte order mark. */
+        val BOM = bytes(0xEF, 0xBB, 0xBF)
+
+        /** 0xC3 opens a two-byte UTF-8 sequence that 0x28 cannot end. */
+        val BAD = bytes(0xC3, 0x28)
+
+        /** What a refusal must not quote — fragments of every body below (keys, values, the `not json` text). */
+        val BODY_FRAGMENTS = listOf("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã")
+
+        val SURFACES =
+            listOf(
+                Surface("users.search (a list)", "[{\"id\":\"u1\",\"username\":\"", "\"}]", "u1") { a ->
+                    a.users().search("alice", 0, 10).let { users -> users.singleOrNull()?.let(::renderUser) ?: users.toString() }
+                },
+                Surface("users.get (an object)", "{\"id\":\"u1\",\"username\":\"", "\"}", "u1") { a -> renderUser(a.users().get("u1")) },
+                Surface("groups.get (another resource's object)", "{\"id\":\"g1\",\"name\":\"", "\"}", "g1") { a ->
+                    renderGroup(a.groups().get("g1"))
+                },
+            )
+
+        /** The value is returned — `é` included. */
+        val USED_CELLS =
+            listOf(
+                Cell("n1 charset=utf-16 over UTF-8", "$JSON; charset=utf-16") { it.text(E_ACUTE) },
+                Cell("n3 charset=utf-32 over UTF-8", "$JSON; charset=utf-32") { it.text(E_ACUTE) },
+                Cell("n9 charset=iso-8859-1 over UTF-8", "$JSON; charset=iso-8859-1") { it.text(E_ACUTE) },
+                Cell("charset=utf-16le over UTF-8", "$JSON; charset=utf-16le") { it.text(E_ACUTE) },
+                Cell("control: no charset, UTF-8", JSON) { it.text(E_ACUTE) },
+                Cell("control: charset=utf-8", "$JSON; charset=utf-8") { it.text(E_ACUTE) },
+            )
+
+        /** The lane's `not json` error. */
+        val REFUSED_CELLS =
+            listOf(
+                Cell("n2 charset=utf-16le over UTF-16LE", "$JSON; charset=utf-16le") { it.text(E_ACUTE, Charsets.UTF_16LE) },
+                Cell("n4 no charset over UTF-16LE", JSON) { it.text(E_ACUTE, Charsets.UTF_16LE) },
+                Cell("n7 no charset over UTF-16BE", JSON) { it.text(E_ACUTE, Charsets.UTF_16BE) },
+                Cell("charset=utf-16be over UTF-16BE", "$JSON; charset=utf-16be") { it.text(E_ACUTE, Charsets.UTF_16BE) },
+                Cell("n5 a leading UTF-8 BOM", JSON) { concat(BOM, it.text(E_ACUTE)) },
+                Cell("n6 bytes that are not UTF-8 (C3 28 for é)", JSON) { concat(utf8(it.open), BAD, utf8(it.close)) },
+                Cell("bad UTF-8 (C3 28) in a member the type does not bind", JSON) { it.unbound(BAD) },
+                Cell("one 0x00 inside a UTF-8 string value", JSON) { concat(utf8(it.open + "a"), bytes(0x00), utf8("b" + it.close)) },
+                Cell("control: not json", JSON) { utf8("not json") },
+            )
+
+        /** Well-formed UTF-8 in a member the representation does not bind — used. */
+        val WELL_FORMED =
+            listOf(
+                "U+0080 C2 80" to bytes(0xC2, 0x80),
+                "U+07FF DF BF" to bytes(0xDF, 0xBF),
+                "U+0800 E0 A0 80" to bytes(0xE0, 0xA0, 0x80),
+                "U+1000 E1 80 80" to bytes(0xE1, 0x80, 0x80),
+                "U+D7FF ED 9F BF" to bytes(0xED, 0x9F, 0xBF),
+                "U+E000 EE 80 80" to bytes(0xEE, 0x80, 0x80),
+                "U+FEFF EF BB BF not leading" to bytes(0xEF, 0xBB, 0xBF),
+                "U+FFFF EF BF BF" to bytes(0xEF, 0xBF, 0xBF),
+                "U+10000 F0 90 80 80" to bytes(0xF0, 0x90, 0x80, 0x80),
+                "U+40000 F1 80 80 80" to bytes(0xF1, 0x80, 0x80, 0x80),
+                "U+10FFFF F4 8F BF BF" to bytes(0xF4, 0x8F, 0xBF, 0xBF),
+            )
+
+        /** Bytes that are not well-formed UTF-8 (RFC 3629), and 0x00, in a member the representation does not bind — refused. */
+        val ILL_FORMED =
+            listOf(
+                "stray continuation 80" to bytes(0x80),
+                "stray continuation BF" to bytes(0xBF),
+                "overlong C0 80" to bytes(0xC0, 0x80),
+                "overlong C1 BF" to bytes(0xC1, 0xBF),
+                "overlong E0 80 80" to bytes(0xE0, 0x80, 0x80),
+                "overlong E0 9F BF" to bytes(0xE0, 0x9F, 0xBF),
+                "overlong F0 80 80 80" to bytes(0xF0, 0x80, 0x80, 0x80),
+                "overlong F0 8F BF BF" to bytes(0xF0, 0x8F, 0xBF, 0xBF),
+                "surrogate ED A0 80" to bytes(0xED, 0xA0, 0x80),
+                "surrogate ED BF BF" to bytes(0xED, 0xBF, 0xBF),
+                "above U+10FFFF F4 90 80 80" to bytes(0xF4, 0x90, 0x80, 0x80),
+                "F5 80 80 80" to bytes(0xF5, 0x80, 0x80, 0x80),
+                "FF" to bytes(0xFF),
+                "truncated E2 82 before the quote" to bytes(0xE2, 0x82),
+                "truncated F0 9F 98 before the quote" to bytes(0xF0, 0x9F, 0x98),
+                "a lead byte where a continuation is owed C2 C2 80" to bytes(0xC2, 0xC2, 0x80),
+                "0x00" to bytes(0x00),
+            )
+
+        fun renderUser(user: UserRepresentation): String = "${user.id}=${user.username}"
+
+        fun renderGroup(group: GroupRepresentation): String = "${group.id}=${group.name}"
+
+        /** The verdict for a cell whose value must be returned — null when right. */
+        fun used(
+            got: Any,
+            expected: String,
+        ): String? =
+            when {
+                got is Throwable -> "must be used ($expected) — threw $got"
+                got == expected -> null
+                else -> "must read $expected — read $got"
+            }
+
+        /** The verdict for a cell that must be the lane's `not json` error — null when right. */
+        fun refused(got: Any): String? {
+            if (got !is Throwable) return "must be refused — used: $got"
+            if (got::class != KeycloakTransportException::class) return "must be KeycloakTransportException — $got"
+            if (got.message != NOT_JSON_MESSAGE) return "message must be 「$NOT_JSON_MESSAGE」 — ${got.message}"
+            for (message in messages(got)) {
+                BODY_FRAGMENTS.firstOrNull { it in message }?.let { return "a message in the cause chain quotes the body ($it): $message" }
+            }
+            return null
+        }
+
+        /** Every message in the cause chain, suppressed ones too (a cycle is walked once). */
+        fun messages(root: Throwable): List<String> {
+            val out = mutableListOf<String>()
+            val seen = IdentityHashMap<Throwable, Unit>()
+            val todo = ArrayDeque(listOf(root))
+            while (todo.isNotEmpty()) {
+                val t = todo.removeLast()
+                if (seen.put(t, Unit) != null) continue
+                out += t.message.toString()
+                t.cause?.let { todo += it }
+                todo += t.suppressed
+            }
+            return out
+        }
+
+        fun utf8(s: String): ByteArray = s.toByteArray(Charsets.UTF_8)
+
+        fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
+
+        fun concat(vararg parts: ByteArray): ByteArray = ByteArrayOutputStream().apply { parts.forEach { write(it) } }.toByteArray()
+
+        fun gzip(plain: ByteArray): ByteArray {
+            val out = ByteArrayOutputStream()
+            GZIPOutputStream(out).use { it.write(plain) }
+            return out.toByteArray()
+        }
+    }
+}
