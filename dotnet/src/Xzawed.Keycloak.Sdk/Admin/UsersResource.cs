@@ -15,8 +15,10 @@ public sealed class UsersResource
     public Task<string> CreateAsync(UserRepresentation user, CancellationToken ct = default)
         => _a.CreateReturningIdAsync(c => c.CreateUserWithResponseAsync(_a.Realm, user, ct), ct);
 
+    /// <summary>The id is one path segment; <c>"."</c> and <c>".."</c> are refused (<see cref="AdminPathSegment"/>) — as in
+    /// every method below that takes one.</summary>
     public Task<UserRepresentation> GetAsync(string id, CancellationToken ct = default)
-        => _a.CallTypedAsync(JsonTokenType.StartObject, c => c.GetUserAsync(_a.Realm, id, cancellationToken: ct));   // 404 => NotFound
+        => _a.CallTypedAsync(JsonTokenType.StartObject, c => c.GetUserAsync(_a.Realm, AdminPathSegment.Encode(id), cancellationToken: ct));   // 404 => NotFound
 
     public Task<IReadOnlyList<UserRepresentation>> SearchAsync(string? username, int first = 0, int max = 100, CancellationToken ct = default)
         => _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
@@ -24,8 +26,8 @@ public sealed class UsersResource
                 new GetUsersRequestParameters { Username = username, First = first, Max = max }, ct)).ToList());
 
     public Task UpdateAsync(string id, UserRepresentation user, CancellationToken ct = default)
-        => _a.WriteTypedAsync(c => c.UpdateUserAsync(_a.Realm, id, user, ct));
+        => _a.WriteTypedAsync(c => c.UpdateUserAsync(_a.Realm, AdminPathSegment.Encode(id), user, ct));
 
     public Task DeleteAsync(string id, CancellationToken ct = default)
-        => _a.WriteTypedAsync(c => c.DeleteUserAsync(_a.Realm, id, ct));
+        => _a.WriteTypedAsync(c => c.DeleteUserAsync(_a.Realm, AdminPathSegment.Encode(id), ct));
 }

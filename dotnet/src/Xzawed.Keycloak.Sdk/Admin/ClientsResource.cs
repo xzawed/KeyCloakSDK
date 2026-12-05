@@ -16,8 +16,11 @@ public sealed class ClientsResource
     public Task<string> CreateAsync(ClientRepresentation client, CancellationToken ct = default)
         => _a.CreateRawReturningIdAsync($"admin/realms/{_a.Realm}/clients", client, ct);
 
-    public Task<ClientRepresentation> GetAsync(string id, CancellationToken ct = default)
-        => _a.GetJsonAsync<ClientRepresentation>(JsonTokenType.StartObject, $"admin/realms/{_a.Realm}/clients/{id}", ct);
+    /// <summary>The id is one path segment; <c>"."</c> and <c>".."</c> are refused (<see cref="AdminPathSegment"/>) — as in
+    /// every method below that takes one.</summary>
+    public async Task<ClientRepresentation> GetAsync(string id, CancellationToken ct = default)
+        => await _a.GetJsonAsync<ClientRepresentation>(JsonTokenType.StartObject,
+            $"admin/realms/{_a.Realm}/clients/{AdminPathSegment.Encode(id)}", ct).ConfigureAwait(false);
 
     public async Task<IReadOnlyList<ClientRepresentation>> FindByClientIdAsync(string clientId, CancellationToken ct = default)
         => await _a.GetJsonAsync<List<ClientRepresentation>>(JsonTokenType.StartArray,
@@ -25,14 +28,14 @@ public sealed class ClientsResource
 
     public async Task UpdateAsync(string id, ClientRepresentation client, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_a.Realm}/clients/{id}")
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_a.Realm}/clients/{AdminPathSegment.Encode(id)}")
         { Content = JsonContent.Create(client) };
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string id, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_a.Realm}/clients/{id}");
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_a.Realm}/clients/{AdminPathSegment.Encode(id)}");
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 }

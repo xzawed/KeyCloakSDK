@@ -22,14 +22,14 @@ func (r *UsersResource) Create(ctx context.Context, user gocloak.User) (string, 
 	})
 }
 
-// Get returns a user by id (ErrNotFound if absent).
+// Get returns a user by id (ErrNotFound if absent). The id is one path segment; "." and ".." are refused (pathSegment).
 func (r *UsersResource) Get(ctx context.Context, id string) (*gocloak.User, error) {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.User, error) {
-		return r.a.gc.GetUserByID(ctx, tok, r.a.realm, id)
+		return r.a.gc.GetUserByID(ctx, tok, r.a.realm, seg)
 	})
 }
 
@@ -48,21 +48,23 @@ func (r *UsersResource) Search(ctx context.Context, username string, first, max 
 	})
 }
 
-// Update updates the user identified by id.
+// Update updates the user identified by id. gocloak builds the path from the body's .ID, so the body carries the segment
+// sent — the id itself for one of unreserved bytes only (a Keycloak UUID); the body is judged with the id as given.
 func (r *UsersResource) Update(ctx context.Context, id string, user gocloak.User) error {
 	user.ID = &id
-	tok, err := r.a.writeToken(ctx, user)
+	seg, tok, err := r.a.writeSegmentToken(ctx, id, user)
 	if err != nil {
 		return err
 	}
+	user.ID = &seg
 	return run(ctx, func(ctx context.Context) error { return r.a.gc.UpdateUser(withoutBody(ctx), tok, r.a.realm, user) })
 }
 
 // Delete removes a user by id.
 func (r *UsersResource) Delete(ctx context.Context, id string) error {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, id)
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteUser(withoutBody(ctx), tok, r.a.realm, id) })
+	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteUser(withoutBody(ctx), tok, r.a.realm, seg) })
 }

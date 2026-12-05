@@ -22,14 +22,14 @@ func (r *GroupsResource) Create(ctx context.Context, group gocloak.Group) (strin
 	})
 }
 
-// Get returns a group by id; ErrNotFound if absent.
+// Get returns a group by id; ErrNotFound if absent. The id is one path segment; "." and ".." are refused (pathSegment).
 func (r *GroupsResource) Get(ctx context.Context, id string) (*gocloak.Group, error) {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.Group, error) {
-		return r.a.gc.GetGroup(ctx, tok, r.a.realm, id)
+		return r.a.gc.GetGroup(ctx, tok, r.a.realm, seg)
 	})
 }
 
@@ -49,21 +49,23 @@ func (r *GroupsResource) List(ctx context.Context, first, max int) ([]*gocloak.G
 //
 // ⚠️ id **must be injected** into the body — gocloak's UpdateGroup builds the path from the body's .ID,
 // and when that is empty it dies before HTTP with an `errors.Wrap` (= not an APIError), so `toSDKError`
-// misclassifies it as a TransportError rather than an AdminError. It is the same shape as users/clients.
+// misclassifies it as a TransportError rather than an AdminError. It is the same shape as users/clients — the body
+// carries the segment sent, as in Users.Update.
 func (r *GroupsResource) Update(ctx context.Context, id string, group gocloak.Group) error {
 	group.ID = &id
-	tok, err := r.a.writeToken(ctx, group)
+	seg, tok, err := r.a.writeSegmentToken(ctx, id, group)
 	if err != nil {
 		return err
 	}
+	group.ID = &seg
 	return run(ctx, func(ctx context.Context) error { return r.a.gc.UpdateGroup(withoutBody(ctx), tok, r.a.realm, group) })
 }
 
 // Delete removes a group by id.
 func (r *GroupsResource) Delete(ctx context.Context, id string) error {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, id)
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteGroup(withoutBody(ctx), tok, r.a.realm, id) })
+	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteGroup(withoutBody(ctx), tok, r.a.realm, seg) })
 }

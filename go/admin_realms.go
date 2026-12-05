@@ -2,7 +2,6 @@ package keycloak
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/Nerzal/gocloak/v13"
 )
@@ -23,14 +22,15 @@ func (r *RealmsResource) Create(ctx context.Context, realm gocloak.RealmRepresen
 	return err
 }
 
-// Get returns a realm by name; ErrNotFound if absent.
+// Get returns a realm by name; ErrNotFound if absent. The name is one path segment; "." and ".." are refused
+// (pathSegment).
 func (r *RealmsResource) Get(ctx context.Context, realmName string) (*gocloak.RealmRepresentation, error) {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, realmName)
 	if err != nil {
 		return nil, err
 	}
 	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.RealmRepresentation, error) {
-		return r.a.gc.GetRealm(ctx, tok, realmName)
+		return r.a.gc.GetRealm(ctx, tok, seg)
 	})
 }
 
@@ -59,14 +59,14 @@ func (r *RealmsResource) List(ctx context.Context) ([]*gocloak.RealmRepresentati
 // The error is re-wrapped as `*gocloak.APIError` so that `toSDKError` classifies it **identically** to
 // the other methods — it creates no new error class.
 func (r *RealmsResource) Update(ctx context.Context, realmName string, realm gocloak.RealmRepresentation) error {
-	tok, err := r.a.writeToken(ctx, realm)
+	seg, tok, err := r.a.writeSegmentToken(ctx, realmName, realm)
 	if err != nil {
 		return err
 	}
 	return run(ctx, func(ctx context.Context) error {
 		resp, err := r.a.gc.GetRequestWithBearerAuth(withoutBody(ctx), tok).
 			SetBody(realm).
-			Put(r.a.baseURL + "/admin/realms/" + url.PathEscape(realmName))
+			Put(r.a.baseURL + "/admin/realms/" + seg)
 		if err != nil {
 			return &gocloak.APIError{Code: 0, Message: err.Error()}
 		}
@@ -83,9 +83,9 @@ func (r *RealmsResource) Update(ctx context.Context, realmName string, realm goc
 
 // Delete removes a realm by name.
 func (r *RealmsResource) Delete(ctx context.Context, realmName string) error {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, realmName)
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteRealm(withoutBody(ctx), tok, realmName) })
+	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteRealm(withoutBody(ctx), tok, seg) })
 }
