@@ -28,14 +28,14 @@ public sealed class RealmsResource
     /// <summary>Update a realm, addressed by its CURRENT name.</summary>
     public async Task UpdateAsync(string realmName, RealmRepresentation realm, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{AdminPathSegment.Encode(realmName)}")
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{AdminPathSegment.EncodeNonNull(realmName)}")
         { Content = System.Net.Http.Json.JsonContent.Create(realm) };
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string realmName, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{AdminPathSegment.Encode(realmName)}");
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{AdminPathSegment.EncodeNonNull(realmName)}");
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 }

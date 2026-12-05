@@ -22,12 +22,14 @@ internal static class AdminPathSegment
 
     private const string Hex = "0123456789ABCDEF";
 
-    /// <summary>The segment for <paramref name="value"/>; throws <see cref="KeycloakTransportException"/> for a dot segment.</summary>
-    internal static string Encode(string value)
+    /// <summary>The segment for <paramref name="value"/>; throws <see cref="KeycloakTransportException"/> for a dot segment.
+    /// Null is <c>""</c>, as it was where the facade interpolated the value (users · clients · groups, realm get) — the rule
+    /// leaves null and empty as they were (<c>AdminPathSegmentTests</c>, null cells measured on main).</summary>
+    internal static string Encode(string? value)
     {
         if (value is "." or "..")
             throw new KeycloakTransportException(DotSegment);
-        var bytes = Encoding.UTF8.GetBytes(value);
+        var bytes = Encoding.UTF8.GetBytes(value ?? "");
         var segment = new StringBuilder(bytes.Length);
         foreach (var b in bytes)
         {
@@ -38,5 +40,13 @@ internal static class AdminPathSegment
                 segment.Append('%').Append(Hex[b >> 4]).Append(Hex[b & 15]);
         }
         return segment.ToString();
+    }
+
+    /// <summary><see cref="Encode"/> for the methods that escaped the value with <c>Uri.EscapeDataString</c> before
+    /// (roles, realm update · delete): null throws <see cref="ArgumentNullException"/> before any request, as it did.</summary>
+    internal static string EncodeNonNull(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return Encode(value);
     }
 }
