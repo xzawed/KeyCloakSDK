@@ -3,6 +3,8 @@ package io.github.xzawed.keycloak.admin;
 import jakarta.ws.rs.client.ClientRequestContext;
 import jakarta.ws.rs.client.ClientResponseContext;
 import jakarta.ws.rs.client.ClientResponseFilter;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ReaderInterceptor;
 import jakarta.ws.rs.ext.ReaderInterceptorContext;
@@ -35,12 +37,28 @@ import java.io.InputStream;
  * <p>⚠️ <b>판정은 결합이 읽을 바이트로 한다</b> — ReaderInterceptor 로서 해제기({@code resteasy.allowGzip} 의 GZIPDecodingInterceptor ·
  * {@link jakarta.ws.rs.Priorities#ENTITY_CODER})보다 안쪽이다({@link #READ_PRIORITY}). 선 위의 바이트로 판정하면 gzip 머리의 0x00 이 쓸 수
  * 있는 본문을 거부한다. 토큰 가드({@link TokenResponseGuard#READ_PRIORITY})는 그대로 가장 안쪽이다 — 둘은 서로 다른 교환에만 표시를 단다.
+ *
+ * <p><b>미디어 타입 · 빈 본문</b>(묶음 v) — 본문은 미디어 타입이 {@code application/json} 일 때만 쓴다. 판정은 토큰 응답의 것
+ * ({@link TokenResponseGuard#isJsonMediaType} — 모든 줄을 이은 값, 쉼표가 어디든 있으면 아니다, 헤더가 없으면 아니다)을 응답 필터가 원시
+ * 헤더로 하고({@link #JSON_TYPED}), 그 뒤 Content-Type 을 {@code application/json} 으로 바꿔 RESTEasy 가 늘 JSON 리더와 이 인터셉터로
+ * 오게 한다 — 판정이 거짓이면 인터셉터가 본문 바이트보다 먼저 같은 거부를 던진다. 왜: 리더 고르기가 라벨을 제각각 다뤘다 — main
+ * f43ec4f5 에서 {@code application/problem+json} 은 Jackson 이 읽어 썼고({@code +json}), {@code application/json, text/plain} 은 RESTEasy
+ * 가 해석하지 못해 날것 {@link IllegalArgumentException} 이 경계를 넘었고, {@code application/json ;charset=utf-8} 은 리더가 없어
+ * 거부됐다(실측 {@code AdminRestCharsetTest}). 바꾼 Content-Type 은 파사드 안에 머문다 — 쓰기(create · update · delete)는 본문을 읽지
+ * 않고 Response 를 내보내지 않는다. 빈 본문(0 바이트 · 공백뿐 — RFC 8259 §2 {@code ws value ws})도 같은 거부다: Jackson 프로바이더는 빈
+ * 입력에 null 을 돌려주어 {@code search} 는 null, {@code get} 은 {@link NullPointerException} 이었다 — {@link Utf8Only} 가 끝에서 공백
+ * 아닌 바이트를 못 보았으면 던진다.
  */
 final class AdminJsonBody implements ClientResponseFilter, ReaderInterceptor {
   /** ReaderInterceptor 로서의 우선순위 — 해제기보다 안쪽, 토큰 가드 바로 바깥(오름차순으로 돈다). */
   static final int READ_PRIORITY = TokenResponseGuard.READ_PRIORITY - 1;
   /** 응답 필터가 파사드의 2xx 교환에 다는 요청 속성 — ReaderInterceptor 가 이것이 있는 엔티티만 판정한다. */
   static final String FACADE_BODY = AdminJsonBody.class.getName() + ".facadeBody";
+  /**
+   * {@link #FACADE_BODY} 와 함께 다는 그 응답의 미디어 타입 판정({@link TokenResponseGuard#isJsonMediaType} — 원시 헤더로) — 필터가
+   * Content-Type 을 바꾼 뒤라 ReaderInterceptor 는 원시 헤더를 모른다. {@link Boolean#TRUE} 가 아니면 쓰지 않는다(닫는 쪽으로).
+   */
+  static final String JSON_TYPED = AdminJsonBody.class.getName() + ".jsonTyped";
   /** 판정의 거부 — 본문을 인용하지 않는다. */
   static final String NOT_UTF8_JSON = "admin response body is not UTF-8 JSON text";
 
@@ -50,12 +68,16 @@ final class AdminJsonBody implements ClientResponseFilter, ReaderInterceptor {
         && response.getStatusInfo().getFamily() == Response.Status.Family.SUCCESSFUL
         && !TokenResponseGuard.inScope(request.getMethod(), request.getUri())) {
       request.setProperty(FACADE_BODY, Boolean.TRUE);
+      // 판정은 원시 헤더로(모든 줄을 이은 값) — 그 뒤 결합이 고르는 리더는 늘 JSON 리더다(클래스 설명의 「미디어 타입」).
+      request.setProperty(JSON_TYPED, TokenResponseGuard.isJsonMediaType(response.getHeaderString(HttpHeaders.CONTENT_TYPE)));
+      response.getHeaders().putSingle(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON);
     }
   }
 
   @Override
   public Object aroundReadFrom(ReaderInterceptorContext context) throws IOException {
     if (Boolean.TRUE.equals(context.getProperty(FACADE_BODY))) {
+      if (!Boolean.TRUE.equals(context.getProperty(JSON_TYPED))) throw new NotUtf8Json(); // 라벨 — 본문 바이트보다 먼저
       context.setInputStream(new Utf8Only(context.getInputStream()));
     }
     return context.proceed();
@@ -87,6 +109,8 @@ final class AdminJsonBody implements ClientResponseFilter, ReaderInterceptor {
     /** 다음 이음 바이트가 들어야 할 범위. */
     private int low = 0x80;
     private int high = 0xBF;
+    /** JSON 공백(SP · HTAB · CR · LF — RFC 8259 §2)이 아닌 바이트를 보았다 — 끝까지 못 보면 값이 없는 본문이다. */
+    private boolean valued;
 
     Utf8Only(InputStream in) {
       this.in = in;
@@ -128,9 +152,11 @@ final class AdminJsonBody implements ClientResponseFilter, ReaderInterceptor {
 
     private void ended() throws NotUtf8Json {
       if (owed > 0) throw new NotUtf8Json(); // 잘린 열
+      if (!valued) throw new NotUtf8Json(); // 0 바이트 · 공백뿐 — JSON 텍스트는 값 하나다(ws value ws)
     }
 
     private void judge(int c) throws NotUtf8Json {
+      if (c != ' ' && c != '\t' && c != '\r' && c != '\n') valued = true;
       if (judged < BOM.length) {
         if (c != BOM[judged]) bomSoFar = false;
         judged++;
