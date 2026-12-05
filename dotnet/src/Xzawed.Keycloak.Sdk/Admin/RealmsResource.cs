@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Keycloak.AuthServices.Sdk.Admin.Models;
 
 namespace Xzawed.Keycloak.Admin;
@@ -16,11 +17,11 @@ public sealed class RealmsResource
     }
 
     public Task<RealmRepresentation> GetAsync(string realmName, CancellationToken ct = default)
-        => _a.CallTypedAsync(c => c.GetRealmAsync(realmName, ct));
+        => _a.CallTypedAsync(JsonTokenType.StartObject, c => c.GetRealmAsync(realmName, ct));
 
     /// <summary>List every realm visible to the caller. Requires a master-realm-scoped account in practice.</summary>
     public async Task<IReadOnlyList<RealmRepresentation>> ListAsync(CancellationToken ct = default)
-        => await _a.GetJsonAsync<List<RealmRepresentation>>("admin/realms", ct).ConfigureAwait(false);
+        => await _a.GetJsonAsync<List<RealmRepresentation>>(JsonTokenType.StartArray, "admin/realms", ct).ConfigureAwait(false);
 
     /// <summary>Update a realm, addressed by its CURRENT name.</summary>
     public async Task UpdateAsync(string realmName, RealmRepresentation realm, CancellationToken ct = default)

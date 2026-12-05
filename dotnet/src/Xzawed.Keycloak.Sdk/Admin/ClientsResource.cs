@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Keycloak.AuthServices.Sdk.Admin.Models;
 
 namespace Xzawed.Keycloak.Admin;
@@ -16,10 +17,10 @@ public sealed class ClientsResource
         => _a.CreateRawReturningIdAsync($"admin/realms/{_a.Realm}/clients", client, ct);
 
     public Task<ClientRepresentation> GetAsync(string id, CancellationToken ct = default)
-        => _a.GetJsonAsync<ClientRepresentation>($"admin/realms/{_a.Realm}/clients/{id}", ct);
+        => _a.GetJsonAsync<ClientRepresentation>(JsonTokenType.StartObject, $"admin/realms/{_a.Realm}/clients/{id}", ct);
 
     public async Task<IReadOnlyList<ClientRepresentation>> FindByClientIdAsync(string clientId, CancellationToken ct = default)
-        => await _a.GetJsonAsync<List<ClientRepresentation>>(
+        => await _a.GetJsonAsync<List<ClientRepresentation>>(JsonTokenType.StartArray,
             $"admin/realms/{_a.Realm}/clients?clientId={Uri.EscapeDataString(clientId)}", ct).ConfigureAwait(false);
 
     public async Task UpdateAsync(string id, ClientRepresentation client, CancellationToken ct = default)

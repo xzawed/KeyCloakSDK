@@ -17,7 +17,9 @@ func (r *RealmsResource) Create(ctx context.Context, realm gocloak.RealmRepresen
 	if err != nil {
 		return err
 	}
-	_, err = call(ctx, func(ctx context.Context) (string, error) { return r.a.gc.CreateRealm(withoutBody(ctx), tok, realm) })
+	_, err = call(ctx, adminNoBody, func(ctx context.Context) (string, error) {
+		return r.a.gc.CreateRealm(withoutBody(ctx), tok, realm)
+	})
 	return err
 }
 
@@ -27,7 +29,7 @@ func (r *RealmsResource) Get(ctx context.Context, realmName string) (*gocloak.Re
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, func(ctx context.Context) (*gocloak.RealmRepresentation, error) {
+	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.RealmRepresentation, error) {
 		return r.a.gc.GetRealm(ctx, tok, realmName)
 	})
 }
@@ -39,7 +41,9 @@ func (r *RealmsResource) List(ctx context.Context) ([]*gocloak.RealmRepresentati
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, func(ctx context.Context) ([]*gocloak.RealmRepresentation, error) { return r.a.gc.GetRealms(ctx, tok) })
+	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.RealmRepresentation, error) {
+		return r.a.gc.GetRealms(ctx, tok)
+	})
 }
 
 // Update replaces the realm addressed by its CURRENT name; rename by giving the

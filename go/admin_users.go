@@ -28,7 +28,9 @@ func (r *UsersResource) Get(ctx context.Context, id string) (*gocloak.User, erro
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, func(ctx context.Context) (*gocloak.User, error) { return r.a.gc.GetUserByID(ctx, tok, r.a.realm, id) })
+	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.User, error) {
+		return r.a.gc.GetUserByID(ctx, tok, r.a.realm, id)
+	})
 }
 
 // Search finds users by username (optional), with pagination.
@@ -41,7 +43,7 @@ func (r *UsersResource) Search(ctx context.Context, username string, first, max 
 	if username != "" {
 		params.Username = &username
 	}
-	return call(ctx, func(ctx context.Context) ([]*gocloak.User, error) {
+	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.User, error) {
 		return r.a.gc.GetUsers(ctx, tok, r.a.realm, params)
 	})
 }

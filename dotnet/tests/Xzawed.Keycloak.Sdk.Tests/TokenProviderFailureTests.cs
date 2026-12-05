@@ -70,7 +70,7 @@ public sealed class TokenProviderFailureTests : IDisposable
     {
         using var admin = await AdminClient.CreateAsync(Config(), new UnparsableTokenProvider(failFrom: int.MaxValue));
 
-        var read = await Record.ExceptionAsync(() => admin.CallTypedAsync<int>(_ => throw new JsonException("eager write")));
+        var read = await Record.ExceptionAsync(() => admin.CallTypedAsync<int>(JsonTokenType.StartObject, _ => throw new JsonException("eager write")));
         var write = await Record.ExceptionAsync(() => admin.WriteTypedAsync(_ => throw new JsonException("eager write")));
 
         Assert.Equal(Unencodable, Assert.IsType<KeycloakTransportException>(read).Message);

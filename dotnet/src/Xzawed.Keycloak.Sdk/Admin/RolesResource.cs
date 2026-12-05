@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Keycloak.AuthServices.Sdk.Admin.Models;
 
 namespace Xzawed.Keycloak.Admin;
@@ -17,10 +18,10 @@ public sealed class RolesResource
     }
 
     public Task<RoleRepresentation> GetAsync(string name, CancellationToken ct = default)
-        => _a.GetJsonAsync<RoleRepresentation>($"admin/realms/{_a.Realm}/roles/{Uri.EscapeDataString(name)}", ct);
+        => _a.GetJsonAsync<RoleRepresentation>(JsonTokenType.StartObject, $"admin/realms/{_a.Realm}/roles/{Uri.EscapeDataString(name)}", ct);
 
     public async Task<IReadOnlyList<RoleRepresentation>> ListAsync(CancellationToken ct = default)
-        => await _a.GetJsonAsync<List<RoleRepresentation>>($"admin/realms/{_a.Realm}/roles", ct).ConfigureAwait(false);
+        => await _a.GetJsonAsync<List<RoleRepresentation>>(JsonTokenType.StartArray, $"admin/realms/{_a.Realm}/roles", ct).ConfigureAwait(false);
 
     /// <summary>Update a realm role, addressed by its CURRENT name (rename by giving the new name in <paramref name="role"/>).</summary>
     public async Task UpdateAsync(string name, RoleRepresentation role, CancellationToken ct = default)

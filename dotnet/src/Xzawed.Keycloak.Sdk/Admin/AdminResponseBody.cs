@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Xzawed.Keycloak.Admin;
 
 /// <summary>How much of an admin response the SDK reads — registry <c>admin-response-body-unbounded</c>. A facade write's 2xx
@@ -28,21 +30,24 @@ internal static class AdminResponseBody
     private static readonly AsyncLocal<bool> WriteUnread = new();
 
     /// <summary>Set only around a facade read (<see cref="AdminClient.CallTypedAsync{T}"/> and
-    /// <see cref="AdminClient.GetJsonAsync{T}"/>). <see cref="AdminClient.Raw"/> never sets it.</summary>
-    private static readonly AsyncLocal<bool> FacadeRead = new();
+    /// <see cref="AdminClient.GetJsonAsync{T}"/>), to the first token of the read's shape (<see cref="JsonTopLevel"/>);
+    /// <see cref="JsonTokenType.None"/> otherwise. <see cref="AdminClient.Raw"/> never sets it.</summary>
+    private static readonly AsyncLocal<JsonTokenType> FacadeRead = new();
 
-    /// <summary>Marks the admin request the current facade read sends. Call it inside an async method: the mark ends with
-    /// that method.</summary>
-    internal static void MarkFacadeRead() => FacadeRead.Value = true;
+    /// <summary>Marks the admin request the current facade read sends, with the first token its 2xx body's top-level value
+    /// must be: <see cref="JsonTokenType.StartArray"/> for a listing, <see cref="JsonTokenType.StartObject"/> for a get. Call
+    /// it inside an async method: the mark ends with that method.</summary>
+    internal static void MarkFacadeRead(JsonTokenType shape) => FacadeRead.Value = shape;
 
-    /// <summary>Whether the request being sent is a facade read's — clearing the mark for the rest of the sending, as
-    /// <see cref="TakeUnread"/> does, so a request made meanwhile is not taken for the read's.</summary>
-    internal static bool TakeFacadeRead()
+    /// <summary>The shape of the facade read whose request is being sent, <see cref="JsonTokenType.None"/> when it is no facade
+    /// read's — clearing the mark for the rest of the sending, as <see cref="TakeUnread"/> does, so a request made meanwhile
+    /// is not taken for the read's.</summary>
+    internal static JsonTokenType TakeFacadeRead()
     {
-        if (!FacadeRead.Value)
-            return false;
-        FacadeRead.Value = false;
-        return true;
+        var shape = FacadeRead.Value;
+        if (shape != JsonTokenType.None)
+            FacadeRead.Value = JsonTokenType.None;
+        return shape;
     }
 
     /// <summary>Marks the admin requests the current facade call sends as ones whose 2xx body it never reads. Call it inside an
@@ -61,22 +66,23 @@ internal static class AdminResponseBody
     }
 
     /// <summary>The response with as much of its body as the SDK reads: an error body cut at the cap, a marked write's 2xx body
-    /// none, a facade read's 2xx body only when its media type is <c>application/json</c> and it is UTF-8 JSON text, any
-    /// other body untouched — and a JSON body read as UTF-8 whatever <c>charset</c> it names
-    /// (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
+    /// none, a facade read's 2xx body only when its media type is <c>application/json</c>, it is UTF-8 JSON text and its
+    /// top-level value is the read's <paramref name="facadeRead"/> shape, any other body untouched — and a JSON body read as
+    /// UTF-8 whatever <c>charset</c> it names (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
     /// <remarks>The media type is <see cref="TokenResponseVerdict.JsonMedia"/>'s — every <c>Content-Type</c> line joined,
     /// a comma anywhere not JSON, no header not JSON — judged before the body is read; a refused label is the not-JSON
     /// error, as an undecodable body is. The body check sees the whole body because <c>HttpClient</c> buffers a 2xx anyway
     /// (<c>ResponseContentRead</c>): one transient copy, no cap. A leading EF BB BF, a 0x00, or bytes that are not UTF-8 —
     /// including inside a member the target type does not bind — fails the read. System.Text.Json would otherwise skip that
-    /// member. An empty or whitespace-only body is left to the deserializer, which refuses it with that same error.</remarks>
-    internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, bool facadeRead, CancellationToken ct)
+    /// member. So does a top-level value of another shape, <c>null</c> included (<see cref="JsonTopLevel"/>). An empty or
+    /// whitespace-only body is left to the deserializer, which refuses it with that same error.</remarks>
+    internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, JsonTokenType facadeRead, CancellationToken ct)
     {
         if ((int)response.StatusCode >= 300)
             Replace(response, await ReadErrorAsync(response, ct).ConfigureAwait(false));
         else if (unread)
             Replace(response, ArraySegment<byte>.Empty);
-        else if (facadeRead)
+        else if (facadeRead != JsonTokenType.None)
         {
             // The label before the bytes, by the token responses' judge — before ReadJsonAsUtf8 below parses the header.
             // A label other than application/json, none included, was used whenever the bytes were JSON (measured on
@@ -88,7 +94,7 @@ internal static class AdminResponseBody
             }
             // Buffers the content; later reads use that buffer.
             var body = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-            if (!IsUtf8JsonText(body))
+            if (!IsUtf8JsonText(body) || !JsonTopLevel.Holds(body, facadeRead))
             {
                 response.Dispose();
                 throw new KeycloakAdminException(500, AdminClient.UndecodableBody);

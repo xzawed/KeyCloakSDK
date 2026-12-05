@@ -28,7 +28,9 @@ func (r *GroupsResource) Get(ctx context.Context, id string) (*gocloak.Group, er
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, func(ctx context.Context) (*gocloak.Group, error) { return r.a.gc.GetGroup(ctx, tok, r.a.realm, id) })
+	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.Group, error) {
+		return r.a.gc.GetGroup(ctx, tok, r.a.realm, id)
+	})
 }
 
 // List returns top-level groups with pagination.
@@ -38,7 +40,7 @@ func (r *GroupsResource) List(ctx context.Context, first, max int) ([]*gocloak.G
 		return nil, err
 	}
 	params := gocloak.GetGroupsParams{First: &first, Max: &max}
-	return call(ctx, func(ctx context.Context) ([]*gocloak.Group, error) {
+	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.Group, error) {
 		return r.a.gc.GetGroups(ctx, tok, r.a.realm, params)
 	})
 }

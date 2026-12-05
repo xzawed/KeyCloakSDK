@@ -391,7 +391,7 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
             // application/json: a facade read uses no other 2xx label (batch v), and these must decode a response first.
             AnswerAdminAs(200, "application/json; charset=utf-8", list: false);
             var seen = new List<string?>();
-            var http = await Record.ExceptionAsync(() => admin.CallTypedAsync<int>(async c =>
+            var http = await Record.ExceptionAsync(() => admin.CallTypedAsync<int>(System.Text.Json.JsonTokenType.StartObject, async c =>
             {
                 seen.Add((await c.GetRealmAsync("r")).Id);
                 using var client = new HttpClient();
@@ -401,7 +401,7 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
             Assert.IsType<InvalidOperationException>(http);
             Assert.Equal(typeof(HttpClient).Assembly, http.TargetSite?.DeclaringType?.Assembly); // the control is what it claims
 
-            var write = await Record.ExceptionAsync(() => admin.CallTypedAsync<int>(async c =>
+            var write = await Record.ExceptionAsync(() => admin.CallTypedAsync<int>(System.Text.Json.JsonTokenType.StartObject, async c =>
             {
                 seen.Add((await c.GetRealmAsync("r")).Id);
                 new MemoryStream(new byte[1], writable: false).WriteByte(0);
