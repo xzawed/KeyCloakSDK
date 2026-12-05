@@ -12,6 +12,7 @@ from typing import Any
 
 from keycloak import KeycloakAdmin
 
+from .._internal.admin_path import path_segment
 from ._translate import call, create_call, encodable, write_call
 
 
@@ -31,15 +32,18 @@ class ClientsResource:
     def get(self, id: str) -> dict[str, Any] | None:
         """Looks up a client by its internal UUID (`id`). If it does not exist,
         `KeycloakNotFoundError` propagates (None is not returned)."""
-        return call(lambda: self._admin.get_client(id))
+        segment = path_segment(id)
+        return call(lambda: self._admin.get_client(segment))
 
     def find_by_client_id(self, client_id: str) -> str | None:
         """Looks up the internal UUID by the OAuth2 `clientId` string. `None` if there is none."""
         return call(lambda: self._admin.get_client_id(client_id))
 
     def update(self, id: str, rep: dict[str, Any]) -> None:
+        segment = path_segment(id)
         encodable(rep)
-        write_call(lambda: self._admin.update_client(id, rep))
+        write_call(lambda: self._admin.update_client(segment, rep))
 
     def delete(self, id: str) -> None:
-        write_call(lambda: self._admin.delete_client(id))
+        segment = path_segment(id)
+        write_call(lambda: self._admin.delete_client(segment))

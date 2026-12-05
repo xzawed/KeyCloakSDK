@@ -8,6 +8,7 @@ from typing import Any
 
 from keycloak import KeycloakAdmin
 
+from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
 from ._translate import acall, awrite_call
 
@@ -27,7 +28,8 @@ class AsyncRolesResource:
     async def get(self, name: str) -> dict[str, Any] | None:
         """Looks up a role by name. If it does not exist, `KeycloakNotFoundError` propagates
         (None is not returned)."""
-        return await acall(self._admin.a_get_realm_role(name))
+        segment = path_segment(name)
+        return await acall(self._admin.a_get_realm_role(segment))
 
     async def list(self) -> list[dict[str, Any]]:
         return await acall(self._admin.a_get_realm_roles())
@@ -35,8 +37,10 @@ class AsyncRolesResource:
     async def update(self, name: str, rep: dict[str, Any]) -> None:
         """Updates the role, addressed by its current name (path/body kept separate — rename
         possible)."""
+        segment = path_segment(name)
         encodable(rep)
-        await awrite_call(self._admin.a_update_realm_role(name, rep))
+        await awrite_call(self._admin.a_update_realm_role(segment, rep))
 
     async def delete(self, name: str) -> None:
-        await awrite_call(self._admin.a_delete_realm_role(name))
+        segment = path_segment(name)
+        await awrite_call(self._admin.a_delete_realm_role(segment))

@@ -7,6 +7,7 @@ from typing import Any
 
 from keycloak import KeycloakAdmin
 
+from .._internal.admin_path import path_segment
 from ._translate import call, create_call, encodable, write_call
 
 
@@ -28,7 +29,8 @@ class GroupsResource:
     def get(self, group_id: str) -> dict[str, Any] | None:
         """Looks up a group by `group_id`. If it does not exist, `KeycloakNotFoundError`
         propagates (None is not returned)."""
-        return call(lambda: self._admin.get_group(group_id))
+        segment = path_segment(group_id)
+        return call(lambda: self._admin.get_group(segment))
 
     def list(self, first: int = 0, max: int = 100) -> list[dict[str, Any]]:
         return call(lambda: self._admin.get_groups({"first": first, "max": max}))
@@ -38,8 +40,10 @@ class GroupsResource:
 
         Do not merge the path (`group_id`) and the body (`rep`).
         """
+        segment = path_segment(group_id)
         encodable(rep)
-        write_call(lambda: self._admin.update_group(group_id, rep))
+        write_call(lambda: self._admin.update_group(segment, rep))
 
     def delete(self, group_id: str) -> None:
-        write_call(lambda: self._admin.delete_group(group_id))
+        segment = path_segment(group_id)
+        write_call(lambda: self._admin.delete_group(segment))

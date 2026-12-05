@@ -8,6 +8,7 @@ from typing import Any
 
 from keycloak import KeycloakAdmin
 
+from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
 from ._translate import acall, awrite_call
 
@@ -26,7 +27,8 @@ class AsyncRealmsResource:
     async def get(self, realm_name: str) -> dict[str, Any] | None:
         """Looks up a realm by name. If it does not exist, `KeycloakNotFoundError` propagates
         (None is not returned)."""
-        return await acall(self._admin.a_get_realm(realm_name))
+        segment = path_segment(realm_name)
+        return await acall(self._admin.a_get_realm(segment))
 
     async def list(self) -> list[dict[str, Any]]:
         """Every realm the caller can see. Isomorphic with sync `RealmsResource.list`."""
@@ -35,8 +37,10 @@ class AsyncRealmsResource:
     async def update(self, realm_name: str, rep: dict[str, Any]) -> None:
         """Updates the realm, addressed by its current name (path/body kept separate — rename
         possible)."""
+        segment = path_segment(realm_name)
         encodable(rep)
-        await awrite_call(self._admin.a_update_realm(realm_name, rep))
+        await awrite_call(self._admin.a_update_realm(segment, rep))
 
     async def delete(self, realm_name: str) -> None:
-        await awrite_call(self._admin.a_delete_realm(realm_name))
+        segment = path_segment(realm_name)
+        await awrite_call(self._admin.a_delete_realm(segment))

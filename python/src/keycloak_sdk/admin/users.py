@@ -7,6 +7,7 @@ from typing import Any
 
 from keycloak import KeycloakAdmin
 
+from .._internal.admin_path import path_segment
 from ._translate import call, create_call, encodable, write_call
 
 
@@ -26,7 +27,8 @@ class UsersResource:
     def get(self, user_id: str) -> dict[str, Any] | None:
         """Looks up a user by `user_id`. If it does not exist, `KeycloakNotFoundError`
         propagates (None is not returned)."""
-        return call(lambda: self._admin.get_user(user_id))
+        segment = path_segment(user_id)
+        return call(lambda: self._admin.get_user(segment))
 
     def search(
         self, username: str | None = None, first: int = 0, max: int = 100
@@ -37,8 +39,10 @@ class UsersResource:
         return call(lambda: self._admin.get_users(query))
 
     def update(self, user_id: str, rep: dict[str, Any]) -> None:
+        segment = path_segment(user_id)
         encodable(rep)
-        write_call(lambda: self._admin.update_user(user_id, rep))
+        write_call(lambda: self._admin.update_user(segment, rep))
 
     def delete(self, user_id: str) -> None:
-        write_call(lambda: self._admin.delete_user(user_id))
+        segment = path_segment(user_id)
+        write_call(lambda: self._admin.delete_user(segment))
