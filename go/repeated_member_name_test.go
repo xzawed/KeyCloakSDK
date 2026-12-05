@@ -34,9 +34,11 @@ type rmCell struct {
 	name        string
 	status      int
 	ctype       string
+	ctypes      []string // when non-nil, each entry is its own Content-Type field line (Header.Add)
 	token       []byte
 	intro       []byte
 	ok          bool
+	oauth       string // OAuthError the refusal must carry; empty means none
 	tokenSuffix string
 	introSuffix string
 	hide        []string          // absent from the message and every reachable field
@@ -147,7 +149,13 @@ func newRMIDP(t *testing.T) *rmIDP {
 		if strings.HasSuffix(r.URL.Path, "/token/introspect") {
 			body = cell.intro
 		}
-		w.Header().Set("Content-Type", cell.ctype)
+		if cell.ctypes != nil {
+			for _, v := range cell.ctypes {
+				w.Header().Add("Content-Type", v)
+			}
+		} else {
+			w.Header().Set("Content-Type", cell.ctype)
+		}
 		w.WriteHeader(cell.status)
 		_, _ = w.Write(body)
 	}))
@@ -267,8 +275,11 @@ func rmCheck(cell rmCell, lane rmLane, used string, err error, admin int) string
 	if !errors.As(err, &ae) {
 		return fmt.Sprintf("want *AuthError, got %T: %v", err, err)
 	}
-	if ae.OAuthError != "" {
-		return fmt.Sprintf("OAuthError = %q, want empty", ae.OAuthError)
+	if ae.OAuthError != cell.oauth {
+		if cell.oauth == "" {
+			return fmt.Sprintf("OAuthError = %q, want empty", ae.OAuthError)
+		}
+		return fmt.Sprintf("OAuthError = %q, want %q", ae.OAuthError, cell.oauth)
 	}
 	suffix := cell.tokenSuffix
 	if lane.intro {
@@ -294,10 +305,15 @@ func rmCheck(cell rmCell, lane rmLane, used string, err error, admin int) string
 
 func runRepeatedMemberName(t *testing.T, cells []rmCell) {
 	t.Helper()
+	runRepeatedMemberNameOn(t, cells, rmLanes())
+}
+
+func runRepeatedMemberNameOn(t *testing.T, cells []rmCell, lanes []rmLane) {
+	t.Helper()
 	p := newRMIDP(t)
 	var wrong []string
 	for _, cell := range cells {
-		for _, lane := range rmLanes() {
+		for _, lane := range lanes {
 			p.set(cell)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			c, err := New(Config{ServerURL: p.srv.URL, Realm: "r", ClientID: "c", ClientSecret: "s"})
@@ -426,4 +442,177 @@ func TestRepeatedMemberNameScanner(t *testing.T) {
 			t.Errorf("jsonRepeatedMember(%q) = %v, want %v", c.body, got, c.want)
 		}
 	}
+}
+
+// Duplicate Content-Type field lines are one value: every line, in order, joined with ", "
+// (RFC 9110 §5.3). A comma anywhere in that value — a second line, or one line that already
+// holds a comma, including inside a quoted parameter — is not application/json. A usable
+// body's OAuth error still counts before that label, at 200 and at 400. The nonce lane is
+// only here: a control has no id_token, and the shared rmLanes must not grow.
+func rmDuplicateContentTypeLanes() []rmLane {
+	lanes := rmLanes()
+	return append(lanes, rmLane{
+		name: "ExchangeCodeNonce",
+		run: func(ctx context.Context, c *Client) (string, error) {
+			ts, err := c.Auth.ExchangeCode(ctx, "code", "https://app/cb", "verifier", "nonce-1")
+			if err != nil || ts == nil {
+				return "", err
+			}
+			return ts.AccessToken, nil
+		},
+	})
+}
+
+func rmDupRefused(name, ctype string, ctypes []string) rmCell {
+	return rmCell{
+		name: name, status: 200, ctype: ctype, ctypes: ctypes,
+		token: rmTok(""), intro: rmIntro(""),
+		tokenSuffix: ctSuffix, introSuffix: ictSuffix,
+		hide: []string{ictAdminToken},
+	}
+}
+
+func rmDuplicateContentTypeCells() []rmCell {
+	errBody := []byte(`{"error":"invalid_grant"}`)
+	lines := []string{"text/plain", "application/json"}
+	return []rmCell{
+		rmDupRefused("duplicate_content_type_d1", "", []string{"application/json", "application/json"}),
+		rmDupRefused("duplicate_content_type_d2", "", []string{"application/json", "text/plain"}),
+		rmDupRefused("duplicate_content_type_d3", "", []string{"text/plain", "application/json"}),
+		rmDupRefused("duplicate_content_type_d4", "", []string{"application/json", "application/json; charset=utf-8"}),
+		rmDupRefused("duplicate_content_type_d6", "application/json, text/plain", nil),
+		rmDupRefused("duplicate_content_type_d7", "", []string{"application/json; charset=utf-8", "text/plain"}),
+		rmDupRefused("duplicate_content_type_d8", "application/json; charset=utf-8, text/plain", nil),
+		rmDupRefused("duplicate_content_type_d9", `application/json; x="a,b"`, nil),
+		{name: "duplicate_content_type_400_invalid_grant", status: 400, ctypes: lines,
+			token: errBody, intro: errBody, oauth: "invalid_grant"},
+		{name: "duplicate_content_type_200_invalid_grant", status: 200, ctypes: lines,
+			token: errBody, intro: errBody, oauth: "invalid_grant"},
+	}
+}
+
+func TestDuplicateContentTypeRefused(t *testing.T) {
+	runRepeatedMemberNameOn(t, rmDuplicateContentTypeCells(), rmDuplicateContentTypeLanes())
+}
+
+func rmDuplicateContentTypeControls() []rmCell {
+	one := func(name, ctype string) rmCell {
+		return rmCell{name: "duplicate_content_type_ok_" + name, status: 200, ctype: ctype, ok: true,
+			token: rmTok(""), intro: rmIntro("")}
+	}
+	return []rmCell{
+		one("application_json", "application/json"),
+		one("charset", "application/json; charset=utf-8"),
+		one("case", "Application/JSON"),
+		one("spaces", " application/json "),
+	}
+}
+
+func TestDuplicateContentTypeControlsStillSucceed(t *testing.T) {
+	runRepeatedMemberName(t, rmDuplicateContentTypeControls())
+}
+
+// The comma is judged on the whole value, before the ';' cut. Quoted parameters are not special.
+func TestDuplicateContentTypeJsonMedia(t *testing.T) {
+	cases := []struct {
+		ctype string
+		want  bool
+	}{
+		{"application/json, application/json", false},
+		{`application/json; x="a,b"`, false},
+		{"application/json,", false},
+		{"application/json", true},
+		{"application/json; charset=utf-8", true},
+		{"Application/JSON", true},
+		{" application/json ", true},
+	}
+	for _, c := range cases {
+		if got := jsonMedia(c.ctype); got != c.want {
+			t.Errorf("jsonMedia(%q) = %v, want %v", c.ctype, got, c.want)
+		}
+	}
+}
+
+func TestDuplicateContentTypeValue(t *testing.T) {
+	if got := contentTypeValue(http.Header{}); got != "" {
+		t.Errorf("absent = %q, want empty", got)
+	}
+	one := http.Header{}
+	one.Set("Content-Type", "application/json")
+	if got := contentTypeValue(one); got != "application/json" {
+		t.Errorf("one line = %q", got)
+	}
+	two := http.Header{}
+	two.Add("Content-Type", "a")
+	two.Add("Content-Type", "b")
+	if got := contentTypeValue(two); got != "a, b" {
+		t.Errorf("two lines = %q, want %q", got, "a, b")
+	}
+}
+
+// A 0x00 byte makes a token or introspection body unusable. These cells pin the refusal the lane
+// already gives: at 200 application/json, no token and no code; at 400, the same bytes of
+// {"error":"invalid_grant"} carry no code.
+func rmNulAfter(body []byte) []byte {
+	out := make([]byte, len(body)+1)
+	copy(out, body)
+	return out
+}
+
+func rmNulInsideString(body []byte) []byte {
+	i := strings.Index(string(body), `:"`)
+	if i < 0 {
+		panic("rmNulInsideString: no string value in " + string(body))
+	}
+	at := i + 2
+	out := make([]byte, 0, len(body)+1)
+	out = append(out, body[:at]...)
+	out = append(out, 0)
+	out = append(out, body[at:]...)
+	return out
+}
+
+func rmUTF16(body []byte, le bool) []byte {
+	out := make([]byte, len(body)*2)
+	for i, c := range body {
+		if le {
+			out[i*2], out[i*2+1] = c, 0
+		} else {
+			out[i*2], out[i*2+1] = 0, c
+		}
+	}
+	return out
+}
+
+func rmNulByteCells() []rmCell {
+	tok := rmTok("")
+	intro := rmIntro("")
+	errJSON := []byte(`{"error":"invalid_grant"}`)
+	introStr := rmIntro(`,"scope":"openid"`)
+	kind := []struct {
+		name                string
+		tok, intro, errBody []byte
+	}{
+		{"after", rmNulAfter(tok), rmNulAfter(intro), rmNulAfter(errJSON)},
+		{"inside", rmNulInsideString(tok), rmNulInsideString(introStr), rmNulInsideString(errJSON)},
+		{"utf16le", rmUTF16(tok, true), rmUTF16(intro, true), rmUTF16(errJSON, true)},
+		{"utf16be", rmUTF16(tok, false), rmUTF16(intro, false), rmUTF16(errJSON, false)},
+	}
+	cells := make([]rmCell, 0, len(kind)*2)
+	for _, k := range kind {
+		// A NUL body gets the same not-JSON refusal as a leading BOM.
+		cells = append(cells, rmCell{
+			name: "nul_byte_" + k.name + "_200", status: 200, ctype: "application/json",
+			token: k.tok, intro: k.intro, hide: []string{ictAdminToken}, piece: rmLeadingBomPiece(),
+		})
+		cells = append(cells, rmCell{
+			name: "nul_byte_" + k.name + "_400", status: 400, ctype: "application/json",
+			token: k.errBody, intro: k.errBody, hide: []string{"invalid_grant"},
+		})
+	}
+	return cells
+}
+
+func TestNulByte(t *testing.T) {
+	runRepeatedMemberName(t, rmNulByteCells())
 }
