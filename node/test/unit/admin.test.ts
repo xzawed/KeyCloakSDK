@@ -60,10 +60,19 @@ const provider = { getAccessToken: vi.fn() }
 
 const fetchMock = vi.fn<typeof fetch>()
 
-/** 다음 fetch 하나의 응답을 정한다 — 본문이 문자열이 아니면 JSON 으로 싣는다. */
+/**
+ * 다음 fetch 하나의 응답을 정한다 — 본문이 문자열이 아니면 Keycloak 처럼 `application/json` 으로 싣는다(파사드 읽기는 그
+ * 미디어 타입의 2xx 만 쓴다 — 묶음 v. 문자열 본문의 `Response` 는 `text/plain;charset=UTF-8` 이다).
+ */
 function reply(status: number, body?: unknown, headers?: Record<string, string>): void {
   const payload = body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body)
-  fetchMock.mockResolvedValueOnce(new Response(payload, { status, headers }))
+  const json = body !== undefined && typeof body !== 'string'
+  fetchMock.mockResolvedValueOnce(
+    new Response(payload, {
+      status,
+      headers: { ...(json ? { 'content-type': 'application/json' } : {}), ...headers },
+    }),
+  )
 }
 
 /** 마지막 fetch 의 요청 — URL · 메서드 · 본문 · 머리 · 옵션. */

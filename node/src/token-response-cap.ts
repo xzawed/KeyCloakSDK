@@ -598,8 +598,11 @@ export async function fetchTokenEndpointBounded(
  *
  * ⚠️ Not `String.prototype.trim` — it also strips VT, FF, NBSP (U+00A0) and the other Unicode spaces, so
  * `application/json` followed by the byte 0xA0 was taken as JSON (batch r R5; the nine trim SP and HTAB alone).
+ *
+ * Exported for the package only (`package.json` `exports` names `.` alone): the admin facade's reads judge a 2xx with it
+ * too (`src/admin/http.ts` — batch v).
  */
-function jsonMedia(header: string | null): boolean {
+export function jsonMedia(header: string | null): boolean {
   if (header === null || header.includes(',')) return false
   const semi = header.indexOf(';')
   const media = trimSpHtab(semi < 0 ? header : header.slice(0, semi))

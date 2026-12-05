@@ -1,0 +1,4 @@
+langs: node rust php
+section: Fixed
+---
+관리자 파사드의 조회(목록·단건)는 2xx 본문을 Content-Type 이 application/json 일 때만 씁니다(php 는 import·update 뒤 다시 읽기도). text/plain·application/problem+json·Content-Type 없음·쉼표를 품은 값은 본문이 완전한 JSON 이어도, application/json 의 빈 본문·공백만인 본문과 함께 JSON 이 아닌 본문과 같은 오류입니다 — node KeycloakTransportError "admin response is not UTF-8 JSON", rust Transport "admin request: error decoding response body", php KeycloakAdminError "admin request failed unexpectedly". raw() 와 오류 상태의 본문은 바뀌지 않습니다.
