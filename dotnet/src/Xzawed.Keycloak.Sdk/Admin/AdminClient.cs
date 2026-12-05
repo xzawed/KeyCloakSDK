@@ -92,10 +92,12 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     internal async Task<T> CallTypedAsync<T>(Func<IKeycloakClient, Task<T>> fn)
     {
+        AdminResponseBody.MarkFacadeRead();
         var call = TypedCallState.Value = new();
         try { return await fn(_typed).ConfigureAwait(false); }
         catch (KeycloakHttpClientException ex) { throw HttpError(ex); }
         catch (JsonException ex) when (!call.Value.TokenProviderFailed) { throw Undecodable(call.Value.Status, ex); }
+        catch (Exception ex) when (AdminResponseBody.IsRejectedBody(ex)) { throw Undecodable(call.Value.Status == 0 ? 200 : call.Value.Status, ErrorCause.WithholdAll(ex)); }
         catch (Exception ex) when (call.Value.Status != 0 && IsUnsupportedCharset(ex)) { throw Undecodable(call.Value.Status, ErrorCause.WithholdAll(ex)); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
         catch (OperationCanceledException ex) when (ex.InnerException is TimeoutException) { throw new KeycloakTransportException("admin request timed out", ex); }
@@ -179,6 +181,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     {
         HttpResponseMessage resp;
         try { resp = await _http.SendAsync(req, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (AdminResponseBody.IsRejectedBody(ex)) { throw new KeycloakAdminException(500, UndecodableBody, ErrorCause.WithholdAll(ex)); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
         catch (OperationCanceledException ex) when (ex.InnerException is TimeoutException) { throw new KeycloakTransportException("admin request timed out", ex); }
         if (!resp.IsSuccessStatusCode)
@@ -209,6 +212,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     internal async Task<T> GetJsonAsync<T>(string relativeUrl, CancellationToken ct)
     {
+        AdminResponseBody.MarkFacadeRead();
         using var req = new HttpRequestMessage(HttpMethod.Get, relativeUrl);
         using var resp = await SendRawAsync(req, ct).ConfigureAwait(false);
         T? value;

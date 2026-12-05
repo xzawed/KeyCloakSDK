@@ -183,6 +183,7 @@ func (a *AdminClient) token(ctx context.Context) (string, error) {
 // On an error the value is T's zero value.
 func call[T any](ctx context.Context, fn func(context.Context) (T, error)) (T, error) {
 	ctx, below := withBelowHTTP(ctx)
+	ctx = markFacadeRead(ctx)
 	v, err := fn(ctx)
 	if err == nil {
 		err = below.answered3xx()

@@ -14,8 +14,9 @@ internal sealed class BearerHandler : DelegatingHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        // Before the token provider runs: an admin request it sends meanwhile is its own, not this write's.
+        // Before the token provider runs: an admin request it sends meanwhile is its own, not this write's or this read's.
         var unread = AdminResponseBody.TakeUnread();
+        var facadeRead = AdminResponseBody.TakeFacadeRead();
         // Every admin body — typed client, raw REST and Raw — is a JsonContent the transport writes lazily below. One the
         // serializer would rewrite (an unpaired surrogate becomes U+FFFD) ends here, before the token is asked for
         // (UnpairedSurrogateRequestBodyTests).
@@ -51,7 +52,7 @@ internal sealed class BearerHandler : DelegatingHandler
             throw new KeycloakTransportException(AdminClient.UnencodableBody, ex);
         }
         AdminClient.Observe(response.StatusCode);
-        return await AdminResponseBody.SettleAsync(response, unread, ct).ConfigureAwait(false);
+        return await AdminResponseBody.SettleAsync(response, unread, facadeRead, ct).ConfigureAwait(false);
     }
 
     /// <summary>An exception System.Text.Json threw — inside the transport that is only ever the request body being written.</summary>

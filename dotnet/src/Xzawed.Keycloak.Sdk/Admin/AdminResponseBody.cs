@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Net;
+using System.Text;
+
 namespace Xzawed.Keycloak.Admin;
 
 /// <summary>How much of an admin response the SDK reads — registry <c>admin-response-body-unbounded</c>. A facade write's 2xx
@@ -27,6 +31,24 @@ internal static class AdminResponseBody
 
     private static readonly AsyncLocal<bool> WriteUnread = new();
 
+    /// <summary>Set only around a facade read (<see cref="AdminClient.CallTypedAsync{T}"/> and
+    /// <see cref="AdminClient.GetJsonAsync{T}"/>). <see cref="AdminClient.Raw"/> never sets it.</summary>
+    private static readonly AsyncLocal<bool> FacadeRead = new();
+
+    /// <summary>Marks the admin request the current facade read sends. Call it inside an async method: the mark ends with
+    /// that method.</summary>
+    internal static void MarkFacadeRead() => FacadeRead.Value = true;
+
+    /// <summary>Whether the request being sent is a facade read's — clearing the mark for the rest of the sending, as
+    /// <see cref="TakeUnread"/> does, so a request made meanwhile is not taken for the read's.</summary>
+    internal static bool TakeFacadeRead()
+    {
+        if (!FacadeRead.Value)
+            return false;
+        FacadeRead.Value = false;
+        return true;
+    }
+
     /// <summary>Marks the admin requests the current facade call sends as ones whose 2xx body it never reads. Call it inside an
     /// async method: the mark ends with that method.</summary>
     internal static void LeaveUnread() => WriteUnread.Value = true;
@@ -43,16 +65,39 @@ internal static class AdminResponseBody
     }
 
     /// <summary>The response with as much of its body as the SDK reads: an error body cut at the cap, a marked write's 2xx body
-    /// none, any other body untouched — and a JSON body read as UTF-8 whatever <c>charset</c> it names
-    /// (<see cref="ResponseCharset.ReadJsonAsUtf8"/>: a JSON read answered with an unknown one was a 500 the server never sent).</summary>
-    internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, CancellationToken ct)
+    /// none, a facade read's 2xx body checked as it is read, any other body untouched — and a JSON body read as UTF-8
+    /// whatever <c>charset</c> it names (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
+    /// <remarks>The check refuses a leading EF BB BF, a 0x00, and bytes that are not UTF-8, including inside a member the
+    /// target type does not bind. System.Text.Json accepts that last shape (it skips the member without validating the
+    /// bytes). The bytes are not copied aside and are not capped — a listing is legitimately large.</remarks>
+    internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, bool facadeRead, CancellationToken ct)
     {
         if ((int)response.StatusCode >= 300)
             Replace(response, await ReadErrorAsync(response, ct).ConfigureAwait(false));
         else if (unread)
             Replace(response, ArraySegment<byte>.Empty);
+        else if (facadeRead)
+            response.Content = new Utf8GateContent(response.Content);
         ResponseCharset.ReadJsonAsUtf8(response.Content.Headers);
         return response;
+    }
+
+    /// <summary>Whether <paramref name="error"/> was raised because a facade read's 2xx body is not UTF-8 JSON text.
+    /// <c>HttpClient</c> wraps it when it buffers the body.</summary>
+    internal static bool IsRejectedBody(Exception? error)
+    {
+        for (var e = error; e is not null; e = e.InnerException)
+        {
+            if (e is RejectedBodyException)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>A facade 2xx body was not UTF-8 JSON text. The message quotes no body byte.</summary>
+    private sealed class RejectedBodyException : Exception
+    {
+        public RejectedBodyException() : base("admin response body could not be decoded") { }
     }
 
     /// <summary>At most <see cref="ErrorBodyMaxBytes"/> of the body. One byte more is asked for, so a body of exactly the cap
@@ -104,5 +149,185 @@ internal static class AdminResponseBody
         }
         response.Content = content;
         original.Dispose();
+    }
+
+    /// <summary>A facade read's 2xx body, passed through only while the bytes stay UTF-8 JSON text. The original content is
+    /// disposed with this one.</summary>
+    private sealed class Utf8GateContent : HttpContent
+    {
+        private readonly HttpContent _original;
+        private Stream? _gate;
+
+        public Utf8GateContent(HttpContent original)
+        {
+            _original = original;
+            foreach (var header in original.Headers.NonValidated)
+                Headers.TryAddWithoutValidation(header.Key, header.Value);
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            CopyAsync(stream, CancellationToken.None);
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) =>
+            CopyAsync(stream, cancellationToken);
+
+        protected override async Task<Stream> CreateContentReadStreamAsync() => await OpenAsync(CancellationToken.None).ConfigureAwait(false);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                _original.Dispose();
+            base.Dispose(disposing);
+        }
+
+        private async Task CopyAsync(Stream stream, CancellationToken ct)
+        {
+            var src = await OpenAsync(ct).ConfigureAwait(false);
+            await src.CopyToAsync(stream, ct).ConfigureAwait(false);
+        }
+
+        private async Task<Stream> OpenAsync(CancellationToken ct) =>
+            _gate ??= new Utf8GateStream(await _original.ReadAsStreamAsync(ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Yields the inner bytes only while they are UTF-8 text with no leading BOM and no 0x00. Holds at most one
+    /// incomplete sequence, not the body.</summary>
+    private sealed class Utf8GateStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly byte[] _partial = new byte[4];
+        private byte[]? _ready;
+        private int _partialLen, _readyOffset, _readyCount;
+        private bool _atStart = true, _eof;
+
+        public Utf8GateStream(Stream inner) => _inner = inner;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.Length == 0)
+                return 0;
+            while (true)
+            {
+                var have = Take(buffer);
+                if (have > 0)
+                    return have;
+                if (_eof)
+                {
+                    if (_partialLen == 0)
+                        return 0;
+                    Stage(ReadOnlySpan<byte>.Empty, eof: true);
+                    continue;
+                }
+                var tmp = new byte[Math.Max(buffer.Length, 8)];
+                var n = _inner.Read(tmp);
+                if (n == 0)
+                    _eof = true;
+                else
+                    Stage(tmp.AsSpan(0, n), eof: false);
+            }
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (buffer.Length == 0)
+                return 0;
+            while (true)
+            {
+                var have = Take(buffer.Span);
+                if (have > 0)
+                    return have;
+                if (_eof)
+                {
+                    if (_partialLen == 0)
+                        return 0;
+                    Stage(ReadOnlySpan<byte>.Empty, eof: true);
+                    continue;
+                }
+                var tmp = new byte[Math.Max(buffer.Length, 8)];
+                var n = await _inner.ReadAsync(tmp, cancellationToken).ConfigureAwait(false);
+                if (n == 0)
+                    _eof = true;
+                else
+                    Stage(tmp.AsSpan(0, n), eof: false);
+            }
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        private int Take(Span<byte> buffer)
+        {
+            if (_ready is null || _readyOffset >= _readyCount)
+                return 0;
+            var n = Math.Min(buffer.Length, _readyCount - _readyOffset);
+            _ready.AsSpan(_readyOffset, n).CopyTo(buffer);
+            _readyOffset += n;
+            return n;
+        }
+
+        private void Stage(ReadOnlySpan<byte> incoming, bool eof)
+        {
+            var data = new byte[_partialLen + incoming.Length];
+            _partial.AsSpan(0, _partialLen).CopyTo(data);
+            incoming.CopyTo(data.AsSpan(_partialLen));
+            var length = data.Length;
+            _partialLen = 0;
+            if (_atStart)
+            {
+                if (length >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF)
+                    throw new RejectedBodyException();
+                if (length < 3 && !eof)
+                {
+                    data.AsSpan(0, length).CopyTo(_partial);
+                    _partialLen = length;
+                    return;
+                }
+                _atStart = false;
+            }
+            var i = 0;
+            while (i < length)
+            {
+                if (data[i] == 0)
+                    throw new RejectedBodyException();
+                var status = Rune.DecodeFromUtf8(data.AsSpan(i), out var rune, out var consumed);
+                if (status == OperationStatus.NeedMoreData)
+                {
+                    if (eof || length - i > _partial.Length)
+                        throw new RejectedBodyException();
+                    data.AsSpan(i, length - i).CopyTo(_partial);
+                    _partialLen = length - i;
+                    break;
+                }
+                if (status != OperationStatus.Done || rune.Value == 0)
+                    throw new RejectedBodyException();
+                i += consumed;
+            }
+            _ready = data;
+            _readyOffset = 0;
+            _readyCount = i;
+        }
     }
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/Nerzal/gocloak/v13"
 )
@@ -28,6 +29,17 @@ type adminNoBodyKey int
 func withoutBody(ctx context.Context) context.Context {
 	return context.WithValue(ctx, adminNoBodyKey(0), true)
 }
+
+// adminFacadeReadKey marks a facade read. call sets it; Raw() does not go through call, so it stays unmarked.
+type adminFacadeReadKey int
+
+// markFacadeRead marks ctx as a facade read, whose 2xx body must be UTF-8 JSON text.
+func markFacadeRead(ctx context.Context) context.Context {
+	return context.WithValue(ctx, adminFacadeReadKey(0), true)
+}
+
+// errAdminBodyNotUTF8 is the read error for a facade 2xx body that is not UTF-8 JSON text. It quotes no body byte.
+var errAdminBodyNotUTF8 = errors.New("admin response is not UTF-8 JSON")
 
 // loginBodyKey marks the context of the admin lane's own token request — newAdminClient's token source sets it, nothing
 // else does. adminBodyTransport reads that request's 2xx body itself (readLoginBody) and records the OAuth `error` member
@@ -130,6 +142,9 @@ func readLoginBody(resp *http.Response, kept *loginBody) {
 //   - a 2xx answering a facade call marked by withoutBody ends at once;
 //   - a 2xx answering the admin login (marked by withLoginBody) is read here too, so its OAuth `error` can be seen
 //     (readLoginBody);
+//   - a 2xx answering a facade read (markFacadeRead, set in call) is read to its end and kept only when the bytes are
+//     UTF-8 JSON text: no leading EF BB BF, utf8.Valid, no 0x00. Otherwise the body resty reads fails with
+//     errAdminBodyNotUTF8. Raw() is unmarked, so its body is left as it is;
 //   - any other success body is left as it is.
 //
 // A body closed before its end is read no further: on HTTP/1.1 net/http drops the connection rather than drain it, on
@@ -153,8 +168,27 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		resp.Body = endedBody{resp.Body}
 	case kept != nil:
 		readLoginBody(resp, kept)
+	case req.Context().Value(adminFacadeReadKey(0)) != nil:
+		readFacadeUTF8(resp)
 	}
 	return resp, nil
+}
+
+// readFacadeUTF8 reads a facade read's 2xx body to its end (no cap — a listing is legitimately large) and hands resty
+// those bytes only when they are UTF-8 JSON text. A leading BOM is valid UTF-8 (U+FEFF) and is still refused. A 0x00
+// byte is valid UTF-8 and is still refused. A read error stays the error of the body resty reads, as boundError does.
+func readFacadeUTF8(resp *http.Response) {
+	b, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		resp.Body = io.NopCloser(failedRead{err})
+		return
+	}
+	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(b, []byte{0}) || !utf8.Valid(b) {
+		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
+		return
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(b))
 }
 
 // boundError reads an error body to its end or one byte past the cap, so what resty is handed is settled before it looks.
