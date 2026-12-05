@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+Rust 의 200 토큰(모든 그랜트)·인트로스펙션·관리자 자기 부여 응답은 Content-Type 매개변수에 보이는 ASCII 밖 바이트(obs-text, 예: 0x80)가 있어도 미디어 타입이 application/json 이면 다른 여덟 SDK 처럼 쓰며, 전에는 Rust 만 이를 코드 없는 인증 오류(… Content-Type is not application/json)로 거부했습니다.

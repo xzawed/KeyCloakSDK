@@ -86,8 +86,16 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
             let mut builder = openidconnect::http::Response::builder()
                 .status(status)
                 .version(response.version());
+            // ⚠️ Content-Type 은 줄을 옮기지 않고 SDK 의 판정만 넘긴다 — oauth2 5.0 의 `check_response_body` 는 첫 줄에
+            // `to_str()` 을 불러 obs-text(0x80 …)를 품은 `application/json` 을 거부한다. 미디어 타입은 이미
+            // [`token_content_type_is_json`] 이 판정했다(batch u U1) — 맞으면 `application/json` 한 줄, 아니면 없다.
             for (name, value) in response.headers() {
-                builder = builder.header(name, value);
+                if *name != reqwest::header::CONTENT_TYPE {
+                    builder = builder.header(name, value);
+                }
+            }
+            if json_labelled {
+                builder = builder.header(reqwest::header::CONTENT_TYPE, "application/json");
             }
             let body = read_capped(&mut response, TOKEN_RESPONSE_MAX_BYTES)
                 .await

@@ -231,8 +231,9 @@ pub(crate) const TOKEN_CONTENT_TYPE_REFUSED: &str =
 pub(crate) const TOKEN_REPEATED_NAME: &str = "token response names a member more than once";
 
 /// 토큰 응답의 미디어 타입이 `application/json` 인가(RFC 6749 §5.1) — 필드 값([`content_type_field`])의 첫 `;` 앞을 SP·HTAB
-/// 만 떼고 ASCII 대소문자를 무시해 견준다. 헤더가 없거나 그 값이 보이는 ASCII 가 아니거나 **쉼표를 어디든 품으면**(따옴표
-/// 문자열 안도 — batch t C1) 아니다. 그래서 두 줄은 늘 아니다. 이 답을 언제 쓰는지는 [`content_type_refused`] 가 정한다.
+/// 만 떼고 ASCII 대소문자를 무시해 견준다. 헤더가 없거나 **쉼표를 어디든 품으면**(따옴표 문자열 안도 — batch t C1) 아니다.
+/// 그래서 두 줄은 늘 아니다. 매개변수는 따지지 않는다 — 보이는 ASCII 밖 바이트를 품어도 미디어 타입이 `application/json`
+/// 이면 맞다(batch u U1). 이 답을 언제 쓰는지는 [`content_type_refused`] 가 정한다.
 pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -> bool {
     content_type_field(headers).is_some_and(|value| {
         !value.contains(',')
@@ -246,14 +247,16 @@ pub(crate) fn token_content_type_is_json(headers: &reqwest::header::HeaderMap) -
 }
 
 /// 응답의 Content-Type 필드 값 — RFC 9110 §5.3 이 합치는 대로, 받은 순서의 모든 줄(`get_all`)을 `", "` 로 이은 것(batch t
-/// C1). 없으면 `None`, 한 줄이라도 보이는 ASCII 가 아니면(`to_str` 실패) `None` 이다 — 예전처럼 JSON 이 아니다. 예전
+/// C1). 줄이 없을 때만 `None` 이다. 각 줄은 바이트(`as_bytes`)를 같은 코드 포인트의 char 로 옮긴다(ISO-8859-1) — 보이는
+/// ASCII 밖 바이트(obs-text, RFC 9110 §5.5)도 값에 남는다(batch u U1). 예전 `to_str` 은 그런 줄 하나로 값 전체를 `None` 으로
+/// 만들어, 매개변수에 0x80 을 품은 `application/json` 200 을 거부했다(실측 main 91e6f67a — 다른 여덟 SDK 는 쓴다). 예전
 /// `headers().get` 은 첫 줄만 돌려줘 `application/json` + `text/plain` 의 200 을 썼다(실측 main f8b514c6).
 fn content_type_field(headers: &reqwest::header::HeaderMap) -> Option<String> {
-    let lines = headers
+    let lines: Vec<String> = headers
         .get_all(reqwest::header::CONTENT_TYPE)
         .iter()
-        .map(|value| value.to_str().ok())
-        .collect::<Option<Vec<&str>>>()?;
+        .map(|value| value.as_bytes().iter().map(|&b| b as char).collect())
+        .collect();
     (!lines.is_empty()).then(|| lines.join(", "))
 }
 
