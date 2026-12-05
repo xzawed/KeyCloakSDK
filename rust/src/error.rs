@@ -630,7 +630,8 @@ mod tests {
     }
 
     /// [`token_content_type_is_json`] over the field value [`content_type_field`] combines (batch t C1) — every line in
-    /// order, joined with ", "; a comma anywhere is not JSON; a line that is not visible ASCII leaves no value.
+    /// order, joined with ", "; a comma anywhere is not JSON; a byte outside visible ASCII (obs-text, RFC 9110 §5.5) is
+    /// kept as the char of the same code point (batch u U1), so only the media type before the first `;` decides.
     #[test]
     fn duplicate_content_type_field_value_and_predicate() {
         use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
@@ -643,7 +644,7 @@ mod tests {
         };
         /// (name, lines, field value, is JSON)
         type Row<'a> = (&'a str, &'a [&'a [u8]], Option<&'a str>, bool);
-        let rows: [Row; 11] = [
+        let rows: [Row; 14] = [
             ("absent", &[], None, false),
             (
                 "one line",
@@ -693,11 +694,34 @@ mod tests {
                 Some(r#"application/json; x="a,b""#),
                 false,
             ),
-            ("not visible ASCII", &[b"application/json\xff"], None, false),
+            (
+                "not visible ASCII",
+                &[b"application/json\xff"],
+                Some("application/json\u{ff}"),
+                false,
+            ),
             (
                 "a second line not visible ASCII",
                 &[b"application/json", b"text/plain\xff"],
-                None,
+                Some("application/json, text/plain\u{ff}"),
+                false,
+            ),
+            (
+                "obs-text in a parameter",
+                &[b"application/json; x=\x80"],
+                Some("application/json; x=\u{80}"),
+                true,
+            ),
+            (
+                "obs-text in a quoted-string",
+                &[b"application/json; x=\"\x80\""],
+                Some("application/json; x=\"\u{80}\""),
+                true,
+            ),
+            (
+                "obs-text in the media type",
+                &[b"application/json\x80"],
+                Some("application/json\u{80}"),
                 false,
             ),
         ];
