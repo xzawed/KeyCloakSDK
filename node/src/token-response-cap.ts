@@ -588,13 +588,19 @@ export async function fetchTokenEndpointBounded(
 
 /**
  * Whether `header`'s media type is `application/json`: the text before the first `;`, trimmed of SP and HTAB only, ASCII
- * case ignored (A–Z only — a Unicode lowercase maps U+212A to `k`). An absent header is not.
+ * case ignored (A–Z only — a Unicode lowercase maps U+212A to `k`). An absent header is not, nor is one holding a comma
+ * anywhere — inside a quoted-string too (batch t C1).
+ *
+ * `header` is the field's value as RFC 9110 §5.3 combines it: fetch's `Headers.get` joins every `content-type` line, in
+ * received order, with ", " (measured Node 22.18 · undici: two lines read back as `application/json, text/plain`). So two
+ * lines always hold a comma and are refused; on main f8b514c6 two lines whose first carried a parameter
+ * (`application/json; charset=utf-8` + `text/plain`), and one line with a comma behind a `;`, were used.
  *
  * ⚠️ Not `String.prototype.trim` — it also strips VT, FF, NBSP (U+00A0) and the other Unicode spaces, so
  * `application/json` followed by the byte 0xA0 was taken as JSON (batch r R5; the nine trim SP and HTAB alone).
  */
 function jsonMedia(header: string | null): boolean {
-  if (header === null) return false
+  if (header === null || header.includes(',')) return false
   const semi = header.indexOf(';')
   const media = trimSpHtab(semi < 0 ? header : header.slice(0, semi))
   let folded = ''
