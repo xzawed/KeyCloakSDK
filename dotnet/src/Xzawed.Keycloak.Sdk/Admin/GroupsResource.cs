@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Keycloak.AuthServices.Sdk.Admin.Models;
 using Keycloak.AuthServices.Sdk.Admin.Requests.Groups;
 
@@ -15,10 +16,10 @@ public sealed class GroupsResource
         => _a.CreateReturningIdAsync(c => c.CreateGroupWithResponseAsync(_a.Realm, group, ct), ct);
 
     public Task<GroupRepresentation> GetAsync(string id, CancellationToken ct = default)
-        => _a.CallTypedAsync(c => c.GetGroupAsync(_a.Realm, id, ct));
+        => _a.CallTypedAsync(JsonTokenType.StartObject, c => c.GetGroupAsync(_a.Realm, id, ct));
 
     public Task<IReadOnlyList<GroupRepresentation>> ListAsync(int first = 0, int max = 100, CancellationToken ct = default)
-        => _a.CallTypedAsync(async c =>
+        => _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
             (IReadOnlyList<GroupRepresentation>)(await c.GetGroupsAsync(_a.Realm,
                 new GetGroupsRequestParameters { First = first, Max = max }, ct)).ToList());
 

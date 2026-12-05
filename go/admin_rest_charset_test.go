@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -418,4 +419,135 @@ func adminMediaClient(t *testing.T, header []string, body []byte) *AdminClient {
 	}
 	t.Cleanup(func() { _ = a.Close() })
 	return a
+}
+
+// A facade read uses a 2xx application/json body only when its top-level JSON value has the read's
+// shape: a listing's is an array, a get's an object — Keycloak 26.6 answers all ten reads that way.
+// Any other value, null included, is the not json control's error on the same read (same class,
+// same message), and no message in the chain holds the body. The elements of a list are not this
+// rule's, so no cell here puts a non-object in one.
+
+const adminShapeMarker = "w-marker"
+
+type adminShapeRead struct {
+	name string
+	list bool
+	ids  func(*AdminClient) ([]string, error) // the id of each value the read returned
+}
+
+var adminShapeReads = []adminShapeRead{
+	{name: "Users.Search", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Users.Search(context.Background(), "", 0, 10)
+		return adminShapeIDs(v, err, func(u *gocloak.User) *string { return u.ID })
+	}},
+	{name: "Users.Get", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Users.Get(context.Background(), "u1")
+		return adminShapeID(v, err, func(u *gocloak.User) *string { return u.ID })
+	}},
+	{name: "Clients.FindByClientID", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Clients.FindByClientID(context.Background(), "c1")
+		return adminShapeIDs(v, err, func(c *gocloak.Client) *string { return c.ID })
+	}},
+	{name: "Clients.Get", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Clients.Get(context.Background(), "c1")
+		return adminShapeID(v, err, func(c *gocloak.Client) *string { return c.ID })
+	}},
+	{name: "Realms.List", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Realms.List(context.Background())
+		return adminShapeIDs(v, err, func(r *gocloak.RealmRepresentation) *string { return r.ID })
+	}},
+	{name: "Realms.Get", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Realms.Get(context.Background(), "r")
+		return adminShapeID(v, err, func(r *gocloak.RealmRepresentation) *string { return r.ID })
+	}},
+	{name: "Roles.List", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Roles.List(context.Background())
+		return adminShapeIDs(v, err, func(r *gocloak.Role) *string { return r.ID })
+	}},
+	{name: "Roles.Get", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Roles.Get(context.Background(), "n")
+		return adminShapeID(v, err, func(r *gocloak.Role) *string { return r.ID })
+	}},
+	{name: "Groups.List", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Groups.List(context.Background(), 0, 10)
+		return adminShapeIDs(v, err, func(g *gocloak.Group) *string { return g.ID })
+	}},
+	{name: "Groups.Get", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Groups.Get(context.Background(), "g1")
+		return adminShapeID(v, err, func(g *gocloak.Group) *string { return g.ID })
+	}},
+}
+
+// adminShapeRefused is every top-level value a cell sends that is not the read's shape.
+func adminShapeRefused(list bool) []string {
+	if list {
+		return []string{`null`, `{}`, `{"id":"` + adminShapeMarker + `"}`, `"` + adminShapeMarker + `"`, `0`, `true`}
+	}
+	return []string{`null`, `[]`, `[{"id":"` + adminShapeMarker + `"}]`, `"` + adminShapeMarker + `"`, `0`, `false`}
+}
+
+func TestAdminRestCharsetShapeRefused(t *testing.T) {
+	for _, read := range adminShapeReads {
+		_, control := read.ids(adminMediaClient(t, []string{adminCharsetJSON}, adminMediaNotJSON("")))
+		for _, body := range adminShapeRefused(read.list) {
+			t.Run(read.name+"/"+body, func(t *testing.T) {
+				if control == nil {
+					t.Fatal("the not json control was used")
+				}
+				got, err := read.ids(adminMediaClient(t, []string{adminCharsetJSON}, []byte(body)))
+				if err == nil {
+					t.Fatalf("got %q and no error, want the not json control's %T %q", got, control, control.Error())
+				}
+				if reflect.TypeOf(err) != reflect.TypeOf(control) || err.Error() != control.Error() {
+					t.Fatalf("got %T %q, want the not json control's %T %q", err, err.Error(), control, control.Error())
+				}
+				for _, e := range adminMediaChain(err) {
+					if strings.Contains(e.Error(), adminShapeMarker) {
+						t.Fatalf("a message in the chain holds the body: %q", e.Error())
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestAdminRestCharsetShapeUsed(t *testing.T) {
+	for _, read := range adminShapeReads {
+		empty, marked, emptyIDs := `{}`, `{"id":"`+adminShapeMarker+`"}`, []string{""}
+		if read.list {
+			empty, marked, emptyIDs = `[]`, `[`+marked+`]`, []string{}
+		}
+		for _, cell := range []struct {
+			body string
+			want []string
+		}{{empty, emptyIDs}, {marked, []string{adminShapeMarker}}} {
+			t.Run(read.name+"/"+cell.body, func(t *testing.T) {
+				got, err := read.ids(adminMediaClient(t, []string{adminCharsetJSON}, []byte(cell.body)))
+				if err != nil || !reflect.DeepEqual(got, cell.want) {
+					t.Fatalf("got (%q, %v), want %q", got, err, cell.want)
+				}
+			})
+		}
+	}
+}
+
+// adminShapeIDs is the id of each element of a listing ("<nil>" for a nil one), or err.
+func adminShapeIDs[T any](values []*T, err error, id func(*T) *string) ([]string, error) {
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for _, v := range values {
+		if v == nil {
+			ids = append(ids, "<nil>")
+			continue
+		}
+		ids = append(ids, gocloak.PString(id(v)))
+	}
+	return ids, nil
+}
+
+// adminShapeID is a get's value as adminShapeIDs gives a one-element listing's.
+func adminShapeID[T any](value *T, err error, id func(*T) *string) ([]string, error) {
+	return adminShapeIDs([]*T{value}, err, id)
 }

@@ -225,6 +225,90 @@ public sealed class AdminRestCharsetTests
         }
     }
 
+    // A facade read uses a 2xx application/json body only when its top-level JSON value has the read's shape: a listing's
+    // is an array, a get's an object — Keycloak 26.6 answers all ten reads that way. Any other value, null included, is the
+    // not json control's error on the same read: same class, same status, same message, and nothing on the chain holds the
+    // body. The elements of a list are not this rule's, so no cell here puts a non-object in one.
+
+    private const string ShapeMarker = "w-marker";
+
+    private static readonly (string Name, bool List, Func<AdminClient, Task<string[]>> Ids)[] ShapeReads =
+    {
+        ("Users.SearchAsync", true, async a => All(await a.Users.SearchAsync("alice", 0, 10), u => u.Id)),
+        ("Users.GetAsync", false, async a => One(await a.Users.GetAsync("u1"), u => u.Id)),
+        ("Clients.FindByClientIdAsync", true, async a => All(await a.Clients.FindByClientIdAsync("c1"), c => c.Id)),
+        ("Clients.GetAsync", false, async a => One(await a.Clients.GetAsync("c1"), c => c.Id)),
+        ("Realms.ListAsync", true, async a => All(await a.Realms.ListAsync(), r => r.Id)),
+        ("Realms.GetAsync", false, async a => One(await a.Realms.GetAsync("r"), r => r.Id)),
+        ("Roles.ListAsync", true, async a => All(await a.Roles.ListAsync(), r => r.Id)),
+        ("Roles.GetAsync", false, async a => One(await a.Roles.GetAsync("n"), r => r.Id)),
+        ("Groups.ListAsync", true, async a => All(await a.Groups.ListAsync(0, 10), g => g.Id)),
+        ("Groups.GetAsync", false, async a => One(await a.Groups.GetAsync("g1"), g => g.Id)),
+    };
+
+    /// <summary>Every top-level value a cell sends that is not the read's shape.</summary>
+    private static string[] ShapeRefused(bool list) => list
+        ? new[] { "null", "{}", "{\"id\":\"" + ShapeMarker + "\"}", "\"" + ShapeMarker + "\"", "0", "true" }
+        : new[] { "null", "[]", "[{\"id\":\"" + ShapeMarker + "\"}]", "\"" + ShapeMarker + "\"", "0", "false" };
+
+    public static IEnumerable<object[]> ShapeRefusedRows() =>
+        from read in ShapeReads from body in ShapeRefused(read.List) select new object[] { read.Name, body };
+
+    public static IEnumerable<object[]> ShapeUsedRows() =>
+        from read in ShapeReads
+        from cell in read.List
+            ? new[] { ("[]", Array.Empty<string>()), ("[{\"id\":\"" + ShapeMarker + "\"}]", new[] { ShapeMarker }) }
+            : new[] { ("{}", new[] { "" }), ("{\"id\":\"" + ShapeMarker + "\"}", new[] { ShapeMarker }) }
+        select new object[] { read.Name, cell.Item1, cell.Item2 };
+
+    [Theory]
+    [MemberData(nameof(ShapeRefusedRows))]
+    public async Task Admin_rest_charset_a_top_level_value_not_the_reads_shape_is_the_not_json_error(string read, string body)
+    {
+        var control = await Record.ExceptionAsync(() => ShapeReadAsync(read, "not json"));
+        string[]? got = null;
+        var ex = await Record.ExceptionAsync(async () => got = await ShapeReadAsync(read, body));
+
+        Assert.True(ex?.GetType() == control?.GetType() && ex?.Message == control?.Message
+                && (ex as KeycloakAdminException)?.StatusCode == (control as KeycloakAdminException)?.StatusCode,
+            $"got {Describe(ex, got)}, want the not json control's {Describe(control, null)}");
+        AssertTheNotJsonError(control, ex, got is null ? null : string.Join(",", got));
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            Assert.DoesNotContain(ShapeMarker, e.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(ShapeMarker, e.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ShapeUsedRows))]
+    public async Task Admin_rest_charset_a_top_level_value_of_the_reads_shape_is_used(string read, string body, string[] want)
+    {
+        Assert.Equal(want, await ShapeReadAsync(read, body));
+    }
+
+    /// <summary>One read of <paramref name="read"/> answered 200 <c>application/json</c> with <paramref name="body"/> — the id
+    /// of each value it returned.</summary>
+    private static async Task<string[]> ShapeReadAsync(string read, string body)
+    {
+        var spec = ShapeReads.Single(r => r.Name == read);
+        using var idp = new KeepAliveIdp(_ => KeepAliveIdp.Resp.Json(body));
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+        return await spec.Ids(admin);
+    }
+
+    private static string[] All<T>(IEnumerable<T?>? values, Func<T, string?> id) where T : class =>
+        values is null ? new[] { "<null list>" } : values.Select(v => v is null ? "<null>" : id(v) ?? "").ToArray();
+
+    private static string[] One<T>(T? value, Func<T, string?> id) where T : class => All(new[] { value }, id);
+
+    private static string Describe(Exception? ex, string[]? got) => ex switch
+    {
+        null => $"no exception, ids [{string.Join(",", (got ?? Array.Empty<string>()).Select(id => $"\"{id}\""))}]",
+        KeycloakAdminException a => $"{a.GetType().Name}({a.StatusCode}) \"{a.Message}\"",
+        _ => $"{ex.GetType().Name} \"{ex.Message}\"",
+    };
+
     /// <summary><see cref="AdminClient.Raw"/> keeps the typed client's own reading of a text/plain 2xx: it is used.</summary>
     [Fact]
     public async Task Raw_still_uses_a_text_plain_body()

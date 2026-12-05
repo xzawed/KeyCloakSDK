@@ -30,16 +30,29 @@ func withoutBody(ctx context.Context) context.Context {
 	return context.WithValue(ctx, adminNoBodyKey(0), true)
 }
 
-// adminFacadeReadKey marks a facade read. call sets it; Raw() does not go through call, so it stays unmarked.
+// adminFacadeReadKey marks a facade read with its adminShape. call sets it; Raw() does not go through call, so it stays
+// unmarked.
 type adminFacadeReadKey int
 
-// markFacadeRead marks ctx as a facade read, whose 2xx body must be application/json and UTF-8 JSON text.
-func markFacadeRead(ctx context.Context) context.Context {
-	return context.WithValue(ctx, adminFacadeReadKey(0), true)
+// adminShape is the top-level JSON value a facade read's 2xx body must hold, as the byte that value starts with: a
+// listing's is an array, a get's an object — Keycloak 26.6 answers all ten reads that way. A call that reads no success
+// body (its requests carry withoutBody) has none, so no body could hold it.
+type adminShape byte
+
+const (
+	adminNoBody adminShape = 0
+	adminArray  adminShape = '['
+	adminObject adminShape = '{'
+)
+
+// markFacadeRead marks ctx as a facade read, whose 2xx body must be application/json, UTF-8 JSON text and a top-level
+// value of shape.
+func markFacadeRead(ctx context.Context, shape adminShape) context.Context {
+	return context.WithValue(ctx, adminFacadeReadKey(0), shape)
 }
 
-// errAdminBodyNotUTF8 is the read error for a facade 2xx body that is not application/json or not UTF-8 JSON text. It
-// quotes no body byte.
+// errAdminBodyNotUTF8 is the read error for a facade 2xx body that is not application/json, not UTF-8 JSON text, or
+// not the read's shape. It quotes no body byte.
 var errAdminBodyNotUTF8 = errors.New("admin response is not UTF-8 JSON")
 
 // loginBodyKey marks the context of the admin lane's own token request — newAdminClient's token source sets it, nothing
@@ -145,8 +158,8 @@ func readLoginBody(resp *http.Response, kept *loginBody) {
 //     (readLoginBody);
 //   - a 2xx answering a facade read (markFacadeRead, set in call) is kept only when its media type is application/json
 //     (jsonMedia) and its bytes, read to their end, are UTF-8 JSON text: no leading EF BB BF, utf8.Valid, no 0x00,
-//     json.Valid (so not empty). Otherwise the body resty reads fails with errAdminBodyNotUTF8 (readFacadeUTF8). Raw()
-//     is unmarked, so its body is left as it is;
+//     json.Valid (so not empty), and a top-level value of the read's adminShape. Otherwise the body resty reads fails
+//     with errAdminBodyNotUTF8 (readFacadeUTF8). Raw() is unmarked, so its body is left as it is;
 //   - any other success body is left as it is.
 //
 // A body closed before its end is read no further: on HTTP/1.1 net/http drops the connection rather than drain it, on
@@ -163,6 +176,7 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return resp, err
 	}
 	keepCreated(req, resp) // a facade create reads its id from the 2xx's Location and this URL (admincreate.go)
+	shape, facadeRead := req.Context().Value(adminFacadeReadKey(0)).(adminShape)
 	switch {
 	case resp.StatusCode >= 300:
 		kept.refuse(boundError(resp)) // the login's error body names its OAuth code (oauth-error-code-surface-divergent)
@@ -170,8 +184,8 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		resp.Body = endedBody{resp.Body}
 	case kept != nil:
 		readLoginBody(resp, kept)
-	case req.Context().Value(adminFacadeReadKey(0)) != nil:
-		readFacadeUTF8(resp)
+	case facadeRead:
+		readFacadeUTF8(resp, shape)
 	}
 	return resp, nil
 }
@@ -193,7 +207,12 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 // A 204 is refused whatever came with it: it cannot contain content (RFC 9110 §15.3.5), so it holds no JSON text. An
 // HTTP/2 server can send DATA after a 204's HEADERS and Go's h2 client keeps them, while resty returns before binding a
 // 204 — a 204 carrying valid JSON came back as an empty value with no error (TestAdminRestCharsetNoContent204).
-func readFacadeUTF8(resp *http.Response) {
+//
+// JSON text whose top-level value is not shape — the first byte after JSON whitespace — is refused with the same fixed
+// text: null for any read, an object or a scalar for a listing, an array or a scalar for a get. Before, a null came back
+// as an empty list or a zero value with no error, and the others failed quoting encoding/json ("cannot unmarshal object
+// into Go value of type …" — TestAdminRestCharsetShapeRefused). A listing's elements are not judged here.
+func readFacadeUTF8(resp *http.Response, shape adminShape) {
 	if resp.StatusCode == http.StatusNoContent || !jsonMedia(contentTypeValue(resp.Header)) {
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
@@ -205,7 +224,8 @@ func readFacadeUTF8(resp *http.Response) {
 		resp.Body = io.NopCloser(failedRead{err})
 		return
 	}
-	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(b, []byte{0}) || !utf8.Valid(b) || !json.Valid(b) {
+	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(b, []byte{0}) || !utf8.Valid(b) || !json.Valid(b) ||
+		bytes.TrimLeft(b, " \t\r\n")[0] != byte(shape) { // json.Valid: some value follows the whitespace
 		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
 		return
 	}

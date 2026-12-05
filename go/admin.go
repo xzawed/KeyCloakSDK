@@ -180,10 +180,11 @@ func (a *AdminClient) token(ctx context.Context) (string, error) {
 // keeps the error gocloak flattens (cause.go) — so it must pass on the ctx it is given, not the caller's. Every facade
 // call goes through here, so this is also where the 2xx contract holds: a call gocloak reports as a success although a
 // request of it was answered with a 3xx fails with *AdminError carrying that status, as a 4xx does (answered3xx, cause.go).
-// On an error the value is T's zero value.
-func call[T any](ctx context.Context, fn func(context.Context) (T, error)) (T, error) {
+// shape is the top-level JSON value a read's 2xx body must hold — adminArray for a listing, adminObject for a get,
+// adminNoBody for a call that reads none (adminbody.go). On an error the value is T's zero value.
+func call[T any](ctx context.Context, shape adminShape, fn func(context.Context) (T, error)) (T, error) {
 	ctx, below := withBelowHTTP(ctx)
-	ctx = markFacadeRead(ctx)
+	ctx = markFacadeRead(ctx, shape)
 	v, err := fn(ctx)
 	if err == nil {
 		err = below.answered3xx()
@@ -197,7 +198,7 @@ func call[T any](ctx context.Context, fn func(context.Context) (T, error)) (T, e
 
 // run is call for gocloak calls that return only an error.
 func run(ctx context.Context, fn func(context.Context) error) error {
-	_, err := call(ctx, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) })
+	_, err := call(ctx, adminNoBody, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) })
 	return err
 }
 

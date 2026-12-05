@@ -292,11 +292,11 @@ func TestAdminFacadeClosures_takeTheCallCtx(t *testing.T) {
 				return true
 			}
 			id, ok := ce.Fun.(*ast.Ident)
-			if !ok || (id.Name != "call" && id.Name != "run" && id.Name != "created") || len(ce.Args) != 2 {
+			if !ok || (id.Name != "call" && id.Name != "run" && id.Name != "created") || len(ce.Args) < 2 {
 				return true
 			}
 			seen++
-			lit, ok := ce.Args[1].(*ast.FuncLit)
+			lit, ok := ce.Args[len(ce.Args)-1].(*ast.FuncLit) // the closure is the last argument (call also takes the read's shape)
 			var params []*ast.Field
 			if ok {
 				params = lit.Type.Params.List

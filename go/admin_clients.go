@@ -29,7 +29,9 @@ func (r *ClientsResource) Get(ctx context.Context, id string) (*gocloak.Client, 
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, func(ctx context.Context) (*gocloak.Client, error) { return r.a.gc.GetClient(ctx, tok, r.a.realm, id) })
+	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.Client, error) {
+		return r.a.gc.GetClient(ctx, tok, r.a.realm, id)
+	})
 }
 
 // FindByClientID finds clients by the human-assigned clientId (0..N).
@@ -39,7 +41,7 @@ func (r *ClientsResource) FindByClientID(ctx context.Context, clientID string) (
 		return nil, err
 	}
 	params := gocloak.GetClientsParams{ClientID: &clientID}
-	return call(ctx, func(ctx context.Context) ([]*gocloak.Client, error) {
+	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.Client, error) {
 		return r.a.gc.GetClients(ctx, tok, r.a.realm, params)
 	})
 }

@@ -120,14 +120,14 @@ func TestToSDKError(t *testing.T) {
 }
 
 func TestCallRunWrapErrors(t *testing.T) {
-	_, err := call(context.Background(), func(context.Context) (int, error) { return 0, &gocloak.APIError{Code: 404} })
+	_, err := call(context.Background(), adminNoBody, func(context.Context) (int, error) { return 0, &gocloak.APIError{Code: 404} })
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatal("call must convert APIError via toSDKError")
 	}
 	if err := run(context.Background(), func(context.Context) error { return &gocloak.APIError{Code: 409} }); !errors.Is(err, ErrConflict) {
 		t.Fatal("run must convert APIError via toSDKError")
 	}
-	if _, err := call(context.Background(), func(context.Context) (int, error) { return 5, nil }); err != nil {
+	if _, err := call(context.Background(), adminNoBody, func(context.Context) (int, error) { return 5, nil }); err != nil {
 		t.Fatal("call must pass through success")
 	}
 }

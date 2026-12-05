@@ -90,9 +90,12 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
             call.Value.TokenProviderFailed = true;
     }
 
-    internal async Task<T> CallTypedAsync<T>(Func<IKeycloakClient, Task<T>> fn)
+    /// <summary>A typed read. <paramref name="shape"/> is the first token its 2xx body's top-level value must be —
+    /// <see cref="JsonTokenType.StartArray"/> for a listing, <see cref="JsonTokenType.StartObject"/> for a get
+    /// (<see cref="AdminResponseBody.SettleAsync"/>).</summary>
+    internal async Task<T> CallTypedAsync<T>(JsonTokenType shape, Func<IKeycloakClient, Task<T>> fn)
     {
-        AdminResponseBody.MarkFacadeRead();
+        AdminResponseBody.MarkFacadeRead(shape);
         var call = TypedCallState.Value = new();
         try { return await fn(_typed).ConfigureAwait(false); }
         catch (KeycloakHttpClientException ex) { throw HttpError(ex); }
@@ -208,9 +211,10 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         catch (Exception ex) when (IsUnsupportedCharset(ex)) { return Undecodable(status, ErrorCause.WithholdAll(ex)); }
     }
 
-    internal async Task<T> GetJsonAsync<T>(string relativeUrl, CancellationToken ct)
+    /// <summary>A raw read, <paramref name="shape"/> as for <see cref="CallTypedAsync{T}"/>.</summary>
+    internal async Task<T> GetJsonAsync<T>(JsonTokenType shape, string relativeUrl, CancellationToken ct)
     {
-        AdminResponseBody.MarkFacadeRead();
+        AdminResponseBody.MarkFacadeRead(shape);
         using var req = new HttpRequestMessage(HttpMethod.Get, relativeUrl);
         using var resp = await SendRawAsync(req, ct).ConfigureAwait(false);
         T? value;
@@ -223,7 +227,9 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
             // that System.Text.Json will not decode.
             throw new KeycloakAdminException(500, UndecodableBody, ex);
         }
-        return value ?? throw new KeycloakNotFoundException($"empty response body for {relativeUrl}");
+        // Not null: AdminResponseBody.SettleAsync let through only a body whose top-level value is an array or an object
+        // (JsonTopLevel) — a top-level null, which System.Text.Json reads as null, was the not json error there.
+        return value!;
     }
 
     internal async Task<string> CreateRawReturningIdAsync(string relativeUrl, object body, CancellationToken ct)
