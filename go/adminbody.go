@@ -189,8 +189,12 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 // A kept body goes to resty labelled bare application/json: resty binds a 2xx only when its own pattern reads the label
 // as JSON, and that pattern refuses values jsonMedia takes — "application/json ;charset=utf-8" came back as an empty
 // value (measured). The charset has no effect on a UTF-8 JSON body.
+//
+// A 204 is refused whatever came with it: it cannot contain content (RFC 9110 §15.3.5), so it holds no JSON text. An
+// HTTP/2 server can send DATA after a 204's HEADERS and Go's h2 client keeps them, while resty returns before binding a
+// 204 — a 204 carrying valid JSON came back as an empty value with no error (TestAdminRestCharsetNoContent204).
 func readFacadeUTF8(resp *http.Response) {
-	if !jsonMedia(contentTypeValue(resp.Header)) {
+	if resp.StatusCode == http.StatusNoContent || !jsonMedia(contentTypeValue(resp.Header)) {
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
 		return
