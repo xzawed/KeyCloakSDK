@@ -117,6 +117,8 @@ export const INTRO = {
   m7: [200, ['application/json; charset=utf-8', 'text/plain'], ACTIVE],
   m8: [200, 'application/json; charset=utf-8, text/plain', ACTIVE],
   m9: [200, 'application/json; x="a,b"', ACTIVE],
+  // batch t Grok leg: obs-text (0x80) in a parameter value, one line, no comma — RFC 9110 §5.5 obs-text
+  m0: [200, cat('application/json; x=', Buffer.from([0x80])), ACTIVE],
   // batch t class rescan: an unescaped 0x00 inside a string value (RFC 8259 §7: control characters must be escaped)
   k5: [200, JSON_CT, cat('{"active":true,"sub":"u1","x":"a', Buffer.from([0]), 'b"}')],
   k6: [400, JSON_CT, cat('{"error":"invalid_grant","x":"', Buffer.from([0]), '"}')],
@@ -196,6 +198,7 @@ export const TOKEN = {
   d7: [200, ['application/json; charset=utf-8', 'text/plain'], TOK2],
   d8: [200, 'application/json; charset=utf-8, text/plain', TOK2],
   d9: [200, 'application/json; x="a,b"', TOK2],
+  d0: [200, cat('application/json; x=', Buffer.from([0x80])), TOK2],
   h7: [200, JSON_CT, cat(`{${TOKF},"x":"a`, Buffer.from([0]), 'b"}')],
   h8: [400, JSON_CT, cat('{"error":"invalid_grant","x":"', Buffer.from([0]), '"}')],
   // batch t: n1..n4 grant normally; their admin REST answer (ADMIN below) carries a charset
