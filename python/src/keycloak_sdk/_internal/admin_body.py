@@ -29,8 +29,8 @@ requests 가 `r.content` 로, aio 는 httpx `send` 가 `aread()` 로 본문 전�
   (`_not_a_result`). `raw` 로 부른 메서드와 저수준 `raw_*` 는 3xx 응답을 지금처럼 받는다.
   그 밖의 응답은 python-keycloak 에 넘기되 그 호출의 `Answer` 에 적는다 — python-keycloak 이
   오류 응답을 쓰지 못하고 깨지면 경계가 그 상태로 판정한다.
-- 파사드 호출이 받은 2xx 의 JSON 은 선언된 charset 과 무관하게 엄격한 UTF-8 로만 읽는다
-  (`_utf8_json` — 등록부 ruby-admin-rest-charset 의 python 짝).
+- 파사드 호출이 받은 2xx 의 JSON 은 미디어 타입이 `application/json` 일 때만, 선언된 charset 과
+  무관하게 엄격한 UTF-8 로만 읽는다(`_utf8_json` — 등록부 ruby-admin-rest-charset 의 python 짝).
 
 요청의 `Accept-Encoding` 은 `token_cap` 처럼 `gzip, deflate` 로 둔다 — 여기서 상한 안에
 풀 수 있는 것만 청한다. ⚠️ `stream=True` 로 온 요청(호출자가 스스로 읽는다)은 손대지
@@ -55,6 +55,7 @@ import httpx
 import requests
 
 from .deadline import reader, request_seconds, seconds, within
+from .json_text import is_json_media_type
 from .token_cap import (
     _ACCEPT_ENCODING,
     _CHUNK,
@@ -152,7 +153,7 @@ def _not_a_result(response: requests.Response | httpx.Response) -> None:
 
     그 밖의 응답은 그 호출의 `Answer` 에 적는다(성공 본문은 담지 않는다 — 목록은 정당하게 크다).
     2xx 는 `Location` 과 그 요청의 URL 도 적고 — create 의 id 는 거기서 읽는다 — 그 JSON 을
-    엄격한 UTF-8 로만 읽게 한다(`_utf8_json`)."""
+    `application/json` 의 엄격한 UTF-8 로만 읽게 한다(`_utf8_json`)."""
     answer = _FACADE.get()
     if answer is None:
         return
@@ -163,15 +164,26 @@ def _not_a_result(response: requests.Response | httpx.Response) -> None:
     answer.body = response.content if status >= 400 else b""
     if status < 300:
         answer.created = (response.headers.get("location"), str(response.url))
-        response.json = _utf8_json(response.content)  # type: ignore[method-assign]
+        response.json = _utf8_json(  # type: ignore[method-assign]
+            response.content, response.headers.get("content-type")
+        )
 
 
-def _utf8_json(content: bytes) -> Callable[..., Any]:
-    """파사드 2xx 의 `response.json` 자리에 둘 것 — 본문을 엄격한 UTF-8 로 풀어 JSON 으로 읽는다.
-    선언된 charset 도, 바이트에서 짐작한 인코딩도 쓰지 않는다(RFC 8259 §8.1 — 닫힌 생태계 밖의
-    JSON 은 UTF-8 이어야 한다, §11 — `application/json` 의 charset 은 효과가 없다).
+def _utf8_json(content: bytes, content_type: str | None) -> Callable[..., Any]:
+    """파사드 2xx 의 `response.json` 자리에 둘 것 — 미디어 타입이 `application/json` 일 때만 본문을
+    엄격한 UTF-8 로 풀어 JSON 으로 읽는다. 선언된 charset 도, 바이트에서 짐작한 인코딩도 쓰지
+    않는다(RFC 8259 §8.1 — 닫힌 생태계 밖의 JSON 은 UTF-8 이어야 한다, §11 — `application/json` 의
+    charset 은 효과가 없다).
 
-    UTF-8 이 아니면 JSON 이 아닌 본문과 **같은** 실패(`json.JSONDecodeError` — `ValueError`)다:
+    미디어 타입은 토큰 응답과 **같은** 판정이다(`json_text.is_json_media_type` — 같은 값: requests ·
+    httpx 의 `headers.get` 이 Content-Type 줄 전부를 `", "` 로 잇는다). 그것을 본문보다 먼저 본다 —
+    `text/plain` · `application/problem+json` · `application/jsonx` · 쉼표를 품은 값 · 헤더 없음은
+    본문이 완전한 JSON 이어도 쓰지 않는다. 빈 본문 · 공백만인 본문은 JSON 텍스트가 아니다(RFC 8259
+    §2 — `json.loads` 가 거부한다). 예전에는 미디어 타입을 보지 않아 그 다섯이 쓰였다(실측 main
+    f43ec4f5 — `tests/unit/test_admin_rest_charset.py`, sync · aio 같다).
+
+    UTF-8 이 아니거나 미디어 타입이 다르면 JSON 이 아닌 본문과 **같은** 실패(`json.JSONDecodeError`
+    — `ValueError`, 본문을 싣지 않는다)다:
     python-keycloak 은 `raise_error_from_response` 에서 그것을 잡아 본문 바이트를 돌려주고
     (목록 · `get_user` 는 그 뒤 `TypeError`), `get_group` 은 그대로 낸다 — 경계는 어느 쪽이든
     본문이 `not json` 일 때와 같은 오류다(`admin/_translate.admin_failure`).
@@ -182,7 +194,11 @@ def _utf8_json(content: bytes) -> Callable[..., Any]:
     `json.loads(bytes)` — BOM 없는 UTF-16 · 앞머리 BOM 을 읽었다). 실측 main f8b514c6,
     `tests/unit/test_admin_rest_charset.py`."""
 
+    json_media = is_json_media_type(content_type)
+
     def loads(**kwargs: Any) -> Any:
+        if not json_media:
+            raise json.JSONDecodeError("admin response Content-Type is not application/json", "", 0)
         try:
             text: str | None = content.decode("utf-8")
         except UnicodeDecodeError:
