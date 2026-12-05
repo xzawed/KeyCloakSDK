@@ -111,12 +111,13 @@ internal sealed class ResponseArrival
     internal int? Status { get; private set; }
 
     /// <summary>Whether the media type is exactly <c>application/json</c> (<see cref="TokenResponseVerdict.JsonMedia"/>).
-    /// Null until <see cref="Record"/>. The raw <see cref="Body"/> is not changed to match it.</summary>
+    /// The value is every Content-Type field line joined with <c>, </c>; a comma anywhere in it is not JSON. Null until
+    /// <see cref="Record"/>. The raw <see cref="Body"/> is not changed to match it.</summary>
     internal bool? JsonMedia { get; private set; }
 
-    /// <summary>The raw <c>Content-Type</c> value, captured before anything reads
-    /// <see cref="System.Net.Http.Headers.HttpContentHeaders.ContentType"/>. Null when the header is absent.
-    /// Set only by <see cref="CaptureMediaType"/>.</summary>
+    /// <summary>The raw <c>Content-Type</c> value: every field line joined with <c>, </c> (RFC 9110 §5.3), captured
+    /// before anything reads <see cref="System.Net.Http.Headers.HttpContentHeaders.ContentType"/>. Null when the
+    /// header is absent. Set only by <see cref="CaptureMediaType"/>.</summary>
     private string? _mediaType;
 
     private bool _mediaTypeCaptured;
@@ -161,8 +162,9 @@ internal sealed class ResponseArrival
         _mediaTypeCaptured = true;
     }
 
-    /// <summary>The raw <c>Content-Type</c> for <paramref name="response"/>: the value <see cref="Record"/> captured,
-    /// or the header still on the content when this response was not recorded.</summary>
+    /// <summary>The raw <c>Content-Type</c> for <paramref name="response"/>: every field line joined with <c>, </c>
+    /// (RFC 9110 §5.3). The value <see cref="Record"/> captured, or the header still on the content when this
+    /// response was not recorded.</summary>
     internal static string? MediaTypeOf(HttpResponseMessage? response)
     {
         if (response?.RequestMessage is { } request && request.Options.TryGetValue(Key, out var arrival) && arrival._mediaTypeCaptured)
@@ -170,11 +172,14 @@ internal sealed class ResponseArrival
         return ReadMediaType(response?.Content);
     }
 
+    /// <summary>Every <c>Content-Type</c> field line on <paramref name="content"/>, in received order, joined with
+    /// <c>, </c> (RFC 9110 §5.3). Null when the header is absent. The separator is written here, not taken from the
+    /// header descriptor.</summary>
     private static string? ReadMediaType(HttpContent? content)
     {
         if (content is null || !content.Headers.NonValidated.TryGetValues("Content-Type", out var values))
             return null;
-        return values.ToString();
+        return string.Join(", ", values);
     }
 
     /// <summary>Keeps the raw body of <paramref name="request"/>'s response.</summary>
@@ -328,17 +333,21 @@ internal static class TokenResponseVerdict
         }
     }
 
-    /// <summary>Whether the media type is exactly <c>application/json</c>. The value is the raw <c>Content-Type</c>
-    /// header up to the first <c>;</c>, with only SP and HTAB trimmed at the ends, compared ASCII-case-insensitively.
-    /// A space around <c>/</c> stays, so <c>application / json</c> and <c>application/ json</c> are not JSON.
-    /// Parameters — empty, malformed or valid — never decide, and <see cref="System.Net.Http.Headers.MediaTypeHeaderValue"/>
-    /// is not used: it rejects <c>application/json;</c> and it rewrites a spaced type to <c>application/json</c>.
-    /// No header is not. One predicate: do not write a second. Every call for one response sees the value
-    /// <see cref="ResponseArrival"/> captured before that parse.</summary>
+    /// <summary>Whether the media type is exactly <c>application/json</c>. The value is every <c>Content-Type</c>
+    /// field line joined with <c>, </c> (RFC 9110 §5.3). A comma anywhere in that value, a quoted string included,
+    /// is not <c>application/json</c>, and that check is before the <c>;</c> cut. What remains is trimmed of only SP
+    /// and HTAB at the ends and compared ASCII-case-insensitively. A space around <c>/</c> stays, so
+    /// <c>application / json</c> and <c>application/ json</c> are not JSON. Parameters — empty, malformed or valid —
+    /// never decide, and <see cref="System.Net.Http.Headers.MediaTypeHeaderValue"/> is not used: it rejects
+    /// <c>application/json;</c> and it rewrites a spaced type to <c>application/json</c>. No header is not. One
+    /// predicate: do not write a second. Every call for one response sees the value <see cref="ResponseArrival"/>
+    /// captured before that parse.</summary>
     internal static bool JsonMedia(HttpResponseMessage? response)
     {
         var raw = ResponseArrival.MediaTypeOf(response);
         if (raw is null)
+            return false;
+        if (raw.Contains(','))
             return false;
         var cut = raw.IndexOf(';');
         if (cut >= 0)

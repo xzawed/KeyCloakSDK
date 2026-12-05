@@ -303,9 +303,10 @@ func (a *AuthClient) Close() error {
 	return nil
 }
 
-// postForm returns the body of a response whose status ok takes as success, that status, and the Content-Type header
-// ("" when the header is absent) — and for a status ok refuses, its refusal with the body it came with (Introspect reads
-// the OAuth code there, and refuses a 200 whose media type is not application/json; Logout reads nothing).
+// postForm returns the body of a response whose status ok takes as success, that status, and the Content-Type field
+// value (contentTypeValue — every field line joined with ", "; "" when the header is absent) — and for a status ok
+// refuses, its refusal with the body it came with (Introspect reads the OAuth code there, and refuses a 200 whose
+// media type is not application/json; Logout reads nothing).
 func (a *AuthClient) postForm(ctx context.Context, endpoint string, form url.Values, ok func(int) bool) ([]byte, int, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -330,7 +331,7 @@ func (a *AuthClient) postForm(ctx context.Context, endpoint string, form url.Val
 	// Success is the caller's (`ok` — statusIs200 · statusIs204 in tokencap.go). `>= 400` alone read a 3xx as success,
 	// and the SDK deliberately does not follow redirects (noFollowRedirect surfaces the 3xx here), so that path was
 	// reachable: Logout returned nil while the session was still alive, and Introspect parsed an empty body.
-	ctype := resp.Header.Get("Content-Type")
+	ctype := contentTypeValue(resp.Header)
 	if !ok(resp.StatusCode) {
 		return body, resp.StatusCode, ctype, statusRefused(endpoint, resp.StatusCode)
 	}
