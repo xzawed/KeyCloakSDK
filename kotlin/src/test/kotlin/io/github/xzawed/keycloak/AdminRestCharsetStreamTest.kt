@@ -10,7 +10,8 @@ import kotlin.test.assertTrue
 /**
  * [Utf8JsonInput] read the three ways a reader can read it — one byte at a time (`read()`, which Jackson does not use), one byte
  * per bulk read (every sequence split across reads), and the whole body in one read. Each way passes well-formed bytes through
- * unchanged and refuses the others with the constant message; a leading BOM is refused, the same bytes later are not. The facade
+ * unchanged and refuses the others with the constant message; a leading BOM is refused, the same bytes later are not, and a body
+ * with no byte but JSON whitespace (none at all too) is refused at its end — whitespace around a value is not (batch v). The facade
  * cells (`admin.AdminRestCharsetTest`) pin the behaviour end to end. Java `AdminRestCharsetStreamTest` 동형.
  */
 class AdminRestCharsetStreamTest {
@@ -58,8 +59,8 @@ class AdminRestCharsetStreamTest {
 
         val PASSED =
             listOf(
-                bytes(),
                 bytes('['.code, ']'.code),
+                bytes(' '.code, '\t'.code, '['.code, ']'.code, '\r'.code, '\n'.code),
                 bytes(0xC3, 0xA9),
                 bytes(0xE0, 0xA0, 0x80),
                 bytes(0xED, 0x9F, 0xBF),
@@ -85,6 +86,8 @@ class AdminRestCharsetStreamTest {
                 bytes(0xC3),
                 bytes('['.code, 0xE2, 0x82),
                 bytes(0xC3, 0x00),
+                bytes(),
+                bytes(' '.code, '\t'.code, '\r'.code, '\n'.code, ' '.code),
             )
 
         val WAYS: List<(InputStream) -> ByteArray> =

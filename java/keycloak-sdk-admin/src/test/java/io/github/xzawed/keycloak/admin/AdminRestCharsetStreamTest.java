@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Test;
  * {@link AdminJsonBody.Utf8Only} read the three ways a reader can read it — one byte at a time ({@code read()}, which Jackson
  * does not use), one byte per bulk read (every sequence split across reads), and the whole body in one read. Each way passes
  * well-formed bytes through unchanged and refuses the others with the constant message; a leading BOM is refused, the same
- * bytes later are not. The facade cells ({@code AdminRestCharsetTest}) pin the behaviour end to end.
+ * bytes later are not, and a body with no byte but JSON whitespace (none at all too) is refused at its end — whitespace around
+ * a value is not (batch v). The facade cells ({@code AdminRestCharsetTest}) pin the behaviour end to end.
  */
 class AdminRestCharsetStreamTest {
   private static byte[] bytes(int... values) {
@@ -26,14 +27,14 @@ class AdminRestCharsetStreamTest {
   }
 
   private static final List<byte[]> PASSED = List.of(
-      bytes(), bytes('[', ']'), bytes(0xC3, 0xA9), bytes(0xE0, 0xA0, 0x80), bytes(0xED, 0x9F, 0xBF),
+      bytes('[', ']'), bytes(' ', '\t', '[', ']', '\r', '\n'), bytes(0xC3, 0xA9), bytes(0xE0, 0xA0, 0x80), bytes(0xED, 0x9F, 0xBF),
       bytes(0xF0, 0x90, 0x80, 0x80), bytes(0xF4, 0x8F, 0xBF, 0xBF), bytes(0xEF, 0xBB, 0xBE), bytes('[', 0xEF, 0xBB, 0xBF, ']'),
       bytes(0xEF, 0xBF, 0xBF));
 
   private static final List<byte[]> REFUSED = List.of(
       bytes(0xEF, 0xBB, 0xBF), bytes(0xEF, 0xBB, 0xBF, '[', ']'), bytes('[', 0x00, ']'), bytes(0x80), bytes(0xC1, 0xBF),
       bytes(0xE0, 0x9F, 0xBF), bytes(0xED, 0xA0, 0x80), bytes(0xF0, 0x8F, 0xBF, 0xBF), bytes(0xF4, 0x90, 0x80, 0x80),
-      bytes(0xF5), bytes(0xC3), bytes('[', 0xE2, 0x82), bytes(0xC3, 0x00));
+      bytes(0xF5), bytes(0xC3), bytes('[', 0xE2, 0x82), bytes(0xC3, 0x00), bytes(), bytes(' ', '\t', '\r', '\n', ' '));
 
   /** One way of reading the whole stream. */
   @FunctionalInterface
