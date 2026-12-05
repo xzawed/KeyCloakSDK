@@ -107,8 +107,15 @@ def unusable(body: bytes) -> str | None:
 
 def is_json_media_type(content_type: str | None) -> bool:
     """미디어 타입(첫 `;` 앞, SP · HTAB 만 뗀다)이 ASCII 대소문자를 무시해 `application/json` 인가 —
-    헤더가 없으면(None) 아니다. VT · FF · NBSP 는 떼지 않는다."""
-    if content_type is None:
+    헤더가 없으면(None) 아니다. VT · FF · NBSP 는 떼지 않는다.
+
+    ⚠️ 값에 쉼표가 **어디든** 있으면 아니다 — 따옴표 문자열 안이어도(스캐너를 짓지 않는다, 등록부
+    content-type-duplicate-divergent). 받는 값은 RFC 9110 §5.3 이 합친 필드 값이다: requests ·
+    httpx 의 `headers.get` 이 Content-Type 줄 전부를 받은 순서대로 `", "` 로 잇는다
+    (`test_duplicate_content_type_both_libraries_join_the_lines`). 예전에는 첫 `;` 앞만 봐서
+    `application/json; charset=utf-8` + `text/plain` 두 줄과 `application/json; x="a,b"` 의 200
+    토큰을 썼다(실측 main f8b514c6)."""
+    if content_type is None or "," in content_type:
         return False
     media = content_type.split(";", 1)[0].strip(" \t")
     return media.translate(_ASCII_LOWER) == "application/json"

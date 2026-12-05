@@ -115,10 +115,15 @@ CONTROL_CELLS: dict[str, Callable[[str], bytes]] = {
 }
 
 
+#: a Content-Type for the fake IdP — one field line, several in order (a tuple), or none (None)
+ContentType = str | tuple[str, ...] | None
+
+
 @contextlib.contextmanager
-def _idp(status: int, content_type: str | None, body: bytes) -> Iterator[tuple[str, list[str]]]:
-    """Every POST (token · introspection) answers with exactly this status, Content-Type (none when
-    None) and body; an admin GET answers `[]` and is recorded. Yields the URL and the admin GETs."""
+def _idp(status: int, content_type: ContentType, body: bytes) -> Iterator[tuple[str, list[str]]]:
+    """Every POST (token · introspection) answers with exactly this status, Content-Type field
+    line(s) (none when None) and body; an admin GET answers `[]` and is recorded. Yields the URL and
+    the admin GETs."""
     admin: list[str] = []
     lock = threading.Lock()
 
@@ -128,10 +133,10 @@ def _idp(status: int, content_type: str | None, body: bytes) -> Iterator[tuple[s
         def log_message(self, *_args: Any) -> None:
             pass
 
-        def _answer(self, code: int, kind: str | None, payload: bytes) -> None:
+        def _answer(self, code: int, kind: ContentType, payload: bytes) -> None:
             self.send_response(code)
-            if kind is not None:
-                self.send_header("Content-Type", kind)
+            for line in (kind,) if isinstance(kind, str) else kind or ():
+                self.send_header("Content-Type", line)
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -161,14 +166,14 @@ def _idp(status: int, content_type: str | None, body: bytes) -> Iterator[tuple[s
 
 
 async def _run(
-    lane: str, surface: str, status: int, content_type: str | None, body: bytes
+    lane: str, surface: str, status: int, content_type: ContentType, body: bytes
 ) -> tuple[Any, Any, list[str]]:
     """(result, error, admin GETs) — one call on a new client."""
     return await _call(lane, SURFACES[surface][0], status, content_type, body)
 
 
 async def _call(
-    lane: str, act: Callable[[Any], Any], status: int, content_type: str | None, body: bytes
+    lane: str, act: Callable[[Any], Any], status: int, content_type: ContentType, body: bytes
 ) -> tuple[Any, Any, list[str]]:
     """`_run` for any call — (result, error, admin GETs)."""
     with _idp(status, content_type, body) as (url, admin):
@@ -480,7 +485,9 @@ UTF16 = {"utf16le": "utf-16-le", "utf16be": "utf-16-be"}
 @pytest.mark.parametrize("codec", list(UTF16))
 @pytest.mark.parametrize("surface", list(SURFACES))
 @pytest.mark.parametrize("lane", LANES)
-async def test_utf16_error_status_carries_no_code(lane: str, surface: str, codec: str) -> None:
+async def test_nul_byte_utf16_error_status_carries_no_code(
+    lane: str, surface: str, codec: str
+) -> None:
     body = '{"error":"invalid_grant"}'.encode(UTF16[codec])
     _, err, sent = await _run(lane, surface, 400, JSON, body)
     assert isinstance(err, KeycloakAuthError), repr(err)
@@ -492,7 +499,9 @@ async def test_utf16_error_status_carries_no_code(lane: str, surface: str, codec
 @pytest.mark.parametrize("codec", list(UTF16))
 @pytest.mark.parametrize("surface", list(SURFACES))
 @pytest.mark.parametrize("lane", LANES)
-async def test_utf16_at_200_is_refused_as_not_json(lane: str, surface: str, codec: str) -> None:
+async def test_nul_byte_utf16_at_200_is_refused_as_not_json(
+    lane: str, surface: str, codec: str
+) -> None:
     body = (b"{" + _base(surface) + b"}").decode().encode(UTF16[codec])
     _, err, sent = await _run(lane, surface, 200, JSON, body)
     _refused(err, sent, f"{SURFACES[surface][1]} response {NOT_JSON_TEXT}")
@@ -512,6 +521,179 @@ def test_utf16_judgement_guesses_no_encoding(codec: str) -> None:
     assert parsed(b'{"error":"invalid_grant"}') == {"error": "invalid_grant"}
     assert parsed('{"error":"invalid_grant"}') == {"error": "invalid_grant"}
     assert error_member(b'{"error":"invalid_grant"}') == "invalid_grant"
+
+
+# --- N: a body holding a 0x00 byte is unusable (pins — main already refused every cell) ----------
+# The UTF-16 cells (no BOM — every other byte of an ASCII body is 0x00) are the two
+# `test_nul_byte_utf16_*` above; these are the 0x00 bytes in a UTF-8 body.
+
+#: the byte itself — built from a number, no escape involved
+NUL = bytes([0])
+
+#: cell → the 200 `application/json` body for a surface
+NUL_BYTE_200_CELLS: dict[str, Callable[[str], bytes]] = {
+    "after the value": lambda s: b"{" + _base(s) + b"}" + NUL,
+    "inside a string": lambda s: b"{" + _base(s) + b',"x":"a' + NUL + b'b"}',
+}
+
+#: cell → an error-status body that would carry `invalid_grant` without the 0x00
+NUL_BYTE_ERROR_CELLS: dict[str, bytes] = {
+    "after the value": b'{"error":"invalid_grant"}' + NUL,
+    "inside a string": b'{"error":"invalid_grant","x":"a' + NUL + b'b"}',
+}
+
+
+@pytest.mark.parametrize("cell", list(NUL_BYTE_200_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_nul_byte_at_200_json_is_refused_as_not_json(
+    lane: str, surface: str, cell: str
+) -> None:
+    """At 200 `application/json` the lane's not-JSON refusal: no token, no code, no admin
+    request."""
+    _, err, sent = await _run(lane, surface, 200, JSON, NUL_BYTE_200_CELLS[cell](surface))
+    _refused(err, sent, f"{SURFACES[surface][1]} response {NOT_JSON_TEXT}")
+
+
+@pytest.mark.parametrize("cell", list(NUL_BYTE_ERROR_CELLS))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_nul_byte_error_status_carries_no_code(lane: str, surface: str, cell: str) -> None:
+    """At 400 the status decides the verdict; the body carries no OAuth code."""
+    _, err, sent = await _run(lane, surface, 400, JSON, NUL_BYTE_ERROR_CELLS[cell])
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error is None, (err.error, str(err))
+    assert str(err) == "Keycloak request failed: HTTP 400", str(err)
+    assert sent == [], sent
+
+
+@pytest.mark.parametrize("cell", list(NUL_BYTE_ERROR_CELLS))
+def test_nul_byte_judgement(cell: str) -> None:
+    from keycloak_sdk._internal.json_text import unusable
+    from keycloak_sdk._internal.lower import error_member
+
+    body = NUL_BYTE_ERROR_CELLS[cell]
+    assert unusable(body) == NOT_JSON_TEXT
+    assert error_member(body) is None
+
+
+# --- C1: the Content-Type field given more than once ----------------------------------------------
+# The predicate sees the field value as RFC 9110 §5.3 combines it — every line, in order, joined
+# with ", " (requests and httpx both join) — and refuses any value holding a comma, even inside a
+# quoted-string. Measured on main f8b514c6: D1 to D4 and D6 were already refused (the join leaves
+# `application/json, …` before the first `;`), D7 to D9 were used (the comma sat after the `;`).
+
+#: cell → the Content-Type field line(s) of the 200, in order
+DUPLICATE_CONTENT_TYPE_CELLS: dict[str, tuple[str, ...]] = {
+    "D1 json + json": (JSON, JSON),
+    "D2 json + text/plain": (JSON, "text/plain"),
+    "D3 text/plain + json": ("text/plain", JSON),
+    "D4 json + json with a charset": (JSON, JSON + "; charset=utf-8"),
+    "D6 one line: json, text/plain": (JSON + ", text/plain",),
+    "D7 json with a charset + text/plain": (JSON + "; charset=utf-8", "text/plain"),
+    "D8 one line: json with a charset, text/plain": (JSON + "; charset=utf-8, text/plain",),
+    "D9 one line: a comma inside a quoted parameter": (JSON + '; x="a,b"',),
+}
+
+#: controls — one line the predicate takes (main too)
+DUPLICATE_CONTENT_TYPE_CONTROLS: dict[str, tuple[str, ...]] = {
+    "application/json": (JSON,),
+    "with a charset": (JSON + "; charset=utf-8",),
+    "Application/JSON": ("Application/JSON",),
+    "padded with spaces": (" " + JSON + " ",),
+}
+
+NONCE = "n-sent"
+#: the surfaces plus the code exchange that checks a nonce — the same grant, a second path
+DUPLICATE_CONTENT_TYPE_SURFACES: dict[str, tuple[Callable[[Any], Any], str]] = {
+    **{surface: (act, kind) for surface, (act, kind, _) in SURFACES.items()},
+    "exchange_code with a nonce": (
+        lambda c: c.auth.exchange_code("code-sent", "http://localhost/cb", "v" * 43, nonce=NONCE),
+        "token",
+    ),
+}
+
+
+def _usable_body(kind: str) -> bytes:
+    return b"{" + (ACTIVE if kind == "introspection" else TOKF) + b"}"
+
+
+@pytest.mark.parametrize("cell", list(DUPLICATE_CONTENT_TYPE_CELLS))
+@pytest.mark.parametrize("surface", list(DUPLICATE_CONTENT_TYPE_SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_duplicate_content_type_at_200_is_refused(lane: str, surface: str, cell: str) -> None:
+    """Every cell is refused like any 200 that is not `application/json`: no token, no code, no
+    admin request, the lane's Content-Type ending."""
+    act, kind = DUPLICATE_CONTENT_TYPE_SURFACES[surface]
+    lines = DUPLICATE_CONTENT_TYPE_CELLS[cell]
+    _, err, sent = await _call(lane, act, 200, lines, _usable_body(kind))
+    _refused(err, sent, f"{kind} response Content-Type is not application/json")
+
+
+@pytest.mark.parametrize("cell", list(DUPLICATE_CONTENT_TYPE_CONTROLS))
+@pytest.mark.parametrize("surface", list(DUPLICATE_CONTENT_TYPE_SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_duplicate_content_type_controls_are_used(lane: str, surface: str, cell: str) -> None:
+    """Controls (main too) — one `application/json` line is used. The nonce exchange gets past the
+    Content-Type and stops at the nonce check (the body carries no id_token)."""
+    act, kind = DUPLICATE_CONTENT_TYPE_SURFACES[surface]
+    lines = DUPLICATE_CONTENT_TYPE_CONTROLS[cell]
+    result, err, sent = await _call(lane, act, 200, lines, _usable_body(kind))
+    if surface in SURFACES:
+        _succeeded(surface, result, err, sent)
+    else:
+        assert isinstance(err, KeycloakAuthError), repr(err)
+        assert str(err).endswith("missing id_token for nonce validation"), str(err)
+
+
+@pytest.mark.parametrize("status", [400, 200])
+@pytest.mark.parametrize("surface", list(DUPLICATE_CONTENT_TYPE_SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_duplicate_content_type_oauth_error_still_counts(
+    lane: str, surface: str, status: int
+) -> None:
+    """A usable body's OAuth `error` counts at any Content-Type — lines `text/plain` +
+    `application/json` still carry `invalid_grant` (main too)."""
+    act, _ = DUPLICATE_CONTENT_TYPE_SURFACES[surface]
+    lines = ("text/plain", JSON)
+    _, err, sent = await _call(lane, act, status, lines, b'{"error":"invalid_grant"}')
+    assert isinstance(err, KeycloakAuthError), repr(err)
+    assert err.error == "invalid_grant", (err.error, str(err))
+    assert f"HTTP {status}" in str(err), str(err)
+    assert sent == [], sent
+
+
+@pytest.mark.parametrize("cell", list(DUPLICATE_CONTENT_TYPE_CELLS))
+async def test_duplicate_content_type_both_libraries_join_the_lines(cell: str) -> None:
+    """What the predicate sees — requests (sync) and httpx (aio) join the lines with ", ", in
+    order, as RFC 9110 §5.3 combines them."""
+    import httpx
+    import requests
+
+    lines = DUPLICATE_CONTENT_TYPE_CELLS[cell]
+    with _idp(200, lines, b"{}") as (url, _):
+        with requests.Session() as session:
+            synced = session.post(url + "/token", timeout=5).headers.get("content-type")
+        async with httpx.AsyncClient() as client:
+            awaited = (await client.post(url + "/token", timeout=5)).headers.get("content-type")
+    assert synced == awaited == ", ".join(lines)
+
+
+@pytest.mark.parametrize(
+    ("content_type", "json"),
+    [
+        ("application/json, application/json", False),
+        ("application/json; charset=utf-8, text/plain", False),
+        ('application/json; x="a,b"', False),
+        ("application/json,", False),
+        (",application/json", False),
+        ("application/json; charset=utf-8", True),
+    ],
+)
+def test_duplicate_content_type_predicate_refuses_any_comma(content_type: str, json: bool) -> None:
+    from keycloak_sdk._internal.json_text import is_json_media_type
+
+    assert is_json_media_type(content_type) is json
 
 
 # --- E1: an id_token over the validator's cap is refused before anything decodes it --------------
