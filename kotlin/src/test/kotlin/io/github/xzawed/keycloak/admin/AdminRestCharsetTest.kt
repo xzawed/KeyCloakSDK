@@ -7,6 +7,8 @@ import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.KeycloakException
 import io.github.xzawed.keycloak.KeycloakTransportException
 import io.github.xzawed.keycloak.NotUtf8JsonBody
+import jakarta.ws.rs.ProcessingException
+import jakarta.ws.rs.client.ResponseProcessingException
 import kotlinx.coroutines.runBlocking
 import org.keycloak.representations.idm.GroupRepresentation
 import org.keycloak.representations.idm.UserRepresentation
@@ -40,6 +42,14 @@ import kotlin.test.assertTrue
  * and gzip of UTF-16LE was used on all three; the facade read the UTF-16LE `[]` that `raw()` reads. Already refused there, and
  * pinned here: bad UTF-8 in a bound or an unbound member and every ill-formed vector below — jackson-core 2.23.0 validates
  * UTF-8 in the strings it skips as well — and a 0x00 inside a string (an unescaped control character).
+ *
+ * Batch v: the body is used only under media type `application/json` and only when it is not empty — else exactly the error of
+ * the `not json` control on the same surface. Measured on main f43ec4f5 (this class, before the fix): 15 cells wrong, five on
+ * each surface — `application/problem+json` was used (RESTEasy's Jackson provider takes `+json`), `application/json,
+ * text/plain` escaped as a raw `IllegalArgumentException` (RESTEasy cannot parse it), a 0-byte and a whitespace-only body gave
+ * a raw `NullPointerException` (「adminCall(...) must not be null」), and `application/json ;charset=utf-8` was refused. Already
+ * the control's error there: `text/plain` (with a charset too), no Content-Type and `application/jsonx` (no reader).
+ * `APPLICATION/JSON` was already used.
  */
 class AdminRestCharsetTest {
     /** A facade read: the JSON text around the one string value it returns, the call, and how its result renders. */
@@ -61,16 +71,16 @@ class AdminRestCharsetTest {
         fun expected(value: String): String = "$id=$value"
     }
 
-    /** A cell: the Content-Type and the body bytes for a surface. */
+    /** A cell: the Content-Type (null: none) and the body bytes for a surface. */
     private class Cell(
         val id: String,
-        val type: String,
+        val type: String?,
         val body: (Surface) -> ByteArray,
     )
 
-    /** What every admin GET answers — [status], this Content-Type, this Content-Encoding (null: none), these bytes. */
+    /** What every admin GET answers — [status], this Content-Type (null: none), this Content-Encoding (null: none), these bytes. */
     private class Reply(
-        val type: String,
+        val type: String?,
         val encoding: String?,
         val body: ByteArray,
     )
@@ -121,16 +131,17 @@ class AdminRestCharsetTest {
         }
     }
 
+    /** [type] null sends no Content-Type; an empty body is sent as Content-Length: 0 (the server's -1 — 0 would be chunked). */
     private fun send(
         ex: HttpExchange,
         status: Int,
-        type: String,
+        type: String?,
         encoding: String?,
         body: ByteArray,
     ) {
-        ex.responseHeaders.add("Content-Type", type)
+        type?.let { ex.responseHeaders.add("Content-Type", it) }
         encoding?.let { ex.responseHeaders.add("Content-Encoding", it) }
-        ex.sendResponseHeaders(status, body.size.toLong())
+        ex.sendResponseHeaders(status, if (body.isEmpty()) -1 else body.size.toLong())
         ex.responseBody.use { it.write(body) }
     }
 
@@ -146,7 +157,10 @@ class AdminRestCharsetTest {
             ),
         )
 
-    /** One facade call against [r] — its rendered value, or the exception it threw. */
+    /**
+     * One facade call against [r] — its rendered value, or the exception it threw. A foreign exception (not a [KeycloakException] —
+     * main's raw `NullPointerException` for an empty body) is returned too, so the cell's verdict names it.
+     */
     private suspend fun attempt(
         s: Surface,
         r: Reply,
@@ -154,7 +168,7 @@ class AdminRestCharsetTest {
         reply = r
         return try {
             admin().use { s.call(it) }
-        } catch (e: KeycloakException) {
+        } catch (e: Exception) {
             e
         }
     }
@@ -203,6 +217,87 @@ class AdminRestCharsetTest {
             }
             report("refused", table, wrong)
         }
+
+    /**
+     * Batch v — a facade read uses a 2xx body only under media type `application/json` (the token-response judge
+     * `isJsonMediaType`: all Content-Type lines joined, a comma anywhere is not, the text before the first `;` trimmed of SP and
+     * HTAB, ASCII case ignored; no Content-Type is not) and only when it is JSON text — an empty or whitespace-only body is not.
+     * Each refusal is exactly the `not json` control's error on the same surface.
+     */
+    @Test
+    fun adminRestCharset_otherMediaTypesAndEmptyBodies_failLikeNotJson_onEverySurface(): Unit =
+        runBlocking {
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            for (s in SURFACES) {
+                val control = attempt(s, Reply(NOT_JSON_CONTROL.type, null, NOT_JSON_CONTROL.body(s)))
+                val controlBad = if (control is Throwable) quotesTheBody(control) else "the not json control must fail — used: $control"
+                record(table, wrong, "${s.name} · ${NOT_JSON_CONTROL.id}", controlBad)
+                for (c in MEDIA_REFUSED_CELLS + EMPTY_CELLS) {
+                    record(table, wrong, "${s.name} · ${c.id}", likeTheControl(control, attempt(s, Reply(c.type, null, c.body(s)))))
+                }
+            }
+            report("media type · empty body", table, wrong)
+        }
+
+    /** Batch v — `application/json` in any ASCII case, OWS before the `;` included, is used. */
+    @Test
+    fun adminRestCharset_applicationJsonInAnyCase_isUsed_onEverySurface(): Unit =
+        runBlocking {
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            for (s in SURFACES) {
+                for (c in MEDIA_USED_CELLS) {
+                    record(table, wrong, "${s.name} · ${c.id}", used(attempt(s, Reply(c.type, null, c.body(s))), s.expected(MARKER)))
+                }
+            }
+            report("media type used", table, wrong)
+        }
+
+    /**
+     * Batch v — `raw()` keeps its behaviour under another media type too. Measured on main f43ec4f5 (a probe on this harness):
+     * `text/plain` + JSON through `raw()` throws [ResponseProcessingException] around a [ProcessingException] 「RESTEASY003145:
+     * Unable to find a MessageBodyReader of content-type text/plain …」 — RESTEasy has no reader for it. The facade on the same
+     * client fails like its `not json` control.
+     */
+    @Test
+    fun adminRestCharset_rawIsLeftAlone_underAnotherMediaType(): Unit =
+        runBlocking {
+            val wrong = mutableListOf<String>()
+            admin().use { admin ->
+                val rawUsers = admin.raw().realm("r").users()
+                reply = Reply(JSON, null, utf8("not json"))
+                val control = facadeSearch(admin)
+                reply = Reply("text/plain", null, SURFACES.first().text(MARKER))
+                rawAsOnMain(rawUsers)?.let { wrong += "raw(): $it" }
+                likeTheControl(control, facadeSearch(admin))?.let { wrong += "facade: $it" }
+                rawAsOnMain(rawUsers)?.let { wrong += "raw() after the facade call: $it" }
+            }
+            assertTrue(wrong.isEmpty(), wrong.joinToString("\n"))
+        }
+
+    private suspend fun facadeSearch(admin: AdminClient): Any =
+        try {
+            admin.users().search("alice", 0, 10)
+        } catch (e: Exception) {
+            e
+        }
+
+    /** `raw()` users.search under `text/plain` — RESTEasy's no-reader failure, as on main; null when so. */
+    private fun rawAsOnMain(rawUsers: org.keycloak.admin.client.resource.UsersResource): String? {
+        val e =
+            try {
+                return "must fail as on main (no reader for text/plain) — read ${rawUsers.search("alice", 0, 10)}"
+            } catch (failed: RuntimeException) {
+                failed
+            }
+        if (e::class != ResponseProcessingException::class) return "must be ResponseProcessingException as on main — $e"
+        val cause = e.cause
+        if (cause == null || cause::class != ProcessingException::class || cause.message?.startsWith(NO_TEXT_PLAIN_READER) != true) {
+            return "the cause must be RESTEasy's 「$NO_TEXT_PLAIN_READER …」 as on main — $cause"
+        }
+        return null
+    }
 
     /**
      * The rule is the 2xx body's — an error status keeps the lane's error for it, its body read as it is on main, not judged as
@@ -347,8 +442,14 @@ class AdminRestCharsetTest {
         /** U+FFFD — what a UTF-8 decoder puts for a C3 that 0x28 cannot end. Built from a number, no escape. */
         val REPLACEMENT = 0xFFFD.toChar().toString()
 
+        /** The value the media-type and empty-body cells carry (batch v) — a refusal must not quote it. */
+        const val MARKER = "v-marker"
+
+        /** RESTEasy's message when no reader takes `text/plain` — what `raw()` gives on main. */
+        const val NO_TEXT_PLAIN_READER = "RESTEASY003145: Unable to find a MessageBodyReader of content-type text/plain"
+
         /** What a refusal must not quote — fragments of every body below (keys, values, the `not json` text). */
-        val BODY_FRAGMENTS = listOf("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã")
+        val BODY_FRAGMENTS = listOf("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã", MARKER)
 
         val SURFACES =
             listOf(
@@ -384,6 +485,34 @@ class AdminRestCharsetTest {
                 Cell("bad UTF-8 (C3 28) in a member the type does not bind", JSON) { it.unbound(BAD) },
                 Cell("one 0x00 inside a UTF-8 string value", JSON) { concat(utf8(it.open + "a"), bytes(0x00), utf8("b" + it.close)) },
                 Cell("control: not json", JSON) { utf8("not json") },
+            )
+
+        /** The `not json` control the media-type and empty-body cells are compared with — on the same surface, in the same test. */
+        val NOT_JSON_CONTROL = Cell("not json control", JSON) { utf8("not json") }
+
+        /** A media type that is not `application/json` — the body perfect JSON — and the lane's `not json` error. Null: no Content-Type. */
+        val MEDIA_REFUSED_CELLS =
+            listOf(
+                Cell("text/plain", "text/plain") { it.text(MARKER) },
+                Cell("text/plain; charset=utf-8", "text/plain; charset=utf-8") { it.text(MARKER) },
+                Cell("no Content-Type", null) { it.text(MARKER) },
+                Cell("application/problem+json", "application/problem+json") { it.text(MARKER) },
+                Cell("application/jsonx", "application/jsonx") { it.text(MARKER) },
+                Cell("application/json, text/plain (one line)", "application/json, text/plain") { it.text(MARKER) },
+            )
+
+        /** `application/json` in another case or with OWS before the `;` — the value is returned. */
+        val MEDIA_USED_CELLS =
+            listOf(
+                Cell("APPLICATION/JSON", "APPLICATION/JSON") { it.text(MARKER) },
+                Cell("application/json ;charset=utf-8", "$JSON ;charset=utf-8") { it.text(MARKER) },
+            )
+
+        /** An `application/json` body that is not JSON text (RFC 8259 §2: `ws value ws`) — the lane's `not json` error. */
+        val EMPTY_CELLS =
+            listOf(
+                Cell("a 0-byte body (Content-Length: 0)", JSON) { ByteArray(0) },
+                Cell("a body of only SP HTAB CR LF SP", JSON) { utf8(" \t\r\n ") },
             )
 
         /** Well-formed UTF-8 in a member the representation does not bind — used. */
@@ -444,13 +573,34 @@ class AdminRestCharsetTest {
             if (got !is Throwable) return "must be refused — used: $got"
             if (got::class != KeycloakTransportException::class) return "must be KeycloakTransportException — $got"
             if (got.message != NOT_JSON_MESSAGE) return "message must be 「$NOT_JSON_MESSAGE」 — ${got.message}"
-            for (link in chain(got)) {
+            return quotesTheBody(got)
+        }
+
+        /** Whether the refusal [t] lets the body out — a message of its cause chain, or the judgement's own exception; null when not. */
+        fun quotesTheBody(t: Throwable): String? {
+            for (link in chain(t)) {
                 // The judgement's own exception stays out of the SDK exception's reach (FacadeDumpTest exempts it on that ground).
                 if (link is NotUtf8JsonBody) return "the original refusal is reachable from the SDK exception — $link"
                 val message = link.message.toString()
                 BODY_FRAGMENTS.firstOrNull { it in message }?.let { return "a message in the cause chain quotes the body ($it): $message" }
             }
             return null
+        }
+
+        /**
+         * The verdict for a cell that must fail exactly as the `not json` control did on the same surface — the same class and the
+         * same message (compared with the captured control, not a second copy of it), no body text in the cause chain — null when
+         * right.
+         */
+        fun likeTheControl(
+            control: Any,
+            got: Any,
+        ): String? {
+            if (control !is Throwable) return "the not json control must fail — used: $control"
+            if (got !is Throwable) return "must fail like the not json control — used: $got"
+            if (got::class != control::class) return "must be ${control::class.qualifiedName} like the not json control — $got"
+            if (got.message != control.message) return "message must be the not json control's 「${control.message}」 — ${got.message}"
+            return quotesTheBody(got)
         }
 
         /** Every throwable in the cause chain, suppressed ones too (a cycle is walked once). */
