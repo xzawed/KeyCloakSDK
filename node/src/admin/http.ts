@@ -146,7 +146,10 @@ async function send(
   })
 }
 
-/** admin-client 의 `parseResponse` 해석 — JSON 이면 그 값, 아니면 문자열 그대로. */
+/**
+ * admin-client 의 `parseResponse` 해석 — JSON 이면 그 값, 아니면 문자열 그대로. 오류 본문({@link errorBody})만 쓴다 — 2xx
+ * 본문은 {@link successBody} 다.
+ */
 function parse(text: string): unknown {
   try {
     return JSON.parse(text) as unknown
@@ -207,12 +210,37 @@ async function discard(res: Response): Promise<void> {
   await res.body?.cancel().catch(() => undefined)
 }
 
-/** 2xx 본문 — admin-client 처럼 끝까지 읽어 해석한다(본문이 없으면 `''`). 상한은 걸지 않는다 — 목록은 정당하게 크다. */
+/** 2xx 본문의 디코더 — 잘못된 UTF-8 은 U+FFFD 로 바꾸지 않고 던지고(`fatal`), 앞머리 BOM 을 떼지 않는다(`ignoreBOM`). */
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+/**
+ * 2xx 본문 — 끝까지 읽어 **UTF-8 JSON 텍스트일 때만** 그 값을 쓴다(등록부 node-admin-non-json-2xx-string · 규칙은
+ * ruby-admin-rest-charset 와 같다). Content-Type 의 charset 은 보지 않고(RFC 8259 §8.1 · §11) 바이트에서 인코딩을 짐작하지도
+ * 않는다. 앞머리 EF BB BF · 잘 짜이지 않은 UTF-8 · JSON 이 아닌 텍스트(0x00 · 빈 본문 포함)는 원인 없는
+ * {@link KeycloakTransportError} 다 — `JSON.parse` 의 SyntaxError 메시지는 본문을 인용한다. 상한은 걸지 않는다 — 목록은
+ * 정당하게 크다.
+ *
+ * 예전에는 admin-client 처럼 `parse(await res.text())` 였다 — `text()` 가 앞머리 BOM 을 떼고 잘못된 바이트를 U+FFFD 로
+ * 바꿨고, JSON 이 아니면 문자열 그대로(빈 본문은 `''`) 표현 타입으로 돌려줬다. `raw()` 는 admin-client 그대로다.
+ */
 async function successBody(res: Response): Promise<unknown> {
-  return parse(await res.text())
+  const bytes = new Uint8Array(await res.arrayBuffer())
+  // BOM 은 디코드 전에 바이트로 거부한다 — `ignoreBOM` 이 남긴 U+FEFF 를 `JSON.parse` 도 거부하지만 판정을 그 파서의
+  // 공백 규칙에 맡기지 않는다.
+  if (bytes[0] !== 0xef || bytes[1] !== 0xbb || bytes[2] !== 0xbf) {
+    try {
+      return JSON.parse(UTF8.decode(bytes)) as unknown
+    } catch {
+      // 원인을 달지 않는다 — 아래에서 던진다.
+    }
+  }
+  throw new KeycloakTransportError('admin response is not UTF-8 JSON')
 }
 
-/** GET — on a 2xx, parses the body and returns it. */
+/**
+ * GET — on a 2xx, returns the body's JSON value. A body that is not UTF-8 JSON text (whatever its `charset`), an empty one
+ * included, is a {@link KeycloakTransportError} with no cause.
+ */
 export async function read<T>(
   http: AdminHttp,
   path: string,
@@ -225,7 +253,8 @@ export async function read<T>(
 
 /**
  * A single GET — a 404 gives `null` (admin-client's `catchNotFound`). That 404's body is also drained only up to
- * the cap. The caller turns the absence into `KeycloakNotFoundError` with {@link requireFound}.
+ * the cap. The caller turns the absence into `KeycloakNotFoundError` with {@link requireFound}. A 2xx body is read as
+ * {@link read} reads it.
  */
 export async function readOne<T>(http: AdminHttp, path: string): Promise<T | null> {
   const res = await send(http, 'GET', path)
