@@ -723,11 +723,24 @@ fn wire(r: &Request) -> String {
     )
 }
 
-/// 바이트 0x00–0x7F 전부 + 비ASCII — 경로 조각 인코딩이 crate 와 한 바이트라도 다르면 와이어가 갈린다.
+/// 바이트 0x00–0x7F 전부 + 비ASCII — 인코딩이 crate 와 한 바이트라도 다르면 와이어가 갈린다.
 fn every_byte() -> String {
     let mut s: String = (0u8..=0x7F).map(char::from).collect();
     s.push_str("é한😀");
     s
+}
+
+/// 경로 조각에서 파사드가 **일부러** crate 와 다르게 쓰는 열여덟 글자(묶음 w) — crate 의 `encode_url_param` 은 그대로 두고
+/// 파사드는 RFC 3986 unreserved 밖이라 `%XX` 로 쓴다(그중 `\` 는 URL 파서가 `/` 로 읽어 `x\..\..` 가 realm 경로로 접혔다).
+/// 경로에 실리는 realm · id 에서만 뺀다 — 그 칸과 `.` · `..` 거부는 `tests/admin_path_segment.rs` 가 날 요청 대상으로 잰다.
+const PATH_DIFFERS: &str = "!$&'()*+,:;=@[\\]^|";
+
+/// [`every_byte`] 에서 [`PATH_DIFFERS`] 를 뺀 것 — 두 인코더가 같은 바이트(제어 · 비ASCII · crate 집합 · unreserved).
+fn path_bytes() -> String {
+    every_byte()
+        .chars()
+        .filter(|c| !PATH_DIFFERS.contains(*c))
+        .collect()
 }
 
 fn user() -> UserRepresentation {
@@ -994,14 +1007,20 @@ async fn via_crate(a: &AdminClient, m: Method, realm: &str, id: &str) -> String 
 /// 파사드 메서드 스물여섯(+ `search_users` 의 username 없는 갈래)이 `raw()` 의 crate 메서드와 **같은 요청**을 보내고
 /// **같은 결과**를 낸다 — 메서드 · URL(경로의 퍼센트 인코딩 · 쿼리와 그 순서) · 머리 전부 · 본문 바이트. realm 과
 /// id(이름·username 으로도 쓴다)에 바이트 0x00–0x7F 전부와 비ASCII 를 넣되 **서로 다르게** 두어(둘이 같으면 인자를
-/// 뒤바꾼 구현이 같은 와이어를 낸다), server_url 에 경로 접두(`/auth/`)를 둔다.
+/// 뒤바꾼 구현이 같은 와이어를 낸다), server_url 에 경로 접두(`/auth/`)를 둔다. 경로에 실리는 realm · id 는
+/// [`PATH_DIFFERS`] 를 뺀 [`path_bytes`] 이고(묶음 w — 그 열여덟 글자는 일부러 다르다), 쿼리에만 실리는 username 은
+/// 그대로 모든 바이트다.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_facade_sends_what_the_crate_sends() {
     let _serial = SERIAL.lock().await;
-    let realm = format!("realm{}", every_byte());
-    let id = format!("id{}", every_byte());
+    let realm = format!("realm{}", path_bytes());
     let mut wrong = Vec::new();
     for m in METHODS {
+        let id = if matches!(m, Method::SearchUsers | Method::FindUserByUsername) {
+            format!("id{}", every_byte())
+        } else {
+            format!("id{}", path_bytes())
+        };
         let server = MockServer::start().await;
         Mock::given(any()).respond_with(Echo).mount(&server).await;
         let a = admin_at(
