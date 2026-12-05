@@ -1,4 +1,0 @@
-langs: go dotnet
-section: Fixed
----
-Go · .NET admin 파사드 읽기는 2xx JSON 본문의 최상위 값이 그 읽기의 모양(목록은 배열, get 은 객체)이 아니면 `null` 을 포함해 not json 오류(Go `*TransportError` 「admin response is not UTF-8 JSON」, .NET `KeycloakAdminException` 500 「admin response body could not be decoded」)로 거부합니다. 전에는 `null` 이 빈 목록 · 빈 값(.NET 은 null 참조 또는 404 「empty response body」)으로 돌아왔고, Go 는 다른 모양을 encoding/json 의 문구로 거부했습니다. `raw()` · 오류 본문 · 목록 원소는 그대로입니다.

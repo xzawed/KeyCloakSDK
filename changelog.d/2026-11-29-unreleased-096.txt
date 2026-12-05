@@ -1,4 +1,0 @@
-langs: python dotnet ruby node rust java kotlin go
-section: Security
----
-HS 계열 서명은 설정이 허용해도 키를 찾기 전에 거부합니다(`algorithm not allowed: HS256 (a JWKS holds public keys only)` — PHP 와 같은 자리 · 같은 문구). 지금까지도 거부했지만 그 거부는 키 저장소가 `oct` 를 버리는 것과 JOSE 라이브러리의 키 · 알고리즘 묶음에 기대, JWKS 를 먼저 받고 라이브러리의 문구로 실패했습니다. 허용 목록 밖의 alg 는 지금의 문구 그대로이고 설정은 바뀌지 않습니다. Python 의 클래스는 `TokenSignatureError` 입니다.

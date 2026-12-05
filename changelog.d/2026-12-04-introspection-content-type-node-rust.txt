@@ -1,4 +1,0 @@
-langs: node rust
-section: Fixed
----
-200 introspection 응답은 Content-Type 이 `application/json` 일 때만 결과로 받고, 아니면 코드 없는 인증 오류(메시지 끝 `introspection response Content-Type is not application/json`)로 실패합니다 — 전에는 Node 가 `text/plain` · `text/html` · 헤더 없음 · `application/jsonx` 의 200 을, Rust 가 헤더 없음 · `application/jsonx` 의 200 을 결과로 받았습니다. introspection 오류 응답의 OAuth `error` 코드는 Content-Type 과 무관하게(헤더 없음 포함) code 칸에 싣습니다 — 전에는 Node 가 `text/plain` · 헤더 없는 400 · 401 의 코드를 버렸습니다.

@@ -1,4 +1,0 @@
-langs: dotnet
-section: Added
----
-`KeycloakAuthException.StatusCode` — 인증 실패를 낸 응답의 HTTP 상태입니다(쓸 수 없는 200 이면 200, 응답이 판정하지 않으면 `null`). ⚠️ `OAuthError` 의 표준 사유 대체값(`Unauthorized` 등)은 Deprecated 이고 다음 major 에서 빠집니다 — 그 사유로 가르는 코드는 그때 컴파일 오류 없이 어긋나니 `StatusCode` 로 가르십시오.

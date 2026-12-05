@@ -1,4 +1,0 @@
-langs: ruby
-section: Fixed
----
-Ruby 의 200 토큰·introspection 응답(세 그랜트, 토큰 공급자, 관리자 자기 부여)은 Content-Type 값에 쉼표가 하나라도 있으면 더는 쓰지 않습니다. 전에는 한 줄의 application/json; charset=utf-8, text/plain 이나 application/json; x="a,b" 처럼 첫 ; 앞이 application/json 이면 토큰을 돌려줬습니다. 이제 여러 줄로 온 Content-Type(줄들을 ", " 로 이은 값)과 같이 코드 없는 AuthError(… response Content-Type is not application/json)입니다. 본문의 OAuth error 는 전과 같이 어느 Content-Type 에서든 실립니다.

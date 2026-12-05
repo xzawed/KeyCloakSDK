@@ -1,4 +1,0 @@
-langs: python dotnet ruby node rust go php
-section: Changed
----
-⚠️ 인가 요청이 Keycloak 의 `URI.create` 가 늘 거부하는 redirect URI 모양도 거부합니다 — scheme 뒤가 빈 값(`https:` · `myapp:`) · `//` 뒤가 빈 값(`https://` · `myapp://`), 쿼리 앞에서 authority 의 대괄호 호스트 밖에 있는 `[` `]`(`https://app/c[b` · `myapp:/c[b`), IPv6 주소가 아닌 대괄호 호스트(`[zz]` · `[v1.x]` · `[1:::2]`)와 2147483647 을 넘는 그 포트. zone id 는 `%25` 로 쓴 것만 받습니다(RFC 6874 — `[fe80::1%25eth0]`; Node · Rust 는 WHATWG 파서가 zone id 를 받지 않습니다). 불투명 값(`urn:x[y]`)과 쿼리의 대괄호는 받습니다. 문구는 R3 와 같은 `invalid redirect_uri: not a valid URI (RFC 3986 §2)` 이고, Java · Kotlin 은 `java.net.URI` 가 이미 거부합니다.

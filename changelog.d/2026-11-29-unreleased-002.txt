@@ -1,4 +1,0 @@
-langs: python dotnet ruby node rust java kotlin go php
-section: Added
----
-`AuthClient` 의 공개 id_token 검증 — `validateIdToken`(Go `ValidateIDToken` · .NET `ValidateIdTokenAsync` · Python · Rust · Ruby `validate_id_token`). 코드 교환이 nonce 를 대조하기 전에 하는 검증 그대로입니다(서명 · `iss` · `aud` 에 client id · `exp` · `typ` `"ID"` · `azp`) — 키 저장소는 `validate` 의 것이고 nonce 는 대조하지 않습니다. #1131 뒤 `validate` 가 id_token 을 거부하면서 일곱 언어에는 따로 검증할 길이 없었고, PHP · Ruby 도 검증기에만 있어 키 저장소를 하나 더 만들어야 했습니다.

@@ -1,4 +1,0 @@
-langs: ruby
-section: Fixed
----
-주입한 토큰 공급자가 낸 `Faraday::ParsingError` 는 이제 상태와 무관하게 파사드 · `raw` 모두 `TransportError` 입니다(예전에는 409 면 admin 요청 없이 `ConflictError`).

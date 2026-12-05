@@ -1,4 +1,0 @@
-langs: go dotnet
-section: Fixed
----
-Go · .NET admin 파사드 읽기는 2xx 본문을 Content-Type 이 `application/json` 일 때만 씁니다 — `text/plain` · `application/problem+json` · Content-Type 없음은 본문이 JSON 이어도 not json 오류(Go `*TransportError` 「admin response is not UTF-8 JSON」, .NET `KeycloakAdminException` 500 「admin response body could not be decoded」)이고, Go 는 빈 · 공백 본문과 `not json` 본문도 같은 고정 문구라 본문 바이트를 인용하지 않습니다. 전에는 Go 가 오류 없이 빈 값을, .NET 이 그 값을 돌려줬습니다. `raw()` 와 오류 본문은 그대로입니다.

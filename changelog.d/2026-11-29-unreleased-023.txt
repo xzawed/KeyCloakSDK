@@ -1,4 +1,0 @@
-langs: python
-section: Changed
----
-⚠️ introspection 응답에 `active` 가 없거나 null 이면 `KeycloakAuthError`(`introspection response has no active`)입니다(RFC 7662 §2.2 REQUIRED) — 지금까지는 비활성으로 읽었습니다. 그 예외를 「허용」으로 처리하지 마십시오.

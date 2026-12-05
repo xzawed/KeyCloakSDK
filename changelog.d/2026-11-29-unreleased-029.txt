@@ -1,4 +1,0 @@
-langs: java kotlin
-section: Changed
----
-⚠️ 2xx 토큰 · introspection 응답 본문이 UTF-8 이 아니면 `KeycloakAuthException`(`Client credentials failed: token response is not valid UTF-8` 등 · Kotlin 은 `Malformed auth response: …`)입니다 — 지금까지는 잘못된 바이트를 U+FFFD 로 바꿔 **받아들였습니다**(IdP 가 내지 않은 토큰 · 바뀐 클레임이 성공으로). 오류 응답의 본문 · logout · 선언된 charset 은 보지 않습니다. 설명 없는 오류 응답(JSON 이 아닌 503 · `error` 만 있는 본문 · 빈 설명)의 메시지는 `… failed: null` 대신 `… failed: HTTP 503` 입니다.

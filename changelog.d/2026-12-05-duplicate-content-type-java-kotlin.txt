@@ -1,4 +1,0 @@
-langs: java kotlin
-section: Fixed
----
-Java·Kotlin 의 토큰·introspection 응답(모든 그랜트·토큰 공급자·nonce 가 있든 없든 코드 교환·관리자 자기 부여)은 Content-Type 을 받은 모든 줄을 ", " 로 이은 값으로 판정하고, 그 값에 쉼표가 있으면 application/json 이 아니라고 보아 200 을 「… Content-Type is not application/json」 으로 거부합니다(코드 없음, 토큰·active 를 쓰지 않고 관리자 요청도 보내지 않음). 전에는 auth 쪽이 첫 줄만 읽어 application/json 뒤에 다른 줄을 단 응답과 이름의 대소문자만 다른 두 줄을 받아들였고, 양쪽 모두 「application/json; charset=utf-8, text/plain」 처럼 한 줄에 둘을 적은 값을 받아들였습니다. 쓸 수 있는 본문의 error 는 전처럼 어느 Content-Type 에서든 코드로 실립니다.

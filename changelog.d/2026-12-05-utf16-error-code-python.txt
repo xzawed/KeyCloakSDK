@@ -1,4 +1,0 @@
-langs: python
-section: Fixed
----
-BOM 없는 UTF-16 오류 본문(LE·BE — 그랜트, 인트로스펙션, 관리자 자기 부여, 로그아웃 — sync·aio)은 더 이상 OAuth 코드를 싣지 않습니다. 전에는 400 의 그런 본문에서 인코딩을 짐작해 error 를 코드로 실었습니다. 이제 상태만 남는 Keycloak request failed: HTTP 400 이고, 200 은 전과 같이 token response is not valid JSON(인트로스펙션은 introspection response is not valid JSON)으로 끝납니다. 오류 본문의 코드는 200 이 쓸 수 없다고 거부하는 본문에서는 읽지 않고, JSON 은 엄격한 UTF-8 로만 읽습니다.

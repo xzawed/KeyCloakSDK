@@ -1,4 +1,0 @@
-langs: python
-section: Security
----
-⚠️ admin 요청의 URL 이 보낼 access token 을 품으면(그대로든 퍼센트 디코딩한 꼴이든) 보내지 않고 `KeycloakTransportError`(`admin request refused: the request URL would carry the access token`)입니다. python-keycloak 7.1.1 의 aio `a_upload_certificate`(`raw` 경로)가 `headers=` 를 쿼리로 보내 bearer 를 URL 에 실었습니다 — 접근 로그 · 프록시에 남는 자리입니다. `raw` 의 두 업로드는 이제 쿼리 없이 보냅니다(위 Fixed) — python-keycloak 의 aio 업로드를 직접 부르는 코드가 이 거부에 걸립니다.

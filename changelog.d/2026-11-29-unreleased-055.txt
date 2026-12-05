@@ -1,4 +1,0 @@
-langs: ruby
-section: Fixed
----
-admin 의 `ClientCredentialsTokenProvider` 는 토큰 응답에 `expires_in` 이 없으면 그 토큰을 60 초 동안 다시 썼습니다 — 수명이 그보다 짧으면 그 사이 admin 호출이 만료된 토큰으로 나갔습니다. 이제 만료 시각을 모르는 토큰은 만료로 치고 다음 호출이 다시 받습니다(`TokenSet#expired?` 의 규칙과 같습니다). Keycloak 은 늘 `expires_in` 을 보내므로 그것을 빼는 프록시 · IdP 뒤에서만 닿습니다.

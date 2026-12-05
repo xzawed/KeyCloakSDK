@@ -1,4 +1,0 @@
-langs: go dotnet
-section: Fixed
----
-인트로스펙션 200 응답은 Content-Type 이 `application/json` 이 아니면 인증 오류입니다 — 전에는 Go 와 .NET 이 `text/plain` · `text/html` · 헤더 없는 200 JSON 본문을 인트로스펙션 결과로 받았습니다. OAuth `error` 코드는 Content-Type 과 무관하게(헤더 없음 포함) 그대로 실립니다. Go 관리자 자기 부여가 JSON 이 아닌 200 토큰을 거부할 때 메시지는 `token response Content-Type is not application/json` 으로 끝납니다.

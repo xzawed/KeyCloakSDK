@@ -1,4 +1,0 @@
-langs: node ruby
-section: Fixed
----
-Node · Ruby admin 파사드 읽기(다섯 리소스의 get · 목록)는 application/json 2xx 본문의 최상위 JSON 값이 그 읽기의 모양(목록은 배열, get 은 객체)이 아니면(null 포함) 이제 `not json` 본문과 같은 오류로 거부합니다 — Node 는 KeycloakTransportError(「admin response is not UTF-8 JSON」), Ruby 는 KeycloakSdk::TransportError(「admin transport error: Faraday::ParsingError」). 전에는 그 값을 그대로 돌려줬고 Node get 의 200 null 은 KeycloakNotFoundError 였으며, raw() · 오류 응답 · 목록의 원소는 그대로입니다.

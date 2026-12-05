@@ -1,4 +1,0 @@
-langs: rust
-section: Fixed
----
-인가 URL 의 `scope` 가 `openid` 를 두 번 실었습니다(`openid openid`) — openidconnect 의 흐름이 `openid` 를 늘 붙이는데 설정의 `openid`(기본값 포함)도 더했습니다. 이제 한 번입니다. client_credentials 는 그대로 설정의 scope 를 보냅니다.

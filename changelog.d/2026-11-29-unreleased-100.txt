@@ -1,4 +1,0 @@
-langs: python ruby node rust java kotlin go php
-section: Security
----
-⚠️ 위 규칙이 문자열이 아닌 `error`(수 · 객체 · 배열 · 불리언, PHP 는 `0` · `false` 도)에도 걸립니다 — null · `""` 만 성공이고 코드는 싣지 않습니다.

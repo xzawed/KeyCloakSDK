@@ -1,4 +1,0 @@
-langs: java kotlin ruby
-section: Fixed
----
-200 `application/json` 토큰 · introspection 응답에서 어느 JSON 객체든(어느 깊이 · 배열 안도) 같은 멤버 이름을 두 번 쓰면 코드 없는 인증 오류로 실패하고(메시지 끝 `token response names a member more than once` · `introspection response names a member more than once`, 이름 · 값은 싣지 않음) admin 자기 그랜트는 admin 요청을 보내지 않습니다 — 전에는 JVM 이 마지막 값의 토큰 · `active` 를 썼고, Ruby 는 잠긴 json 3 에서만 다른 문구로 거부했습니다. 그 밖의 상태에서 쓸 수 없는 본문(UTF-8 아님 · 짝 없는 서로게이트 · 이름 반복)은 판정 · 오류 계급은 그대로이고 OAuth `error` 코드를 싣지 않습니다(전: JVM 은 그 `error` 를 실었습니다). Ruby 는 200 의 Content-Type 을 net-http 가 다듬기 전 값으로 보아 VT · FF · NUL · CR 이 붙은 `application/json` 도 거부합니다.

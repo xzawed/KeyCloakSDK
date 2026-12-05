@@ -1,4 +1,0 @@
-langs: python ruby java kotlin go php
-section: Fixed
----
-오류 상태(400 · 401 등)의 토큰 · introspection 응답이 실은 OAuth `error` 코드를 이제 다른 레인처럼 코드 칸에 싣습니다 — Java · Kotlin · Python 의 admin 자기 그랜트, Go 의 admin 로그인과 `Introspect`, PHP · Ruby 의 `introspect` 는 비워 뒀습니다. 규칙(보낸 비밀과 겹치면 싣지 않음)과 메시지는 그대로입니다.

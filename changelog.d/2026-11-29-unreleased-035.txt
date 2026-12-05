@@ -1,4 +1,0 @@
-langs: dotnet ruby node rust java kotlin go php
-section: Changed
----
-⚠️ `logout` 은 이제 HTTP 204 일 때만 성공합니다 — Keycloak 의 답은 204 뿐인데, 지금까지는 2xx 전부(PHP 는 3xx 까지)를 성공으로 읽어 요청을 가로챈 200 로그인 페이지에도 세션이 끝났다고 돌려줬습니다. 그 밖의 상태는 전부 인증 오류이고 메시지에 상태를 싣습니다(PHP 의 오류 상태 `logout failed` 도 `logout failed (HTTP 400)`). 본문은 판정에 쓰지 않습니다 — Ruby 에서 JSON 이라 적힌 깨진 본문이 `TransportError` 이던 것도 이제 상태가 정합니다. Python 은 처음부터 204 만 받았습니다. 204 를 200 으로 바꾸는 프록시 뒤라면 그 프록시를 고치십시오.

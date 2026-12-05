@@ -1,4 +1,0 @@
-langs: php rust node
-section: Changed
----
-JWKS 조회 실패 오류의 메시지가 원인을 구분합니다 — PHP 는 `JWKS response invalid` 뒤에 `: HTTP <상태>` 또는 `: body is not a JWK set` 을, Rust 는 `JWKS fetch: …` 뒤에 `(timed out)` · `(connection failed)` · `(connect timed out)` 을, Node 는 200 이 아닌 응답의 메시지 뒤에 `(HTTP <상태>)` 를 덧붙입니다. 기존 문구는 그대로 앞에 남고 오류 타입은 바뀌지 않습니다.

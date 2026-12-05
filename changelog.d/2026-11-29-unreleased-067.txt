@@ -1,4 +1,0 @@
-langs: ruby
-section: Fixed
----
-JWKS 에 ruby-jwt 가 못 읽는 원소(`n` 이 빠진 RSA · `kty` 없는 원소 · 숫자/null/배열 원소)가 하나라도 있으면 키셋 전체를 버려, 같은 키셋의 지원되는 키로 서명한 토큰까지 `TokenValidationError` 였습니다. 그리고 kid 가 있는 기형 키(숫자 `n` · 곡선 위에 없는 점)가 같은 kid 의 정상 키보다 앞에 오면 검증이 날것의 `NoMethodError` 로 빠져나갔습니다. 이제 ruby-jwt 가 키 재료까지 읽지 못하는 원소는 무엇이든 건너뜁니다(RFC 7517 §5). 쓸 수 있는 원소가 없으면 빈 키셋처럼 `TransportError` 이고 이전 키 캐시를 덮지 않습니다.

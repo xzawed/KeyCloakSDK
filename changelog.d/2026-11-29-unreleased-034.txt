@@ -1,4 +1,0 @@
-langs: python dotnet ruby java kotlin go
-section: Changed
----
-⚠️ 인증 오류의 OAuth `error` 코드는 이제 `[a-z_]{1,64}` 일 때만 실립니다(보낸 비밀과의 겹침은 아래 Security) — 지금까지는 RFC 6749 문법 안의 값(Java · Kotlin · Go · .NET)이나 JSON 값 무엇이든(Python 은 `str()` 한 값, Ruby 는 문자열 · provider 는 배열까지)이었습니다. Keycloak 의 `Realm does not exist` 같은 산문과 rack-oauth2 의 `Unknown` 은 이제 없음입니다(.NET 은 400 이 아닌 오류 상태에서 표준 사유) — 그 값으로 가르던 코드는 HTTP 상태로 가르십시오. .NET 의 400 메시지 꼬리는 `error is not an RFC 6749 error code` 가 아니라 `error value withheld` 입니다.

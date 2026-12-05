@@ -1,4 +1,0 @@
-langs: node ruby rust
-section: Security
----
-Node·Ruby·Rust 관리자 파사드에서 호출자 값을 경로에 넣는 메서드(users·clients·groups·roles 의 get·update·delete, realms 의 update·delete — Node·Ruby 는 realms.get 도)는 값이 정확히 "." 또는 ".." 이면 요청 전에 전송 오류(admin request failed: a path segment cannot be "." or "..")로 거부합니다. 전에는 HTTP 클라이언트가 점 조각을 풀어 delete("..") 가 DELETE /admin/realms/<realm>/ 로 나갔고 Keycloak 26.6 은 그 realm 을 지웠습니다(Rust 는 \ 를 인코딩하지 않아 x\..\.. 도 같았습니다). 이제 그 밖의 값은 RFC 3986 unreserved 밖의 바이트를 모두 %XX 로 쓴 한 조각으로 보내며, 설정한 realm 도 같은 규칙을 지나 "." · ".." 이면 모든 admin 호출이 같은 오류입니다.

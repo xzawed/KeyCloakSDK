@@ -1,4 +1,0 @@
-langs: python dotnet ruby rust java kotlin go php
-section: Security
----
-인증 오류의 OAuth `error` 코드(`getError()` · `oauthError` · `OAuthError` · `.error` · `oauth_error`)와 그 코드를 보이는 메시지는 그 요청이 보낸 비밀(클라이언트 시크릿 · refresh token · introspect 한 토큰 · code · PKCE verifier)과 겹치면 그 값을 싣지 않습니다 — 받은 값을 `error` 에 되울리는 IdP 나 프록시 앞에서 소문자뿐인 시크릿은 여덟 언어 모두, Keycloak 이 만든 시크릿과 JWT 는 Java · Kotlin · Go · .NET(메시지와 `ToString()` 까지) · Python · Ruby 에서 그대로 실렸습니다. 겹침은 잘리거나 덧붙은 되울림도 막고, 시크릿이 등록 코드의 조각이면(`client`) 그 코드도 싣지 않습니다. PHP 의 원인 사본(`SanitizedCause`) 메시지는 코드를 싣지 않습니다.

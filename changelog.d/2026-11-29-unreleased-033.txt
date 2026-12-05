@@ -1,4 +1,0 @@
-langs: dotnet
-section: Changed
----
-⚠️ `IntrospectAsync` 는 `active` 가 없거나 JSON boolean 이 아니면 `KeycloakAuthException`(`… response has no boolean active`)입니다(RFC 7662 §2.2 REQUIRED) — 지금까지는 비활성으로 읽었습니다. 그 예외를 「허용」으로 처리하지 마십시오. 끝까지 온 응답의 `exp` · `iat` · `nbf` 를 날짜로 바꿀 수 없거나(단어 · 소수 · 범위 밖) JWT 응답의 페이로드가 base64url · JSON 이 아니면 Duende 의 날것 예외(`FormatException` 등 — `JsonException` 은 페이로드를 인용)가 새던 것도 `KeycloakAuthException`(`… holds a value that could not be converted (HTTP <상태>)`)입니다.

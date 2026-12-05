@@ -1,4 +1,0 @@
-langs: node
-section: Added
----
-`KeycloakAuthError` 가 IdP 오류 응답의 OAuth `error` 코드를 **`oauthError`** 필드로 싣습니다(`invalid_grant` · `unauthorized_client` …) — 지금까지는 아홉 언어 중 node 만 코드 필드가 없어, 서버의 거부를 원인 사슬의 `OAUTH_RESPONSE_BODY_ERROR` 로만 가를 수 있었습니다. 여덟 언어와 같은 규칙입니다: 토큰 · introspection 엔드포인트의 오류 본문(3xx · 5xx 도) `error` 가 `[a-z_]{1,64}` 이고 그 요청이 보낸 비밀(클라이언트 시크릿 · refresh token · code · PKCE verifier · introspect 한 토큰)과 겹치지 않을 때만 싣고, 아니면 `undefined` 입니다. 메시지 · `cause` 는 그대로이고 `KeycloakTransportError` 에는 없습니다.

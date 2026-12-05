@@ -1,4 +1,0 @@
-langs: java kotlin
-section: Fixed
----
-Java·Kotlin 관리자 자기 부여는 RESTEasy 가 미디어 타입으로 해석하지 못하는 Content-Type(「application/json, text/plain」·「/」 등)을 실은 200 토큰 응답을 다른 application/json 아닌 200 과 같이 코드 없는 인증 오류(「… token response Content-Type is not application/json」)로 거부하고 관리자 요청을 보내지 않습니다. 전에는 그 값을 해석하다 난 예외 때문에 전송 실패(KeycloakTransportException)로 끝났습니다.

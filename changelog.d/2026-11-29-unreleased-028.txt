@@ -1,4 +1,0 @@
-langs: java kotlin
-section: Changed
----
-⚠️ admin 의 자기 토큰 요청이 끝까지 온 응답으로 실패하면 `KeycloakTransportException` 이 아니라 `KeycloakAuthException` 입니다 — 오류 상태(401 · 403 · 404 · 409 · 400 · 503 HTML)든, 쓸 수 없는 200(JSON 아님 · 잘못된 UTF-8 · `access_token` 없음 · 숫자 아닌 `expires_in` · Content-Type 없음)든. 메시지는 상태만 싣습니다(`admin token request failed: HTTP 404` · Kotlin 은 `Admin …`, 200 은 끝에 ` (unusable token response)`). 연결 거부 · 타임아웃 · 1,048,576 바이트 상한 초과는 그대로 `KeycloakTransportException` 이고, 그랜트 뒤 admin REST 오류의 계급과 갱신 400 뒤 다시 부여하는 복구도 그대로입니다. admin 호출의 실패를 전송 오류로만 잡던 코드는 `KeycloakAuthException` 도 잡으십시오.

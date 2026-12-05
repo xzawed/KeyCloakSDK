@@ -1,4 +1,0 @@
-langs: dotnet
-section: Fixed
----
-토큰·인트로스펙션 응답의 미디어 타입은 받은 Content-Type 원문에서 첫 ; 앞을 양 끝의 SP·HTAB 만 잘라 application/json 과 ASCII 대소문자를 무시해 비교합니다. 매개변수는 판정하지 않아 application/json; 도 받습니다(전에는 .NET 만 거부했습니다). 슬래시 앞뒤의 공백은 자르지 않아 application / json 은 JSON 이 아니고, Content-Type 줄이 둘이면 합친 값으로 판정해 거부합니다(전에는 첫 줄을 썼습니다).

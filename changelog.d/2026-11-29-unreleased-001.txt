@@ -1,4 +1,0 @@
-langs: go
-section: Added
----
-`AuthClient.BuildAuthorizationRequest(redirectURI) (AuthorizationRequest, error)` — `CreateAuthorizationRequest` 와 같은 URL 을 만들되 redirect URI 를 먼저 검사해 `*ConfigError` 를 돌려줍니다(아래 Changed). 오류를 돌려줄 수 없는 `CreateAuthorizationRequest` 는 Deprecated 로 표시했습니다(동작은 그대로입니다).

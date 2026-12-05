@@ -1,4 +1,0 @@
-langs: dotnet
-section: Changed
----
-⚠️ 200 토큰 · introspection 본문이 UTF-8 이 아니면 `KeycloakAuthException`(`… response is not valid UTF-8`)입니다 — 세 그랜트와 `IntrospectAsync` 가 U+FFFD 로 바뀐, IdP 가 내지 않은 토큰 · 클레임을 성공으로 돌려줬습니다.

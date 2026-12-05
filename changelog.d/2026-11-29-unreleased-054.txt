@@ -1,4 +1,0 @@
-langs: python
-section: Fixed
----
-admin 쓰기(create · update)의 representation 을 JSON 으로 쓸 수 없으면(set · bytes · 문자열이 아닌 키 · 순환 · 지나친 중첩) 「Keycloak admin API returned an unusable response (TypeError)」 대신 `admin request failed: the request body could not be encoded as JSON`(node 와 같은 문구)입니다 — 그 요청은 예전에도 나가지 않았는데(토큰 그랜트도 없음) 받지도 않은 응답 탓을 했습니다. 클래스는 그대로 `KeycloakTransportError` 이고 sync · aio 둘 다입니다.

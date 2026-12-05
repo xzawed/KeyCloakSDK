@@ -1,4 +1,0 @@
-langs: python
-section: Changed
----
-⚠️ 토큰·인트로스펙션·로그아웃 응답 본문이 1,048,576 바이트 상한을 넘으면 `KeycloakAuthError` 가 아니라 `KeycloakTransportError` 입니다 — 본문을 다 읽지 않은 응답이라 네트워크 실패와 같은 쪽입니다(sync · async · admin 의 자기 토큰). 메시지(`token response exceeds 1048576 bytes` 등)는 그대로이고, 끝까지 왔지만 쓸 수 없는 응답과 두 번 압축된 응답(본문을 읽기 전에 거부)은 그대로 `KeycloakAuthError` 입니다.

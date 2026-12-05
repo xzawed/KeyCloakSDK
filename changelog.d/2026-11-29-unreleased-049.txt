@@ -1,4 +1,0 @@
-langs: python
-section: Fixed
----
-Windows 의 Python 3.10 · 3.12 에서 JWKS 조회 실패 백오프의 jitter(×[0.5, 1.0))가 늘 0.5 였습니다 — `time.monotonic` 이 15.6 ms 틱(`GetTickCount64`)이라 `monotonic_ns() % 1_000_000` 이 늘 0 이었고(3.13 · 3.14 는 고해상도 시계), 같은 실패를 겪은 프로세스들의 재시도 창이 흩어지지 않았습니다. 이제 모든 판에서 고해상도인 `perf_counter_ns` 에서 뽑습니다(sync · `aio`).

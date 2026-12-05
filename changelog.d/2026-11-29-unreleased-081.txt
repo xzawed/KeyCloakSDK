@@ -1,4 +1,0 @@
-langs: node
-section: Fixed
----
-`JwtValidator.forJwksUri` 에 URL 로 안 읽히는 값(상대 경로 · 빈 문자열 · 범위 밖 포트)을 주면 `new URL` 의 `TypeError`(`ERR_INVALID_URL`)가 그대로 나갔습니다 — 이제 `KeycloakTokenValidationError('invalid JWKS URI')` 이고 원래 오류는 `cause` 에 있습니다.

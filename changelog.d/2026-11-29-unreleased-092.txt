@@ -1,4 +1,0 @@
-langs: python
-section: Security
----
-HTTPS 프록시(`HTTPS_PROXY=https://…`) 뒤와 pyOpenSSL 을 주입한 프로세스의 sync 호출도 응답을 요청을 보낸 때부터 읽기 타임아웃 안에 읽습니다 — 거기서는 TLS 읽기 하나가 아래 소켓을 여러 번 읽는데 그 하나하나에 처음의 타임아웃이 걸려, TLS 레코드 하나의 꼬리를 흘리는 서버가 1 초 설정에 7 초 호출을 붙잡았습니다. 이제 같은 `KeycloakTransportError` 로 마감에 끝납니다.
