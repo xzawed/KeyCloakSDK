@@ -21,9 +21,9 @@ python-keycloak 7.1.1 은 값을 url 패턴에 `str.format` 으로 넣고(인코
 수정 전(실측 main 2c48156a · Windows · Python 3.13.11 · python-keycloak 7.1.1 · requests 2.34.2 ·
 httpx 0.28.1): 두 레인 모두 `..` 는 `/admin/realms/r/`(realms 는 `/admin/`), `.` 는 컬렉션
 경로로 나갔다. sync 는 `.%2E` · `%2E%2E` 를 `..` 로 디코딩해 보냈고(requests 의
-`unquote_unreserved`), `a/b?c#d e%f` 는 `/users/a/b?c` 로, `;` 는 조각 없이(`urljoin` 이 params 로
-떼어 낸다) 나갔다. aio 는 `?` 뒤와 역슬래시를 그대로 보냈다. `é` · `...` 는 두 레인 모두, 역슬래시
-값은 sync 만 이미 맞았다(고정).
+`unquote_unreserved`), `a/b?c#d e%f` 는 `/users/a/b?c` 로 나갔다. aio 는 그 값을 `/users/a/b` 로
+(`?` 뒤를 버렸다), 역슬래시 · `.%2E` · `%2E%2E` 는 그대로 보냈다. `;` 는 두 레인 모두 조각 없이
+나갔다(`urljoin` 이 떼어 낸다). `é` · `...` 는 두 레인 모두, 역슬래시 값은 sync 만 이미 맞았다(고정).
 
 `test_the_lower_library_sends_an_encoded_segment_unchanged` 는 파사드가 아니라 `raw` 로
 python-keycloak 에 이미 인코딩한 조각을 넘겨, 그것이 requests · httpx 를 거쳐 바뀌지 않고
@@ -36,6 +36,7 @@ from __future__ import annotations
 import contextlib
 import json
 import threading
+import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -176,10 +177,10 @@ async def _client(lane: str, url: str) -> AsyncIterator[Any]:
 
 
 async def _outcomes(
-    lane: str, values: Sequence[str], act: Callable[[Any, str], Any]
-) -> dict[str, tuple[BaseException | None, _Sent]]:
+    lane: str, values: Sequence[Any], act: Callable[[Any, Any], Any]
+) -> dict[Any, tuple[BaseException | None, _Sent]]:
     """값마다 (오류, 그 호출이 보낸 admin 요청) — 클라이언트 하나로 차례대로 부른다."""
-    out: dict[str, tuple[BaseException | None, _Sent]] = {}
+    out: dict[Any, tuple[BaseException | None, _Sent]] = {}
     with _fake_idp() as idp:
         async with _client(lane, idp.url) as kc:
             for value in values:
@@ -231,6 +232,30 @@ async def test_any_other_value_is_sent_as_exactly_one_encoded_segment(
     want = {value: (None, [(verb, prefix + segment)]) for value, segment in ENCODED.items()}
     wrong = {value: outcomes[value] for value in ENCODED if got[value] != want[value]}
     assert got == want, f"{lane} {method} — 다른 칸이 보낸 것(날 요청 대상): {wrong}"
+
+
+#: 봉인 표 밖의 값 → 조각. 수정 전 sync 가 보내던 글 그대로다(실측 main 2c48156a — aio 는 서로게이트
+#: · NUL 에 「Can't connect to server」였다): 짝 없는 서로게이트는 `surrogatepass` 의 세 바이트,
+#: 문자열이 아닌 값은 python-keycloak 의 `str.format` 과 같이 `format()` 한 글
+#: (`_internal/admin_path.py`). 어느 것도 SDK 밖 예외(`UnicodeEncodeError` · `TypeError`)를
+#: 내지 않는다.
+OUTSIDE: dict[object, str] = {
+    chr(0xD800): "%ED%A0%80",
+    "a" + chr(0) + "b": "a%00b",
+    uuid.UUID(int=1): "00000000-0000-0000-0000-000000000001",
+    7: "7",
+}
+
+
+@pytest.mark.parametrize("method", ["users.delete", "realms.update"])
+@pytest.mark.parametrize("lane", LANES)
+async def test_a_value_outside_the_table_is_still_one_segment(lane: str, method: str) -> None:
+    verb, prefix, act = METHODS[method]
+    outcomes = await _outcomes(lane, list(OUTSIDE), lambda c, v: act(c.admin, v))
+    got = {
+        v: (err, [(m, t.partition("?")[0]) for m, t in sent]) for v, (err, sent) in outcomes.items()
+    }
+    assert got == {v: (None, [(verb, prefix + s)]) for v, s in OUTSIDE.items()}, f"{lane} {method}"
 
 
 #: 하위 라이브러리(`raw`)에 이미 인코딩한 조각을 넘긴다 — (sync, aio, 조각 앞의 경로).
