@@ -61,11 +61,15 @@ internal static class AdminResponseBody
     }
 
     /// <summary>The response with as much of its body as the SDK reads: an error body cut at the cap, a marked write's 2xx body
-    /// none, a facade read's 2xx body only when it is UTF-8 JSON text, any other body untouched — and a JSON body read as
-    /// UTF-8 whatever <c>charset</c> it names (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
-    /// <remarks>The check sees the whole body because <c>HttpClient</c> buffers a 2xx anyway (<c>ResponseContentRead</c>):
-    /// one transient copy, no cap. A leading EF BB BF, a 0x00, or bytes that are not UTF-8 — including inside a member the
-    /// target type does not bind — fails the read. System.Text.Json would otherwise skip that member.</remarks>
+    /// none, a facade read's 2xx body only when its media type is <c>application/json</c> and it is UTF-8 JSON text, any
+    /// other body untouched — and a JSON body read as UTF-8 whatever <c>charset</c> it names
+    /// (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
+    /// <remarks>The media type is <see cref="TokenResponseVerdict.JsonMedia"/>'s — every <c>Content-Type</c> line joined,
+    /// a comma anywhere not JSON, no header not JSON — judged before the body is read; a refused label is the not-JSON
+    /// error, as an undecodable body is. The body check sees the whole body because <c>HttpClient</c> buffers a 2xx anyway
+    /// (<c>ResponseContentRead</c>): one transient copy, no cap. A leading EF BB BF, a 0x00, or bytes that are not UTF-8 —
+    /// including inside a member the target type does not bind — fails the read. System.Text.Json would otherwise skip that
+    /// member. An empty or whitespace-only body is left to the deserializer, which refuses it with that same error.</remarks>
     internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, bool facadeRead, CancellationToken ct)
     {
         if ((int)response.StatusCode >= 300)
@@ -74,6 +78,14 @@ internal static class AdminResponseBody
             Replace(response, ArraySegment<byte>.Empty);
         else if (facadeRead)
         {
+            // The label before the bytes, by the token responses' judge — before ReadJsonAsUtf8 below parses the header.
+            // A label other than application/json, none included, was used whenever the bytes were JSON (measured on
+            // main f43ec4f5: text/plain, application/problem+json and no Content-Type all returned the value).
+            if (!TokenResponseVerdict.JsonMedia(response))
+            {
+                response.Dispose();
+                throw new KeycloakAdminException(500, AdminClient.UndecodableBody);
+            }
             // Buffers the content; later reads use that buffer.
             var body = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
             if (!IsUtf8JsonText(body))

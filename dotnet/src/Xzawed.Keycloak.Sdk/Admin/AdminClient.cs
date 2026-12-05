@@ -143,8 +143,8 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     /// <summary>Whether <paramref name="ex"/> is .NET refusing the charset a response's <c>Content-Type</c> names — the body
     /// was never read. It escaped the admin calls that read a body raw, an unknown name quoted in its chain (measured:
-    /// <c>UnsupportedCharsetResponseTests</c>). Only a body not labelled JSON gets here: a JSON body's charset has no effect
-    /// (<see cref="AdminResponseBody.SettleAsync"/>).</summary>
+    /// <c>UnsupportedCharsetResponseTests</c>). Only an error body gets here: a facade read's 2xx is read only as
+    /// <c>application/json</c>, and a JSON body's charset has no effect (<see cref="AdminResponseBody.SettleAsync"/>).</summary>
     /// <remarks>An unknown name makes <c>Encoding.GetEncoding</c> throw <see cref="ArgumentException"/>, quoting it, which
     /// <see cref="HttpContent"/>'s string read and System.Net.Http.Json wrap in <see cref="InvalidOperationException"/>;
     /// UTF-7, disabled under every alias, makes it throw <see cref="NotSupportedException"/>, which neither wraps (8.0 and
@@ -214,12 +214,9 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         using var req = new HttpRequestMessage(HttpMethod.Get, relativeUrl);
         using var resp = await SendRawAsync(req, ct).ConfigureAwait(false);
         T? value;
+        // No charset lookup can fail here: the body reached this read only as application/json (AdminResponseBody.SettleAsync),
+        // whose charset ReadJsonAsUtf8 has already named utf-8 — or left none, when the parser refused the header.
         try { value = await resp.Content.ReadFromJsonAsync<T>(cancellationToken: ct).ConfigureAwait(false); }
-        catch (Exception ex) when (IsUnsupportedCharset(ex))
-        {
-            // Nothing was read; every message in the chain may quote the charset name the response gave.
-            throw new KeycloakAdminException(500, UndecodableBody, ErrorCause.WithholdAll(ex));
-        }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             // "could not be decoded", not "was not valid JSON": an unpaired surrogate escape is valid JSON (RFC 8259 §8.2)

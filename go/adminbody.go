@@ -33,12 +33,13 @@ func withoutBody(ctx context.Context) context.Context {
 // adminFacadeReadKey marks a facade read. call sets it; Raw() does not go through call, so it stays unmarked.
 type adminFacadeReadKey int
 
-// markFacadeRead marks ctx as a facade read, whose 2xx body must be UTF-8 JSON text.
+// markFacadeRead marks ctx as a facade read, whose 2xx body must be application/json and UTF-8 JSON text.
 func markFacadeRead(ctx context.Context) context.Context {
 	return context.WithValue(ctx, adminFacadeReadKey(0), true)
 }
 
-// errAdminBodyNotUTF8 is the read error for a facade 2xx body that is not UTF-8 JSON text. It quotes no body byte.
+// errAdminBodyNotUTF8 is the read error for a facade 2xx body that is not application/json or not UTF-8 JSON text. It
+// quotes no body byte.
 var errAdminBodyNotUTF8 = errors.New("admin response is not UTF-8 JSON")
 
 // loginBodyKey marks the context of the admin lane's own token request — newAdminClient's token source sets it, nothing
@@ -142,9 +143,10 @@ func readLoginBody(resp *http.Response, kept *loginBody) {
 //   - a 2xx answering a facade call marked by withoutBody ends at once;
 //   - a 2xx answering the admin login (marked by withLoginBody) is read here too, so its OAuth `error` can be seen
 //     (readLoginBody);
-//   - a 2xx answering a facade read (markFacadeRead, set in call) is read to its end and kept only when the bytes are
-//     UTF-8 JSON text: no leading EF BB BF, utf8.Valid, no 0x00. Otherwise the body resty reads fails with
-//     errAdminBodyNotUTF8. Raw() is unmarked, so its body is left as it is;
+//   - a 2xx answering a facade read (markFacadeRead, set in call) is kept only when its media type is application/json
+//     (jsonMedia) and its bytes, read to their end, are UTF-8 JSON text: no leading EF BB BF, utf8.Valid, no 0x00,
+//     json.Valid (so not empty). Otherwise the body resty reads fails with errAdminBodyNotUTF8 (readFacadeUTF8). Raw()
+//     is unmarked, so its body is left as it is;
 //   - any other success body is left as it is.
 //
 // A body closed before its end is read no further: on HTTP/1.1 net/http drops the connection rather than drain it, on
@@ -174,20 +176,40 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return resp, nil
 }
 
-// readFacadeUTF8 reads a facade read's 2xx body to its end (no cap — a listing is legitimately large) and hands resty
-// those bytes only when they are UTF-8 JSON text. A leading BOM is valid UTF-8 (U+FEFF) and is still refused. A 0x00
-// byte is valid UTF-8 and is still refused. A read error stays the error of the body resty reads, as boundError does.
+// readFacadeUTF8 hands resty a facade read's 2xx body only when its media type is application/json — the token
+// responses' judge, jsonMedia, on every Content-Type line joined (contentTypeValue), so no Content-Type is not — and its
+// bytes, read to their end (no cap — a listing is legitimately large), are UTF-8 JSON text. A refused label is judged
+// before the bytes: the body is closed unread. A leading BOM is valid UTF-8 (U+FEFF) and is still refused. A 0x00 byte
+// is valid UTF-8 and is still refused. An empty or whitespace-only body is not JSON text (RFC 8259 §2), and neither is
+// "not json" — that refusal is the same fixed text, so no message carries encoding/json's "invalid character 'o'"
+// (registry go-admin-not-json-quotes-byte). Every refusal is errAdminBodyNotUTF8. A read error stays the error of the
+// body resty reads, as boundError does. Before this, resty read a text/plain or label-less 2xx as nothing to bind — the
+// facade returned an empty value and no error — and bound application/problem+json (measured on main f43ec4f5).
+//
+// A kept body goes to resty labelled bare application/json: resty binds a 2xx only when its own pattern reads the label
+// as JSON, and that pattern refuses values jsonMedia takes — "application/json ;charset=utf-8" came back as an empty
+// value (measured). The charset has no effect on a UTF-8 JSON body.
+//
+// A 204 is refused whatever came with it: it cannot contain content (RFC 9110 §15.3.5), so it holds no JSON text. An
+// HTTP/2 server can send DATA after a 204's HEADERS and Go's h2 client keeps them, while resty returns before binding a
+// 204 — a 204 carrying valid JSON came back as an empty value with no error (TestAdminRestCharsetNoContent204).
 func readFacadeUTF8(resp *http.Response) {
+	if resp.StatusCode == http.StatusNoContent || !jsonMedia(contentTypeValue(resp.Header)) {
+		_ = resp.Body.Close()
+		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
+		return
+	}
 	b, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if err != nil {
 		resp.Body = io.NopCloser(failedRead{err})
 		return
 	}
-	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(b, []byte{0}) || !utf8.Valid(b) {
+	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(b, []byte{0}) || !utf8.Valid(b) || !json.Valid(b) {
 		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
 		return
 	}
+	resp.Header.Set("Content-Type", "application/json")
 	resp.Body = io.NopCloser(bytes.NewReader(b))
 }
 

@@ -128,6 +128,93 @@ public sealed class AdminRestCharsetTests
         Assert.Equal("admin request timed out", ex.Message);
     }
 
+    // A facade read also uses a 2xx body only when its Content-Type is application/json, by the token
+    // responses' judge (TokenResponseVerdict.JsonMedia — every Content-Type line joined with ", "), and
+    // only when the body is JSON text, so not empty and not whitespace alone. Each refusal is the error
+    // the not json control gets on the same surface: same class, same status, same message.
+
+    private const string Marker = "v-marker";
+
+    private static readonly (string Name, string? ContentType, Func<string, byte[]> Body) NotJsonControl =
+        ("not json", Json, _ => "not json"u8.ToArray());
+
+    private static readonly (string Name, string? ContentType, Func<string, byte[]> Body)[] MediaRefused =
+    {
+        ("text/plain", "text/plain", Utf8),
+        ("text/plain; charset=utf-8", "text/plain; charset=utf-8", Utf8),
+        ("no Content-Type", null, Utf8),
+        ("application/problem+json", "application/problem+json", Utf8),
+        ("application/jsonx", "application/jsonx", Utf8),
+        ("application/json, text/plain", "application/json, text/plain", Utf8),
+        ("empty body", Json, _ => Array.Empty<byte>()),
+        ("whitespace body", Json, _ => " \t\r\n "u8.ToArray()),
+    };
+
+    private static readonly (string Name, string? ContentType, Func<string, byte[]> Body)[] MediaUsed =
+    {
+        ("APPLICATION/JSON", "APPLICATION/JSON", Utf8),
+        ("application/json ;charset=utf-8", "application/json ;charset=utf-8", Utf8),
+    };
+
+    public static IEnumerable<object[]> MediaRefusedRows() =>
+        from surface in Surfaces from cell in MediaRefused select new object[] { surface.Name, cell.Name };
+
+    public static IEnumerable<object[]> MediaUsedRows() =>
+        from surface in Surfaces from cell in MediaUsed select new object[] { surface.Name, cell.Name };
+
+    [Theory]
+    [MemberData(nameof(MediaRefusedRows))]
+    public async Task Media_type_not_application_json_or_an_empty_body_is_the_not_json_error(string surface, string cell)
+    {
+        var control = await Record.ExceptionAsync(() => MediaReadAsync(surface, NotJsonControl));
+        string? got = null;
+        var ex = await Record.ExceptionAsync(async () => got = await MediaReadAsync(surface, MediaRefused.Single(c => c.Name == cell)));
+
+        Assert.NotNull(control);
+        Assert.True(ex is not null, $"the read returned \"{got}\"");
+        Assert.Equal(control.GetType(), ex.GetType());
+        Assert.Equal((control as KeycloakAdminException)?.StatusCode, (ex as KeycloakAdminException)?.StatusCode);
+        Assert.Equal(control.Message, ex.Message);
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            Assert.DoesNotContain(Marker, e.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(Note, e.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(Marker, e.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(Note, e.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(MediaUsedRows))]
+    public async Task Application_json_in_any_case_and_spacing_is_used(string surface, string cell)
+    {
+        var got = await MediaReadAsync(surface, MediaUsed.Single(c => c.Name == cell));
+        Assert.Equal(Marker, got);
+    }
+
+    /// <summary><see cref="AdminClient.Raw"/> keeps the typed client's own reading of a text/plain 2xx: it is used.</summary>
+    [Fact]
+    public async Task Raw_still_uses_a_text_plain_body()
+    {
+        var body = Utf8(User("[{", "}]").Replace(EAcute, Marker, StringComparison.Ordinal));
+        using var idp = new KeepAliveIdp(_ => new KeepAliveIdp.Resp(body, 0, false, ContentType: "text/plain"));
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+        var users = await admin.Raw.GetUsersAsync(admin.Realm, new GetUsersRequestParameters { Max = 10 });
+        var one = Assert.Single(users);
+        Assert.Equal(Marker, one.Username);
+    }
+
+    /// <summary>One read of <paramref name="surface"/> answered 200 with <paramref name="cell"/>'s Content-Type (none when
+    /// null) and body — the surface's JSON with <see cref="Marker"/> in place of its name.</summary>
+    private static async Task<string> MediaReadAsync(string surface, (string Name, string? ContentType, Func<string, byte[]> Body) cell)
+    {
+        var spec = Surfaces.Single(s => s.Name == surface);
+        var body = cell.Body(spec.Text.Replace(EAcute, Marker, StringComparison.Ordinal));
+        using var idp = new KeepAliveIdp(_ => new KeepAliveIdp.Resp(body, 0, false, ContentType: cell.ContentType));
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+        return await spec.Read(admin);
+    }
+
     private static async Task<string> ReadAsync(
         string surface,
         string cell,
