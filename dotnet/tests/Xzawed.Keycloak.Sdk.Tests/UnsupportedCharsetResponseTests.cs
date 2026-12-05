@@ -20,6 +20,9 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 /// body's charset has no effect (RFC 8259 §11 — registry <c>token-response-class-divergent</c> D2, 2026-11-10): it is read as
 /// UTF-8 like any other JSON body (<see cref="A_JSON_body_reads_the_same_whatever_charset_it_names"/>). These tests answered
 /// with <c>application/json</c> until then, and pinned the 500 that D2 removed.</para>
+/// <para>⚠️ A facade read's 2xx is used only as <c>application/json</c> (batch v — <c>AdminRestCharsetTests</c>), so a 2xx
+/// labelled <c>text/plain</c> is refused for its label before any charset is looked up: the same error, with no lower cause.
+/// The charset path itself is measured on the error statuses, whose bodies are still read for the message.</para>
 /// <para>.NET resolves the charset before it reads a byte. An unknown name — bare, quoted, or the empty <c>""</c> — makes
 /// <c>Encoding.GetEncoding</c> throw <c>ArgumentException</c>, quoting the name, and <c>HttpContent</c>'s string read and
 /// <c>System.Net.Http.Json</c> wrap it in <c>InvalidOperationException</c>. UTF-7 is disabled under every alias:
@@ -37,6 +40,9 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
     private const string Oidc = "/realms/r/protocol/openid-connect";
     private const string BodyCanary = "LK-CHARSET-BODY-canary";
     private const string Undecodable = "admin error response body could not be decoded";
+
+    /// <summary>A facade read's 200 labelled other than <c>application/json</c>, as <see cref="Describe"/> prints it.</summary>
+    private const string LabelRefused = "KeycloakAdminException(500) \"admin response body could not be decoded\"";
 
     /// <summary>Charsets .NET refuses: unknown names — the registry's own, two that carry a canary (bare and quoted), the
     /// empty quoted one — and UTF-7 under two of its aliases.</summary>
@@ -163,10 +169,10 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
         }
     }
 
-    /// <summary>The JSON label decides — <c>application/json</c> or an <c>application/*+json</c> type, in any case — and nothing
-    /// else does: the same unknown charset on another type is still a body .NET cannot decode (the tests above).</summary>
+    /// <summary>The JSON label decides — <c>application/json</c>, in any case — and nothing else does: the same unknown charset
+    /// on another type, an <c>application/*+json</c> one included, is a body the facade does not use (batch v).</summary>
     [Theory]
-    [InlineData("application/problem+json", true)]
+    [InlineData("application/problem+json", false)]
     [InlineData("APPLICATION/JSON", true)]
     [InlineData("application/xml", false)]
     [InlineData("text/json", false)]
@@ -290,7 +296,8 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
     }
 
     /// <summary>A 2xx body in a charset .NET will not decode: a call that reads it fails as an undecodable body does, on
-    /// the typed and the raw path alike; a call that does not read it still succeeds.</summary>
+    /// the typed and the raw path alike — refused for its <c>text/plain</c> label before the charset is looked up, so with
+    /// no lower cause (class remarks); a call that does not read it still succeeds.</summary>
     [Theory]
     [MemberData(nameof(Unsupported))]
     public async Task A_success_body_in_an_unsupported_charset_is_an_undecodable_body(string charset)
@@ -304,7 +311,7 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
                 AnswerAdmin(200, charset, list);
                 var ex = await Record.ExceptionAsync(() => run(admin));
                 if (reads)
-                    Check(wrong, name, ex, typeof(KeycloakAdminException), 500, "admin response body could not be decoded", charset);
+                    Check(wrong, name, ex, typeof(KeycloakAdminException), 500, "admin response body could not be decoded", charset, lowerCause: false);
                 else if (ex is not null)
                     wrong.Add($"{name}: it reads no body, so it must succeed — got {Describe(ex)}");
             }
@@ -339,7 +346,8 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
     }
 
     /// <summary>Control — a charset .NET does decode (any case, quoted, or an empty unquoted parameter it drops) changes
-    /// nothing: every call succeeds on 200, and fails on 404 as a not-found.</summary>
+    /// nothing: on 200 a call that reads no body succeeds and a read is refused for its <c>text/plain</c> label alone — what
+    /// the label without a charset gives — and every call fails on 404 as a not-found.</summary>
     [Theory]
     [InlineData("UTF-8")]
     [InlineData("\"utf-8\"")]
@@ -350,11 +358,16 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
         using (kc)
         {
             var wrong = new List<string>();
-            foreach (var (name, _, list, run) in Calls)
+            foreach (var (name, reads, list, run) in Calls)
             {
+                AnswerAdminAs(200, "text/plain", list);
+                var bare = await OutcomeAsync(() => run(admin));
                 AnswerAdmin(200, charset, list);
-                if (await Record.ExceptionAsync(() => run(admin)) is { } failed)
-                    wrong.Add($"{name} on 200: {Describe(failed)}");
+                var labelled = await OutcomeAsync(() => run(admin));
+                if (labelled != bare)
+                    wrong.Add($"{name} on 200: {labelled} — without the charset: {bare}");
+                if (reads ? bare != LabelRefused : !bare.StartsWith("ok", StringComparison.Ordinal))
+                    wrong.Add($"{name} on 200 without a charset: {bare} — want {(reads ? LabelRefused : "ok")}");
                 AnswerAdmin(404, charset, list);
                 if (await Record.ExceptionAsync(() => run(admin)) is not KeycloakNotFoundException)
                     wrong.Add($"{name} on 404: not a KeycloakNotFoundException");
@@ -375,7 +388,8 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
         var (kc, admin) = await AdminAsync();
         using (kc)
         {
-            AnswerAdmin(200, "utf-8", list: false);
+            // application/json: a facade read uses no other 2xx label (batch v), and these must decode a response first.
+            AnswerAdminAs(200, "application/json; charset=utf-8", list: false);
             var seen = new List<string?>();
             var http = await Record.ExceptionAsync(() => admin.CallTypedAsync<int>(async c =>
             {
@@ -444,8 +458,10 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
     }
 
     /// <summary>The expected SDK error, its lower cause kept by type but with nothing it said — the
-    /// <c>ArgumentException</c> quotes the charset name (<c>ErrorsTests.Response_read_failure_keeps_types_but_no_message</c>).</summary>
-    private static void Check(List<string> wrong, string call, Exception? ex, Type type, int status, string message, string charset)
+    /// <c>ArgumentException</c> quotes the charset name (<c>ErrorsTests.Response_read_failure_keeps_types_but_no_message</c>).
+    /// With <paramref name="lowerCause"/> false the body was refused before any decoding, so there is no lower cause.</summary>
+    private static void Check(List<string> wrong, string call, Exception? ex, Type type, int status, string message, string charset,
+        bool lowerCause = true)
     {
         if (ex?.GetType() != type || ((KeycloakAdminException)ex).StatusCode != status || ex.Message != message)
         {
@@ -458,6 +474,12 @@ public sealed class UnsupportedCharsetResponseTests : IDisposable
             wrong.Add($"{call}: ToString() names the charset {charset}");
         if (printed.Contains(BodyCanary, StringComparison.Ordinal))
             wrong.Add($"{call}: ToString() carries the body");
+        if (!lowerCause)
+        {
+            if (ex.InnerException is not null)
+                wrong.Add($"{call}: refused before decoding, yet the chain holds {ex.InnerException.GetType().FullName}");
+            return;
+        }
         var cause = charset.Contains("utf-7", StringComparison.Ordinal)
             ? new[] { "System.NotSupportedException" }
             : new[] { "System.InvalidOperationException", "System.ArgumentException" };
