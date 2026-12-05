@@ -1044,6 +1044,35 @@ function sdkConversionOf(theirs: string): string | undefined {
   return m ? `KeycloakAdminError: ${m[1]} | cause -` : undefined
 }
 
+/**
+ * 파사드가 **일부러** 쌍둥이와 다른 결과 둘째 — 파사드 읽기(GET)는 2xx 본문을 UTF-8 JSON 텍스트일 때만 쓰고, 아니면
+ * 원인 없는 `KeycloakTransportError` 다(등록부 `node-admin-non-json-2xx-string` · `admin-rest-charset.test.ts`). 쌍둥이는
+ * admin-client 의 `parseResponse` 라 그 본문을 텍스트 그대로 값으로 돌려준다 — 빈 본문과 본문 없는 204 는 `""` 다. 그런
+ * 2xx 를 GET 에 주는 대본은 다섯이다: `GET 200 평문`(`hello`) · `200 빈 본문`, 그리고 모든 요청에 같은 응답을 주므로 GET
+ * 에도 빈 본문으로 답하는 `201 Location 이 / 로 끝난다` · `201 Location 없음` · `204 본문 없음`. 대본 이름 **과** 쌍둥이의
+ * 결과 문자열이 아래 표의 그것이고 쌍둥이가 보낸 요청이 GET 하나일 때만 바꾼다 — 그 대본의 다른 차이(와이어 · GET 이 아닌
+ * 호출의 결과)는 그대로 diff 다.
+ */
+const NOT_JSON_2XX: ReadonlyMap<string, string> = new Map([
+  ['GET 200 평문', 'ok "hello"'],
+  ['200 빈 본문', 'ok ""'],
+  ['201 Location 이 / 로 끝난다', 'ok ""'],
+  ['201 Location 없음', 'ok ""'],
+  ['204 본문 없음', 'ok ""'],
+])
+
+function notJsonConversionOf(
+  scriptName: string,
+  theirs: string,
+  theirsSeen: readonly Seen[],
+): string | undefined {
+  return NOT_JSON_2XX.get(scriptName) === theirs &&
+    theirsSeen.length === 1 &&
+    theirsSeen[0]?.method === 'GET'
+    ? 'KeycloakTransportError: admin response is not UTF-8 JSON | cause -'
+    : undefined
+}
+
 describe('파사드 ↔ admin-client 동등성', () => {
   /**
    * 파사드 호출(다섯 리소스 × 다섯 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
@@ -1059,6 +1088,7 @@ describe('파사드 ↔ admin-client 동등성', () => {
     const kc = a.raw()
     const diffs: string[] = []
     let pairs = 0
+    let notJson = 0
     for (const [scriptName, s] of SCRIPTS) {
       script = s
       for (const [label, args, facade, twin] of PAIRS) {
@@ -1067,10 +1097,13 @@ describe('파사드 ↔ admin-client 동등성', () => {
           const mine = await settle(facade(a, arg))
           const mineWire = srv.seen.splice(0).map(wire)
           const theirs = await settle(twin(kc, EVERY, arg))
-          const theirsWire = srv.seen.splice(0).map(wire)
+          const theirsSeen = srv.seen.splice(0)
+          const theirsWire = theirsSeen.map(wire)
           pairs += 1
           const where = `${scriptName} · ${label}(${JSON.stringify(arg)})`
-          if (mine !== theirs && mine !== sdkConversionOf(theirs))
+          const notJsonResult = notJsonConversionOf(scriptName, theirs, theirsSeen)
+          if (mine !== theirs && mine === notJsonResult) notJson += 1
+          else if (mine !== theirs && mine !== sdkConversionOf(theirs))
             diffs.push(`${where}: result\n  facade ${mine}\n  twin   ${theirs}`)
           if (JSON.stringify(mineWire) !== JSON.stringify(theirsWire))
             diffs.push(
@@ -1084,7 +1117,9 @@ describe('파사드 ↔ admin-client 동등성', () => {
       }
     }
     await srv.close()
-    note(`[wire] ${pairs} pairs`)
+    note(`[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson}`)
     expect(diffs, diffs.slice(0, 12).join('\n\n')).toEqual([])
+    // 둘째 변환을 탄 쌍의 수 — GET 쌍 15 × 대본 5. 넓어지거나 좁아지면(파사드가 다시 문자열을 주면 0) 여기서 보인다.
+    expect(notJson).toBe(75)
   }, 120_000)
 })
