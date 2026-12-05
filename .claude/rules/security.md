@@ -10,7 +10,14 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=8535 -->
+<!-- doc-budget: max-bytes=8674 -->
+<!-- 8535 → 8674 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 쓸 수 없는 본문에 0x00 을 넣었고
+     (BOM 없는 UTF-16 도 이것으로 덮인다), Content-Type 은 모든 줄을 이어 판정하며 쉼표가 어디든 있으면 application/json 이 아니라고
+     적었다. 둘 다 아홉 언어 시험이 잰다 — 이름이 `nul.?byte` · `duplicate.?content.?type` 에 맞는 것. 쉼표 규칙은 수정 전 main
+     f8b514c6 에서 아홉 레인 모두 RED 칸이 있었고(#1306 – #1310), 0x00 칸은 수정 전에도 초록인 고정이다(등록부
+     content-type-duplicate-divergent · body-nul-tests-unpinned). **교환** — 이 변경으로 거짓이 된 것: 쓸 수 없는 본문의 목록을
+     전부로 읽으면 0x00 본문이 빠져 거짓이었고, 「media type `application/json`」 은 줄이 둘인 200 에서 무엇을 판정하는지 말하지
+     않아 레인마다 첫 줄 · 이은 값으로 갈렸다(아래 8269 → 8535 주석의 「0x00 … 적지 않았다」 는 이 변경으로 풀렸다). -->
 <!-- 8269 → 8535 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 쓸 수 없는 본문에 앞머리 BOM
      (EF BB BF)을 넣었고, 토큰 상한 절에 id_token 상한(E1)을 넣었다. 둘 다 아홉 언어 시험이 잰다 — 이름이 `leading.?bom` ·
      `id.?token.?cap` 에 맞는 것. 수정 전 main 1b6ac8b8 에서 레인마다 RED 칸이 있었다(등록부 token-response-lenience-divergent ·
@@ -159,7 +166,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## OAuth error code
 
-⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A body not UTF-8, starting with EF BB BF, with an unpaired surrogate escape, or naming a member twice in one object (unescaped) is unusable: no code at any status, refused at 200 `application/json`, a repeat ending `<token|introspection> response names a member more than once`.** **A 200 token or introspection response whose usable body's `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none counts — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four, that `error` counts at any Content-Type; any other 200 is used only as media type `application/json`** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (php VT residual: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type` · `repeated.?member.?name` · `leading.?bom`.
+⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A body not UTF-8, starting with EF BB BF, holding a 0x00 byte, with an unpaired surrogate escape, or naming a member twice in one object (unescaped) is unusable: no code at any status, refused at 200 `application/json`, a repeat ending `<token|introspection> response names a member more than once`.** **A 200 token or introspection response whose usable body's `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none counts — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four, that `error` counts at any Content-Type; any other 200 is used only as media type `application/json`, judged on all its Content-Type lines joined — a comma anywhere is not** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (php VT residual: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type` · `repeated.?member.?name` · `leading.?bom` · `nul.?byte` · `duplicate.?content.?type`.
 
 ## Token kind
 
