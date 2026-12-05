@@ -17,8 +17,11 @@ public sealed class RolesResource
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 
-    public Task<RoleRepresentation> GetAsync(string name, CancellationToken ct = default)
-        => _a.GetJsonAsync<RoleRepresentation>(JsonTokenType.StartObject, $"admin/realms/{_a.Realm}/roles/{Uri.EscapeDataString(name)}", ct);
+    /// <summary>The name is one path segment; <c>"."</c> and <c>".."</c> are refused (<see cref="AdminPathSegment"/>) — as in
+    /// every method below that takes one.</summary>
+    public async Task<RoleRepresentation> GetAsync(string name, CancellationToken ct = default)
+        => await _a.GetJsonAsync<RoleRepresentation>(JsonTokenType.StartObject,
+            $"admin/realms/{_a.Realm}/roles/{AdminPathSegment.EncodeNonNull(name)}", ct).ConfigureAwait(false);
 
     public async Task<IReadOnlyList<RoleRepresentation>> ListAsync(CancellationToken ct = default)
         => await _a.GetJsonAsync<List<RoleRepresentation>>(JsonTokenType.StartArray, $"admin/realms/{_a.Realm}/roles", ct).ConfigureAwait(false);
@@ -26,14 +29,14 @@ public sealed class RolesResource
     /// <summary>Update a realm role, addressed by its CURRENT name (rename by giving the new name in <paramref name="role"/>).</summary>
     public async Task UpdateAsync(string name, RoleRepresentation role, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_a.Realm}/roles/{Uri.EscapeDataString(name)}")
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_a.Realm}/roles/{AdminPathSegment.EncodeNonNull(name)}")
         { Content = JsonContent.Create(role) };
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string name, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_a.Realm}/roles/{Uri.EscapeDataString(name)}");
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_a.Realm}/roles/{AdminPathSegment.EncodeNonNull(name)}");
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 }

@@ -1,0 +1,52 @@
+package keycloak
+
+import "context"
+
+// dotSegment is the message of a facade call refused for its path value — the same words in the nine SDKs.
+const dotSegment = `admin request failed: a path segment cannot be "." or ".."`
+
+// pathSegment turns a caller value (an id, a role name, a realm name) into the one path segment the facade sends: "." and
+// ".." are refused with *TransportError and no cause (sent, they are dot segments — an HTTP client that resolves them
+// folds the request onto the realm path, and Keycloak 26.6 answers `DELETE /admin/realms/<realm>/` by deleting the realm);
+// any other value is its bytes with every byte outside RFC 3986 unreserved (A-Z a-z 0-9 - . _ ~) written as uppercase %XX.
+//
+// gocloak builds the URL by concatenation and resty and net/http send the encoded segment unchanged (url.Parse keeps it in
+// RawPath, which RequestURI writes back as is) — measured by admin_path_segment_test.go on the raw request target. Not
+// url.PathEscape: it leaves `:` `@` `&` `=` `+` `$` and dot segments as they are. It lives here, not in the facade files:
+// those are left out of the unit coverage gate.
+func pathSegment(value string) (string, error) {
+	if value == "." || value == ".." {
+		return "", &TransportError{Msg: dotSegment}
+	}
+	const hex = "0123456789ABCDEF"
+	out := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+			out = append(out, c)
+			continue
+		}
+		out = append(out, '%', hex[c>>4], hex[c&15])
+	}
+	return string(out), nil
+}
+
+// segmentToken is token for a facade call that puts value into the path: the segment, refused before the token is asked
+// for, then the bearer.
+func (a *AdminClient) segmentToken(ctx context.Context, value string) (seg, tok string, err error) {
+	if seg, err = pathSegment(value); err != nil {
+		return "", "", err
+	}
+	tok, err = a.token(ctx)
+	return seg, tok, err
+}
+
+// writeSegmentToken is writeToken for a facade write that puts value into the path: the segment and the body are judged
+// before the token is asked for — the segment first.
+func (a *AdminClient) writeSegmentToken(ctx context.Context, value string, body any) (seg, tok string, err error) {
+	if seg, err = pathSegment(value); err != nil {
+		return "", "", err
+	}
+	tok, err = a.writeToken(ctx, body)
+	return seg, tok, err
+}

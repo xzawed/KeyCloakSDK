@@ -23,14 +23,15 @@ func (r *ClientsResource) Create(ctx context.Context, client gocloak.Client) (st
 	})
 }
 
-// Get returns a client by internal id (UUID); ErrNotFound if absent.
+// Get returns a client by internal id (UUID); ErrNotFound if absent. The id is one path segment; "." and ".." are refused
+// (pathSegment).
 func (r *ClientsResource) Get(ctx context.Context, id string) (*gocloak.Client, error) {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.Client, error) {
-		return r.a.gc.GetClient(ctx, tok, r.a.realm, id)
+		return r.a.gc.GetClient(ctx, tok, r.a.realm, seg)
 	})
 }
 
@@ -46,21 +47,22 @@ func (r *ClientsResource) FindByClientID(ctx context.Context, clientID string) (
 	})
 }
 
-// Update updates the client identified by internal id.
+// Update updates the client identified by internal id. The body carries the segment sent, as in Users.Update.
 func (r *ClientsResource) Update(ctx context.Context, id string, client gocloak.Client) error {
 	client.ID = &id
-	tok, err := r.a.writeToken(ctx, client)
+	seg, tok, err := r.a.writeSegmentToken(ctx, id, client)
 	if err != nil {
 		return err
 	}
+	client.ID = &seg
 	return run(ctx, func(ctx context.Context) error { return r.a.gc.UpdateClient(withoutBody(ctx), tok, r.a.realm, client) })
 }
 
 // Delete removes a client by internal id.
 func (r *ClientsResource) Delete(ctx context.Context, id string) error {
-	tok, err := r.a.token(ctx)
+	seg, tok, err := r.a.segmentToken(ctx, id)
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteClient(withoutBody(ctx), tok, r.a.realm, id) })
+	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteClient(withoutBody(ctx), tok, r.a.realm, seg) })
 }

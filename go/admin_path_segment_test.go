@@ -1,0 +1,202 @@
+package keycloak
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Nerzal/gocloak/v13"
+)
+
+// admin 파사드가 호출자 값(id · 역할 이름 · realm 이름)을 경로에 넣는 메서드 열다섯 — get · update · delete × users ·
+// clients · groups · roles · realms. 봉인 규칙(묶음 w):
+//
+//	(a) "." · ".." 는 어떤 admin 요청도 내기 전에 *TransportError 로 거부한다 — 문구는 아홉 언어 공통이고 값을 인용하는
+//	    원인이 없다. 그 값을 보내면 HTTP 클라이언트가 점 조각을 풀어 realm 경로로 접고, Keycloak 26.6 은
+//	    `DELETE /admin/realms/<realm>/` 에 204 로 답하고 realm 을 지운다(go 는 `..` 를 그대로 보냈다 — Keycloak 400).
+//	(b) 그 밖의 값은 정확히 한 조각이다 — UTF-8 바이트 중 RFC 3986 unreserved(A-Z a-z 0-9 - . _ ~) 밖은 전부 대문자 %XX.
+//
+// 서버가 받은 **날 요청 대상**(r.RequestURI)을 비교한다 — 풀거나 정규화한 경로를 비교하면 바로 이 결함이 숨는다.
+const wantDotSegment = `admin request failed: a path segment cannot be "." or ".."`
+
+// pathSegmentCells 는 값 → 보내야 할 조각이다. "..." 는 합법 조각이라 그대로 나간다.
+var pathSegmentCells = []struct{ value, segment string }{
+	{"a/b?c#d e%f", "a%2Fb%3Fc%23d%20e%25f"},
+	{"é", "%C3%A9"},
+	{`x\..\..`, "x%5C..%5C.."},
+	{".%2E", ".%252E"},
+	{"%2E%2E", "%252E%252E"},
+	{";", "%3B"},
+	{"...", "..."},
+}
+
+// pathMethod 는 경로에 호출자 값을 넣는 메서드 하나다 — verb 와 그 값이 들어갈 자리 앞까지의 경로.
+type pathMethod struct {
+	name   string
+	verb   string
+	prefix string
+	call   func(context.Context, *AdminClient, string) error
+}
+
+var pathMethods = []pathMethod{
+	{"Users.Get", http.MethodGet, "/admin/realms/r/users/", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Users.Get(ctx, v)
+		return err
+	}},
+	{"Users.Update", http.MethodPut, "/admin/realms/r/users/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.Update(ctx, v, gocloak.User{})
+	}},
+	{"Users.Delete", http.MethodDelete, "/admin/realms/r/users/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.Delete(ctx, v)
+	}},
+	{"Clients.Get", http.MethodGet, "/admin/realms/r/clients/", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Clients.Get(ctx, v)
+		return err
+	}},
+	{"Clients.Update", http.MethodPut, "/admin/realms/r/clients/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Clients.Update(ctx, v, gocloak.Client{})
+	}},
+	{"Clients.Delete", http.MethodDelete, "/admin/realms/r/clients/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Clients.Delete(ctx, v)
+	}},
+	{"Groups.Get", http.MethodGet, "/admin/realms/r/groups/", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Groups.Get(ctx, v)
+		return err
+	}},
+	{"Groups.Update", http.MethodPut, "/admin/realms/r/groups/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Groups.Update(ctx, v, gocloak.Group{})
+	}},
+	{"Groups.Delete", http.MethodDelete, "/admin/realms/r/groups/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Groups.Delete(ctx, v)
+	}},
+	{"Roles.Get", http.MethodGet, "/admin/realms/r/roles/", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Roles.Get(ctx, v)
+		return err
+	}},
+	{"Roles.Update", http.MethodPut, "/admin/realms/r/roles/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Roles.Update(ctx, v, gocloak.Role{})
+	}},
+	{"Roles.Delete", http.MethodDelete, "/admin/realms/r/roles/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Roles.Delete(ctx, v)
+	}},
+	{"Realms.Get", http.MethodGet, "/admin/realms/", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Realms.Get(ctx, v)
+		return err
+	}},
+	{"Realms.Update", http.MethodPut, "/admin/realms/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Realms.Update(ctx, v, gocloak.RealmRepresentation{})
+	}},
+	{"Realms.Delete", http.MethodDelete, "/admin/realms/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Realms.Delete(ctx, v)
+	}},
+}
+
+// pathProbe 는 서버가 받은 요청마다 「verb 날-대상」을 남기는 가짜 서버 위의 admin 클라이언트다(주입 생성자 — 토큰
+// 요청이 없으니 남은 요청은 전부 admin 요청이다). GET 에는 빈 JSON 객체, 그 밖에는 204 로 답한다.
+type pathProbe struct {
+	a    *AdminClient
+	mu   sync.Mutex
+	seen []string
+}
+
+func newPathProbe(t *testing.T) *pathProbe {
+	t.Helper()
+	p := &pathProbe{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p.mu.Lock()
+		p.seen = append(p.seen, r.Method+" "+r.RequestURI)
+		p.mu.Unlock()
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	a, err := NewAdminClient(context.Background(), Config{ServerURL: srv.URL, Realm: "r", ClientID: "c"}, staticToken("t"))
+	if err != nil {
+		t.Fatalf("NewAdminClient: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	p.a = a
+	return p
+}
+
+func (p *pathProbe) requests() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]string(nil), p.seen...)
+}
+
+// (a) — "." · ".." 는 메서드 열다섯 모두에서 요청 없이 공통 문구의 *TransportError 다. 원인이 없다(값을 인용하지 않는다).
+func TestAdminPathSegmentRefusesDotSegmentsBeforeAnyRequest(t *testing.T) {
+	for _, m := range pathMethods {
+		for _, v := range []string{".", ".."} {
+			t.Run(m.name+"/"+v, func(t *testing.T) {
+				p := newPathProbe(t)
+				err := m.call(context.Background(), p.a, v)
+				var te *TransportError
+				if !errors.As(err, &te) || te.Msg != wantDotSegment || te.Cause != nil {
+					t.Fatalf("want *TransportError %q without a cause, got %T: %v — the server saw %q", wantDotSegment, err, err, p.requests())
+				}
+				if got, want := err.Error(), "keycloak: transport: "+wantDotSegment; got != want {
+					t.Fatalf("Error() = %q, want %q", got, want)
+				}
+				if seen := p.requests(); len(seen) != 0 {
+					t.Fatalf("no admin request may leave — the server saw %q", seen)
+				}
+			})
+		}
+	}
+}
+
+// (b) — 그 밖의 값은 정확히 한 조각, unreserved 밖의 바이트는 전부 대문자 %XX. 그 메서드의 verb 로 요청 하나.
+func TestAdminPathSegmentSendsTheValueAsExactlyOneEncodedSegment(t *testing.T) {
+	for _, m := range pathMethods {
+		for _, c := range pathSegmentCells {
+			t.Run(m.name+"/"+c.value, func(t *testing.T) {
+				p := newPathProbe(t)
+				err := m.call(context.Background(), p.a, c.value)
+				want := m.verb + " " + m.prefix + c.segment
+				if seen := p.requests(); err != nil || len(seen) != 1 || seen[0] != want {
+					t.Fatalf("want exactly %q and no error, got %q (err %v)", want, seen, err)
+				}
+			})
+		}
+	}
+}
+
+// ASCII 바이트 0x00–0x7F 하나하나를 메서드 열다섯 모두로 — unreserved 면 그대로, 아니면 대문자 %XX. 핀 칸 일곱이 안 고르는
+// 예약 바이트(`:` `@` `&` `=` `+` `$` `,` …)까지 덮는다 — url.PathEscape 는 그 일부를 그대로 둔다.
+func TestAdminPathSegmentEncodesEveryASCIIByteOutsideUnreserved(t *testing.T) {
+	const hex = "0123456789ABCDEF"
+	for _, m := range pathMethods {
+		t.Run(m.name, func(t *testing.T) {
+			p := newPathProbe(t)
+			var wrong []string
+			for b := 0; b < 0x80; b++ {
+				c := byte(b)
+				want := "%" + string(hex[c>>4]) + string(hex[c&15])
+				if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || strings.IndexByte("-._~", c) >= 0 {
+					want = string(c)
+				}
+				p.mu.Lock()
+				p.seen = nil
+				p.mu.Unlock()
+				err := m.call(context.Background(), p.a, "v"+string([]byte{c}))
+				if seen := p.requests(); err != nil || len(seen) != 1 || seen[0] != m.verb+" "+m.prefix+"v"+want {
+					wrong = append(wrong, fmt.Sprintf("0x%02X → %q (err %v)", c, seen, err))
+				}
+			}
+			if len(wrong) > 0 {
+				t.Fatalf("%d byte(s) not sent as v%%XX:\n%s", len(wrong), strings.Join(wrong, "\n"))
+			}
+		})
+	}
+}
