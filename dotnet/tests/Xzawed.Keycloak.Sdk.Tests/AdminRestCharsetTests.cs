@@ -104,6 +104,30 @@ public sealed class AdminRestCharsetTests
         Assert.Equal(EAcute, one.Username);
     }
 
+    /// <summary>A 2xx facade read whose declared length outlives the bytes sent is the transport failure.</summary>
+    [Fact]
+    public async Task A_2xx_cut_short_is_admin_request_failed()
+    {
+        using var idp = new KeepAliveIdp(_ => AdminResponseBodyTests.Error(200, 1000, chunked: false, stopAfter: 10, closeAtStop: true));
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+
+        var ex = await Assert.ThrowsAsync<KeycloakTransportException>(() => admin.Users.SearchAsync("alice", 0, 10));
+
+        Assert.Equal("admin request failed", ex.Message);
+    }
+
+    /// <summary>A 2xx facade read that stalls past the admin client's timeout is the timeout.</summary>
+    [Fact]
+    public async Task A_2xx_that_stalls_past_the_timeout_is_admin_request_timed_out()
+    {
+        using var idp = new KeepAliveIdp(_ => AdminResponseBodyTests.Error(200, 2L * AdminResponseBodyTests.Cap, chunked: false, stopAfter: 100));
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp, readTimeoutMs: 1000);
+
+        var ex = await Assert.ThrowsAsync<KeycloakTransportException>(() => admin.Users.SearchAsync("alice", 0, 10));
+
+        Assert.Equal("admin request timed out", ex.Message);
+    }
+
     private static async Task<string> ReadAsync(
         string surface,
         string cell,

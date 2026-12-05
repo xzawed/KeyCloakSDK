@@ -71,6 +71,35 @@ func TestAdminRestCharsetRaw(t *testing.T) {
 	}
 }
 
+// An error body of a facade read is another rule. Bytes that are not UTF-8 stay the status's *AdminError
+// (ErrNotFound at 404). They are not the failure a 2xx body gocloak could not read gets.
+func TestAdminRestCharsetErrorBodyIsAnotherRule(t *testing.T) {
+	body := []byte("{\"errorMessage\":\"n\xc3\x28(pe\"}")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", adminCharsetJSON)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write(body)
+	}))
+	t.Cleanup(srv.Close)
+	a, err := NewAdminClient(context.Background(), Config{ServerURL: srv.URL, Realm: "r", ClientID: "c"}, staticToken("t"))
+	if err != nil {
+		t.Fatalf("NewAdminClient: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	_, err = a.Users.Get(context.Background(), "u1")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("errors.Is(err, ErrNotFound) = false, err = %v", err)
+	}
+	var ae *AdminError
+	if !errors.As(err, &ae) || ae.StatusCode != http.StatusNotFound {
+		t.Fatalf("got %T %v, want *AdminError status 404", err, err)
+	}
+	if strings.Contains(err.Error(), "could not read") {
+		t.Fatalf("error body was judged by the UTF-8 rule: %q", err.Error())
+	}
+}
+
 type adminCharsetSurface struct {
 	name string
 	text string
