@@ -1073,6 +1073,43 @@ function notJsonConversionOf(
     : undefined
 }
 
+/**
+ * 파사드가 **일부러** 쌍둥이와 다른 결과 셋째 — 파사드 읽기는 2xx JSON 의 최상위 값이 그 읽기의 모양(목록은 배열, get 은
+ * 객체)일 때만 쓰고, 아니면 둘째와 같은 오류다(묶음 w · 등록부 admin-json-null-2xx-divergent · `admin-rest-charset.test.ts`).
+ * 쌍둥이는 어떤 값이든 돌려주고, get 의 200 `null` 은 404 와 같은 null 이라 `KeycloakNotFoundError` 다. 그런 2xx 를 GET 에
+ * 주는 대본은 둘이다: `성공`(GET 은 모두 목록 본문이라 get 에는 모양이 아니다) · `GET 200 null`. 대본 이름 · 쌍의 종류(get
+ * 인가) **와** 쌍둥이의 결과가 아래 표의 것이고 쌍둥이가 보낸 요청이 GET 하나일 때만 바꾼다.
+ */
+const NOT_SHAPE_2XX: ReadonlyArray<
+  readonly [script: string, get: boolean, twin: (theirs: string) => boolean]
+> = [
+  ['성공', true, (t) => t === 'ok [{"id":"x1","name":"n"}]'],
+  ['GET 200 null', false, (t) => t === 'ok null'],
+  [
+    'GET 200 null',
+    true,
+    (t) => t.startsWith('KeycloakNotFoundError: ') && t.endsWith(' | cause -'),
+  ],
+]
+
+/** get 쌍 — 이름이 `<리소스>.get` 으로 시작한다(나머지 GET 쌍은 목록 읽기다). */
+const isGetPair = (label: string): boolean => /^[a-z]+\.get\b/.test(label)
+
+function notShapeConversionOf(
+  scriptName: string,
+  label: string,
+  theirs: string,
+  theirsSeen: readonly Seen[],
+): string | undefined {
+  return theirsSeen.length === 1 &&
+    theirsSeen[0]?.method === 'GET' &&
+    NOT_SHAPE_2XX.some(
+      ([s, get, twin]) => s === scriptName && get === isGetPair(label) && twin(theirs),
+    )
+    ? 'KeycloakTransportError: admin response is not UTF-8 JSON | cause -'
+    : undefined
+}
+
 describe('파사드 ↔ admin-client 동등성', () => {
   /**
    * 파사드 호출(다섯 리소스 × 다섯 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
@@ -1089,6 +1126,7 @@ describe('파사드 ↔ admin-client 동등성', () => {
     const diffs: string[] = []
     let pairs = 0
     let notJson = 0
+    let notShape = 0
     for (const [scriptName, s] of SCRIPTS) {
       script = s
       for (const [label, args, facade, twin] of PAIRS) {
@@ -1103,6 +1141,11 @@ describe('파사드 ↔ admin-client 동등성', () => {
           const where = `${scriptName} · ${label}(${JSON.stringify(arg)})`
           const notJsonResult = notJsonConversionOf(scriptName, theirs, theirsSeen)
           if (mine !== theirs && mine === notJsonResult) notJson += 1
+          else if (
+            mine !== theirs &&
+            mine === notShapeConversionOf(scriptName, label, theirs, theirsSeen)
+          )
+            notShape += 1
           else if (mine !== theirs && mine !== sdkConversionOf(theirs))
             diffs.push(`${where}: result\n  facade ${mine}\n  twin   ${theirs}`)
           if (JSON.stringify(mineWire) !== JSON.stringify(theirsWire))
@@ -1117,9 +1160,14 @@ describe('파사드 ↔ admin-client 동등성', () => {
       }
     }
     await srv.close()
-    note(`[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson}`)
+    note(
+      `[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson} · not-shape 2xx conversions ${notShape}`,
+    )
     expect(diffs, diffs.slice(0, 12).join('\n\n')).toEqual([])
     // 둘째 변환을 탄 쌍의 수 — GET 쌍 15 × 대본 5. 넓어지거나 좁아지면(파사드가 다시 문자열을 주면 0) 여기서 보인다.
     expect(notJson).toBe(75)
+    // 셋째 변환을 탄 쌍의 수 — `성공` 의 get 27(get 쌍 다섯 × 경로 인자 다섯 — 서로게이트는 요청 전에 실패한다 — 과 JS get
+    // 둘) · `GET 200 null` 의 GET 쌍 15.
+    expect(notShape).toBe(42)
   }, 120_000)
 })

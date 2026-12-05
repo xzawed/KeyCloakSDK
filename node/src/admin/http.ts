@@ -213,6 +213,14 @@ async function discard(res: Response): Promise<void> {
 /** 2xx 본문의 디코더 — 잘못된 UTF-8 은 U+FFFD 로 바꾸지 않고 던지고(`fatal`), 앞머리 BOM 을 떼지 않는다(`ignoreBOM`). */
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
+/** 파사드 읽기가 쓰는 2xx 본문의 최상위 JSON 값 — 목록 읽기({@link read})는 배열, get({@link readOne})은 객체. */
+type Shape = 'array' | 'object'
+
+/** `value` 가 그 모양인가 — `null` 은 객체가 아니고 배열은 객체 모양이 아니다. */
+function hasShape(value: unknown, shape: Shape): boolean {
+  return typeof value === 'object' && value !== null && Array.isArray(value) === (shape === 'array')
+}
+
 /**
  * 2xx 본문 — 미디어 타입이 `application/json` 이고 끝까지 읽어 **UTF-8 JSON 텍스트일 때만** 그 값을 쓴다(등록부
  * node-admin-non-json-2xx-string · 규칙은 ruby-admin-rest-charset 와 같다). 미디어 타입은 토큰 응답과 같은 판정이다
@@ -224,8 +232,13 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
  *
  * 예전에는 admin-client 처럼 `parse(await res.text())` 였다 — `text()` 가 앞머리 BOM 을 떼고 잘못된 바이트를 U+FFFD 로
  * 바꿨고, JSON 이 아니면 문자열 그대로(빈 본문은 `''`) 표현 타입으로 돌려줬다. `raw()` 는 admin-client 그대로다.
+ *
+ * 그 JSON 텍스트의 최상위 값이 그 읽기의 모양({@link Shape})이 아니어도 같은 오류다(묶음 w · 등록부
+ * admin-json-null-2xx-divergent) — Keycloak 26.6 은 열 읽기 모두 그 모양으로 답한다. 예전에는 어떤 값이든 그대로 돌려줬고
+ * (목록 자리의 `null` · 객체 · 문자열 · 수), get 의 200 `null` 은 {@link readOne} 의 404 와 같은 `null` 이 되어
+ * `KeycloakNotFoundError` 였다. 목록의 원소는 보지 않는다.
  */
-async function successBody(res: Response): Promise<unknown> {
+async function successBody(res: Response, shape: Shape): Promise<unknown> {
   if (!jsonMedia(res.headers.get('content-type'))) {
     await discard(res)
     throw new KeycloakTransportError('admin response is not UTF-8 JSON')
@@ -234,19 +247,21 @@ async function successBody(res: Response): Promise<unknown> {
   // BOM 은 디코드 전에 바이트로 거부한다 — `ignoreBOM` 이 남긴 U+FEFF 를 `JSON.parse` 도 거부하지만 판정을 그 파서의
   // 공백 규칙에 맡기지 않는다.
   if (bytes[0] !== 0xef || bytes[1] !== 0xbb || bytes[2] !== 0xbf) {
+    let value: unknown
     try {
-      return JSON.parse(UTF8.decode(bytes)) as unknown
+      value = JSON.parse(UTF8.decode(bytes)) as unknown
     } catch {
-      // 원인을 달지 않는다 — 아래에서 던진다.
+      // 원인을 달지 않는다 — 아래에서 던진다(`value` 는 `undefined` 로 남아 어느 모양도 아니다).
     }
+    if (hasShape(value, shape)) return value
   }
   throw new KeycloakTransportError('admin response is not UTF-8 JSON')
 }
 
 /**
- * GET — on a 2xx, returns the body's JSON value. A Content-Type that is not `application/json` (none included), or a body
- * that is not UTF-8 JSON text (whatever its `charset`), an empty or whitespace-only one included, is a
- * {@link KeycloakTransportError} with no cause.
+ * A list GET — on a 2xx, returns the body's JSON array. A Content-Type that is not `application/json` (none included), a
+ * body that is not UTF-8 JSON text (whatever its `charset`), an empty or whitespace-only one included, or JSON text whose
+ * top-level value is not an array (`null` included) is a {@link KeycloakTransportError} with no cause.
  */
 export async function read<T>(
   http: AdminHttp,
@@ -255,13 +270,13 @@ export async function read<T>(
 ): Promise<T> {
   const res = await send(http, 'GET', path, query)
   if (!res.ok) return reject(res)
-  return (await successBody(res)) as T
+  return (await successBody(res, 'array')) as T
 }
 
 /**
  * A single GET — a 404 gives `null` (admin-client's `catchNotFound`). That 404's body is also drained only up to
  * the cap. The caller turns the absence into `KeycloakNotFoundError` with {@link requireFound}. A 2xx body is read as
- * {@link read} reads it.
+ * {@link read} reads it, except that its top-level value must be a JSON object — a 200 `null` is that error, not absence.
  */
 export async function readOne<T>(http: AdminHttp, path: string): Promise<T | null> {
   const res = await send(http, 'GET', path)
@@ -270,7 +285,7 @@ export async function readOne<T>(http: AdminHttp, path: string): Promise<T | nul
     return null
   }
   if (!res.ok) return reject(res)
-  return (await successBody(res)) as T
+  return (await successBody(res, 'object')) as T
 }
 
 /** Update/delete — the 2xx body is not read. Like admin-client, DELETE also carries a JSON body (`{}`). */
