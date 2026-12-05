@@ -239,19 +239,37 @@ final class AdminResponseBody
     /**
      * 파사드 읽기(`shaped()`)의 GET 이 받은 2xx 는 본문의 최상위 JSON 값이 그 읽기의 모양일 때만 fschmtt 에 넘긴다(묶음 w — 목록은
      * 배열, get 은 객체; `null` 도 아니다). 미디어 타입 판정(`refuseNotJsonMedia`) 뒤에 선다. 던지는 것은 그것과 같은 그물로 가
-     * `not json` 과 같은 형 · 메시지 · 코드다 — 본문의 값은 싣지 않는다.
+     * `not json` 과 같은 형 · 메시지 · 코드 · 상태다 — 본문의 값은 싣지 않는다.
      *
-     * 최상위 값은 JSON 공백(RFC 8259 §2 — SP · HTAB · LF · CR) 뒤의 첫 바이트가 정한다: 배열은 `[`, 객체는 `{` 로만 열린다. 그
-     * 뒤가 JSON 이 아니면 fschmtt 가 풀다 같은 그물로 간다(빈 본문 · BOM · UTF-8 아님 — 묶음 v 그대로).
+     * 거부하는 것은 **완전한 JSON 텍스트**인데 최상위가 다른 모양인 본문뿐이다. 최상위 값은 JSON 공백(RFC 8259 §2 — SP · HTAB ·
+     * LF · CR) 뒤의 첫 바이트가 정한다(배열은 `[`, 객체는 `{` 로만 열린다) — 그것이 맞으면 더 보지 않는다(그 뒤가 JSON 이 아니면
+     * fschmtt 가 푼다). 맞지 않으면 본문 전체가 JSON 텍스트인지 fschmtt 와 같은 판정(`json_validate`, 깊이 512 — Symfony
+     * `JsonDecode` 의 기본)으로 본다: JSON 텍스트가 아닌 본문(`not json` · `[x` · 잘린 본문 · 빈 본문 · BOM · UTF-8 아님)은
+     * main 그대로 fschmtt 의 디코더로 가 같은 오류 · 같은 원인 사본이 된다(리뷰 지적 — 첫 바이트만 보면 `not json` 의 원인이
+     * 바뀌었다). 전체를 읽는 것은 모양이 틀린 본문뿐이다 — fschmtt 도 그 본문을 통째로 읽는다.
      */
     private static function refuseOtherShape(RequestInterface $request, ResponseInterface $response, ?string $shape): ResponseInterface
     {
         $status = $response->getStatusCode();
-        if ($shape !== null && $request->getMethod() === 'GET' && $status >= 200 && $status < 300 && self::opening($response->getBody()) !== $shape) {
+        if ($shape === null || $request->getMethod() !== 'GET' || $status < 200 || $status >= 300) {
+            return $response;
+        }
+        $body = $response->getBody();
+        if (self::opening($body) !== $shape && self::isJsonText($body)) {
             throw new \UnexpectedValueException('admin response JSON top-level value is not the shape of the read');
         }
 
         return $response;
+    }
+
+    /** 본문 전체가 JSON 텍스트인가 — fschmtt 가 푸는 깊이(512)로. 읽은 뒤 되감는다. */
+    private static function isJsonText(StreamInterface $body): bool
+    {
+        $body->rewind();
+        $text = $body->getContents();
+        $body->rewind();
+
+        return json_validate($text, 512);
     }
 
     /** 본문의 JSON 공백 뒤 첫 바이트(없으면 `''`) — 읽은 뒤 되감아 fschmtt 가 처음부터 읽게 한다. 읽기는 `''` 에서 멈춘다(`eof()` 만으로는 돈다). */
