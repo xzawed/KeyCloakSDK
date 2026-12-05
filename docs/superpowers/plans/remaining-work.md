@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=127823 max-raw-bytes=136854 -->
+<!-- doc-budget: max-bytes=127992 max-raw-bytes=136810 -->
+<!-- max-bytes 127823 → 127992 · max-raw-bytes 136854 → 136810: 묶음 v 마감 — admin-2xx-media-type-divergent · admin-empty-2xx-body-divergent · go-admin-not-json-quotes-byte 닫힘(#1318 – #1321 · #1322) · 새 항목 하나(admin-json-null-2xx-divergent — 하니스 q2). 옛 예산 이력 둘(#1159 – #1162 · #1153 – #1154 묶음 마감)은 git log 로. -->
 <!-- max-bytes 127529 → 127823 · max-raw-bytes 136765 → 136854: 묶음 u 마감 — rust-content-type-obs-text-refused · jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string 닫힘(#1312 – #1316) · 새 항목 셋(admin-2xx-media-type-divergent · admin-empty-2xx-body-divergent · go-admin-not-json-quotes-byte — 하니스 wip/u-after). 옛 예산 이력 둘(묶음 s · q)은 git log 로. -->
 <!-- max-bytes 127280 → 127529 · max-raw-bytes 136586 → 136765: 묶음 t 마감 — content-type-duplicate-divergent · body-nul-tests-unpinned · ruby-admin-rest-charset 닫힘(#1306 – #1310) · 새 항목 셋(jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string · rust-content-type-obs-text-refused). 옛 예산 이력 둘(#1257 · #1256)은 git log 로. -->
 <!-- max-bytes 126641 → 126884: 묶음 p 마감 — T 닫힘 · J 유예(다음 메이저, 사람 판정) · introspection 항목을 잰 값으로. 옛 예산 이력 셋(#1252 · #1247 · 묶음 마감)은 git log 로. -->
@@ -9,9 +10,6 @@
 
 <!-- max-bytes 128332 → 127877 · max-raw-bytes 138946 → 138766: 묶음 마감 — 닫힘 넷(#1177 · #1178 · #1180 · #1181) · 진행 하나(#1179) · 새 항목 셋. 긴 닫힌 줄 여섯을 06cb32e9 포인터로(되살릴 조건 · 재판정 명령은 남김). -->
 <!-- max-bytes 128598 → 128332 · max-raw-bytes 139266 → 138946: 묶음 마감 — 닫힘 셋(#1165–#1167) · 진행 하나(#1168) · 새 항목 둘. 긴 닫힌 줄 넷을 de07b19c 포인터로(교훈은 남김). -->
-<!-- max-bytes 128884 → 128598 · max-raw-bytes 139329 → 139266: 묶음 마감 — 닫힘 셋(#1159–#1161) · 진행 하나(#1162) · 새 항목 넷. 긴 닫힌 줄 둘을 c4ef6dc2 포인터로(교훈은 남김). -->
-<!-- max-bytes 129245 → 128884 · max-raw-bytes 139827 → 139329: 묶음 마감 — 닫힘 둘(#1154) · 유예 하나(#1153 — semver) · 새 항목 셋. 긴 닫힌 줄 넷을 c3ceebba
-     포인터로 줄였다. 원본 예산을 지키려고 옛 앵커 이력 셋(#1080 · #1087 · push-lane)은 git log 로 보냈다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 129703 → 129245 · max-raw-bytes 140593 → 140387: 묶음 마감 — 넷 닫음(#1133–#1136) · 새 항목 둘. 닫힌 줄은 한 줄로 줄였고
      경위는 PR 본문이 갖는다. 검사 8e 가 이 인하를 강제했다. -->
 <!-- max-bytes 131601 → 129703 · max-raw-bytes 142667 → 140593: 묶음 마감 — 다섯 닫음(#1127–#1131) · 새 항목 넷. probe 항목의
@@ -60,7 +58,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `394`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `395`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -82,7 +80,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-05 · 묶음 u 반영)
+### 다음 세션 진입점 (2026-12-05 · 묶음 v 반영)
 
 **지금 상태** — 마지막 물결 8(2026-11-03): php 1.5.2 · kotlin 1.0.9 **LIVE**(기준선 #940·#942). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. `PHP_SPLIT_TOKEN` 은 만료 전에 교체한다. 열린 PR: dependabot. 래퍼 9.8 은 #682·#788.
 
@@ -90,7 +88,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `admin-2xx-media-type-divergent` → `admin-empty-2xx-body-divergent` → `go-admin-not-json-quotes-byte`(셋 다 측정 브랜치 `wip/u-after` 에 칸이 있다). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `admin-json-null-2xx-divergent`(측정 브랜치 `wip/u-after` 의 q2) → `php-dist-archive-ships-dev-files` → `dotnet-admin-path-escaping`. `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -229,11 +227,11 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 226건 (열림 36)
+## C. 품질 부채 — 227건 (열림 34)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
-### 9언어 소스 — 139
+### 9언어 소스 — 140
 
 - [x] `authz-redirect-uri-not-per-call` **[M/M · 닫힘 2026-09-12 · 사람 판정 (a)]** php·rust 만 인가요청과 교환의 `redirect_uri` 를 호출당 받지 못했다 — §4 판정 「표기가 아니라 능력의 차이이니 API 를 맞춘다」로 둘 다 가산적으로 맞췄다. 사후 서사는 `git show 8d7316c:docs/superpowers/plans/remaining-work.md` 522행
 
@@ -376,9 +374,10 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `jvm-admin-rest-utf16-accepted` **[L/S · 닫힘 2026-12-05 #1315]** `admin.?rest.?charset`
 - [x] `node-admin-non-json-2xx-string` **[L/S · 닫힘 2026-12-05 #1313]**
 - [x] `rust-content-type-obs-text-refused` **[L/S · 닫힘 2026-12-05 #1312]**
-- [ ] `admin-2xx-media-type-divergent` **[M/S · 신규 2026-12-05 · 하니스 p0 – p2]** `application/json` 아닌 2xx JSON 을 다섯은 쓰고 JVM 은 오류, **go 는 빈 목록**, ruby 는 문자열 — 목표 판정부터
-- [ ] `admin-empty-2xx-body-divergent` **[L/S · 신규 2026-12-05 · 하니스 n0]** 빈 2xx 를 java · ruby 는 null · nil 로, kotlin 은 NPE 로 — 여섯은 not json 오류
-- [ ] `go-admin-not-json-quotes-byte` **[L/S · 신규 2026-12-05 · 하니스 n8]** go 의 admin not json 오류만 본문 글자 하나를 인용한다
+- [x] `admin-2xx-media-type-divergent` **[M/S · 닫힘 2026-12-05 #1318 – #1321 — PM 판정]** 판정은 레인의 토큰 R1 이다 — resty · RESTEasy · faraday 의 JSON 판정은 쓰지 않는다
+- [x] `admin-empty-2xx-body-divergent` **[L/S · 닫힘 2026-12-05 #1318 – #1321 · #1322]** 204 도 — go 의 h2 204 본문 · python `{}` · JVM null
+- [x] `go-admin-not-json-quotes-byte` **[L/S · 닫힘 2026-12-05 #1319]** 거부 칸 전부 고정 문구
+- [ ] `admin-json-null-2xx-divergent` **[M/S · 신규 2026-12-05 · 하니스 q2]** 200 `application/json` 의 `null` 을 목록 읽기에서 python · java · kotlin · rust 는 not json 오류, go · php · .NET 은 빈 목록, node · ruby 는 `null` · `nil` — 목표 판정부터
 
 ### 테스트·커버리지 — 15
 

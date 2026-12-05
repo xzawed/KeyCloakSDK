@@ -10,15 +10,17 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=8973 -->
+<!-- doc-budget: max-bytes=8970 -->
+<!-- 8973 → 8970 (2026-12-05 · 묶음 v #1318 – #1322): 「Admin success body」 의 한정어 둘(「non-empty」 · 「`application/json`」)을
+     규칙으로 바꿨다 — 미디어 타입은 토큰 응답과 같은 판정(아래 「OAuth error code」 의 「all its Content-Type lines joined — a comma
+     anywhere is not」)이고, 빈 본문은 204 를 포함해 not json 이다(204 는 내용이 없다 — RFC 9110 §15.3.5). 아홉 레인의
+     `admin.?rest.?charset` 시험이 미디어 타입 칸과 빈 본문 · 204 칸을 잰다. 증가분 12B 는 「Success status」 줄의 「names matching 」
+     (15B)을 이 줄과 같은 꼴로 맞춰 갚았다 — 판정(정규식)은 그대로다. 「본문을 인용하지 않는다」는 여전히 적지 않는다 — go 만 고정
+     문구로 바꿨고(#1319) 다른 레인의 원인 사슬은 재지 않았다. -->
 <!-- 8674 → 8973 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 새 「Admin success body」 줄은 아홉
      언어 시험이 잰다 — 이름이 `admin.?rest.?charset` 에 맞는 것(python · ruby #1307 #1310 · node #1313 · go · .NET #1314 · java ·
      kotlin #1315 · php · rust #1316). 수정 전에는 여섯 레인(node · go · .NET · java · kotlin · rust)에 RED 칸이 있었고 php 는
-     고정이다(등록부 jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string). 「본문을 인용하지 않는다」는 적지 않았다 — go 의
-     not json 오류는 encoding/json 이 가리킨 글자 하나를 인용한다(등록부 go-admin-not-json-quotes-byte). 「non-empty」 — 빈 2xx 본문은
-     java · ruby 가 null · nil 을 주고 kotlin 은 NPE 를 낸다(하니스 n0 · 등록부 admin-empty-2xx-body-divergent); 고치면 이 낱말을 지운다.
-     「`application/json`」 — 다른 미디어 타입의 2xx JSON 은 다섯이 쓰고 java · kotlin 은 거부, go 는 빈 값, ruby 는 문자열(하니스 p0 – p2 ·
-     등록부 admin-2xx-media-type-divergent).
+     고정이다(등록부 jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string). 한정어 둘의 경위는 git log(#1317).
      **교환** — 이 변경으로 거짓이 된 문장은 이 파일에 없어(그 규칙은 등록부 ruby-admin-rest-charset 에만 있었다) 겹빈 줄 둘을 덜었다. -->
 <!-- 8535 → 8674 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 쓸 수 없는 본문에 0x00 을 넣었고
      (BOM 없는 UTF-16 도 이것으로 덮인다), Content-Type 은 모든 줄을 이어 판정하며 쉼표가 어디든 있으면 application/json 이 아니라고
@@ -170,11 +172,11 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## Success status
 
-⚠️ **A token or introspection response succeeds only at HTTP 200; any other status, 201–299 too, takes the lane's error path — no token, no introspection result, no admin request, the lane's error class.** Tests: names matching `non.?200.?success.?status`.
+⚠️ **A token or introspection response succeeds only at HTTP 200; any other status, 201–299 too, takes the lane's error path — no token, no introspection result, no admin request, the lane's error class.** Tests: `non.?200.?success.?status`.
 
 ## Admin success body
 
-⚠️ **A facade read uses a non-empty `application/json` 2xx body only as UTF-8 JSON text at any `charset` — no leading EF BB BF or 0x00, valid UTF-8 in unbound members too — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
+⚠️ **A facade read uses a 2xx body only as `application/json` (as below) UTF-8 JSON text at any `charset` — not empty, no leading EF BB BF or 0x00, valid UTF-8 in unbound members too — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
 
 ## OAuth error code
 
