@@ -187,7 +187,10 @@ class AdminRestCharsetTest {
     if (!(got instanceof Throwable t)) return "must be refused — used: " + got;
     if (t.getClass() != KeycloakTransportException.class) return "must be KeycloakTransportException — " + t;
     if (!NOT_JSON_MESSAGE.equals(t.getMessage())) return "message must be 「" + NOT_JSON_MESSAGE + "」 — " + t.getMessage();
-    for (String message : messages(t)) {
+    for (Throwable link : chain(t)) {
+      // The judgement's own exception stays out of the SDK exception's reach (FacadeDumpTest exempts it on that ground).
+      if (link instanceof AdminJsonBody.NotUtf8Json) return "the original refusal is reachable from the SDK exception — " + link;
+      String message = String.valueOf(link.getMessage());
       for (String fragment : BODY_FRAGMENTS) {
         if (message.contains(fragment)) return "a message in the cause chain quotes the body (" + fragment + "): " + message;
       }
@@ -325,15 +328,15 @@ class AdminRestCharsetTest {
     assertTrue(wrong.isEmpty(), () -> wrong.size() + " cells wrong:\n" + String.join("\n", wrong));
   }
 
-  /** Every message in the cause chain, suppressed ones too (a cycle is walked once). */
-  private static List<String> messages(Throwable root) {
-    List<String> out = new ArrayList<>();
+  /** Every throwable in the cause chain, suppressed ones too (a cycle is walked once). */
+  private static List<Throwable> chain(Throwable root) {
+    List<Throwable> out = new ArrayList<>();
     Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     List<Throwable> todo = new ArrayList<>(List.of(root));
     while (!todo.isEmpty()) {
       Throwable t = todo.remove(todo.size() - 1);
       if (!seen.add(t)) continue;
-      out.add(String.valueOf(t.getMessage()));
+      out.add(t);
       if (t.getCause() != null) todo.add(t.getCause());
       todo.addAll(List.of(t.getSuppressed()));
     }

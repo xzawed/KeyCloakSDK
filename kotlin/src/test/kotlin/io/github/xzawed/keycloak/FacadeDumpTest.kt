@@ -141,6 +141,15 @@ private val DUMP_EXEMPT: Map<String, String> =
             "RepeatedNameTokenResponse 와 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 RedactedCause 사본이라 SDK 뿌리에서 " +
             "닿지 않는다. 상태는 Throwable 의 것뿐이고 메시지는 상수다(id_token 을 싣지 않는다 — AdminGrantRepeatedMemberNameTest 의 " +
             "id token cap 사례)",
+        "NotUtf8JsonBody" to
+            "admin 파사드의 2xx 본문이 UTF-8 JSON 텍스트가 아님(묶음 u U2) — 결합이 읽다 난 IOException 이라 RESTEasy 가 " +
+            "ResponseProcessingException 으로 감싸고 파사드의 SDK 예외 원인 사슬은 RedactedCause 사본이라 SDK 뿌리에서 닿지 않는다(raw() 의 " +
+            "본문은 판정하지 않아 거기에도 없다). 상태는 Throwable 의 것뿐이고 메시지는 상수다(본문을 싣지 않는다 — admin.AdminRestCharsetTest " +
+            "의 refused 검사가 원인 사슬에 이 타입이 없음과 본문 조각이 없음을 함께 잰다)",
+        "Utf8JsonInput" to
+            "admin 파사드의 2xx 본문이 결합으로 흐르는 동안만 사는 판정 스트림 감싸개(묶음 u U2) — ReaderInterceptor 가 엔티티를 읽을 때 짓고 " +
+            "읽기가 끝나면 버려진다(SDK 뿌리의 인스턴스 필드에서 닿지 않는다). 상태는 감싼 스트림과 판정 칸(정수 넷 · 불리언 하나)뿐이고 본문을 " +
+            "쥐지 않는다(AdminRestCharsetStreamTest)",
         "RefusedTokenResponse" to
             "NotJsonTokenResponse · RepeatedNameTokenResponse · IdTokenTooLargeTokenResponse 의 봉인된 상위 타입 — 인스턴스는 그 셋뿐이라 " +
             "같은 이유로 닿지 않는다. 상태는 Throwable 의 것뿐이다(grantMessage 는 메시지에서 계산하는 게터다)",

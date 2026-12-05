@@ -156,6 +156,15 @@ class FacadeDumpTest {
           + " RepeatedName 과 같은 길로 RESTEasy 가 감싸고 파사드의 SDK 예외 원인 사슬은 WithheldCauses 사본이라 SDK 뿌리에서 닿지"
           + " 않는다(raw() 하위 예외의 사슬에만 산다). 상태는 Throwable 의 것뿐이고 메시지는 상수다(id_token 을 싣지 않는다 —"
           + " AdminGrantRepeatedMemberNameTest.anOverCapIdTokenIsRefusedAndSendsNoAdminRequest_idTokenCap)",
+      "io.github.xzawed.keycloak.admin.AdminJsonBody$NotUtf8Json",
+      "admin 파사드의 2xx 본문이 UTF-8 JSON 텍스트가 아님(묶음 u U2) — 결합이 읽다 난 IOException 이라 RESTEasy 가"
+          + " ResponseProcessingException 으로 감싸고 파사드의 SDK 예외 원인 사슬은 WithheldCauses 사본이라 SDK 뿌리에서 닿지 않는다"
+          + "(raw() 의 본문은 판정하지 않아 거기에도 없다). 상태는 Throwable 의 것뿐이고 메시지는 상수다(본문을 싣지 않는다 —"
+          + " AdminRestCharsetTest 의 refused 검사가 원인 사슬에 이 타입이 없음과 본문 조각이 없음을 함께 잰다)",
+      "io.github.xzawed.keycloak.admin.AdminJsonBody$Utf8Only",
+      "admin 파사드의 2xx 본문이 결합으로 흐르는 동안만 사는 판정 스트림 감싸개(묶음 u U2) — ReaderInterceptor 가 엔티티를 읽을 때"
+          + " 짓고 읽기가 끝나면 버려진다(SDK 뿌리의 인스턴스 필드에서 닿지 않는다). 상태는 감싼 스트림과 판정 칸(정수 넷 · 불리언"
+          + " 하나)뿐이고 본문을 쥐지 않는다(AdminRestCharsetStreamTest)",
       "io.github.xzawed.keycloak.auth.CappedResponseSender$Judged",
       "토큰 · introspection 송신(CappedResponseSender.sendStrict)이 돌려주는 판정을 실은 Nimbus HTTPResponse — 호출부"
           + "(TokenResponses · AuthClient)가 읽는 동안 스택에만 산다: 이 걷기는 토큰을 받은 클라이언트 · 거부 예외 · 공급자 뿌리에서"

@@ -1,5 +1,6 @@
 package io.github.xzawed.keycloak.admin
 
+import io.github.xzawed.keycloak.AdminJsonBody
 import io.github.xzawed.keycloak.KeycloakAdminException
 import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
@@ -149,7 +150,8 @@ public class AdminClient internal constructor(
          *
          * [TokenResponseGuard]도 등록한다 — 내장 TokenManager 의 토큰 요청도 이 클라이언트로 나가고, 그 응답의
          * 숫자·불리언·빈 문자열 `access_token` 을 Jackson 이 문자열로 받아 admin API 를 그 값의 Bearer 로 불렀다. 응답 필터
-         * (범위)와 **가장 안쪽** ReaderInterceptor(판정 — 결합이 읽는 바이트, gzip 해제 뒤) 두 계약으로 건다.
+         * (범위)와 **가장 안쪽** ReaderInterceptor(판정 — 결합이 읽는 바이트, gzip 해제 뒤) 두 계약으로 건다. [AdminJsonBody] 도 같은 두
+         * 계약이다 — 파사드의 2xx 자원 본문이 UTF-8 JSON 텍스트인지 해제기 안쪽 · 토큰 가드 바로 바깥에서 판정한다(`raw()` 는 그대로).
          *
          * 엔진은 RESTEasy 가 짓던 그대로 짓고([BoundedEngineBuilder] — 빌더의 타임아웃·풀 크기 50 을 읽는다) 연결 구성에 응답 틀의
          * 한도만 더한다(줄 [RESPONSE_MAX_LINE_LENGTH] · 헤더 [RESPONSE_MAX_HEADER_COUNT] — auth 레인과 같은 값). HttpCore 의 기본은
@@ -182,7 +184,13 @@ public class AdminClient internal constructor(
                         ReaderInterceptor::class.java to TokenResponseGuard.READ_PRIORITY,
                     ),
                 ).register(TokenCodingGuard(), TokenCodingGuard.PRIORITY)
-                .build()
+                .register(
+                    AdminJsonBody(),
+                    mapOf<Class<*>, Int>(
+                        ClientResponseFilter::class.java to Priorities.USER,
+                        ReaderInterceptor::class.java to AdminJsonBody.READ_PRIORITY,
+                    ),
+                ).build()
         }
     }
 }
@@ -565,6 +573,11 @@ private fun <T> refusingRedirects(block: () -> T): T {
         REDIRECTED.remove() // 파사드 호출 밖에는 칸이 없다 — 응답을 쥐고 있지 않는다
     }
 }
+
+// 지금 스레드가 파사드 호출([refusingRedirects]) 안에 있는가 — raw() 의 호출은 밖이다(칸이 없다). RESTEasy 의 동기 교환은 응답 필터까지
+// 부른 스레드에서 돌므로 [AdminJsonBody] 의 응답 필터가 이것으로 파사드의 2xx 본문에 표시를 단다(Java `AdminExceptions.inFacadeCall` 동형 ·
+// `AdminRestCharsetTest` 의 raw 대조가 같은 클라이언트에서 가름을 잰다).
+internal fun inFacadeCall(): Boolean = REDIRECTED.get() != null
 
 // 엔진([AdminEngine.invoke])이 응답마다 부른다 — 지금 스레드의 파사드 호출 안에서 온 3xx 자원 응답을 적는다(Java
 // `AdminExceptions.noteRedirect` 동형). 본문은 RESTEasy 가 오류 상태에 하듯 버퍼에 담는다(엔진이 건 오류 본문 상한 안 — 4xx 와 같은

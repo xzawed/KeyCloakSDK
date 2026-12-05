@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.KeycloakException
 import io.github.xzawed.keycloak.KeycloakTransportException
+import io.github.xzawed.keycloak.NotUtf8JsonBody
 import kotlinx.coroutines.runBlocking
 import org.keycloak.representations.idm.GroupRepresentation
 import org.keycloak.representations.idm.UserRepresentation
@@ -369,21 +370,24 @@ class AdminRestCharsetTest {
             if (got !is Throwable) return "must be refused — used: $got"
             if (got::class != KeycloakTransportException::class) return "must be KeycloakTransportException — $got"
             if (got.message != NOT_JSON_MESSAGE) return "message must be 「$NOT_JSON_MESSAGE」 — ${got.message}"
-            for (message in messages(got)) {
+            for (link in chain(got)) {
+                // The judgement's own exception stays out of the SDK exception's reach (FacadeDumpTest exempts it on that ground).
+                if (link is NotUtf8JsonBody) return "the original refusal is reachable from the SDK exception — $link"
+                val message = link.message.toString()
                 BODY_FRAGMENTS.firstOrNull { it in message }?.let { return "a message in the cause chain quotes the body ($it): $message" }
             }
             return null
         }
 
-        /** Every message in the cause chain, suppressed ones too (a cycle is walked once). */
-        fun messages(root: Throwable): List<String> {
-            val out = mutableListOf<String>()
+        /** Every throwable in the cause chain, suppressed ones too (a cycle is walked once). */
+        fun chain(root: Throwable): List<Throwable> {
+            val out = mutableListOf<Throwable>()
             val seen = IdentityHashMap<Throwable, Unit>()
             val todo = ArrayDeque(listOf(root))
             while (todo.isNotEmpty()) {
                 val t = todo.removeLast()
                 if (seen.put(t, Unit) != null) continue
-                out += t.message.toString()
+                out += t
                 t.cause?.let { todo += it }
                 todo += t.suppressed
             }

@@ -51,6 +51,15 @@ final class AdminExceptions {
   }
 
   /**
+   * 지금 스레드가 파사드 호출({@link #call}) 안에 있는가 — {@code raw()} 의 호출은 밖이다(칸이 없다). RESTEasy 의 동기 교환은 응답 필터까지
+   * 부른 스레드에서 돌므로 {@link AdminJsonBody} 의 응답 필터가 이것으로 파사드의 2xx 본문에 표시를 단다({@code AdminRestCharsetTest} 의
+   * raw 대조가 같은 클라이언트에서 가름을 잰다).
+   */
+  static boolean inFacadeCall() {
+    return REDIRECTED.get() != null;
+  }
+
+  /**
    * 엔진({@link AdminEngine#invoke})이 응답마다 부른다 — 지금 스레드의 파사드 호출 안에서 온 3xx 자원 응답을 적는다. 그 호출은
    * {@link #call} 이 그 상태의 admin 예외로 끝낸다. 본문은 RESTEasy 가 오류 상태에 하듯 버퍼에 담는다(엔진이 건 오류 본문 상한 안 —
    * 4xx 와 같은 {@code keycloakError}). ⚠️ 토큰 엔드포인트의 응답은 적지 않는다 — 엔진은 그 본문에 상한을 걸지 않아(그 레인의 상한은
