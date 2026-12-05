@@ -66,7 +66,10 @@ impl Surface {
         match self {
             Surface::SearchUsers => {
                 let found = a.search_users(None, 0, 100).await?;
-                Ok((found.len(), found.into_iter().next().and_then(|u| u.username)))
+                Ok((
+                    found.len(),
+                    found.into_iter().next().and_then(|u| u.username),
+                ))
             }
             Surface::GetUser => Ok((1, a.get_user("u1").await?.username)),
             Surface::GetGroup => Ok((1, a.get_group("g1").await?.name)),
@@ -95,7 +98,13 @@ fn utf16(utf8: &[u8], little: bool) -> Vec<u8> {
     std::str::from_utf8(utf8)
         .expect("the text is UTF-8")
         .encode_utf16()
-        .flat_map(|u| if little { u.to_le_bytes() } else { u.to_be_bytes() })
+        .flat_map(|u| {
+            if little {
+                u.to_le_bytes()
+            } else {
+                u.to_be_bytes()
+            }
+        })
         .collect()
 }
 
@@ -103,37 +112,78 @@ fn with_e_acute(s: Surface) -> Vec<u8> {
     text(s, E_ACUTE, b"")
 }
 
-/// cell → (Content-Type, the body for a surface) — the bound member's value (`é`) is read as U+00E9.
-const USED_CELLS: [(&str, &str, fn(Surface) -> Vec<u8>); 6] = [
-    ("n1 charset=utf-16 over UTF-8", "application/json; charset=utf-16", with_e_acute),
-    ("n3 charset=utf-32 over UTF-8", "application/json; charset=utf-32", with_e_acute),
-    ("n9 charset=iso-8859-1 over UTF-8", "application/json; charset=iso-8859-1", with_e_acute),
-    ("charset=utf-16le over UTF-8", "application/json; charset=utf-16le", with_e_acute),
+/// (cell, Content-Type, the body for a surface).
+type Cell = (&'static str, &'static str, fn(Surface) -> Vec<u8>);
+
+/// The bound member's value (`é`) is read as U+00E9.
+const USED_CELLS: [Cell; 6] = [
+    (
+        "n1 charset=utf-16 over UTF-8",
+        "application/json; charset=utf-16",
+        with_e_acute,
+    ),
+    (
+        "n3 charset=utf-32 over UTF-8",
+        "application/json; charset=utf-32",
+        with_e_acute,
+    ),
+    (
+        "n9 charset=iso-8859-1 over UTF-8",
+        "application/json; charset=iso-8859-1",
+        with_e_acute,
+    ),
+    (
+        "charset=utf-16le over UTF-8",
+        "application/json; charset=utf-16le",
+        with_e_acute,
+    ),
     ("control: no charset, UTF-8", JSON, with_e_acute),
-    ("control: charset=utf-8", "application/json; charset=utf-8", with_e_acute),
+    (
+        "control: charset=utf-8",
+        "application/json; charset=utf-8",
+        with_e_acute,
+    ),
 ];
 
-/// cell → (Content-Type, the body for a surface) — the lane's error for a 2xx body `not json`.
-const REFUSED_CELLS: [(&str, &str, fn(Surface) -> Vec<u8>); 10] = [
-    ("n2 charset=utf-16le over UTF-16LE", "application/json; charset=utf-16le", |s| {
+/// The lane's error for a 2xx body `not json`.
+const REFUSED_CELLS: [Cell; 10] = [
+    (
+        "n2 charset=utf-16le over UTF-16LE",
+        "application/json; charset=utf-16le",
+        |s| utf16(&with_e_acute(s), true),
+    ),
+    ("n4 no charset over UTF-16LE", JSON, |s| {
         utf16(&with_e_acute(s), true)
     }),
-    ("n4 no charset over UTF-16LE", JSON, |s| utf16(&with_e_acute(s), true)),
-    ("n7 no charset over UTF-16BE", JSON, |s| utf16(&with_e_acute(s), false)),
-    ("charset=utf-16be over UTF-16BE", "application/json; charset=utf-16be", |s| {
+    ("n7 no charset over UTF-16BE", JSON, |s| {
         utf16(&with_e_acute(s), false)
     }),
-    ("n5 a leading UTF-8 BOM", JSON, |s| [BOM, &with_e_acute(s)].concat()),
-    ("n6 bytes that are not UTF-8 in the bound member", JSON, |s| text(s, BAD, b"")),
-    ("bytes that are not UTF-8 in a member the type does not bind", JSON, |s| {
-        text(s, b"alice", &[b",\"zz\":\"", BAD, b"\""].concat())
+    (
+        "charset=utf-16be over UTF-16BE",
+        "application/json; charset=utf-16be",
+        |s| utf16(&with_e_acute(s), false),
+    ),
+    ("n5 a leading UTF-8 BOM", JSON, |s| {
+        [BOM, &with_e_acute(s)].concat()
     }),
+    (
+        "n6 bytes that are not UTF-8 in the bound member",
+        JSON,
+        |s| text(s, BAD, b""),
+    ),
+    (
+        "bytes that are not UTF-8 in a member the type does not bind",
+        JSON,
+        |s| text(s, b"alice", &[b",\"zz\":\"", BAD, b"\""].concat()),
+    ),
     ("one 0x00 inside the bound string value", JSON, |s| {
         text(s, &[b"a", NUL, b"b"].concat(), b"")
     }),
-    ("one 0x00 inside a string the type does not bind", JSON, |s| {
-        text(s, b"alice", &[b",\"zz\":\"a", NUL, b"b\""].concat())
-    }),
+    (
+        "one 0x00 inside a string the type does not bind",
+        JSON,
+        |s| text(s, b"alice", &[b",\"zz\":\"a", NUL, b"b\""].concat()),
+    ),
     ("control: not json", JSON, |_| b"not json".to_vec()),
 ];
 
@@ -203,7 +253,9 @@ impl Idp {
 
 /// The messages of the source chain that hold a fragment of a body served here.
 fn quoted_body(e: &KeycloakError) -> Vec<String> {
-    let fragments = ["\"id\"", "username", "\"name\"", "alice", "\"zz\"", "not json"];
+    let fragments = [
+        "\"id\"", "username", "\"name\"", "alice", "\"zz\"", "not json",
+    ];
     let chars = [
         char::from(0xE9_u8),
         char::from(0_u8),
@@ -236,7 +288,9 @@ async fn admin_rest_charset_utf8_body_is_used_whatever_the_charset() {
     for s in SURFACES {
         for (cell, content_type, body) in USED_CELLS {
             let (r, sent) = idp.outcome(s, content_type, body(s)).await;
-            note(&format!("[used] {s:?} · {cell}: {r:?} · admin requests {sent}"));
+            note(&format!(
+                "[used] {s:?} · {cell}: {r:?} · admin requests {sent}"
+            ));
             let ok = matches!(&r, Ok((1, Some(v))) if *v == want) && sent == 1;
             if !ok {
                 wrong.push(format!("{s:?} · {cell}: {r:?} · admin requests {sent}"));
@@ -258,24 +312,35 @@ async fn admin_rest_charset_body_not_utf8_json_is_the_not_json_error() {
     for s in SURFACES {
         // The control — measured first: what this lane gives a 2xx body `not json` on this surface.
         let (control, sent) = idp.outcome(s, JSON, b"not json".to_vec()).await;
-        note(&format!("[control] {s:?} · not json: {control:?} · admin requests {sent}"));
+        note(&format!(
+            "[control] {s:?} · not json: {control:?} · admin requests {sent}"
+        ));
         let not_json = match control {
             Err(e) if sent == 1 => e,
-            other => panic!("{s:?}: the control `not json` did not fail after one request: {other:?} · {sent}"),
+            other => panic!(
+                "{s:?}: the control `not json` did not fail after one request: {other:?} · {sent}"
+            ),
         };
         let leaked = quoted_body(&not_json);
-        assert!(leaked.is_empty(), "{s:?} · not json quotes the body: {leaked:?}");
+        assert!(
+            leaked.is_empty(),
+            "{s:?} · not json quotes the body: {leaked:?}"
+        );
         let want = format!("{not_json:?}");
 
         for (cell, content_type, body) in REFUSED_CELLS {
             let (r, sent) = idp.outcome(s, content_type, body(s)).await;
-            note(&format!("[refused] {s:?} · {cell}: {r:?} · admin requests {sent}"));
+            note(&format!(
+                "[refused] {s:?} · {cell}: {r:?} · admin requests {sent}"
+            ));
             let ok = match &r {
                 Err(e) => format!("{e:?}") == want && quoted_body(e).is_empty() && sent == 1,
                 Ok(_) => false,
             };
             if !ok {
-                wrong.push(format!("{s:?} · {cell}: {r:?} · admin requests {sent} (want {want})"));
+                wrong.push(format!(
+                    "{s:?} · {cell}: {r:?} · admin requests {sent} (want {want})"
+                ));
             }
         }
     }

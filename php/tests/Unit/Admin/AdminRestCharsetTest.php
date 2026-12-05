@@ -222,7 +222,7 @@ final class AdminRestCharsetTest extends TestCase
 
         self::assertNull($error, $error === null ? '' : $error::class . ': ' . $error->getMessage());
         // U+00E9 as UTF-8 — not `Ã©` (C3 83 C2 A9), not a replacement character.
-        self::assertSame([1, self::E_ACUTE], $result, bin2hex((string) ($result[1] ?? '')));
+        self::assertSame([1, self::E_ACUTE], $result, bin2hex($result[1] ?? ''));
     }
 
     #[DataProvider('refusedRows')]
