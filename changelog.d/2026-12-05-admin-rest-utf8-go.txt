@@ -1,0 +1,4 @@
+langs: go
+section: Fixed
+---
+Go 관리자 파사드의 2xx 본문(목록·단건)은 charset 과 무관하게 UTF-8 JSON 텍스트일 때만 읽습니다. 전에는 문자열이나 묶이지 않는 멤버 안의 잘못된 UTF-8 을 U+FFFD 로 바꿔 받았고, 0x00 이 들어 있는 문자열은 그 바이트를 인용하는 TransportError 였습니다. 이제 앞머리 BOM·UTF-8 이 아닌 바이트·0x00 은 JSON 이 아닌 본문과 같은 TransportError(admin response is not UTF-8 JSON)이고 본문을 인용하지 않습니다. Raw() 는 바뀌지 않습니다.

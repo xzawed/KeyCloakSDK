@@ -27,6 +27,24 @@ internal static class AdminResponseBody
 
     private static readonly AsyncLocal<bool> WriteUnread = new();
 
+    /// <summary>Set only around a facade read (<see cref="AdminClient.CallTypedAsync{T}"/> and
+    /// <see cref="AdminClient.GetJsonAsync{T}"/>). <see cref="AdminClient.Raw"/> never sets it.</summary>
+    private static readonly AsyncLocal<bool> FacadeRead = new();
+
+    /// <summary>Marks the admin request the current facade read sends. Call it inside an async method: the mark ends with
+    /// that method.</summary>
+    internal static void MarkFacadeRead() => FacadeRead.Value = true;
+
+    /// <summary>Whether the request being sent is a facade read's — clearing the mark for the rest of the sending, as
+    /// <see cref="TakeUnread"/> does, so a request made meanwhile is not taken for the read's.</summary>
+    internal static bool TakeFacadeRead()
+    {
+        if (!FacadeRead.Value)
+            return false;
+        FacadeRead.Value = false;
+        return true;
+    }
+
     /// <summary>Marks the admin requests the current facade call sends as ones whose 2xx body it never reads. Call it inside an
     /// async method: the mark ends with that method.</summary>
     internal static void LeaveUnread() => WriteUnread.Value = true;
@@ -43,17 +61,42 @@ internal static class AdminResponseBody
     }
 
     /// <summary>The response with as much of its body as the SDK reads: an error body cut at the cap, a marked write's 2xx body
-    /// none, any other body untouched — and a JSON body read as UTF-8 whatever <c>charset</c> it names
-    /// (<see cref="ResponseCharset.ReadJsonAsUtf8"/>: a JSON read answered with an unknown one was a 500 the server never sent).</summary>
-    internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, CancellationToken ct)
+    /// none, a facade read's 2xx body only when it is UTF-8 JSON text, any other body untouched — and a JSON body read as
+    /// UTF-8 whatever <c>charset</c> it names (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
+    /// <remarks>The check sees the whole body because <c>HttpClient</c> buffers a 2xx anyway (<c>ResponseContentRead</c>):
+    /// one transient copy, no cap. A leading EF BB BF, a 0x00, or bytes that are not UTF-8 — including inside a member the
+    /// target type does not bind — fails the read. System.Text.Json would otherwise skip that member.</remarks>
+    internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, bool facadeRead, CancellationToken ct)
     {
         if ((int)response.StatusCode >= 300)
             Replace(response, await ReadErrorAsync(response, ct).ConfigureAwait(false));
         else if (unread)
             Replace(response, ArraySegment<byte>.Empty);
+        else if (facadeRead)
+        {
+            // Buffers the content; later reads use that buffer.
+            var body = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            if (!IsUtf8JsonText(body))
+            {
+                response.Dispose();
+                throw new KeycloakAdminException(500, AdminClient.UndecodableBody);
+            }
+        }
         ResponseCharset.ReadJsonAsUtf8(response.Content.Headers);
         return response;
     }
+
+    /// <summary>Whether <paramref name="body"/> is UTF-8 JSON text: no leading BOM, no 0x00, well-formed UTF-8.</summary>
+    internal static bool IsUtf8JsonText(ReadOnlySpan<byte> body)
+    {
+        if (body.StartsWith(Bom))
+            return false;
+        if (body.IndexOf((byte)0) >= 0)
+            return false;
+        return System.Text.Unicode.Utf8.IsValid(body);
+    }
+
+    private static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
 
     /// <summary>At most <see cref="ErrorBodyMaxBytes"/> of the body. One byte more is asked for, so a body of exactly the cap
     /// is read to its end and keeps its connection.</summary>

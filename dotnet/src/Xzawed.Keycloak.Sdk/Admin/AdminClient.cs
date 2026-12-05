@@ -92,6 +92,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     internal async Task<T> CallTypedAsync<T>(Func<IKeycloakClient, Task<T>> fn)
     {
+        AdminResponseBody.MarkFacadeRead();
         var call = TypedCallState.Value = new();
         try { return await fn(_typed).ConfigureAwait(false); }
         catch (KeycloakHttpClientException ex) { throw HttpError(ex); }
@@ -134,7 +135,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         ? KeycloakErrorMapping.MapHttpError(ex.StatusCode, ex.Response?.ErrorDescription ?? ex.HttpResponse ?? ex.Message, ex)
         : Undecodable(ex.StatusCode, ErrorCause.WithholdAll(ex));
 
-    private const string UndecodableBody = "admin response body could not be decoded";
+    internal const string UndecodableBody = "admin response body could not be decoded";
 
     /// <summary>The message for a request body System.Text.Json would not write, or would rewrite (an unpaired surrogate,
     /// <see cref="EncodableBody"/>) — every admin write, typed or raw.</summary>
@@ -209,6 +210,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     internal async Task<T> GetJsonAsync<T>(string relativeUrl, CancellationToken ct)
     {
+        AdminResponseBody.MarkFacadeRead();
         using var req = new HttpRequestMessage(HttpMethod.Get, relativeUrl);
         using var resp = await SendRawAsync(req, ct).ConfigureAwait(false);
         T? value;
