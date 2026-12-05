@@ -1,0 +1,4 @@
+langs: go dotnet
+section: Fixed
+---
+Go 와 .NET 은 Content-Type 줄이 둘 이상이거나 값에 쉼표가 있는 200 토큰·인트로스펙션 응답을 쓰지 않습니다. 전에는 Go 가 첫 줄만 읽어 첫 줄이 `application/json` 이면 둘째 줄이 있어도 썼고, `;` 뒤에 쉼표가 있는 한 줄(`application/json; charset=utf-8, text/plain`)도 썼습니다. .NET 은 이은 값의 첫 `;` 앞만 봐 그 한 줄과 `application/json; charset=utf-8` + `text/plain` 두 줄을 썼습니다. 이제 모든 줄을 받은 순서대로 `, ` 로 이은 값에 쉼표가 어디든(따옴표 안 포함) 있으면 코드 없이 `<token|introspection> response Content-Type is not application/json` 으로 거부하며, 토큰을 반환·캐시하지 않고 관리자 요청도 보내지 않습니다. OAuth `error` 는 전과 같이 어떤 Content-Type 에서도 코드로 실립니다.

@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using Xzawed.Keycloak;
 using WireMock;
@@ -31,7 +34,7 @@ public sealed class RepeatedMemberNameTests
     private sealed record Cell(
         string Name, int Status, string ContentType, byte[] Token, byte[] Intro, bool Ok,
         string TokenSuffix, string IntroSuffix, string[] Hide, bool NotUtf8Word,
-        string? WantOAuthError = null);
+        string? WantOAuthError = null, string[]? ContentTypes = null);
 
     private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
 
@@ -216,6 +219,309 @@ public sealed class RepeatedMemberNameTests
 
     [Fact]
     public async Task ContentTypeRawHeader() => await RunAsync(ContentTypeRawCells());
+
+    /// <summary>Two Content-Type field lines, and one line that already holds a comma, are not
+    /// <c>application/json</c>. A usable <c>error</c> still carries its code, at 200 and at 400.
+    /// The nonce lane is only on this refusal table.</summary>
+    [Fact]
+    public async Task DuplicateContentTypeRefused()
+    {
+        var lanes = new (string Name, bool Intro, bool Admin, Lane Run)[Lanes.Length + 1];
+        Array.Copy(Lanes, lanes, Lanes.Length);
+        lanes[^1] = ("ExchangeCodeNonce", false, false,
+            async kc => (await kc.Auth.ExchangeCodeAsync("code", "https://app/cb", "verifier", "n")).AccessToken);
+        await RunRawAsync(DuplicateContentTypeCells(), lanes);
+    }
+
+    [Fact]
+    public async Task DuplicateContentTypeControlsStillSucceed() => await RunAsync(DuplicateContentTypeControls());
+
+    /// <summary>The raw Content-Type HttpClient keeps for two field lines is the RFC 9110 §5.3 join,
+    /// in received order, separated by <c>, </c>.</summary>
+    [Fact]
+    public async Task DuplicateContentTypeRawValueIsJoined()
+    {
+        await AssertJoined(new[] { "application/json", "application/json" }, "application/json, application/json");
+        await AssertJoined(new[] { "text/plain", "application/json" }, "text/plain, application/json");
+    }
+
+    /// <summary>A body that holds a 0x00 byte is unusable. At 200 <c>application/json</c> the sentence is the
+    /// not-JSON one. At 400 the same encoding of an <c>error</c> object carries no code.</summary>
+    [Fact]
+    public async Task NulByteRefused() => await RunAsync(NulByteCells());
+
+    private static Cell DupRefused(string name, string contentType, string[]? lines) =>
+        new(name, 200, contentType, Tok(""), Intro(""), false, TokenTypeSuffix, IntroTypeSuffix, new[] { Access }, false, null, lines);
+
+    private static IEnumerable<Cell> DuplicateContentTypeCells()
+    {
+        var err = Utf8("{\"error\":\"invalid_grant\"}");
+        var plainAndJson = new[] { "text/plain", "application/json" };
+        yield return DupRefused("duplicate_content_type_d1", "", new[] { "application/json", "application/json" });
+        yield return DupRefused("duplicate_content_type_d2", "", new[] { "application/json", "text/plain" });
+        yield return DupRefused("duplicate_content_type_d3", "", new[] { "text/plain", "application/json" });
+        yield return DupRefused("duplicate_content_type_d4", "", new[] { "application/json", "application/json; charset=utf-8" });
+        yield return DupRefused("duplicate_content_type_d6", "application/json, text/plain", null);
+        yield return DupRefused("duplicate_content_type_d7", "", new[] { "application/json; charset=utf-8", "text/plain" });
+        yield return DupRefused("duplicate_content_type_d8", "application/json; charset=utf-8, text/plain", null);
+        yield return DupRefused("duplicate_content_type_d9", "application/json; x=\"a,b\"", null);
+        yield return new Cell("duplicate_content_type_400_invalid_grant", 400, "", err, err, false,
+            "", "", Array.Empty<string>(), false, "invalid_grant", plainAndJson);
+        yield return new Cell("duplicate_content_type_200_invalid_grant", 200, "", err, err, false,
+            "", "", Array.Empty<string>(), false, "invalid_grant", plainAndJson);
+    }
+
+    private static IEnumerable<Cell> DuplicateContentTypeControls()
+    {
+        Cell Ok(string name, string contentType) =>
+            new(name, 200, contentType, Tok(""), Intro(""), true, "", "", Array.Empty<string>(), false);
+        yield return Ok("duplicate_content_type_ok_json", "application/json");
+        yield return Ok("duplicate_content_type_ok_charset", "application/json; charset=utf-8");
+        yield return Ok("duplicate_content_type_ok_case", "Application/JSON");
+        yield return Ok("duplicate_content_type_ok_spaces", " application/json ");
+    }
+
+    private static IEnumerable<Cell> NulByteCells()
+    {
+        var err = Utf8("{\"error\":\"invalid_grant\"}");
+        var introStr = Intro(",\"scope\":\"openid\"");
+        (string Name, byte[] TokenBody, byte[] IntroBody, byte[] ErrBody)[] kinds =
+        {
+            ("after", AfterNul(Tok("")), AfterNul(Intro("")), AfterNul(err)),
+            ("inside", InsideNul(Tok("")), InsideNul(introStr), InsideNul(err)),
+            ("utf16le", AsUtf16(Tok(""), true), AsUtf16(Intro(""), true), AsUtf16(err, true)),
+            ("utf16be", AsUtf16(Tok(""), false), AsUtf16(Intro(""), false), AsUtf16(err, false)),
+        };
+        foreach (var k in kinds)
+        {
+            yield return new Cell("nul_byte_" + k.Name + "_200", 200, "application/json", k.TokenBody, k.IntroBody, false,
+                NotJsonSuffix, NotJsonSuffix, new[] { Access }, false);
+            yield return new Cell("nul_byte_" + k.Name + "_400", 400, "application/json", k.ErrBody, k.ErrBody, false,
+                "", "", new[] { "invalid_grant" }, false);
+        }
+    }
+
+    private static byte[] AfterNul(byte[] body) => body.Concat(new byte[] { 0 }).ToArray();
+
+    private static byte[] InsideNul(byte[] body)
+    {
+        var at = body.AsSpan().IndexOf(":\""u8);
+        if (at < 0)
+            throw new InvalidOperationException("no string value");
+        at += 2;
+        return body[..at].Concat(new byte[] { 0 }).Concat(body[at..]).ToArray();
+    }
+
+    private static byte[] AsUtf16(byte[] body, bool littleEndian)
+    {
+        var encoded = new byte[body.Length * 2];
+        for (var i = 0; i < body.Length; i++)
+        {
+            if (littleEndian)
+            {
+                encoded[i * 2] = body[i];
+                encoded[(i * 2) + 1] = 0;
+            }
+            else
+            {
+                encoded[i * 2] = 0;
+                encoded[(i * 2) + 1] = body[i];
+            }
+        }
+        return encoded;
+    }
+
+    private static async Task AssertJoined(string[] lines, string want)
+    {
+        using var idp = new RawLinesIdp(
+            () => new Cell("probe", 200, "", Utf8("[]"), Utf8("[]"), true, "", "", Array.Empty<string>(), false, null, lines),
+            () => { });
+        using var http = new HttpClient();
+        using var response = await http.GetAsync(new Uri(idp.Url));
+        Assert.Equal(want, ResponseArrival.MediaTypeOf(response));
+    }
+
+    private static async Task RunRawAsync(IEnumerable<Cell> cells, (string Name, bool Intro, bool Admin, Lane Run)[] lanes)
+    {
+        var wrong = new List<string>();
+        Cell? current = null;
+        var admin = 0;
+        using var idp = new RawLinesIdp(() => current, () => Interlocked.Increment(ref admin));
+        foreach (var cell in cells)
+        {
+            foreach (var lane in lanes)
+            {
+                current = cell;
+                Interlocked.Exchange(ref admin, 0);
+                string used = "";
+                Exception? error = null;
+                try
+                {
+                    using var kc = KeycloakClient.Create(new KeycloakConfig
+                    {
+                        ServerUrl = idp.Url,
+                        Realm = "r",
+                        ClientId = "c",
+                        ClientSecret = "s",
+                    });
+                    used = await lane.Run(kc);
+                }
+                catch (Exception e) { error = e; }
+                var w = Check(cell, lane.Name, lane.Intro, lane.Admin, used, error, Volatile.Read(ref admin));
+                if (w is not null)
+                    wrong.Add($"{cell.Name}/{lane.Name}: {w}");
+            }
+        }
+        Assert.True(wrong.Count == 0, $"{wrong.Count.ToString(CultureInfo.InvariantCulture)} failed:\n{string.Join("\n", wrong)}");
+    }
+
+    /// <summary>An HTTP/1.1 IdP that writes each Content-Type value as its own field line. WireMock.Net 2.35.0 writes only
+    /// the first of two Content-Type values (measured: <c>application/json</c> + <c>text/plain</c> went out as one line,
+    /// <c>Content-Type: application/json</c>), so two lines are written here on a raw socket.</summary>
+    private sealed class RawLinesIdp : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Func<Cell?> _cell;
+        private readonly Action _admin;
+        private readonly ConcurrentQueue<Task> _served = new();
+        private readonly Task _loop;
+
+        public RawLinesIdp(Func<Cell?> cell, Action admin)
+        {
+            _cell = cell;
+            _admin = admin;
+            _listener.Start();
+            Url = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+            _loop = Task.Run(AcceptLoopAsync);
+        }
+
+        public string Url { get; }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await _listener.AcceptTcpClientAsync(_cts.Token); }
+                catch (Exception e) when (e is OperationCanceledException or SocketException or ObjectDisposedException) { return; }
+                _served.Enqueue(Task.Run(() => ServeAsync(client)));
+            }
+        }
+
+        private async Task ServeAsync(TcpClient client)
+        {
+            using (client)
+            {
+                try
+                {
+                    var stream = client.GetStream();
+                    var head = await ReadHeadAsync(stream);
+                    var requestLine = head.Split("\r\n", 2)[0];
+                    var path = requestLine.Split(' ') is { Length: > 1 } parts ? parts[1] : "";
+                    int status;
+                    string contentType;
+                    string[]? lines;
+                    byte[] body;
+                    if (path.Contains("/admin/", StringComparison.Ordinal))
+                    {
+                        _admin();
+                        status = 200;
+                        contentType = "application/json";
+                        lines = null;
+                        body = Utf8("[]");
+                    }
+                    else if (_cell() is not { } cell)
+                    {
+                        status = 404;
+                        contentType = "application/json";
+                        lines = null;
+                        body = Utf8("{}");
+                    }
+                    else
+                    {
+                        status = cell.Status;
+                        contentType = cell.ContentType;
+                        lines = cell.ContentTypes;
+                        body = path.EndsWith("/token/introspect", StringComparison.Ordinal) ? cell.Intro : cell.Token;
+                    }
+                    var prefix = ResponseHead(status, contentType, lines, body.Length);
+                    await stream.WriteAsync(prefix, _cts.Token);
+                    await stream.WriteAsync(body, _cts.Token);
+                    await stream.FlushAsync(_cts.Token);
+                }
+                catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+                {
+                    // The client went away.
+                }
+            }
+        }
+
+        private static byte[] ResponseHead(int status, string contentType, string[]? lines, int length)
+        {
+            var b = new StringBuilder();
+            b.Append("HTTP/1.1 ").Append(status.ToString(CultureInfo.InvariantCulture)).Append(" X\r\n");
+            if (lines is not null)
+            {
+                foreach (var line in lines)
+                    b.Append("Content-Type: ").Append(line).Append("\r\n");
+            }
+            else if (contentType.Length > 0)
+            {
+                b.Append("Content-Type: ").Append(contentType).Append("\r\n");
+            }
+            b.Append("Content-Length: ").Append(length.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+            b.Append("Connection: close\r\n\r\n");
+            return Encoding.ASCII.GetBytes(b.ToString());
+        }
+
+        private async Task<string> ReadHeadAsync(NetworkStream stream)
+        {
+            var buf = new MemoryStream();
+            var chunk = new byte[16384];
+            int headEnd;
+            while ((headEnd = IndexOfHeaderEnd(buf)) < 0)
+            {
+                var n = await stream.ReadAsync(chunk, _cts.Token);
+                if (n == 0)
+                    throw new IOException("request ended before its headers");
+                buf.Write(chunk, 0, n);
+            }
+            var length = Encoding.ASCII.GetString(buf.GetBuffer(), 0, headEnd).Split("\r\n").Skip(1).Select(l => l.Split(':', 2))
+                .Where(kv => kv.Length == 2 && kv[0].Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+                .Select(kv => int.Parse(kv[1].Trim(), CultureInfo.InvariantCulture)).FirstOrDefault();
+            while (buf.Length - (headEnd + 4) < length)
+            {
+                var n = await stream.ReadAsync(chunk, _cts.Token);
+                if (n == 0)
+                    throw new IOException("request ended before its body");
+                buf.Write(chunk, 0, n);
+            }
+            return Encoding.ASCII.GetString(buf.GetBuffer(), 0, headEnd);
+        }
+
+        private static int IndexOfHeaderEnd(MemoryStream buf)
+        {
+            var b = buf.GetBuffer();
+            for (var i = 0; i + 3 < buf.Length; i++)
+            {
+                if (b[i] == '\r' && b[i + 1] == '\n' && b[i + 2] == '\r' && b[i + 3] == '\n')
+                    return i;
+            }
+            return -1;
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            try { _loop.Wait(TimeSpan.FromSeconds(5)); }
+            catch (AggregateException) { /* the accept loop ended on the cancellation */ }
+            try { Task.WaitAll(_served.ToArray(), TimeSpan.FromSeconds(5)); }
+            catch (AggregateException) { /* a connection ended on the cancellation */ }
+            _cts.Dispose();
+        }
+    }
 
     private static async Task RunAsync(IEnumerable<Cell> cells)
     {

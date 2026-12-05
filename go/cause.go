@@ -207,9 +207,10 @@ type belowHTTPSlot struct {
 	// bytes reach an internal RetrieveError.Body that grantFailed drops; only the vetted code is exposed.
 	watch, keepBody bool
 	captured        []byte
-	// media is the last response's Content-Type ("" when the header is absent). began clears it. The admin login reads
-	// it (loginRefused): a 200 token is one only when jsonMedia says so. Grants decide that from keepBody instead, and
-	// at200's order — the OAuth `error` before this media type — stays there.
+	// media is the last response's Content-Type field value (contentTypeValue: every line joined with ", "; "" when the
+	// header is absent). began clears it. The admin login reads it (loginRefused): a 200 token is one only when jsonMedia
+	// says so. Grants decide that from keepBody instead, and at200's order — the OAuth `error` before this media type —
+	// stays there.
 	media string
 	// first3xx: the first 3xx any request of the marked call was answered with. began does not reset it (it resets arrived,
 	// cut, status and media), so a later 2xx of the same call — a retry a consumer turned on through Raw() — cannot hide it. Only
@@ -390,7 +391,7 @@ func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		slot.keep(ctx, err)
 		return resp, err
 	}
-	resp.Body = strictBody(ctx, resp.StatusCode, resp.Header.Get("Content-Type"), capTokenResponse(ctx, decodedGzip(resp, wireScrubBody{ReadCloser: resp.Body, ctx: ctx, slot: slot})))
+	resp.Body = strictBody(ctx, resp.StatusCode, contentTypeValue(resp.Header), capTokenResponse(ctx, decodedGzip(resp, wireScrubBody{ReadCloser: resp.Body, ctx: ctx, slot: slot})))
 	if slot != nil {
 		slot.arrived.Store(true)
 		slot.status.Store(int64(resp.StatusCode))
@@ -403,7 +404,7 @@ func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		// a form, or no Content-Type is what x/oauth2 does not parse as JSON. The capture is sized once from
 		// Content-Length when the server sent one (never past the token cap); an unknown length doubles.
 		// append's ~1.25 growth would sum every discarded buffer into TotalAlloc and miss that bound.
-		slot.media = resp.Header.Get("Content-Type")
+		slot.media = contentTypeValue(resp.Header)
 		if slot.watch && strings.HasSuffix(req.URL.Path, "/protocol/openid-connect/token") {
 			if !jsonMedia(slot.media) {
 				slot.keepBody = true

@@ -8,6 +8,7 @@ import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -15,6 +16,8 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -241,7 +244,50 @@ class RepeatedMemberNameTest {
           ",\"x\":\"" + jsonEscape("dc00") + "\""),
       tail("nul escaped inside a string value 200 (control)", JSON, Want.OK, ",\"x\":\"a" + jsonEscape("0000") + "b\""),
       same("nul escaped inside a string value 400 (control)", 400, JSON, Want.CODE, "invalid_grant",
-          "{\"error\":\"invalid_grant\",\"error_description\":\"a" + jsonEscape("0000") + "b\"}"));
+          "{\"error\":\"invalid_grant\",\"error_description\":\"a" + jsonEscape("0000") + "b\"}"),
+      // 묶음 t N — BOM 없는 UTF-16 도 0x00 을 품은 본문이다: nonce 가 있는 코드 교환까지 모든 표면에서(utf16 표는 nonce 경로를 돌지 않는다)
+      utf16("nul_byte utf16le 200 usable body", StandardCharsets.UTF_16LE),
+      utf16("nul_byte utf16be 200 usable body", StandardCharsets.UTF_16BE),
+      same("nul_byte utf16le 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16LE)),
+      same("nul_byte utf16be 400", 400, JSON, Want.NO_CODE, null, ERROR_BODY.getBytes(StandardCharsets.UTF_16BE)));
+
+  private static final String TEXT = "text/plain";
+
+  /** Content-Type 머리 줄 여럿 — {@link RawIdp} 가 한 줄씩 쓴다. */
+  private static String lines(String... values) {
+    return String.join("\n", values);
+  }
+
+  /**
+   * 묶음 t 계약 C1(등록부 content-type-duplicate-divergent) — 판정이 보는 값은 RFC 9110 §5.3 이 합친 Content-Type 이다: 받은 순서의 모든
+   * 줄을 {@code ", "} 로 이은 것(머리 이름의 대소문자는 가리지 않는다). 그 값에 쉼표가 하나라도 있으면(따옴표 안이어도) 200 은
+   * application/json 이 아니다 — 「… Content-Type is not application/json」, 코드 없음, 토큰 · active 를 쓰지 않는다. 쓸 수 있는 본문의
+   * error 는 여전히 어느 Content-Type 에서든 센다(R3 의 순서 그대로). 대조군(한 줄 · charset · 대소문자 · 앞뒤 공백)은 지금처럼 성공한다.
+   * 수정 전(main f8b514c6) 실측: D1 · D2 · D4 · D7 · D8 · D9 는 첫 줄만 읽어 성공했다.
+   */
+  private static final List<Cell> DUPLICATE_CONTENT_TYPE = List.of(
+      tail("D1 duplicate_content_type json + json", lines(JSON, JSON), Want.CONTENT_TYPE),
+      tail("D2 duplicate_content_type json + text/plain", lines(JSON, TEXT), Want.CONTENT_TYPE),
+      tail("D3 duplicate_content_type text/plain + json", lines(TEXT, JSON), Want.CONTENT_TYPE),
+      tail("D4 duplicate_content_type json + json;charset", lines(JSON, JSON + "; charset=utf-8"), Want.CONTENT_TYPE),
+      tail("D6 duplicate_content_type one line json, text/plain", JSON + ", " + TEXT, Want.CONTENT_TYPE),
+      tail("D7 duplicate_content_type json;charset + text/plain", lines(JSON + "; charset=utf-8", TEXT), Want.CONTENT_TYPE),
+      tail("D8 duplicate_content_type one line json;charset, text/plain", JSON + "; charset=utf-8, " + TEXT, Want.CONTENT_TYPE),
+      tail("D9 duplicate_content_type one line json; x=\"a,b\"", JSON + "; x=\"a,b\"", Want.CONTENT_TYPE),
+      tail("D2c duplicate_content_type names differ in case: json + text/plain",
+          lines("Content-Type: " + JSON, "content-type: " + TEXT), Want.CONTENT_TYPE),
+      tail("D3c duplicate_content_type names differ in case: text/plain + json",
+          lines("content-type: " + TEXT, "Content-Type: " + JSON), Want.CONTENT_TYPE),
+      tail("D1u duplicate_content_type json + json, body not UTF-8", lines(JSON, JSON), Want.CONTENT_TYPE,
+          ",\"x\":\"", NOT_UTF8, "\""),
+      same("D2e duplicate_content_type json + text/plain 200 error", 200, lines(JSON, TEXT), Want.CODE, "invalid_grant",
+          ERROR_BODY),
+      same("D3e duplicate_content_type text/plain + json 400 error", 400, lines(TEXT, JSON), Want.CODE, "invalid_grant",
+          ERROR_BODY),
+      tail("duplicate_content_type control: application/json", JSON, Want.OK),
+      tail("duplicate_content_type control: application/json; charset=utf-8", JSON + "; charset=utf-8", Want.OK),
+      tail("duplicate_content_type control: Application/JSON", "Application/JSON", Want.OK),
+      tail("duplicate_content_type control: SP application/json SP", " " + JSON + " ", Want.OK));
 
   private interface Call {
     Object run(AuthClient auth);
@@ -273,6 +319,8 @@ class RepeatedMemberNameTest {
   private HttpServer server;
   private ExecutorService handlers;
   private volatile Cell reply;
+  /** 있으면 칸을 이것이 낸다({@link #DUPLICATE_CONTENT_TYPE}) — {@link #server} 대신. */
+  private RawIdp raw;
 
   @BeforeEach void start() throws IOException {
     server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -282,9 +330,72 @@ class RepeatedMemberNameTest {
     server.start();
   }
 
-  @AfterEach void stop() {
+  @AfterEach void stop() throws IOException {
     server.stop(0);
     handlers.shutdownNow();
+    if (raw != null) raw.close();
+  }
+
+  /**
+   * 머리 줄을 받은 그대로 쓰는 IdP — {@link HttpServer} 는 머리 이름을 고쳐 쓴다(「Content-type」 — 대소문자만 다른 두 이름을 지을 수
+   * 없다). {@code type} 의 줄마다 한 머리 줄이다: {@code :} 가 있으면 그 줄 그대로, 없으면 {@code Content-Type: } 뒤의 값이다. 요청마다
+   * 연결 하나({@code Connection: close}).
+   */
+  private static final class RawIdp implements AutoCloseable {
+    private final ServerSocket socket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+    private volatile Cell reply;
+
+    RawIdp() throws IOException {
+      Thread loop = new Thread(this::serve, "raw-idp");
+      loop.setDaemon(true);
+      loop.start();
+    }
+
+    int port() {
+      return socket.getLocalPort();
+    }
+
+    private void serve() {
+      while (!socket.isClosed()) {
+        try (Socket s = socket.accept()) {
+          String path = readRequest(s.getInputStream());
+          Cell r = reply;
+          byte[] body = path.endsWith("/introspect") ? r.intro() : r.token();
+          StringBuilder head = new StringBuilder("HTTP/1.1 ").append(r.status()).append(" R\r\n");
+          if (r.type() != null) {
+            for (String line : r.type().split("\n")) head.append(line.indexOf(':') >= 0 ? line : "Content-Type: " + line).append("\r\n");
+          }
+          head.append("Content-Length: ").append(body.length).append("\r\nConnection: close\r\n\r\n");
+          OutputStream out = s.getOutputStream();
+          out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
+          out.write(body);
+          out.flush();
+        } catch (IOException closed) {
+          // 닫혔다 — 고리가 끝난다
+        }
+      }
+    }
+
+    /** 요청 머리를 끝까지 읽고 Content-Length 만큼 본문을 버린다 — 요청 줄의 경로를 돌려준다. */
+    private static String readRequest(InputStream in) throws IOException {
+      ByteArrayOutputStream head = new ByteArrayOutputStream();
+      int matched = 0;
+      while (matched < 4) {
+        int b = in.read();
+        if (b < 0) throw new IOException("request head cut");
+        head.write(b);
+        matched = b == (matched % 2 == 0 ? '\r' : '\n') ? matched + 1 : b == '\r' ? 1 : 0;
+      }
+      String[] lines = head.toString(StandardCharsets.ISO_8859_1).split("\r\n");
+      for (String line : lines) {
+        if (line.regionMatches(true, 0, "Content-Length:", 0, 15)) in.readNBytes(Integer.parseInt(line.substring(15).trim()));
+      }
+      return lines[0].split(" ")[1];
+    }
+
+    @Override public void close() throws IOException {
+      socket.close();
+    }
   }
 
   private void handle(HttpExchange ex) throws IOException {
@@ -299,7 +410,8 @@ class RepeatedMemberNameTest {
   }
 
   private AuthClient auth() {
-    KeycloakConfig c = KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + server.getAddress().getPort())
+    int port = raw != null ? raw.port() : server.getAddress().getPort();
+    KeycloakConfig c = KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + port)
         .realm("r").clientId("app").clientSecret("zebrasecretjk".toCharArray())
         .connectTimeout(Duration.ofSeconds(5)).readTimeout(Duration.ofSeconds(5)).build();
     return new AuthClient(c, OidcMetadata.forRealm(c));
@@ -367,6 +479,7 @@ class RepeatedMemberNameTest {
   /** 칸 하나를 한 경로로 — 결과 값, 아니면 던진 예외. */
   private Object run(Call call, Cell cell) {
     reply = cell;
+    if (raw != null) raw.reply = cell;
     try {
       return call.run(auth());
     } catch (RuntimeException e) {
@@ -431,6 +544,12 @@ class RepeatedMemberNameTest {
   /** 0x00 바이트를 품은 본문은 JSON 이 아니다 — 모든 그랜트 · 토큰 공급자 · nonce 가 있든 없든 코드 교환 · introspection. */
   @Test void aNulByteMakesTheBodyNotJsonAndCarriesNoCode() {
     assertCells("nul", NUL_CELLS, NUL_PATHS);
+  }
+
+  /** 묶음 t C1 — 여러 줄 · 쉼표를 품은 Content-Type 은 application/json 이 아니다(모든 그랜트 · 공급자 · nonce 교환 · introspection). */
+  @Test void aDuplicateContentTypeIsNotApplicationJson() throws IOException {
+    raw = new RawIdp();
+    assertCells("duplicate_content_type", DUPLICATE_CONTENT_TYPE, NUL_PATHS);
   }
 
   /** 묶음 s — 맨 앞 BOM(L1–L5). auth 레인은 수정 전(main 1b6ac8b8)에도 이렇다 — 고정이다. */

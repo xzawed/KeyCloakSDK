@@ -1,0 +1,4 @@
+langs: ruby
+section: Fixed
+---
+Ruby 관리자 REST 의 2xx JSON 본문(목록, 단일 객체)은 응답이 적은 charset 과 무관하게 UTF-8 로 읽습니다. 전에는 charset=utf-16 이나 utf-32 를 단 UTF-8 본문이 TransportError(admin transport error: Faraday::ParsingError)였고, charset=utf-16le 이면 UTF-16LE 본문을 받아들였고, iso-8859-1 같은 charset 은 UTF-8 글을 깨진 글로 옮겼습니다. 이제 UTF-8 본문은 그대로 쓰고, UTF-8 JSON 이 아닌 본문은 JSON 이 아닌 본문과 같은 TransportError 입니다.

@@ -143,7 +143,7 @@ final class CappedResponseSender {
     }
     // JSON 텍스트가 아닌 본문(NOT_JSON_TEXT)은 여기서 거부하지 않는다 — TokenResponses 가 JSON 이 아닌 본문과 같은 거부로 보낸다
     if (unusable != null && !NOT_JSON_TEXT.equals(unusable) && status == HTTPResponse.SC_OK
-        && TokenResponses.isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+        && TokenResponses.isJsonMediaType(TokenResponses.contentType(response))) {
       throw new NotUtf8(what, unusable);
     }
     response.setBody(text);

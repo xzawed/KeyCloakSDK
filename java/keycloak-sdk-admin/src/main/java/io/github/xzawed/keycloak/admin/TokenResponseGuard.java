@@ -56,8 +56,9 @@ import org.jboss.resteasy.client.jaxrs.internal.ClientResponse;
  * ReaderInterceptor 사슬을 거쳐 결합에 넘기고, 그 사슬이 바이트를 바꿀 수 있다: 소비자가 {@code resteasy.allowGzip=true} 를
  * 켜면 GZIPDecodingInterceptor 가 {@code Content-Encoding: gzip} 을 푼다. 원시 바이트를 판정하던 때는 gzip 으로 온 쓸 수 있는
  * 토큰을 거부해 admin 이 통째로 멈췄다(실측 — 가드 없이는 성공). 그래서 범위 안의 응답은 이 객체를 <b>가장 안쪽</b>
- * ReaderInterceptor 로도 등록해({@link #READ_PRIORITY}) 결합 직전의 스트림을 판정한다. 예외는 하나 — 미디어 타입이 없는
- * 200 은 결합이 아예 읽지 않으므로(RESTEasy {@code ClientInvocation.extractResult} 가 ResponseProcessingException 을 던진다 — 그
+ * ReaderInterceptor 로도 등록해({@link #READ_PRIORITY}) 결합 직전의 스트림을 판정한다. 예외는 하나 — 결합이 읽을 미디어 타입이
+ * 없는 200(헤더가 없거나 RESTEasy 가 해석하지 못한다 — {@link #readableMediaType})은 결합이 아예 읽지 않으므로(RESTEasy
+ * {@code ClientInvocation.extractResult} 가 ResponseProcessingException 을 던진다 — 그
  * 사슬은 ProcessingException 이 그대로다) 응답 필터에서 원시 바이트로 판정한다. 해제기가 스트림을 감쌀 때 읽는 gzip 머리의 손상은 가장
  * 안쪽에 닿지 않으므로 해제기 바깥의 {@link CodingGuard} 가 받는다.
  *
@@ -175,19 +176,34 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
       release(in, exchange);
       throw new OAuthErrorResponse(status, errorStatusCode(body, sentValues(request)));
     }
-    if (response.getMediaType() != null) {
+    if (readableMediaType(response)) {
       request.setProperty(JUDGE_ENTITY, Boolean.TRUE); // 결합이 읽는 바이트(해제 뒤)는 aroundReadFrom 이 판정한다
       request.setProperty(STATUS, status);
       request.setProperty(SENT, sentValues(request).toArray(String[]::new));
       request.setProperty(JSON_TYPED, isJsonMediaType(response.getHeaderString(HttpHeaders.CONTENT_TYPE)));
       return;
     }
-    // 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 — auth
-    // 레인 TokenResponses)이다. 수정 전에는 「(unusable token response)」 였다(UNBOUND — 결합이 읽지 않는다, 등록부
+    // 결합이 읽을 미디어 타입이 없는 200 은 토큰이 아니다 — 토큰 엔드포인트의 규칙(200 은 application/json 일 때만, 헤더가 없으면 아니다 —
+    // auth 레인 TokenResponses)이다. 수정 전에는 「(unusable token response)」 였다(UNBOUND — 결합이 읽지 않는다, 등록부
     // token-response-class-residue). 판정(상한 · 쓸 수 있는 본문의 error)은 먼저 한다 — error 를 실은 쓸 수 있는 본문은 Content-Type 과
     // 무관하게 그 코드로 실패한다(묶음 q 계약 C-G · 묶음 r R3). 쓸 수 없는 본문이어도 이 거부다(Content-Type 이 본문보다 먼저다).
     judged(response.getEntityStream(), exchange, status, sentValues(request));
     throw new NotJson();
+  }
+
+  /**
+   * 결합이 읽을 미디어 타입이 있는가 — 헤더가 없거나(null) RESTEasy 가 그 값을 미디어 타입으로 해석하지 못하면 거짓이다(그 응답은 응답
+   * 필터가 원시 바이트로 판정한다). ⚠️ 해석하지 못하는 값({@code application/json, text/plain} · {@code /} 등 — 쉼표 · 빈 타입 · 금지 글자)
+   * 은 RESTEasy 의 {@code MediaTypeHeaderDelegate} 가 {@link IllegalArgumentException} 을 던지고, 수정 전에는 그것이 그 교환을 「admin
+   * transport failure」(전송 실패)로 끝냈다 — application/json 이 아닌 다른 200 처럼 {@link NotJson} 이어야 한다(묶음 t — main f8b514c6
+   * 실측, {@code AdminGrantRepeatedMemberNameTest} 의 D6 · unparsed 칸). 그 예외의 메시지는 받은 값을 인용한다 — 버린다.
+   */
+  static boolean readableMediaType(ClientResponseContext response) {
+    try {
+      return response.getMediaType() != null;
+    } catch (IllegalArgumentException unparsed) {
+      return false;
+    }
   }
 
   /**
@@ -487,10 +503,13 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
    * Content-Type 값의 미디어 타입(첫 {@code ;} 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 {@code application/json}
    * 인가 — 헤더가 없으면(null) 아니다. auth 레인 {@code TokenResponses.isJsonMediaType} 의 쌍둥이다(두 모듈은 서로를 모른다 —
    * {@link #isUtf8} 와 같은 이유). ⚠️ {@code equalsIgnoreCase} · {@code strip} 을 쓰지 않는다 — 유니코드 접기는 {@code ı}(U+0131) ·
-   * {@code ſ}(U+017F)를 {@code i} · {@code s} 로 맞추고, {@code strip} 은 VT 같은 다른 공백도 뺀다.
+   * {@code ſ}(U+017F)를 {@code i} · {@code s} 로 맞추고, {@code strip} 은 VT 같은 다른 공백도 뺀다. 값에 쉼표가 하나라도 있으면(따옴표
+   * 안이어도) 아니다 — 받는 값은 JAX-RS {@code getHeaderString} 이 모든 줄을 쉼표로 이은 것이라 둘 이상의 줄이거나 한 줄에 둘을 적은
+   * 것이다(묶음 t 계약 C1 — 그 전에는 첫 {@code ;} 앞만 보아 {@code application/json; charset=utf-8} 뒤에 {@code text/plain} 줄을 단
+   * 200 의 토큰으로 admin 요청을 보냈다).
    */
   static boolean isJsonMediaType(String contentType) {
-    if (contentType == null) return false;
+    if (contentType == null || contentType.indexOf(',') >= 0) return false;
     int end = contentType.indexOf(';');
     int to = end < 0 ? contentType.length() : end;
     int from = 0;

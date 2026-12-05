@@ -57,6 +57,24 @@ module TokenResponseClassSpec
     # 잘못된 UTF-8 은 Ruby 리터럴로 적을 수 없어 이어 붙인다(BINARY).
     def self.bytes(*parts) = parts.map(&:b).join
 
+    # N (묶음 t · 등록부 body-nul-tests-unpinned) — 0x00 을 담은 본문은 쓸 수 없다: 200 application/json 은 「not valid
+    # JSON」, 400 은 코드가 없다. 칸 이름 → 객체 본문을 그 꼴로 바꾸는 법(문자열 안의 0x00 은 이스케이프하지 않았다).
+    NUL = 0x00.chr
+    NUL_BYTE = {
+      "0x00 after the value" => ->(json) { bytes(json, NUL) },
+      "0x00 inside a string" => ->(json) { bytes(json.delete_suffix("}"), ',"x":"a', NUL, 'b"}') },
+      "UTF-16LE without a BOM" => ->(json) { json.encode(Encoding::UTF_16LE).b },
+      "UTF-16BE without a BOM" => ->(json) { json.encode(Encoding::UTF_16BE).b }
+    }.freeze
+
+    # 그 칸들 — 200 은 그 레인의 정상 본문, 400 은 OAuth `error` 를 실은 본문을 바꾼다.
+    def self.nul_byte_cells(ok_body, error_body)
+      NUL_BYTE.flat_map do |shape, build|
+        [["nul_byte 200 #{shape}", [200, JSON_TYPE, build.call(ok_body)]],
+         ["nul_byte 400 #{shape}", [400, JSON_TYPE, build.call(error_body)]]]
+      end.to_h
+    end
+
     TOKEN = {
       "ok" => [200, JSON_TYPE, OK_TOKEN],
       "r1 503 HTML" => [503, HTML_TYPE, HTML],
@@ -89,7 +107,7 @@ module TokenResponseClassSpec
       # 돌려줬다(독립 레그가 찾음: 그 본문이 「JSON 아님」 AuthError 였다). 다 오지 않은 응답이다.
       "closed mid-body" => [200, JSON_TYPE, OK_TOKEN, 0, OK_TOKEN.bytesize / 2, true],
       "connection refused" => :refused
-    }.freeze
+    }.merge(nul_byte_cells(OK_TOKEN, '{"error":"invalid_grant"}')).freeze
 
     INTROSPECTION = {
       "ok" => [200, JSON_TYPE, OK_INTROSPECTION],
@@ -116,7 +134,7 @@ module TokenResponseClassSpec
       "truncated mid-body" => [200, JSON_TYPE, OK_INTROSPECTION, 0, OK_INTROSPECTION.bytesize / 2],
       "closed mid-body" => [200, JSON_TYPE, OK_INTROSPECTION, 0, OK_INTROSPECTION.bytesize / 2, true],
       "connection refused" => :refused
-    }.freeze
+    }.merge(nul_byte_cells(OK_INTROSPECTION, '{"error":"invalid_request"}')).freeze
   end
 
   # 기대 판정 — [:ok, 값] 또는 [오류 클래스, 메시지, oauth_error]. S5 는 S2 와 같은 provider 라 오류가 같다(D4).
@@ -129,6 +147,14 @@ module TokenResponseClassSpec
     REFUSED = /\Atoken endpoint transport error: Failed to open TCP connection/
     CUT = /end of file reached/
     NO_ACTIVE = [AUTH, "introspection response has no boolean active", nil].freeze
+
+    # N 칸의 판정 — 200 은 JSON 이 아닌 본문(r2j)과 같은 거부, 400 은 그 레인의 코드 없는 400(r8j 와 같다). 묶음 t 전 main
+    # f8b514c6 에서 이미 그랬다(고정한다).
+    def self.nul_byte(not_json, error400)
+      Cells::NUL_BYTE.keys.flat_map do |shape|
+        [["nul_byte 200 #{shape}", [AUTH, not_json, nil]], ["nul_byte 400 #{shape}", [AUTH, error400, nil]]]
+      end.to_h
+    end
 
     S1 = {
       "ok" => [:ok, "AT-ok-token"],
@@ -161,7 +187,7 @@ module TokenResponseClassSpec
       "truncated mid-body" => [TRANSPORT, TIMED_OUT, nil],
       "closed mid-body" => [TRANSPORT, CUT, nil],
       "connection refused" => [TRANSPORT, REFUSED, nil]
-    }.freeze
+    }.merge(nul_byte("token response is not valid JSON", "#{CC}: no OAuth error code (HTTP 400)")).freeze
 
     S2 = {
       "ok" => [:ok, "AT-ok-token"],
@@ -190,7 +216,7 @@ module TokenResponseClassSpec
       "truncated mid-body" => [TRANSPORT, TIMED_OUT, nil],
       "closed mid-body" => [TRANSPORT, CUT, nil],
       "connection refused" => [TRANSPORT, REFUSED, nil]
-    }.freeze
+    }.merge(nul_byte("token response is not valid JSON", "#{GRANT}: HTTP 400")).freeze
 
     # admin 요청이 받은 Bearer 를 되돌려준다 — 그 토큰을 실제로 썼다는 증거.
     ADMIN_OK = [:ok, { "id" => "u1", "authorization" => "Bearer AT-ok-token" }].freeze
@@ -225,7 +251,7 @@ module TokenResponseClassSpec
       "truncated mid-body" => [TRANSPORT, /\Aintrospection transport error: Net::ReadTimeout/, nil],
       "closed mid-body" => [TRANSPORT, CUT, nil],
       "connection refused" => [TRANSPORT, /\Aintrospection transport error: Failed to open TCP connection/, nil]
-    }.freeze
+    }.merge(nul_byte("introspection response is not valid JSON", "introspection failed: HTTP 400")).freeze
 
     BY_LANE = { "S1" => S1, "S2" => S2, "S5" => S5, "INTRO" => INTRO }.freeze
 

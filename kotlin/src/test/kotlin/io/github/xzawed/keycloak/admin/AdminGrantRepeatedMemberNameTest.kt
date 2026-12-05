@@ -10,11 +10,13 @@ import io.github.xzawed.keycloak.judgedTokenBody
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.lang.reflect.Modifier
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.nio.charset.Charset
 import java.time.Duration
 import java.util.Base64
@@ -64,10 +66,14 @@ class AdminGrantRepeatedMemberNameTest {
         server.start()
     }
 
+    /** 있으면 칸을 이것이 낸다([DUPLICATE_CONTENT_TYPE]) — [server] 대신. */
+    private var raw: RawIdp? = null
+
     @AfterTest
     fun stop() {
         server.stop(0)
         handlers.shutdownNow()
+        raw?.close()
     }
 
     private fun handle(ex: HttpExchange) {
@@ -97,7 +103,7 @@ class AdminGrantRepeatedMemberNameTest {
     private fun admin(): AdminClient =
         AdminClient(
             KeycloakConfig(
-                serverUrl = "http://127.0.0.1:${server.address.port}",
+                serverUrl = "http://127.0.0.1:${raw?.port ?: server.address.port}",
                 realm = "r",
                 clientId = "app",
                 clientSecret = SECRET.toCharArray(),
@@ -201,6 +207,24 @@ class AdminGrantRepeatedMemberNameTest {
     /** BOM 없는 UTF-16 · U+0000 을 품은 본문은 JSON 이 아니다 — 코드가 없다. */
     @Test
     fun aUtf16BodyIsNotJsonAndCarriesNoCode() = assertCells("utf16", UTF16)
+
+    /** 묶음 t N — 0x00 바이트를 품은 본문(값 뒤 · 문자열 안 · BOM 없는 UTF-16LE · BE)은 JSON 이 아니다(200 · 400). */
+    @Test
+    fun aNulByteMakesTheBodyNotJsonAndSendsNoAdminRequest() = assertCells("nul_byte", NUL_BYTE)
+
+    /** 묶음 t C1 — 여러 줄 · 쉼표를 품은 Content-Type 은 application/json 이 아니다 — D3 과 같은 거부, admin 요청 0. */
+    @Test
+    fun aDuplicateContentTypeIsNotApplicationJsonAndSendsNoAdminRequest() {
+        raw = RawIdp()
+        assertCells("duplicate_content_type", DUPLICATE_CONTENT_TYPE)
+    }
+
+    /** 묶음 t JVM admin — RESTEasy 가 해석하지 못하는 Content-Type 도 판정이 먼저다(전송 실패가 아니다). */
+    @Test
+    fun anUnparsedContentTypeIsJudgedBeforeRestEasyReadsIt_duplicateContentType() {
+        raw = RawIdp()
+        assertCells("duplicate_content_type unparsed", UNPARSED_MEDIA_TYPE)
+    }
 
     /** 0x00 · 맨 앞 BOM 은 짝 없는 서로게이트보다 먼저다 — 공개 거부(코드 없음 · admin 요청 0)와 가드의 판정(JSON 이 아닌 본문의 REJECTED). */
     @Test
@@ -632,5 +656,182 @@ class AdminGrantRepeatedMemberNameTest {
                     NOT_JSON_BODY,
                 ),
             )
+
+        /**
+         * 묶음 t N(등록부 body-nul-tests-unpinned) — 0x00 바이트를 품은 본문은 JSON 이 아니다: 값 뒤의 0x00 · 문자열 안의 날것 0x00 · BOM 없는
+         * UTF-16LE · UTF-16BE. 200 application/json 은 JSON 이 아닌 본문의 거부(코드 없음 · admin 요청 0), 400 은 코드가 없다(상태의 메시지는
+         * 그대로). 수정 전(main f8b514c6)에도 이렇다 — 고정이다. Java 의 같은 칸.
+         */
+        val NUL_BYTE =
+            listOf(
+                Cell("nul_byte after the value 200", 200, JSON, bytes("{", TOKF, "}", NUL), false, null, NOT_JSON_BODY),
+                status("nul_byte after the value 400", 400, JSON, null, ERROR_BODY, NUL).copyWith(failedWith(400)),
+                refused("nul_byte inside a string value 200", NOT_JSON_BODY, ",\"x\":\"a", NUL, "b\""),
+                status(
+                    "nul_byte inside a string value 400",
+                    400,
+                    JSON,
+                    null,
+                    "{\"error\":\"invalid_grant\",\"error_description\":\"a",
+                    NUL,
+                    "b\"}",
+                ).copyWith(failedWith(400)),
+                utf16("nul_byte utf16le 200", 200, JSON, "{$TOKF}", Charsets.UTF_16LE, NOT_JSON_BODY),
+                utf16("nul_byte utf16be 200", 200, JSON, "{$TOKF}", Charsets.UTF_16BE, NOT_JSON_BODY),
+                utf16("nul_byte utf16le 400", 400, JSON, ERROR_BODY, Charsets.UTF_16LE, failedWith(400)),
+                utf16("nul_byte utf16be 400", 400, JSON, ERROR_BODY, Charsets.UTF_16BE, failedWith(400)),
+                status(
+                    "nul_byte escaped inside a string value 400 (control)",
+                    400,
+                    JSON,
+                    "invalid_grant",
+                    "{\"error\":\"invalid_grant\",\"error_description\":\"a" + jsonEscape("0000") + "b\"}",
+                ).copyWith(failedWith(400)),
+            )
+
+        /** 같은 칸의 메시지 끝만 바꾼 것. */
+        private fun Cell.copyWith(suffix: String): Cell = Cell(id, status, type, body, ok, code, suffix)
+
+        private const val TEXT = "text/plain"
+
+        /** Content-Type 머리 줄 여럿 — [RawIdp] 가 한 줄씩 쓴다. */
+        fun lines(vararg values: String): String = values.joinToString("\n")
+
+        /** 쓸 수 있는 토큰 본문을 [type] 으로 실은 200 — 거부(코드 없음 · admin 요청 0)를 기대한다. */
+        fun typed(
+            id: String,
+            type: String,
+            suffix: String,
+            vararg tail: Any,
+        ): Cell = Cell(id, 200, type, bytes("{", TOKF, bytes(*tail), "}"), false, null, suffix)
+
+        /** 쓸 수 있는 토큰 본문을 [type] 으로 실은 200 — admin 요청 하나로 성공한다. */
+        fun typedOk(
+            id: String,
+            type: String,
+        ): Cell = Cell(id, 200, type, bytes("{", TOKF, "}"), true, null, null)
+
+        /**
+         * 묶음 t 계약 C1(등록부 content-type-duplicate-divergent) — 판정이 보는 값은 RFC 9110 §5.3 이 합친 Content-Type 이다(받은 순서의 모든
+         * 줄을 이은 것). 그 값에 쉼표가 하나라도 있으면(따옴표 안이어도) 200 은 application/json 이 아니다 — [NOT_JSON], 코드 없음, admin 요청
+         * 0. 쓸 수 있는 본문의 error 는 여전히 어느 Content-Type 에서든 센다. 수정 전(main f8b514c6) 실측: D7 · D8 · D9 는 그 토큰으로 admin
+         * 요청을 보냈고, D6 은 「Admin request failed」(KeycloakTransportException — RESTEasy 가 그 값을 미디어 타입으로 해석하지 못했다)였다.
+         * Java 의 같은 칸.
+         */
+        val DUPLICATE_CONTENT_TYPE =
+            listOf(
+                typed("D1 duplicate_content_type json + json", lines(JSON, JSON), NOT_JSON),
+                typed("D2 duplicate_content_type json + text/plain", lines(JSON, TEXT), NOT_JSON),
+                typed("D3 duplicate_content_type text/plain + json", lines(TEXT, JSON), NOT_JSON),
+                typed("D4 duplicate_content_type json + json;charset", lines(JSON, "$JSON; charset=utf-8"), NOT_JSON),
+                typed("D6 duplicate_content_type one line json, text/plain", "$JSON, $TEXT", NOT_JSON),
+                typed("D7 duplicate_content_type json;charset + text/plain", lines("$JSON; charset=utf-8", TEXT), NOT_JSON),
+                typed("D8 duplicate_content_type one line json;charset, text/plain", "$JSON; charset=utf-8, $TEXT", NOT_JSON),
+                typed("D9 duplicate_content_type one line json; x=\"a,b\"", "$JSON; x=\"a,b\"", NOT_JSON),
+                typed(
+                    "D2c duplicate_content_type names differ in case: json + text/plain",
+                    lines("Content-Type: $JSON", "content-type: $TEXT"),
+                    NOT_JSON,
+                ),
+                typed(
+                    "D3c duplicate_content_type names differ in case: text/plain + json",
+                    lines("content-type: $TEXT", "Content-Type: $JSON"),
+                    NOT_JSON,
+                ),
+                typed("D1u duplicate_content_type json + json, body not UTF-8", lines(JSON, JSON), NOT_JSON, ",\"x\":\"", NOT_UTF8, "\""),
+                status("D2e duplicate_content_type json + text/plain 200 error", 200, lines(JSON, TEXT), "invalid_grant", ERROR_BODY)
+                    .copyWith(failedWith(200)),
+                status("D3e duplicate_content_type text/plain + json 400 error", 400, lines(TEXT, JSON), "invalid_grant", ERROR_BODY)
+                    .copyWith(failedWith(400)),
+                typedOk("duplicate_content_type control: application/json", JSON),
+                typedOk("duplicate_content_type control: application/json; charset=utf-8", "$JSON; charset=utf-8"),
+                typedOk("duplicate_content_type control: Application/JSON", "Application/JSON"),
+                typedOk("duplicate_content_type control: SP application/json SP", " $JSON "),
+            )
+
+        /**
+         * RESTEasy 가 미디어 타입으로 해석하지 못하는 Content-Type(JVM admin — 묶음 t) — 판정이 RESTEasy 보다 먼저다: application/json 이 아닌
+         * 값은 D3 과 같은 거부(인증 오류 · 코드 없음 · admin 요청 0)이고, application/json 인 값은 그 토큰을 쓴다(auth 레인과 같은 판정).
+         */
+        val UNPARSED_MEDIA_TYPE =
+            listOf(
+                typed("duplicate_content_type unparsed: /", "/", NOT_JSON),
+                typed("duplicate_content_type unparsed: text/plain;;", "$TEXT;;", NOT_JSON),
+                typedOk("duplicate_content_type unparsed: application/json; x=\"a", "$JSON; x=\"a"),
+                typedOk("duplicate_content_type unparsed: application/json;;", "$JSON;;"),
+                typedOk("duplicate_content_type unparsed: application/json; =x", "$JSON; =x"),
+            )
+
+        /** 요청 머리를 끝까지 읽고 Content-Length 만큼 본문을 버린다 — 요청 줄의 경로(질의 앞)를 돌려준다. */
+        fun readRequest(input: InputStream): String {
+            val head = ByteArrayOutputStream()
+            var matched = 0
+            while (matched < 4) {
+                val b = input.read()
+                if (b < 0) throw IOException("request head cut")
+                head.write(b)
+                matched =
+                    when {
+                        b == (if (matched % 2 == 0) '\r'.code else '\n'.code) -> matched + 1
+                        b == '\r'.code -> 1
+                        else -> 0
+                    }
+            }
+            val lines = head.toString(Charsets.ISO_8859_1).split("\r\n")
+            for (line in lines) {
+                if (line.regionMatches(0, "Content-Length:", 0, 15, ignoreCase = true)) input.readNBytes(line.substring(15).trim().toInt())
+            }
+            return lines[0].split(" ")[1].substringBefore('?')
+        }
+    }
+
+    /**
+     * 머리 줄을 받은 그대로 쓰는 IdP · admin — [HttpServer] 는 머리 이름을 고쳐 쓴다(「Content-type」 — 대소문자만 다른 두 이름을 지을 수
+     * 없다). 토큰 응답의 `type` 줄마다 한 머리 줄이다: `:` 가 있으면 그 줄 그대로, 없으면 `Content-Type: ` 뒤의 값이다. 요청마다 연결
+     * 하나(`Connection: close`).
+     */
+    private inner class RawIdp : AutoCloseable {
+        private val socket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+
+        init {
+            Thread(::serve, "raw-idp").apply { isDaemon = true }.start()
+        }
+
+        val port: Int get() = socket.localPort
+
+        private fun serve() {
+            while (!socket.isClosed) {
+                try {
+                    socket.accept().use { s ->
+                        val path = readRequest(s.getInputStream())
+                        var status = 404
+                        var type: String? = JSON
+                        var body = """{"error":"not found"}""".toByteArray()
+                        if (path == TOKEN_PATH) {
+                            val r = reply
+                            status = r.status
+                            type = r.type
+                            body = r.body
+                        } else if (path.startsWith("/admin/realms/r/users")) {
+                            adminHits.incrementAndGet()
+                            status = 200
+                            body = "[]".toByteArray()
+                        }
+                        val head = StringBuilder("HTTP/1.1 $status R\r\n")
+                        type?.split("\n")?.forEach { line -> head.append(if (':' in line) line else "Content-Type: $line").append("\r\n") }
+                        head.append("Content-Length: ${body.size}\r\nConnection: close\r\n\r\n")
+                        s.getOutputStream().apply {
+                            write(head.toString().toByteArray(Charsets.ISO_8859_1))
+                            write(body)
+                            flush()
+                        }
+                    }
+                } catch (closed: IOException) {
+                    // 닫혔다 — 고리가 끝난다
+                }
+            }
+        }
+
+        override fun close() = socket.close()
     }
 }

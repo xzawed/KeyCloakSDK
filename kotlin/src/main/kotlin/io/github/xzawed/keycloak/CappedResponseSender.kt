@@ -353,7 +353,7 @@ internal class CappedResponseSender(
         if (unusable != null &&
             unusable != NOT_JSON_TEXT &&
             status == HTTPResponse.SC_OK &&
-            isJsonMediaType(response.getHeaderValue("Content-Type"))
+            isJsonMediaType(contentTypeOf(response))
         ) {
             throw ResponseNotUtf8Exception(what, unusable)
         }

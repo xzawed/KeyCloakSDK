@@ -631,6 +631,9 @@ module KeycloakSdk
 
     # 200 의 미디어 타입 판정 — net-http 가 다듬은 값과, SDK 소켓이 읽은 머리의 Content-Type 줄 하나하나의 날 값
     # (`Http.read_capped` 가 env 에 단다 — 없으면 nil)이 **모두** `json_type?` 여야 한다(R5: VT · FF · NUL · CR 은 다듬지 않는다).
+    # ⚠️ 앞의 것이 RFC 9110 §5.3 이 합친 필드 값이다 — net-http 는 Content-Type 줄 전부를 받은 순서대로 ", " 로 잇는다
+    # (`Net::HTTPHeader#[]` · `each_header` 의 `join(', ')` — 묶음 t 실측: 두 줄이면 `application/json, text/plain`). 그래서 줄이
+    # 둘 이상이면 그 값에 쉼표가 있어 `json_type?` 가 거부한다(C1). 날 줄 검사는 그 위에 R5 의 다듬기 차이만 더한다.
     def json_typed?(resp)
       json_type?(resp.headers["Content-Type"]) && Array(resp.env[CONTENT_TYPE_LINES]).all? { |line| json_type?(line) }
     end
@@ -640,8 +643,13 @@ module KeycloakSdk
     # `ı`(U+0131) 같은 글자를 맞출 수 있다(세 레인이 같은 판정이어야 한다). 바이트로 비교한다(`b` — 잘못된 인코딩의 헤더도 예외 없이).
     # ⚠️ 공백 깎기에 정규식을 쓰지 않는다 — `[ \t]+\z` 는 탭이 길게 이어진 값에서 제곱 시간이다(CodeQL rb/polynomial-redos).
     # 인덱스 루프는 값의 길이에 선형이다.
+    # ⚠️ **값의 어디든 쉼표가 있으면 아니다**(묶음 t C1 · 등록부 content-type-duplicate-divergent) — 첫 `;` 뒤도, 인용된 매개변수
+    # 안도(`application/json; x="a,b"`). 두 번 온 Content-Type 은 합쳐 쉼표를 품고, 한 줄의 목록도 같은 모양이다. 인용 문자열을
+    # 읽지 않는다 — 그것이 판정이다. 전에는 첫 `;` 앞만 봐 `application/json; charset=utf-8, text/plain`(D8)과 D9 를 받았다.
     def json_type?(content_type)
       bytes = content_type.to_s.b
+      return false if bytes.include?(",")
+
       first = 0
       last = bytes.index(";") || bytes.bytesize
       first += 1 while first < last && ows?(bytes.getbyte(first))

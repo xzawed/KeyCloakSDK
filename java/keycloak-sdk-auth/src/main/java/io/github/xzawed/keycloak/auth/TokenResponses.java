@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -199,18 +200,30 @@ final class TokenResponses {
 
   /** 오류 응답이 아닌 200 은 미디어 타입이 {@code application/json} 일 때만 읽는다({@link #isJsonMediaType}) — 아니면 코드 없는 인증 오류. */
   private static void requireJsonMediaType(HTTPResponse response, String operation, String notJson) {
-    if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+    if (!isJsonMediaType(contentType(response))) {
       throw new KeycloakAuthException(operation + " failed: " + notJson, null, null);
     }
+  }
+
+  /**
+   * 응답의 Content-Type 필드 값 — RFC 9110 §5.3 이 합친 그대로: 받은 순서의 모든 줄을 {@code ", "} 로 이은 것(이름의 대소문자는 가리지
+   * 않는다 — {@code BoundedTransport.grouped}), 없으면 null. ⚠️ Nimbus 의 {@code getHeaderValue} 는 첫 줄만 돌려준다 — 그것으로 판정하던
+   * 때는 {@code application/json} 뒤에 다른 줄을 단 200 을 썼다(묶음 t 계약 C1, main f8b514c6 실측 — {@code RepeatedMemberNameTest}).
+   */
+  static String contentType(HTTPResponse response) {
+    List<String> lines = response.getHeaderValues("Content-Type");
+    return lines == null || lines.isEmpty() ? null : String.join(", ", lines);
   }
 
   /**
    * Content-Type 값의 미디어 타입(첫 {@code ;} 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 {@code application/json}
    * 인가 — 헤더가 없으면(null) 아니다. ⚠️ {@code equalsIgnoreCase} · {@code strip} 을 쓰지 않는다 — 유니코드 접기는 {@code ı}(U+0131) ·
    * {@code ſ}(U+017F)를 {@code i} · {@code s} 로 맞추고, {@code strip} 은 VT 같은 다른 공백도 뺀다(세 레인이 같은 판정이어야 한다).
+   * 값에 쉼표가 하나라도 있으면(따옴표 안이어도 — 따옴표를 읽지 않는다) 아니다: 그 값은 둘 이상의 줄을 이은 것이거나 한 줄에 둘을 적은
+   * 것이다(묶음 t 계약 C1 — 그 전에는 첫 {@code ;} 앞만 보아 {@code application/json; charset=utf-8, text/plain} 을 받았다).
    */
   static boolean isJsonMediaType(String contentType) {
-    if (contentType == null) return false;
+    if (contentType == null || contentType.indexOf(',') >= 0) return false;
     int end = contentType.indexOf(';');
     int to = end < 0 ? contentType.length() : end;
     int from = 0;

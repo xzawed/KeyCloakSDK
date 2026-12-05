@@ -12,6 +12,7 @@ import com.nimbusds.oauth2.sdk.http.HTTPResponse
 import com.nimbusds.oauth2.sdk.util.JSONObjectUtils
 import com.nimbusds.oauth2.sdk.util.JSONUtils
 import com.nimbusds.openid.connect.sdk.OIDCTokenResponseParser
+import jakarta.ws.rs.client.ClientResponseContext
 import jakarta.ws.rs.core.Response
 import org.jboss.resteasy.client.jaxrs.internal.ClientResponse
 import java.io.IOException
@@ -45,7 +46,7 @@ internal fun tokenResponse(
     failureMessage: String,
 ): TokenResponse {
     tokenError(response)?.let { return TokenErrorResponse(it) }
-    if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+    if (!isJsonMediaType(contentTypeOf(response))) {
         throw KeycloakAuthException("$failureMessage: $NOT_JSON_TOKEN_RESPONSE")
     }
     refuseNotJsonText(response)
@@ -267,13 +268,36 @@ internal fun startsWithBom(body: ByteArray): Boolean =
 
 // Content-Type 값의 미디어 타입(첫 `;` 앞, 앞뒤 SP · HTAB 를 뺀 것)이 ASCII 대소문자를 무시해 정확히 application/json 인가 — 헤더가
 // 없으면(null) 아니다. ⚠️ `equals(ignoreCase = true)` · `trim()` 을 쓰지 않는다 — 유니코드 접기는 `ı`(U+0131) · `ſ`(U+017F) 를 i · s 로
-// 맞추고, `trim()` 은 VT 같은 다른 공백도 뺀다(세 레인이 같은 판정이어야 한다). Java `TokenResponses.isJsonMediaType` 동형.
+// 맞추고, `trim()` 은 VT 같은 다른 공백도 뺀다(세 레인이 같은 판정이어야 한다). 값에 쉼표가 하나라도 있으면(따옴표 안이어도 — 따옴표를
+// 읽지 않는다) 아니다: 그 값은 둘 이상의 줄을 이은 것([contentTypeOf] · admin 의 JAX-RS `getHeaderString`)이거나 한 줄에 둘을 적은
+// 것이다(묶음 t 계약 C1 — 그 전에는 첫 `;` 앞만 보아 `application/json; charset=utf-8, text/plain` 을 받았다). Java
+// `TokenResponses.isJsonMediaType` 동형.
 internal fun isJsonMediaType(contentType: String?): Boolean {
-    if (contentType == null) return false
+    if (contentType == null || ',' in contentType) return false
     val media = contentType.substringBefore(';').trim { it == ' ' || it == '\t' }
     return media.length == JSON_MEDIA_TYPE.length &&
         media.indices.all { i -> media[i].let { if (it in 'A'..'Z') it + ('a' - 'A') else it } == JSON_MEDIA_TYPE[i] }
 }
+
+// 응답의 Content-Type 필드 값 — RFC 9110 §5.3 이 합친 그대로: 받은 순서의 모든 줄을 ", " 로 이은 것(이름의 대소문자는 가리지 않는다 —
+// `BoundedTransport.grouped`), 없으면 null. ⚠️ Nimbus 의 `getHeaderValue` 는 첫 줄만 돌려준다 — 그것으로 판정하던 때는 application/json
+// 뒤에 다른 줄을 단 200 을 썼다(묶음 t 계약 C1, main f8b514c6 실측 — `RepeatedMemberNameTest`). Java `TokenResponses.contentType` 동형.
+internal fun contentTypeOf(response: HTTPResponse): String? =
+    response.getHeaderValues("Content-Type")?.takeIf { it.isNotEmpty() }?.joinToString(", ")
+
+// admin 가드 — 결합이 읽을 미디어 타입이 있는가: 헤더가 없거나(null) RESTEasy 가 그 값을 미디어 타입으로 해석하지 못하면 거짓이다(그 응답은
+// 응답 필터가 원시 바이트로 판정한다). ⚠️ 해석하지 못하는 값(`application/json, text/plain` · `/` 등 — 쉼표 · 빈 타입 · 금지 글자)은
+// RESTEasy 의 `MediaTypeHeaderDelegate` 가 IllegalArgumentException 을 던지고, 수정 전에는 그것이 그 교환을 「Admin request failed」(전송
+// 실패)로 끝냈다 — application/json 이 아닌 다른 200 처럼 [NotJsonTokenResponse] 여야 한다(묶음 t — main f8b514c6 실측,
+// `AdminGrantRepeatedMemberNameTest` 의 D6 · unparsed 칸). 그 예외의 메시지는 받은 값을 인용한다 — 버린다. 가드의 파일이 아니라 여기 있는
+// 까닭은 [judgedTokenBody] 와 같다 — 실 Keycloak 의 토큰 응답은 해석되는 application/json 이라 이 갈래에 닿지 않는다. Java
+// `TokenResponseGuard.readableMediaType` 동형.
+internal fun readableMediaType(response: ClientResponseContext): Boolean =
+    try {
+        response.mediaType != null
+    } catch (unparsed: IllegalArgumentException) {
+        false
+    }
 
 // 본문의 error 가 있고 null 도 "" 도 아닌가(JSON null 은 파서가 null 로 둔다) — 문자열이 아니어도 오류를 이름한다.
 private fun namesError(body: Map<String, Any?>): Boolean {
@@ -292,7 +316,7 @@ internal const val NOT_JSON_INTROSPECTION_RESPONSE = "introspection response Con
 // 7d942fe2 — `IntrospectionContentTypeTest`).
 internal fun introspectionResponse(response: HTTPResponse): TokenIntrospectionResponse {
     tokenError(response)?.let { return TokenIntrospectionErrorResponse(it) }
-    if (!isJsonMediaType(response.getHeaderValue("Content-Type"))) {
+    if (!isJsonMediaType(contentTypeOf(response))) {
         throw KeycloakAuthException("Introspection failed: $NOT_JSON_INTROSPECTION_RESPONSE")
     }
     refuseNotJsonText(response)

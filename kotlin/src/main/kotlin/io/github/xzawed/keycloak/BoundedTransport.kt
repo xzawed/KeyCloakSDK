@@ -58,6 +58,7 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
 import java.util.StringTokenizer
+import java.util.TreeMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.HostnameVerifier
@@ -483,9 +484,14 @@ internal object BoundedTransport {
 
     fun acceptFor(jdkFeature: Int): String = if (jdkFeature >= 21) "*/*" else "text/html, image/gif, image/jpeg, */*; q=0.2"
 
-    /** 응답 헤더를 이름(대소문자 그대로)별로 모은다 — 받은 순서 그대로. */
+    /**
+     * 응답 헤더를 이름별로 모은다 — 이름은 Nimbus `HTTPMessage` 의 헤더 표와 같은 비교(`String.CASE_INSENSITIVE_ORDER`)로 묶고(처음 받은
+     * 철자를 쓴다), 한 이름의 값은 받은 순서 그대로다. ⚠️ 철자대로 묶으면 그 표에 옮길 때 뒤의 철자가 앞의 값을 덮었다 — `content-type:
+     * text/plain` 뒤의 `Content-Type: application/json` 이 하나뿐인 Content-Type 으로 읽혀 그 200 을 썼다(묶음 t 계약 C1 —
+     * `RepeatedMemberNameTest` 의 D3c 칸, Java 동형).
+     */
     fun grouped(head: HttpResponse): Map<String, List<String>> {
-        val out = linkedMapOf<String, MutableList<String>>()
+        val out = TreeMap<String, MutableList<String>>(String.CASE_INSENSITIVE_ORDER)
         for (header in head.allHeaders) out.getOrPut(header.name) { mutableListOf() } += header.value
         return out
     }
