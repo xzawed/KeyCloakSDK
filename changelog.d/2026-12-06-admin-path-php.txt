@@ -1,0 +1,4 @@
+langs: php
+section: Security
+---
+PHP admin 파사드의 열다섯 메서드(users · clients · groups · roles(이름) · realms(realm 이름)의 get · update · delete)는 경로에 넣는 값이 `.` · `..` 이면 요청 전에 `KeycloakTransportError`(`admin request failed: a path segment cannot be "." or ".."`)로 거부하고, 나머지는 RFC 3986 unreserved 밖의 바이트를 전부 `%XX` 로 쓴 한 경로 조각으로 보냅니다. 전에는 값을 그대로 경로에 넣어 HTTP 클라이언트가 점 조각을 풀었습니다 — `users()->delete('..')` 가 `DELETE /admin/realms/<realm>/` 로 접혔고(curl 은 `.%2E` 도), Keycloak 26.6 은 그 요청에 realm 을 지웁니다. `/ ? #` 도 그대로 나가 다른 admin 경로에 닿았고, clients · realms 의 update 는 이제 PUT 하나만 보냅니다(본문의 id 로 인코딩 없이 되읽던 GET 을 뺐습니다).
