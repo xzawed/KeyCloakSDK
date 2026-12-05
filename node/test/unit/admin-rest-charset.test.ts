@@ -26,6 +26,11 @@
  * the empty and whitespace-only bodies were already the error. Those cells compare with the `not json` control measured
  * first in the same test on the same surface — not with a second copy of its message. A 204 holds no content (RFC 9110
  * §15.3.5), so a facade read answered 204 is that same error, with or without a Content-Type.
+ *
+ * Batch w adds the top-level shape (registry admin-json-null-2xx-divergent): each of the ten facade reads uses a 2xx
+ * `application/json` body only when its top-level JSON value is the read's shape — a list read's an array, a get's an
+ * object. Any other top-level value (`null` included) is the `not json` error, compared with the control the same way.
+ * Keycloak 26.6 answers all ten with that shape. A get answered 404 stays `KeycloakNotFoundError`.
  */
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -156,6 +161,61 @@ const NO_CONTENT_CELLS: Readonly<Record<string, string | null>> = {
   '204 with no Content-Type': null,
 }
 
+/** The marker the batch w bodies carry — read back when used, quoted by no error. */
+const W_MARKER = 'w-marker'
+
+/** A facade read — the call, and whether it is a list read (a JSON array) or a get (a JSON object). */
+interface Read {
+  readonly call: (a: AdminClient) => Promise<unknown>
+  readonly list: boolean
+}
+
+/** The ten facade reads — the get and the list read of users · clients · groups · roles · realms. */
+const READS: Readonly<Record<string, Read>> = {
+  'users.search': { call: (a) => a.users.search(), list: true },
+  'users.get': { call: (a) => a.users.get('u1'), list: false },
+  'clients.findByClientId': { call: (a) => a.clients.findByClientId('c1'), list: true },
+  'clients.get': { call: (a) => a.clients.get('c1'), list: false },
+  'groups.list': { call: (a) => a.groups.list(), list: true },
+  'groups.get': { call: (a) => a.groups.get('g1'), list: false },
+  'roles.list': { call: (a) => a.roles.list(), list: true },
+  'roles.get': { call: (a) => a.roles.get('n1'), list: false },
+  'realms.list': { call: (a) => a.realms.list(), list: true },
+  'realms.get': { call: (a) => a.realms.get('rx'), list: false },
+}
+
+/** Top-level JSON values a list read refuses — none is an array. */
+const LIST_REFUSED: Readonly<Record<string, string>> = {
+  null: 'null',
+  'an empty object': '{}',
+  'an object holding the marker': `{"id":"${W_MARKER}"}`,
+  'a string': `"${W_MARKER}"`,
+  'a number': '0',
+  true: 'true',
+}
+
+/** Top-level JSON values a list read uses — arrays. */
+const LIST_USED: Readonly<Record<string, string>> = {
+  'an empty array': '[]',
+  'an array holding the marker': `[{"id":"${W_MARKER}"}]`,
+}
+
+/** Top-level JSON values a get refuses — none is an object. */
+const GET_REFUSED: Readonly<Record<string, string>> = {
+  null: 'null',
+  'an empty array': '[]',
+  'an array holding the marker': `[{"id":"${W_MARKER}"}]`,
+  'a string': `"${W_MARKER}"`,
+  'a number': '0',
+  false: 'false',
+}
+
+/** Top-level JSON values a get uses — objects. */
+const GET_USED: Readonly<Record<string, string>> = {
+  'an empty object': '{}',
+  'an object holding the marker': `{"id":"${W_MARKER}"}`,
+}
+
 let server: Server
 let admin: AdminClient
 /** What every admin GET answers — this status (200 when absent), Content-Type (`null`: no header) and these bytes. */
@@ -237,7 +297,7 @@ interface Outcome {
 }
 
 async function outcome(
-  s: Surface,
+  s: Pick<Surface, 'call'>,
   contentType: string | null,
   body: Buffer,
   status = 200,
@@ -262,7 +322,7 @@ async function outcome(
 /** The messages of the error and its cause chain that quote a body served here. */
 function quotesBody(o: Outcome): string[] {
   const messages = o.error === undefined ? [] : [o.error.message, ...o.error.causes]
-  return messages.filter((m) => [MARKER, '"id"', 'u1', 'g1'].some((f) => m.includes(f)))
+  return messages.filter((m) => [MARKER, W_MARKER, '"id"', 'u1', 'g1'].some((f) => m.includes(f)))
 }
 
 /**
@@ -270,7 +330,7 @@ function quotesBody(o: Outcome): string[] {
  * cell must give the same error class with the same message (and here the same cause chain — none) after one request.
  */
 async function expectTheNotJsonError(
-  s: Surface,
+  s: Pick<Surface, 'call'>,
   contentType: string | null,
   body: Buffer,
   status = 200,
@@ -313,6 +373,31 @@ describe('admin REST charset — a facade read answered 204 is the not json erro
       for (const [cell, contentType] of Object.entries(NO_CONTENT_CELLS)) {
         it(`204: ${cell}`, async () => {
           await expectTheNotJsonError(s, contentType, Buffer.alloc(0), 204)
+        })
+      }
+    })
+  }
+})
+
+describe("admin REST charset — a facade read uses a 2xx body only when its top-level value is the read's shape (batch w)", () => {
+  for (const [name, r] of Object.entries(READS)) {
+    describe(name, () => {
+      for (const [cell, body] of Object.entries(r.list ? LIST_REFUSED : GET_REFUSED)) {
+        it(`shape refused: a top-level ${cell}`, async () => {
+          await expectTheNotJsonError(r, JSON_TYPE, Buffer.from(body))
+        })
+      }
+      for (const [cell, body] of Object.entries(r.list ? LIST_USED : GET_USED)) {
+        it(`shape used: a top-level ${cell}`, async () => {
+          const got = await outcome(r, JSON_TYPE, Buffer.from(body))
+          expect(got).toEqual({ requests: 1, value: JSON.parse(body) })
+          expect(JSON.stringify(got.value).includes(W_MARKER)).toBe(body.includes(W_MARKER))
+        })
+      }
+      if (!r.list) {
+        it('a 404 is still KeycloakNotFoundError', async () => {
+          const got = await outcome(r, JSON_TYPE, Buffer.from('{"error":"not found"}'), 404)
+          expect(got).toMatchObject({ requests: 1, error: { name: 'KeycloakNotFoundError' } })
         })
       }
     })

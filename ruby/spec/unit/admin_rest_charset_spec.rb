@@ -26,6 +26,11 @@ require_relative "../support/framing_server"
 # `application/problem+json` the parsed value (the json middleware reads `/\bjson$/`), the empty bodies nil, and
 # `APPLICATION/JSON` · `application/json ;charset=utf-8` the unparsed String (the middleware's test is case-sensitive
 # and does not trim).
+#
+# Batch w adds the top-level shape (registry admin-json-null-2xx-divergent): each of the ten facade reads uses a 2xx
+# `application/json` body only when its top-level JSON value is the read's shape — a list read's an array, a get's an
+# object. Any other top-level value (`null` included) fails like a `not json` body, compared with the control the same
+# way. Keycloak 26.6 answers all ten with that shape.
 module AdminRestCharsetSpec
   REALM = "r"
   BASE = "/admin/realms/#{REALM}".freeze
@@ -93,6 +98,22 @@ module AdminRestCharsetSpec
     "204 with no Content-Type" => nil,
     "204 with Content-Type application/json" => "application/json"
   }.freeze
+
+  # The marker batch w's cells carry — read back when used, never quoted by an error.
+  W_MARKER = "w-marker"
+  W_OBJECT = %({"id":"#{W_MARKER}"}).freeze
+  W_ARRAY = "[#{W_OBJECT}]".freeze
+
+  # Top-level JSON values that are neither an array nor an object — both kinds of read refuse them.
+  SCALARS = { "null" => "null", "a string" => %("#{W_MARKER}"), "a number" => "0" }.freeze
+
+  # A list read refuses like a `not json` body what is not an array, and uses an array.
+  LIST_REFUSED = SCALARS.merge("true" => "true", "an empty object" => "{}", "an object holding the marker" => W_OBJECT)
+  LIST_USED = { "an empty array" => "[]", "an array holding the marker" => W_ARRAY }.freeze
+
+  # A get refuses like a `not json` body what is not an object, and uses an object.
+  GET_REFUSED = SCALARS.merge("false" => "false", "an empty array" => "[]", "an array holding the marker" => W_ARRAY)
+  GET_USED = { "an empty object" => "{}", "an object holding the marker" => W_OBJECT }.freeze
 
   class Fixed
     def access_token = "AT"
@@ -194,6 +215,23 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
         error, value = spec.attempt(path, call, type, (body == :marked ? spec.marked(name, list) : body).b, status)
         expect([error.class, error&.message, value]).to eq([control.class, control.message, nil])
         expect(spec.chain_messages(error).select { |m| m.include?(AdminRestCharsetSpec::MARKER) }).to eq([])
+      end
+    end
+
+    # Batch w — the body is JSON text under `application/json`; what is refused is its top-level shape.
+    (list ? AdminRestCharsetSpec::LIST_REFUSED : AdminRestCharsetSpec::GET_REFUSED).each do |cell, body|
+      it "admin_rest_charset: #{name} refuses a top-level #{cell} with the error of a body that is not JSON" do
+        control, _value = spec.attempt(path, call, "application/json", "not json")
+        expect(control).to be_a(KeycloakSdk::Error)
+        error, value = spec.attempt(path, call, "application/json", body.b)
+        expect([error.class, error&.message, value]).to eq([control.class, control.message, nil])
+        expect(spec.chain_messages(error).select { |m| m.include?(AdminRestCharsetSpec::W_MARKER) }).to eq([])
+      end
+    end
+
+    (list ? AdminRestCharsetSpec::LIST_USED : AdminRestCharsetSpec::GET_USED).each do |cell, body|
+      it "admin_rest_charset: #{name} uses a top-level #{cell}" do
+        expect(spec.outcome(path, call, "application/json", body.b)).to eq([:ok, JSON.parse(body)])
       end
     end
   end
