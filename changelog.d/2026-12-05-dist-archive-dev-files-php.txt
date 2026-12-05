@@ -1,0 +1,4 @@
+langs: php
+section: Changed
+---
+Packagist 배포물(미러 저장소의 zipball)에 이제 LICENSE, README.md, composer.json, src/ 만 실립니다. 전에는 tests/, examples/, composer.lock, phpunit.xml, phpstan.neon, .php-cs-fixer.dist.php, .gitignore 가 함께 실려 vendor/xzawed/keycloak-sdk 에 설치됐습니다. 오토로드와 공개 API 는 그대로입니다. 예제는 저장소의 php/examples/quickstart.php 에 있습니다.
