@@ -16,6 +16,16 @@ require_relative "../support/framing_server"
 # (n2 · n4). Non-2xx bodies are out of scope (their status decides).
 #
 # Real socket (`FramingServer`): the body bytes and the Content-Type line are exactly what the server wrote.
+#
+# Batch v adds the media type and the empty body: a facade read uses a 2xx body only under a Content-Type that is
+# `application/json` by the token path's judge (`TokenResponse.json_typed?` — ASCII case ignored, SP · HTAB trimmed
+# before the first `;`, a comma anywhere is not, no header is not), and never a 0-byte or whitespace-only body
+# (RFC 8259 §2 — not JSON text). Each refused cell is compared with the `not json` control called first in the same
+# example on the same call — same class, same message, and no message on the cause chain quotes the body. Measured on
+# main f43ec4f5: `text/plain` · `application/jsonx` · no Content-Type and the rest gave the facade the body String,
+# `application/problem+json` the parsed value (the json middleware reads `/\bjson$/`), the empty bodies nil, and
+# `APPLICATION/JSON` · `application/json ;charset=utf-8` the unparsed String (the middleware's test is case-sensitive
+# and does not trim).
 module AdminRestCharsetSpec
   REALM = "r"
   BASE = "/admin/realms/#{REALM}".freeze
@@ -58,6 +68,25 @@ module AdminRestCharsetSpec
       ["application/json; charset=utf-16be", "[]".encode(Encoding::UTF_16BE).b, "{}".encode(Encoding::UTF_16BE).b]
   }.freeze
 
+  # The text batch v's cells carry in the name member — read back when used, never quoted by an error.
+  MARKER = "v-marker"
+
+  # Content-Types (nil: no Content-Type line) under which a perfect JSON body must fail like a `not json` body.
+  MEDIA_REFUSED = {
+    "text/plain" => "text/plain",
+    "text/plain; charset=utf-8" => "text/plain; charset=utf-8",
+    "no Content-Type" => nil,
+    "application/problem+json" => "application/problem+json",
+    "application/jsonx" => "application/jsonx",
+    "application/json, text/plain (one line)" => "application/json, text/plain"
+  }.freeze
+
+  # Content-Types that are `application/json` by the judge — the value is used.
+  MEDIA_USED = ["APPLICATION/JSON", "application/json ;charset=utf-8"].freeze
+
+  # `application/json` bodies that are no JSON text — they must fail like a `not json` body.
+  EMPTY = { "a 0-byte body" => "", "only whitespace" => " \t\r\n " }.freeze
+
   class Fixed
     def access_token = "AT"
   end
@@ -70,18 +99,42 @@ module AdminRestCharsetSpec
   end
 
   def reply(type, body)
-    ["HTTP/1.1 200 OK\r\nContent-Type: #{type}\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n", body]
+    type_line = type ? "Content-Type: #{type}\r\n" : ""
+    ["HTTP/1.1 200 OK\r\n#{type_line}Content-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n", body]
   end
 
   # One call against a server whose `path` answers 200 with `type` and `body` — [:ok, value] or [class, message].
   def outcome(path, call, type, body)
+    error, value = attempt(path, call, type, body)
+    error ? [error.class, error.message] : [:ok, value]
+  end
+
+  # One call like `outcome` — [the SDK error or nil, the value or nil].
+  def attempt(path, call, type, body)
     server = FramingServer.new
     server.route(path) { reply(type, body) }
-    [:ok, call.call(admin(server.url))]
+    [nil, call.call(admin(server.url))]
   rescue KeycloakSdk::Error => e
-    [e.class, e.message]
+    [e, nil]
   ensure
     server&.close
+  end
+
+  # The surface's usual JSON text holding the marker (users name it `username`, the rest `name`).
+  def marked(name, list)
+    member = name.start_with?("users.") ? "username" : "name"
+    object = %({"id":"x1","#{member}":"#{MARKER}"})
+    list ? "[#{object}]" : object
+  end
+
+  # The messages of an error and of every cause under it.
+  def chain_messages(error)
+    messages = []
+    while error && messages.size < 16
+      messages << error.message
+      error = error.cause
+    end
+    messages
   end
 end
 
@@ -109,6 +162,27 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
         not_json = spec.outcome(path, call, "application/json", "not json")
         expect(not_json.first).to be < KeycloakSdk::Error
         expect(spec.outcome(path, call, type, list ? list_bytes : object_bytes)).to eq(not_json)
+      end
+    end
+
+    AdminRestCharsetSpec::MEDIA_USED.each do |type|
+      it "admin_rest_charset: #{name} uses a JSON body under #{type}" do
+        json = spec.marked(name, list)
+        expect(spec.outcome(path, call, type, json.b)).to eq([:ok, JSON.parse(json)])
+      end
+    end
+
+    # The body is perfect JSON (or none) — what is refused is the label or the emptiness, exactly like `not json`.
+    {
+      **AdminRestCharsetSpec::MEDIA_REFUSED.to_h { |cell, type| [cell, [type, :marked]] },
+      **AdminRestCharsetSpec::EMPTY.to_h { |cell, body| [cell, ["application/json", body]] }
+    }.each do |cell, (type, body)|
+      it "admin_rest_charset: #{name} refuses #{cell} with the error of a body that is not JSON" do
+        control, _value = spec.attempt(path, call, "application/json", "not json")
+        expect(control).to be_a(KeycloakSdk::Error)
+        error, value = spec.attempt(path, call, type, (body == :marked ? spec.marked(name, list) : body).b)
+        expect([error.class, error&.message, value]).to eq([control.class, control.message, nil])
+        expect(spec.chain_messages(error).select { |m| m.include?(AdminRestCharsetSpec::MARKER) }).to eq([])
       end
     end
   end
