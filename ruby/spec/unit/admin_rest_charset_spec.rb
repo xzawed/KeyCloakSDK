@@ -87,6 +87,13 @@ module AdminRestCharsetSpec
   # `application/json` bodies that are no JSON text — they must fail like a `not json` body.
   EMPTY = { "a 0-byte body" => "", "only whitespace" => " \t\r\n " }.freeze
 
+  # Content-Types (nil: none) of a 204 — it cannot contain content (RFC 9110 §15.3.5), so there is no JSON text: it must
+  # fail like a `not json` body.
+  NO_CONTENT = {
+    "204 with no Content-Type" => nil,
+    "204 with Content-Type application/json" => "application/json"
+  }.freeze
+
   class Fixed
     def access_token = "AT"
   end
@@ -98,8 +105,11 @@ module AdminRestCharsetSpec
     KeycloakSdk::Admin::AdminClient.new(config: config, token_provider: Fixed.new)
   end
 
-  def reply(type, body)
+  # A 204 carries neither body nor Content-Length.
+  def reply(type, body, status = 200)
     type_line = type ? "Content-Type: #{type}\r\n" : ""
+    return ["HTTP/1.1 204 No Content\r\n#{type_line}Connection: close\r\n\r\n"] if status == 204
+
     ["HTTP/1.1 200 OK\r\n#{type_line}Content-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n", body]
   end
 
@@ -109,10 +119,10 @@ module AdminRestCharsetSpec
     error ? [error.class, error.message] : [:ok, value]
   end
 
-  # One call like `outcome` — [the SDK error or nil, the value or nil].
-  def attempt(path, call, type, body)
+  # One call like `outcome` (answering `status`) — [the SDK error or nil, the value or nil].
+  def attempt(path, call, type, body, status = 200)
     server = FramingServer.new
-    server.route(path) { reply(type, body) }
+    server.route(path) { reply(type, body, status) }
     [nil, call.call(admin(server.url))]
   rescue KeycloakSdk::Error => e
     [e, nil]
@@ -174,13 +184,14 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
 
     # The body is perfect JSON (or none) — what is refused is the label or the emptiness, exactly like `not json`.
     {
-      **AdminRestCharsetSpec::MEDIA_REFUSED.to_h { |cell, type| [cell, [type, :marked]] },
-      **AdminRestCharsetSpec::EMPTY.to_h { |cell, body| [cell, ["application/json", body]] }
-    }.each do |cell, (type, body)|
+      **AdminRestCharsetSpec::MEDIA_REFUSED.to_h { |cell, type| [cell, [type, :marked, 200]] },
+      **AdminRestCharsetSpec::EMPTY.to_h { |cell, body| [cell, ["application/json", body, 200]] },
+      **AdminRestCharsetSpec::NO_CONTENT.to_h { |cell, type| [cell, [type, "", 204]] }
+    }.each do |cell, (type, body, status)|
       it "admin_rest_charset: #{name} refuses #{cell} with the error of a body that is not JSON" do
         control, _value = spec.attempt(path, call, "application/json", "not json")
         expect(control).to be_a(KeycloakSdk::Error)
-        error, value = spec.attempt(path, call, type, (body == :marked ? spec.marked(name, list) : body).b)
+        error, value = spec.attempt(path, call, type, (body == :marked ? spec.marked(name, list) : body).b, status)
         expect([error.class, error&.message, value]).to eq([control.class, control.message, nil])
         expect(spec.chain_messages(error).select { |m| m.include?(AdminRestCharsetSpec::MARKER) }).to eq([])
       end

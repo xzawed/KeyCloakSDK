@@ -160,11 +160,18 @@ EMPTY: dict[str, bytes] = {
     "only whitespace": b" \t\r\n ",
 }
 
+#: cell → the Content-Type (None: no header) of a 204 — it cannot contain content (RFC 9110
+#: §15.3.5), so there is no JSON text: the lane's `not json` error
+NO_CONTENT: dict[str, str | None] = {
+    "204 with no Content-Type": None,
+    "204 with Content-Type application/json": JSON,
+}
+
 
 @contextlib.contextmanager
-def _idp(content_type: str | None, body: bytes) -> Iterator[str]:
-    """The token endpoint grants; every admin GET answers 200 with this Content-Type (None: no
-    Content-Type line) and body."""
+def _idp(content_type: str | None, body: bytes, status: int = 200) -> Iterator[str]:
+    """The token endpoint grants; every admin GET answers `status` with this Content-Type (None: no
+    Content-Type line) and body (a 204 carries neither body nor Content-Length)."""
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -172,13 +179,15 @@ def _idp(content_type: str | None, body: bytes) -> Iterator[str]:
         def log_message(self, *_args: Any) -> None:
             pass
 
-        def _answer(self, kind: str | None, payload: bytes) -> None:
-            self.send_response(200)
+        def _answer(self, kind: str | None, payload: bytes, code: int = 200) -> None:
+            self.send_response(code)
             if kind is not None:
                 self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(payload)))
+            if code != 204:
+                self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
-            self.wfile.write(payload)
+            if code != 204:
+                self.wfile.write(payload)
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
@@ -188,7 +197,7 @@ def _idp(content_type: str | None, body: bytes) -> Iterator[str]:
 
         def do_GET(self) -> None:
             assert urlsplit(self.path).path.startswith("/admin/")
-            self._answer(content_type, body)
+            self._answer(content_type, body, status)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
@@ -199,10 +208,12 @@ def _idp(content_type: str | None, body: bytes) -> Iterator[str]:
         server.server_close()
 
 
-async def _run(lane: str, surface: str, content_type: str | None, body: bytes) -> tuple[Any, Any]:
+async def _run(
+    lane: str, surface: str, content_type: str | None, body: bytes, status: int = 200
+) -> tuple[Any, Any]:
     """(result, error) — one admin call on a new client."""
     act = SURFACES[surface][0]
-    with _idp(content_type, body) as url:
+    with _idp(content_type, body, status) as url:
         cfg = KeycloakConfig(server_url=url, realm="r", client_id="c", client_secret="s")
         if lane == "sync":
             with KeycloakClient.create(cfg) as kc:
@@ -289,4 +300,16 @@ async def test_admin_rest_charset_empty_body_is_the_not_json_error(
     """RFC 8259 §2: `JSON-text = ws value ws` — no value, no JSON text."""
     control = await _not_json_control(lane, surface)
     result, err = await _run(lane, surface, JSON, EMPTY[cell])
+    _like_the_control(err, control, result)
+
+
+@pytest.mark.parametrize("cell", list(NO_CONTENT))
+@pytest.mark.parametrize("surface", list(SURFACES))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_204_is_the_not_json_error(
+    lane: str, surface: str, cell: str
+) -> None:
+    """A facade read's 204 has no JSON text — python-keycloak's `{}` for a 204 is not a value."""
+    control = await _not_json_control(lane, surface)
+    result, err = await _run(lane, surface, NO_CONTENT[cell], b"", status=204)
     _like_the_control(err, control, result)
