@@ -1,4 +1,4 @@
 langs: java kotlin
 section: Security
 ---
-Java·Kotlin 관리자 파사드의 get·update·delete(users·clients·groups·roles·realms)는 값이 정확히 "." 이나 ".." 이면 요청 전에 KeycloakTransportException 으로 거부하고, 그 밖의 값은 unreserved 밖 UTF-8 바이트를 전부 대문자 %XX 로 쓴 경로 조각 하나로 보냅니다. 전에는 ".." 를 날것으로 보냈고(점 조각이 풀리면 DELETE /admin/realms/<realm>/ 이 되어 Keycloak 26.6 은 그 realm 을 지웁니다) ";" 는 날것, users·clients·roles 의 delete 는 "/" 까지 날것이었습니다. 생성·목록·raw()·오류 변환은 그대로입니다.
+Java·Kotlin 관리자 파사드의 get·update·delete(users·clients·groups·roles·realms)는 값이 정확히 "." 이나 ".." 이면 요청 전에 KeycloakTransportException 으로 거부하고, 그 밖의 값은 unreserved 밖 UTF-8 바이트를 전부 대문자 %XX 로 쓴 경로 조각 하나로 보냅니다. 전에는 ".." 를 날것으로 보냈고(Keycloak 26.6 은 400 으로 거부합니다 — 다른 레인처럼 realm 경로로 접히지는 않았습니다) ";" 는 날것, users·clients·roles 의 delete 는 "/" 까지 날것이었습니다. 생성·목록·raw()·오류 변환은 그대로입니다.
