@@ -23,7 +23,8 @@ httpx 0.28.1): 두 레인 모두 `..` 는 `/admin/realms/r/`(realms 는 `/admin/
 경로로 나갔다. sync 는 `.%2E` · `%2E%2E` 를 `..` 로 디코딩해 보냈고(requests 의
 `unquote_unreserved`), `a/b?c#d e%f` 는 `/users/a/b?c` 로 나갔다. aio 는 그 값을 `/users/a/b` 로
 (`?` 뒤를 버렸다), 역슬래시 · `.%2E` · `%2E%2E` 는 그대로 보냈다. `;` 는 두 레인 모두 조각 없이
-나갔다(`urljoin` 이 떼어 낸다). `é` · `...` 는 두 레인 모두, 역슬래시 값은 sync 만 이미 맞았다(고정).
+나갔다(`urljoin` 이 떼어 낸다). `é` · `...` 는 두 레인 모두, 역슬래시 값은 sync 만 이미
+맞았다(고정).
 
 `test_the_lower_library_sends_an_encoded_segment_unchanged` 는 파사드가 아니라 `raw` 로
 python-keycloak 에 이미 인코딩한 조각을 넘겨, 그것이 requests · httpx 를 거쳐 바뀌지 않고
