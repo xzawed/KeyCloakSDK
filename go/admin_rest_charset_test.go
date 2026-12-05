@@ -1,8 +1,10 @@
 package keycloak
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -318,6 +320,47 @@ func TestAdminRestCharsetRawMediaType(t *testing.T) {
 	if err != nil || len(users) != 0 {
 		t.Fatalf("Raw() text/plain: got len=%d err=%v, want an empty list and no error", len(users), err)
 	}
+}
+
+// A facade read answered 204 holds no JSON text: a 204 cannot contain content (RFC 9110 §15.3.5), so it
+// is the not json case whatever bytes come with it. An HTTP/2 server can send DATA after a 204's HEADERS
+// and Go's h2 client keeps them, while resty returns before binding a 204, so the read came back empty
+// with no error. HTTP/1.1 drops a 204's body, so the answer comes from a RoundTripper put where the
+// pooled transport sits, under the SDK's own chain (adminBodyTransport over wireScrubTransport).
+func TestAdminRestCharsetNoContent204(t *testing.T) {
+	for _, surface := range adminCharsetSurfaces {
+		for _, cell := range []struct {
+			name string
+			body []byte
+		}{
+			{name: "JSON body", body: []byte(adminMediaText(surface))},
+			{name: "no body"},
+		} {
+			t.Run(surface.name+"/"+cell.name, func(t *testing.T) {
+				a := adminMediaClient(t, []string{adminCharsetJSON}, nil) // its server is never asked
+				a.gc.RestyClient().SetTransport(adminBodyTransport{wireScrubTransport{answer204{cell.body}}})
+				got, err := surface.read(a)
+				var te *TransportError
+				if !errors.As(err, &te) {
+					t.Fatalf("got (%q, %v), want *TransportError", got, err)
+				}
+				adminMediaFixedText(t, err)
+			})
+		}
+	}
+}
+
+// answer204 answers every request 204, application/json, with body (none when empty), as an HTTP/2
+// server that sends DATA after a 204's HEADERS does.
+type answer204 struct{ body []byte }
+
+func (f answer204) RoundTrip(req *http.Request) (*http.Response, error) {
+	body := io.ReadCloser(http.NoBody)
+	if len(f.body) > 0 {
+		body = io.NopCloser(bytes.NewReader(f.body))
+	}
+	return &http.Response{Status: "204 No Content", StatusCode: http.StatusNoContent, Proto: "HTTP/2.0", ProtoMajor: 2,
+		Header: http.Header{"Content-Type": {adminCharsetJSON}}, Body: body, ContentLength: int64(len(f.body)), Request: req}, nil
 }
 
 // adminMediaFixedText fails t unless every message in err's chain is free of body text and err's
