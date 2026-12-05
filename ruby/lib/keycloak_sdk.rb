@@ -3,6 +3,7 @@
 require_relative "keycloak_sdk/version"
 require_relative "keycloak_sdk/masking"
 require_relative "keycloak_sdk/errors"
+require_relative "keycloak_sdk/path_segment"
 require_relative "keycloak_sdk/config"
 require_relative "keycloak_sdk/tokens"
 require_relative "keycloak_sdk/oidc_endpoints"

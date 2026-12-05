@@ -4,10 +4,12 @@
 //! ⚠️ **The facade does not call the crate's generated methods** — on a non-2xx response those read the whole body
 //! with `text()` in `error_check` (a single 64 MiB error body makes the server write all of it and allocation grows to
 //! several times that — measured in `tests/admin_response_body.rs`). The facade picks its errors by status alone, so
-//! that body is never used. Hence the facade itself sends **the same request** as the crate (path-segment encoding [`p`] ·
-//! the query and its order · Bearer · JSON body) and drains an error body only up to the cap ([`reject`]). That it is
-//! the same request is checked on the wire by that file's `the_facade_sends_what_the_crate_sends` against `raw()`'s
-//! crate methods — when upgrading the crate, start there.
+//! that body is never used. Hence the facade itself sends **the same request** as the crate (the query and its order ·
+//! Bearer · JSON body) and drains an error body only up to the cap ([`reject`]). That it is the same request is checked
+//! on the wire by that file's `the_facade_sends_what_the_crate_sends` against `raw()`'s crate methods — when upgrading
+//! the crate, start there. ⚠️ **Path segments are the one deliberate difference** ([`segment`], batch w): the facade
+//! refuses `.` · `..` and encodes every byte outside RFC 3986 unreserved; the crate's set leaves `\` `;` and other
+//! reserved bytes raw, and the URL parser resolves dot segments (and reads `\` as `/`) onto the realm path.
 //!
 //! `admin` does not know `auth` directly — the only glue is `TokenProvider`. Underlying errors (`reqwest::Error`) become
 //! our `KeycloakError` at the boundary and do not leak into the public API. The `&KeycloakAdmin` that `raw()` returns
@@ -19,6 +21,7 @@
 use crate::config::KeycloakConfig;
 use crate::error::{AdminError, KeycloakError, Result, token_content_type_is_json};
 use crate::jwks::TOKEN_RESPONSE_MAX_BYTES;
+use crate::path_segment::segment;
 use crate::token_provider::{TokenProvider, sendable_bearer};
 use async_trait::async_trait;
 use keycloak::prelude::reqwest;
@@ -74,24 +77,6 @@ pub struct AdminClient {
     /// crate 에 준 것과 같은 server_url — 요청 URL 이 crate 의 것과 같은 문자열이 된다.
     url: String,
     realm: String,
-}
-
-/// 경로 조각 하나를 퍼센트 인코딩한다 — `keycloak` crate 의 `encode_url_param`(26.6.2 `src/rest/url_enc.rs`)과 같은
-/// 집합이다: 제어 문자 · 비ASCII 바이트 · 공백 `"` `<` `>` `` ` `` `#` `?` `{` `}` `/` `%`(16진은 대문자).
-fn p(segment: &str) -> String {
-    const ESCAPED: &[u8] = b" \"<>`#?{}/%";
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::with_capacity(segment.len());
-    for &b in segment.as_bytes() {
-        if !(0x20..0x7F).contains(&b) || ESCAPED.contains(&b) {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(b >> 4)]));
-            out.push(char::from(HEX[usize::from(b & 0x0F)]));
-        } else {
-            out.push(char::from(b));
-        }
-    }
-    out
 }
 
 fn transport(e: reqwest::Error) -> KeycloakError {
@@ -195,9 +180,14 @@ impl AdminClient {
         }
     }
 
-    /// `{server}/admin/realms/{realm}` — 설정된 realm 의 주소.
-    fn realm_url(&self) -> String {
-        format!("{}/admin/realms/{}", self.url, p(&self.realm))
+    /// `{server}/admin/realms/{realm}` — 설정된 realm 의 주소. realm 도 호출자 값과 같은 [`segment`] 를 지난다 — `.` · `..`
+    /// 인 realm 은 요청 전에 거부된다.
+    fn realm_url(&self) -> Result<String> {
+        Ok(format!(
+            "{}/admin/realms/{}",
+            self.url,
+            segment(&self.realm)?
+        ))
     }
 
     /// 보낸다 — 토큰 → Bearer → 전송. 2xx 면 본문을 **읽지 않은** 응답을, 아니면 상태로 고른 오류([`reject`])를 낸다.
@@ -241,13 +231,13 @@ impl AdminClient {
     /// Creates a user. The created id is the one the response's `Location` header names, resolved against the request URL
     /// (the last path segment, in the posted collection) — `None` when there is none. The response body is not read.
     pub async fn create_user(&self, user: UserRepresentation) -> Result<Option<String>> {
-        let url = format!("{}/users", self.realm_url());
+        let url = format!("{}/users", self.realm_url()?);
         let resp = self.send(self.http.post(url).json(&user)).await?;
         Ok(created_id(&resp))
     }
     /// Gets a single user by id (404→`AdminError::NotFound` when absent).
     pub async fn get_user(&self, user_id: &str) -> Result<UserRepresentation> {
-        let url = format!("{}/users/{}", self.realm_url(), p(user_id));
+        let url = format!("{}/users/{}", self.realm_url()?, segment(user_id)?);
         self.fetch(self.http.get(url)).await
     }
     /// Searches users (substring match — Keycloak's default matching). **The caller sets the page bounds.**
@@ -274,7 +264,7 @@ impl AdminClient {
     ) -> Result<Vec<UserRepresentation>> {
         let mut req = self
             .http
-            .get(format!("{}/users", self.realm_url()))
+            .get(format!("{}/users", self.realm_url()?))
             .query(&[("first", first)]) // 페이징 오프셋
             .query(&[("max", max)]); // 페이지 크기 — 호출자 소유
         if let Some(username) = username {
@@ -295,7 +285,7 @@ impl AdminClient {
     ) -> Result<Option<UserRepresentation>> {
         let req = self
             .http
-            .get(format!("{}/users", self.realm_url()))
+            .get(format!("{}/users", self.realm_url()?))
             .query(&[("exact", true)]) // 정확일치
             .query(&[("first", 0)])
             .query(&[("max", 2)]) // 유일성 위반 탐지용(1이면 잘림과 구분 불가)
@@ -310,13 +300,13 @@ impl AdminClient {
     ///
     /// ⚠️ The path (`user_id`) and the body (`user`) are separate — do not merge them (see `update_realm` below).
     pub async fn update_user(&self, user_id: &str, user: UserRepresentation) -> Result<()> {
-        let url = format!("{}/users/{}", self.realm_url(), p(user_id));
+        let url = format!("{}/users/{}", self.realm_url()?, segment(user_id)?);
         self.send(self.http.put(url).json(&user)).await?;
         Ok(())
     }
     /// Deletes a user by id.
     pub async fn delete_user(&self, user_id: &str) -> Result<()> {
-        let url = format!("{}/users/{}", self.realm_url(), p(user_id));
+        let url = format!("{}/users/{}", self.realm_url()?, segment(user_id)?);
         self.send(self.http.delete(url)).await?;
         Ok(())
     }
@@ -325,13 +315,13 @@ impl AdminClient {
     /// Creates a client. The created uuid is the one the response's `Location` header names, resolved against the request
     /// URL (the last path segment, in the posted collection) — `None` when there is none.
     pub async fn create_client(&self, client: ClientRepresentation) -> Result<Option<String>> {
-        let url = format!("{}/clients", self.realm_url());
+        let url = format!("{}/clients", self.realm_url()?);
         let resp = self.send(self.http.post(url).json(&client)).await?;
         Ok(created_id(&resp))
     }
     /// Gets a single client by uuid (404→`AdminError::NotFound` when absent).
     pub async fn get_client(&self, client_uuid: &str) -> Result<ClientRepresentation> {
-        let url = format!("{}/clients/{}", self.realm_url(), p(client_uuid));
+        let url = format!("{}/clients/{}", self.realm_url()?, segment(client_uuid)?);
         self.fetch(self.http.get(url)).await
     }
     /// Lists clients. **The caller sets the page bounds** (`max` is not an `Option` for the same reason as in
@@ -342,7 +332,7 @@ impl AdminClient {
     pub async fn list_clients(&self, first: i32, max: i32) -> Result<Vec<ClientRepresentation>> {
         let req = self
             .http
-            .get(format!("{}/clients", self.realm_url()))
+            .get(format!("{}/clients", self.realm_url()?))
             .query(&[("first", first)])
             .query(&[("max", max)]);
         self.fetch(req).await
@@ -355,13 +345,13 @@ impl AdminClient {
         client_uuid: &str,
         client: ClientRepresentation,
     ) -> Result<()> {
-        let url = format!("{}/clients/{}", self.realm_url(), p(client_uuid));
+        let url = format!("{}/clients/{}", self.realm_url()?, segment(client_uuid)?);
         self.send(self.http.put(url).json(&client)).await?;
         Ok(())
     }
     /// Deletes a client by uuid.
     pub async fn delete_client(&self, client_uuid: &str) -> Result<()> {
-        let url = format!("{}/clients/{}", self.realm_url(), p(client_uuid));
+        let url = format!("{}/clients/{}", self.realm_url()?, segment(client_uuid)?);
         self.send(self.http.delete(url)).await?;
         Ok(())
     }
@@ -369,7 +359,7 @@ impl AdminClient {
     // ── Realms ──
     /// Gets the configured realm's top-level representation (nested Users/Clients not included).
     pub async fn get_realm(&self) -> Result<RealmRepresentation> {
-        self.fetch(self.http.get(self.realm_url())).await
+        self.fetch(self.http.get(self.realm_url()?)).await
     }
     /// Creates a new realm (`POST /admin/realms`).
     /// ⚠️ This operation requires **master-realm permissions** — with a realm service account it is 403 (Forbidden).
@@ -396,14 +386,14 @@ impl AdminClient {
     /// REST — here the path is built from `name` and the body from `realm`, separately (as the crate's
     /// `realm_put(realm, body)` does).
     pub async fn update_realm(&self, name: &str, realm: RealmRepresentation) -> Result<()> {
-        let url = format!("{}/admin/realms/{}", self.url, p(name));
+        let url = format!("{}/admin/realms/{}", self.url, segment(name)?);
         self.send(self.http.put(url).json(&realm)).await?;
         Ok(())
     }
     /// Deletes a realm (`DELETE /admin/realms/{realm}`).
     /// ⚠️ Like `create_realm`, this requires **master-realm permissions** (403 with a realm service account).
     pub async fn delete_realm(&self, name: &str) -> Result<()> {
-        let url = format!("{}/admin/realms/{}", self.url, p(name));
+        let url = format!("{}/admin/realms/{}", self.url, segment(name)?);
         self.send(self.http.delete(url)).await?;
         Ok(())
     }
@@ -411,20 +401,20 @@ impl AdminClient {
     // ── Roles (realm-level) ──
     /// Creates a realm role.
     pub async fn create_role(&self, role: RoleRepresentation) -> Result<()> {
-        let url = format!("{}/roles", self.realm_url());
+        let url = format!("{}/roles", self.realm_url()?);
         self.send(self.http.post(url).json(&role)).await?;
         Ok(())
     }
     /// Gets a single realm role by name (404→`AdminError::NotFound` when absent).
     pub async fn get_role(&self, name: &str) -> Result<RoleRepresentation> {
-        let url = format!("{}/roles/{}", self.realm_url(), p(name));
+        let url = format!("{}/roles/{}", self.realm_url()?, segment(name)?);
         self.fetch(self.http.get(url)).await
     }
     /// Lists realm roles. The caller sets the page bounds (the same contract as [`Self::list_clients`]).
     pub async fn list_roles(&self, first: i32, max: i32) -> Result<Vec<RoleRepresentation>> {
         let req = self
             .http
-            .get(format!("{}/roles", self.realm_url()))
+            .get(format!("{}/roles", self.realm_url()?))
             .query(&[("first", first)])
             .query(&[("max", max)]);
         self.fetch(req).await
@@ -433,13 +423,13 @@ impl AdminClient {
     ///
     /// ⚠️ Do not merge the path (`name`) and the body (`role`) — see [`Self::update_realm`] for why.
     pub async fn update_role(&self, name: &str, role: RoleRepresentation) -> Result<()> {
-        let url = format!("{}/roles/{}", self.realm_url(), p(name));
+        let url = format!("{}/roles/{}", self.realm_url()?, segment(name)?);
         self.send(self.http.put(url).json(&role)).await?;
         Ok(())
     }
     /// Deletes a realm role by name.
     pub async fn delete_role(&self, name: &str) -> Result<()> {
-        let url = format!("{}/roles/{}", self.realm_url(), p(name));
+        let url = format!("{}/roles/{}", self.realm_url()?, segment(name)?);
         self.send(self.http.delete(url)).await?;
         Ok(())
     }
@@ -448,20 +438,20 @@ impl AdminClient {
     /// Creates a group. The created id is the one the response's `Location` header names, resolved against the request
     /// URL (the last path segment, in the posted collection) — `None` when there is none.
     pub async fn create_group(&self, group: GroupRepresentation) -> Result<Option<String>> {
-        let url = format!("{}/groups", self.realm_url());
+        let url = format!("{}/groups", self.realm_url()?);
         let resp = self.send(self.http.post(url).json(&group)).await?;
         Ok(created_id(&resp))
     }
     /// Gets a single group by id (404→`AdminError::NotFound` when absent).
     pub async fn get_group(&self, id: &str) -> Result<GroupRepresentation> {
-        let url = format!("{}/groups/{}", self.realm_url(), p(id));
+        let url = format!("{}/groups/{}", self.realm_url()?, segment(id)?);
         self.fetch(self.http.get(url)).await
     }
     /// Lists groups (top level). The caller sets the page bounds (the same contract as [`Self::list_clients`]).
     pub async fn list_groups(&self, first: i32, max: i32) -> Result<Vec<GroupRepresentation>> {
         let req = self
             .http
-            .get(format!("{}/groups", self.realm_url()))
+            .get(format!("{}/groups", self.realm_url()?))
             .query(&[("first", first)])
             .query(&[("max", max)]);
         self.fetch(req).await
@@ -470,13 +460,13 @@ impl AdminClient {
     ///
     /// ⚠️ Do not merge the path (`id`) and the body (`group`) — see [`Self::update_realm`] for why.
     pub async fn update_group(&self, id: &str, group: GroupRepresentation) -> Result<()> {
-        let url = format!("{}/groups/{}", self.realm_url(), p(id));
+        let url = format!("{}/groups/{}", self.realm_url()?, segment(id)?);
         self.send(self.http.put(url).json(&group)).await?;
         Ok(())
     }
     /// Deletes a group by id.
     pub async fn delete_group(&self, id: &str) -> Result<()> {
-        let url = format!("{}/groups/{}", self.realm_url(), p(id));
+        let url = format!("{}/groups/{}", self.realm_url()?, segment(id)?);
         self.send(self.http.delete(url)).await?;
         Ok(())
     }
@@ -501,17 +491,30 @@ mod tests {
     // 네트워크 경계는 omit이므로 CRUD는 Task 11 통합에서 검증. 오류 분류·본문 비우기·crate 와의 요청 동등성은
     // `tests/admin_response_body.rs`. 여기선 경로 조각 인코딩과 와이어에 실리는 쿼리·경로·body 를 본다.
 
-    /// 경로 조각 인코딩은 crate 의 `encode_url_param` 과 같다 — 첫 줄은 crate 자신의 시험 벡터(26.6.2
-    /// `src/rest/url_enc.rs` 의 `non_alphanumerics`)다.
+    /// 경로 조각은 RFC 3986 unreserved 밖을 전부 인코딩한다(묶음 w) — 예전에는 crate 의 `encode_url_param` 과 같은
+    /// 집합이라 넷째 줄의 열여덟 글자를 그대로 보냈고, URL 파서가 `\` 를 `/` 로 읽어 `x\..\..` 가 realm 경로로 접혔다.
+    /// 첫 줄은 crate 자신의 시험 벡터(26.6.2 `src/rest/url_enc.rs` 의 `non_alphanumerics`)다 — 이제 `+` · `*` 도 인코딩한다.
+    /// 정확히 `.` · `..` 는 거부되고, 빈 문자열과 `...` 는 그대로다.
     #[test]
-    fn path_segments_are_encoded_like_the_crate() {
-        assert_eq!(p("group / element -+?*"), "group%20%2F%20element%20-+%3F*");
-        assert_eq!(p("a\"<>`#{}%b"), "a%22%3C%3E%60%23%7B%7D%25b");
-        assert_eq!(p("\u{0}\t\u{7F}é"), "%00%09%7F%C3%A9");
+    fn path_segments_encode_everything_outside_unreserved() {
+        let enc = |s: &str| segment(s).unwrap();
         assert_eq!(
-            p("!$&'()*+,-.:;=@[\\]^_|~AZaz09"),
-            "!$&'()*+,-.:;=@[\\]^_|~AZaz09"
+            enc("group / element -+?*"),
+            "group%20%2F%20element%20-%2B%3F%2A"
         );
+        assert_eq!(enc("a\"<>`#{}%b"), "a%22%3C%3E%60%23%7B%7D%25b");
+        assert_eq!(enc("\u{0}\t\u{7F}é"), "%00%09%7F%C3%A9");
+        assert_eq!(
+            enc("!$&'()*+,-.:;=@[\\]^_|~AZaz09"),
+            "%21%24%26%27%28%29%2A%2B%2C-.%3A%3B%3D%40%5B%5C%5D%5E_%7C~AZaz09"
+        );
+        assert_eq!((enc(""), enc("...")), (String::new(), "...".to_string()));
+        for dot in [".", ".."] {
+            assert!(
+                matches!(segment(dot), Err(KeycloakError::Transport(m)) if m == crate::path_segment::DOT_SEGMENT),
+                "{dot:?}"
+            );
+        }
     }
 
     struct StubProvider;

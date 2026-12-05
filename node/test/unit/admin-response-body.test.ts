@@ -679,7 +679,10 @@ const GROUP: GroupRepresentation = { name: 'g 1' }
 type Facade = (a: AdminClient, arg: string) => Promise<unknown>
 type Twin = (kc: KcAdminClient, realm: string, arg: string) => Promise<unknown>
 
-/** 경로·쿼리에 들어가는 인자 — 모든 바이트 · 점 조각 둘(URL 이 정규화한다) · 빈 문자열 · 평범한 값 · 짝 없는 서로게이트. */
+/**
+ * 경로·쿼리에 들어가는 인자 — 모든 바이트 · 점 조각 둘(쌍둥이는 URL 이 정규화해 보내고 파사드는 거부한다 — `DOT_REFUSED`) ·
+ * 빈 문자열 · 평범한 값 · 짝 없는 서로게이트.
+ */
 const ARGS = [EVERY, '..', '.', '', 'plain', '\uD800']
 const NO_ARG = ['-']
 
@@ -1110,6 +1113,21 @@ function notShapeConversionOf(
     : undefined
 }
 
+/**
+ * 파사드가 **일부러** 쌍둥이와 다른 결과 넷째 — 경로 조각이 정확히 `.` · `..` 이면 파사드는 요청 없이 원인 없는
+ * `KeycloakTransportError` 다(묶음 w · `admin-path-segment.test.ts`). 쌍둥이(admin-client)는 URL 이 그 점 조각을 풀어
+ * 컬렉션이나 realm 자신으로 보낸다 — Keycloak 26.6 은 `DELETE /admin/realms/<realm>/` 에 realm 을 지웠다. 값을 경로에 넣는
+ * 아래 열다섯 쌍의 그 두 인자에서만, 파사드가 요청을 보내지 않았고 쌍둥이가 하나를 보냈을 때만 바꾼다 — `users.search` ·
+ * `clients.findByClientId` 는 값을 쿼리에 실어 그대로 diff 다. 이 칸은 셋째(모양)보다 먼저 가른다 — 요청이 없으니 모양도 없다.
+ */
+const DOT_REFUSED =
+  'KeycloakTransportError: admin request failed: a path segment cannot be "." or ".." | cause -'
+const PATH_ARG_PAIRS: ReadonlySet<string> = new Set(
+  ['users', 'clients', 'groups', 'roles', 'realms'].flatMap((r) =>
+    ['get', 'update', 'delete'].map((op) => `${r}.${op}`),
+  ),
+)
+
 describe('파사드 ↔ admin-client 동등성', () => {
   /**
    * 파사드 호출(다섯 리소스 × 다섯 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
@@ -1127,6 +1145,7 @@ describe('파사드 ↔ admin-client 동등성', () => {
     let pairs = 0
     let notJson = 0
     let notShape = 0
+    let dotRefused = 0
     for (const [scriptName, s] of SCRIPTS) {
       script = s
       for (const [label, args, facade, twin] of PAIRS) {
@@ -1139,6 +1158,15 @@ describe('파사드 ↔ admin-client 동등성', () => {
           const theirsWire = theirsSeen.map(wire)
           pairs += 1
           const where = `${scriptName} · ${label}(${JSON.stringify(arg)})`
+          if (PATH_ARG_PAIRS.has(label) && (arg === '.' || arg === '..')) {
+            if (mine === DOT_REFUSED && mineWire.length === 0 && theirsWire.length === 1)
+              dotRefused += 1
+            else
+              diffs.push(
+                `${where}: dot segment\n  facade ${mine} ${JSON.stringify(mineWire)}\n  twin   ${theirs} ${JSON.stringify(theirsWire)}`,
+              )
+            continue
+          }
           const notJsonResult = notJsonConversionOf(scriptName, theirs, theirsSeen)
           if (mine !== theirs && mine === notJsonResult) notJson += 1
           else if (
@@ -1161,13 +1189,15 @@ describe('파사드 ↔ admin-client 동등성', () => {
     }
     await srv.close()
     note(
-      `[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson} · not-shape 2xx conversions ${notShape}`,
+      `[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson} · not-shape 2xx conversions ${notShape} · dot segments refused ${dotRefused}`,
     )
     expect(diffs, diffs.slice(0, 12).join('\n\n')).toEqual([])
     // 둘째 변환을 탄 쌍의 수 — GET 쌍 15 × 대본 5. 넓어지거나 좁아지면(파사드가 다시 문자열을 주면 0) 여기서 보인다.
     expect(notJson).toBe(75)
-    // 셋째 변환을 탄 쌍의 수 — `성공` 의 get 27(get 쌍 다섯 × 경로 인자 다섯 — 서로게이트는 요청 전에 실패한다 — 과 JS get
-    // 둘) · `GET 200 null` 의 GET 쌍 15.
-    expect(notShape).toBe(42)
+    // 셋째 변환을 탄 쌍의 수 — `성공` 의 get 17(get 쌍 다섯 × 경로 인자 셋 — 서로게이트는 요청 전에 실패하고, `.` · `..` 는
+    // 넷째(점 조각 거부)라 요청이 없다 — 과 JS get 둘) · `GET 200 null` 의 GET 쌍 15.
+    expect(notShape).toBe(32)
+    // 넷째 — 경로 쌍 15 × 점 인자 2(성공 대본에서만 돈다). 파사드가 다시 점 조각을 보내면 0 이다.
+    expect(dotRefused).toBe(30)
   }, 120_000)
 })

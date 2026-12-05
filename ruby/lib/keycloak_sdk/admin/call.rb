@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "erb"
-
 module KeycloakSdk
   module Admin
     # Shared by the resources: request execution + error conversion at the boundary + id extraction from the
@@ -19,12 +17,12 @@ module KeycloakSdk
       #      그것은 `Faraday::Error` 가 아니라 stdlib 예외라 `request` 의 rescue 를 통과해
       #      §4「하위 오류는 경계에서 SDK 타입으로 변환된다」까지 함께 깬다.
       #
-      # `ERB::Util.url_encode` 는 unreserved(A-Za-z0-9\-_.~) 밖을 전부 퍼센트 인코딩하고
-      # 공백을 `+` 가 아니라 `%20` 으로 낸다 — 경로 세그먼트에 맞는 유일한 stdlib 선택지다
-      # (`CGI.escape` 는 공백을 `+` 로 내므로 경로에서 틀린다). Go 의 `url.PathEscape` 와
-      # 같은 자리를 채우며, 그 참조 구현이 `go/admin_realms.go` 에 있다.
+      # 판정과 인코딩은 `PathSegment`(path_segment.rb — 단위 커버리지가 재는 파일)가 한다: 정확히 "." · ".." 는 요청
+      # 전에 TransportError 다 — unreserved 라 인코딩해도 그대로이고, 위 (1) 의 정규화가 그것을 컬렉션이나 realm 자신으로
+      # 접는다(묶음 w — `users.delete("..")` 가 `DELETE /admin/realms/<realm>/` 였고 Keycloak 26.6 은 realm 을 지웠다).
+      # 그 밖은 `ERB::Util.url_encode` 다.
       def esc(segment)
-        ERB::Util.url_encode(segment.to_s)
+        PathSegment.escape(segment)
       end
 
       def request

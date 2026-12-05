@@ -12,6 +12,11 @@ export const UNENCODABLE_BODY =
 /** A path argument `encodeURIComponent` refuses (an unpaired surrogate). */
 export const UNENCODABLE_SEGMENT =
   'admin request failed: a path segment holds an unpaired surrogate'
+/**
+ * A path argument that is exactly `.` or `..` — a URL resolves it as a dot segment, so it would address the
+ * collection or the realm itself (`DELETE /admin/realms/<realm>/` deletes the realm on Keycloak 26.6).
+ */
+export const DOT_SEGMENT = 'admin request failed: a path segment cannot be "." or ".."'
 
 /**
  * Where the facade's requests go — `AdminClient.create` builds it once and the five resources share it. It holds
@@ -30,13 +35,17 @@ export interface AdminHttp {
  * `encodeURIComponent` leaves). An empty string and a JS caller's `null`/`undefined` are an empty segment.
  * ⚠️ An unpaired surrogate is a {@link KeycloakTransportError} ({@link UNENCODABLE_SEGMENT}, the `URIError` as its
  * cause) before any request — admin-client throws the `URIError` raw, which left the SDK's error hierarchy (§4).
+ * ⚠️ Exactly `.` or `..` is a {@link KeycloakTransportError} ({@link DOT_SEGMENT}, no cause) before any request —
+ * both are unreserved, so encoding leaves them as they are and the URL would resolve them as dot segments.
  */
 export function segment(value: string): string {
   const v: unknown = value
   if (v === undefined || v === null) return ''
+  const text = String(v)
+  if (text === '.' || text === '..') throw new KeycloakTransportError(DOT_SEGMENT)
   let encoded: string
   try {
-    encoded = encodeURIComponent(String(v))
+    encoded = encodeURIComponent(text)
   } catch (e) {
     throw new KeycloakTransportError(UNENCODABLE_SEGMENT, { cause: e })
   }
@@ -109,7 +118,8 @@ function target(
 /**
  * admin-client 가 보내는 것과 같은 요청을 보낸다(`lib/resources/agent.js` 의 `#requestWithParams`) — 머리는 같은
  * 순서로(`authorization` · `accept`, 본문이 있으면 `content-type`), 주소는 같은 조립으로(서버 주소의 경로에 이 경로를
- * `joinPath` 처럼 이어 `pathname` 에 넣는다 — 점 조각도 URL 이 같게 정규화한다), 리다이렉트는 따르지 않고 기한은
+ * `joinPath` 처럼 이어 `pathname` 에 넣는다 — URL 이 점 조각을 풀므로 {@link segment} 가 `.` · `..` 를 먼저 거부한다),
+ * 리다이렉트는 따르지 않고 기한은
  * 요청마다다. 같은지는 `test/unit/admin-response-body.test.ts` 가 와이어로 대조한다.
  *
  * 본문을 먼저 JSON 으로 쓴다 — 쓸 수 없는 표현(순환 · BigInt)과 그대로 싣지 못하는 수(NaN · ±Infinity — stringify 는
