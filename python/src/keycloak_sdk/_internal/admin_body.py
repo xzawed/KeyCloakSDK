@@ -153,7 +153,13 @@ def _not_a_result(response: requests.Response | httpx.Response) -> None:
 
     그 밖의 응답은 그 호출의 `Answer` 에 적는다(성공 본문은 담지 않는다 — 목록은 정당하게 크다).
     2xx 는 `Location` 과 그 요청의 URL 도 적고 — create 의 id 는 거기서 읽는다 — 그 JSON 을
-    `application/json` 의 엄격한 UTF-8 로만 읽게 한다(`_utf8_json`)."""
+    `application/json` 의 엄격한 UTF-8 로만 읽게 한다(`_utf8_json`).
+
+    ⚠️ 파사드 **읽기**(`no_body` 표시가 없다)의 204 는 결과가 아니다 — 204 는 내용을 담을 수 없어
+    (RFC 9110 §15.3.5) JSON 텍스트가 없다. python-keycloak 의 `raise_error_from_response` 는 204 를
+    본문을 보기 전에 `{}` 로 돌려줬다(`get_user` 가 `{}` — 실측 93fd208d, sync · aio). 그 상태만 200
+    으로 넘겨 빈 2xx 본문과 같은 길(`_utf8_json` 의 거부 → 그 호출의 `not json` 오류)을 타게 한다.
+    파사드 쓰기의 204 는 결과다(update · delete 가 그것을 기대한다)."""
     answer = _FACADE.get()
     if answer is None:
         return
@@ -167,6 +173,8 @@ def _not_a_result(response: requests.Response | httpx.Response) -> None:
         response.json = _utf8_json(  # type: ignore[method-assign]
             response.content, response.headers.get("content-type")
         )
+        if status == 204 and not _NO_BODY.get():
+            response.status_code = 200
 
 
 def _utf8_json(content: bytes, content_type: str | None) -> Callable[..., Any]:
