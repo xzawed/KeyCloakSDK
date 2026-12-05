@@ -10,7 +10,16 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=8674 -->
+<!-- doc-budget: max-bytes=8973 -->
+<!-- 8674 → 8973 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 새 「Admin success body」 줄은 아홉
+     언어 시험이 잰다 — 이름이 `admin.?rest.?charset` 에 맞는 것(python · ruby #1307 #1310 · node #1313 · go · .NET #1314 · java ·
+     kotlin #1315 · php · rust #1316). 수정 전에는 여섯 레인(node · go · .NET · java · kotlin · rust)에 RED 칸이 있었고 php 는
+     고정이다(등록부 jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string). 「본문을 인용하지 않는다」는 적지 않았다 — go 의
+     not json 오류는 encoding/json 이 가리킨 글자 하나를 인용한다(등록부 go-admin-not-json-quotes-byte). 「non-empty」 — 빈 2xx 본문은
+     java · ruby 가 null · nil 을 주고 kotlin 은 NPE 를 낸다(하니스 n0 · 등록부 admin-empty-2xx-body-divergent); 고치면 이 낱말을 지운다.
+     「`application/json`」 — 다른 미디어 타입의 2xx JSON 은 다섯이 쓰고 java · kotlin 은 거부, go 는 빈 값, ruby 는 문자열(하니스 p0 – p2 ·
+     등록부 admin-2xx-media-type-divergent).
+     **교환** — 이 변경으로 거짓이 된 문장은 이 파일에 없어(그 규칙은 등록부 ruby-admin-rest-charset 에만 있었다) 겹빈 줄 둘을 덜었다. -->
 <!-- 8535 → 8674 (2026-12-05): 래칫 조건 (1) — 증가분이 **그 주장을 다시 재는 명령**을 사 온다. 쓸 수 없는 본문에 0x00 을 넣었고
      (BOM 없는 UTF-16 도 이것으로 덮인다), Content-Type 은 모든 줄을 이어 판정하며 쉼표가 어디든 있으면 application/json 이 아니라고
      적었다. 둘 다 아홉 언어 시험이 잰다 — 이름이 `nul.?byte` · `duplicate.?content.?type` 에 맞는 것. 쉼표 규칙은 수정 전 main
@@ -129,7 +138,6 @@ Only what the nine must move **together** lives here — changing one language a
      20 validations · IdP requests) before → after: rust·go·python·php·node·ruby all 20→1; dotnet 40→2 (two requests per
      validation there, so one window costs two). Healthy controls (20 forced) stayed 1-4. -->
 
-
 **The fix, in all seven** (reference: `ruby/lib/keycloak_sdk/jwks_store.rb`): back off *failed* fetches — 0.2s doubling to a 5s cap, jitter ×[0.5, 1.0) — and inside the window fail immediately **without touching the IdP**. Four rules, each measured: (1) ⚠️ **never reuse the 30s here** — one transient 503 would mean "no token validates for 30s", worse than the defect; (2) ⚠️ **never sleep** — pacing retries is the consumer's job, not a library's; (3) ⚠️ **success resets the counter**, or a long-lived process stays pinned at the cap; (4) ⚠️ **a warm-cache unresolved-kid rejection is not a fetch failure** — counting it lets a forged-kid flood raise the backoff and block legitimate tokens (node: `JWKSNoMatchingKey` and `remote.fresh` never count).
 
 ⚠️ **`.NET` refetches on a bad signature too — the other eight do not.** `Microsoft.IdentityModel` reads a *recoverable* signature failure as a key-rotation signal and calls `RequestRefresh()` (an `aud`/`exp` rejection does not); disabling it means giving up genuine rotation refresh. The same 30-second interval is what bounds it. Detail and the "do not assert zero refetches" rule: `.claude/rules/dotnet.md`; consumer wording: `SECURITY.md` and `dotnet/README.md`.
@@ -164,6 +172,10 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ⚠️ **A token or introspection response succeeds only at HTTP 200; any other status, 201–299 too, takes the lane's error path — no token, no introspection result, no admin request, the lane's error class.** Tests: names matching `non.?200.?success.?status`.
 
+## Admin success body
+
+⚠️ **A facade read uses a non-empty `application/json` 2xx body only as UTF-8 JSON text at any `charset` — no leading EF BB BF or 0x00, valid UTF-8 in unbound members too — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
+
 ## OAuth error code
 
 ⚠️ **An auth error carries the IdP's OAuth `error` — field or message — only as `[a-z_]{1,64}` that overlaps no non-empty secret the request sent (ASCII case ignored)** — an echoing IdP put the secret there. **A body not UTF-8, starting with EF BB BF, holding a 0x00 byte, with an unpaired surrogate escape, or naming a member twice in one object (unescaped) is unusable: no code at any status, refused at 200 `application/json`, a repeat ending `<token|introspection> response names a member more than once`.** **A 200 token or introspection response whose usable body's `error` is not null or `""` fails like a 400 carrying it; nothing in it is used.** Every lane (grants, introspection, token provider, admin self-grant) puts it in the code field at any status, empty when none counts — except .NET's reason phrase (registry `dotnet-oauth-error-reason-phrase`). **In all four, that `error` counts at any Content-Type; any other 200 is used only as media type `application/json`, judged on all its Content-Type lines joined — a comma anywhere is not** — else no code, message ending `<token|introspection> response Content-Type is not application/json` (php VT residual: registry `media-type-trim-set-divergent`). Tests: `OAuthErrorCodeEcho*` · `*oauth[-_]error[-_]code[-_]echo*` · names matching `success.?status.?oauth.?error` · `error.?status.?(oauth|carries)` · `(token|introspection|admin.?grant).?content.?type` · `repeated.?member.?name` · `leading.?bom` · `nul.?byte` · `duplicate.?content.?type`.
@@ -178,7 +190,6 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      id_token 경로는 코드 교환과 공개 `validateIdToken`(언어별 이름) 둘이 함께 쓰는 한 함수다.
      id 쪽이 허용 목록인 이유: Keycloak 26.6.9 의 IDToken 생성 자리는 TokenManager.generateIDToken 하나(늘 "ID")이고, 액세스
      토큰은 클라이언트 옵션으로 소문자 "bearer" 가 된다(formatTokenType) — 거부 목록이면 aud 에 client id 가 든 그 토큰을 놓친다. -->
-
 
 ## Secret memory hygiene — it has a boundary (do not oversell it)
 
