@@ -17,7 +17,7 @@
 //! Coverage omit (network boundary) — CRUD is verified by the Task 11 integration test, and the request shape by the
 //! unit tests below and `tests/admin_response_body.rs`.
 use crate::config::KeycloakConfig;
-use crate::error::{AdminError, KeycloakError, Result};
+use crate::error::{AdminError, KeycloakError, Result, token_content_type_is_json};
 use crate::jwks::TOKEN_RESPONSE_MAX_BYTES;
 use crate::token_provider::{TokenProvider, sendable_bearer};
 use async_trait::async_trait;
@@ -217,13 +217,20 @@ impl AdminClient {
         }
     }
 
-    /// GET — 2xx 본문을 **UTF-8 JSON 텍스트일 때만** 읽는다. Content-Type 의 `charset` 은 보지 않는다(RFC 8259 §8.1 · §11 —
-    /// 묶음 u, 등록부 `jvm-admin-rest-utf16-accepted` 의 부류). 쓸 수 없는 본문([`utf8_json_text`] 밖이거나 JSON 이 아닌 것)은
-    /// 어디에 그 바이트가 있든 [`UNDECODABLE_BODY`] 의 `Transport` 하나다 — `not json` 본문과 같은 오류(`tests/admin_rest_charset.rs`).
-    /// 본문을 받다 난 오류는 전처럼 [`transport`] 다. `raw()` 는 crate 그대로라 이 규칙 밖이다. 상한은 없다(정책 —
-    /// `tests/token_response_cap.rs` 의 `admin_rest_response_is_not_capped`).
+    /// GET — 2xx 본문을 미디어 타입이 `application/json` 이고 **UTF-8 JSON 텍스트일 때만** 읽는다. 미디어 타입은 토큰 응답과
+    /// 같은 판정이다([`token_content_type_is_json`] — 모든 줄을 ", " 로 이은 값, 쉼표가 어디든 있으면 아니다 · 헤더 없음도
+    /// 아니다): 아니면 본문을 읽지 않고 같은 오류다(묶음 v — 완전한 JSON 이어도 `text/plain` · `application/problem+json` 은
+    /// 쓰지 않는다). Content-Type 의 `charset` 은 보지 않는다(RFC 8259 §8.1 · §11 — 묶음 u, 등록부
+    /// `jvm-admin-rest-utf16-accepted` 의 부류). 쓸 수 없는 본문([`utf8_json_text`] 밖이거나 JSON 이 아닌 것 — 빈 본문 · 공백만인
+    /// 본문 포함)은 어디에 그 바이트가 있든 [`UNDECODABLE_BODY`] 의 `Transport` 하나다 — `not json` 본문과 같은
+    /// 오류(`tests/admin_rest_charset.rs`). 본문을 받다 난 오류는 전처럼 [`transport`] 다. `raw()` 는 crate 그대로라 이 규칙
+    /// 밖이다. 상한은 없다(정책 — `tests/token_response_cap.rs` 의 `admin_rest_response_is_not_capped`).
     async fn fetch<T: DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> Result<T> {
-        let body = self.send(req).await?.bytes().await.map_err(transport)?;
+        let resp = self.send(req).await?;
+        if !token_content_type_is_json(resp.headers()) {
+            return Err(KeycloakError::Transport(UNDECODABLE_BODY.into()));
+        }
+        let body = resp.bytes().await.map_err(transport)?;
         if !utf8_json_text(&body) {
             return Err(KeycloakError::Transport(UNDECODABLE_BODY.into()));
         }

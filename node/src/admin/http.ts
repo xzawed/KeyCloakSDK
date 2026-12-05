@@ -1,7 +1,7 @@
 import { types } from 'node:util'
 import { KeycloakAdminError, KeycloakTransportError } from '../errors.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
-import { readCapped, TOKEN_RESPONSE_MAX_BYTES } from '../token-response-cap.js'
+import { jsonMedia, readCapped, TOKEN_RESPONSE_MAX_BYTES } from '../token-response-cap.js'
 
 /**
  * A write whose representation `JSON.stringify` refuses (a cycle, a BigInt) or would rewrite (NaN and ±Infinity become
@@ -214,16 +214,22 @@ async function discard(res: Response): Promise<void> {
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 /**
- * 2xx 본문 — 끝까지 읽어 **UTF-8 JSON 텍스트일 때만** 그 값을 쓴다(등록부 node-admin-non-json-2xx-string · 규칙은
- * ruby-admin-rest-charset 와 같다). Content-Type 의 charset 은 보지 않고(RFC 8259 §8.1 · §11) 바이트에서 인코딩을 짐작하지도
- * 않는다. 앞머리 EF BB BF · 잘 짜이지 않은 UTF-8 · JSON 이 아닌 텍스트(0x00 · 빈 본문 포함)는 원인 없는
- * {@link KeycloakTransportError} 다 — `JSON.parse` 의 SyntaxError 메시지는 본문을 인용한다. 상한은 걸지 않는다 — 목록은
- * 정당하게 크다.
+ * 2xx 본문 — 미디어 타입이 `application/json` 이고 끝까지 읽어 **UTF-8 JSON 텍스트일 때만** 그 값을 쓴다(등록부
+ * node-admin-non-json-2xx-string · 규칙은 ruby-admin-rest-charset 와 같다). 미디어 타입은 토큰 응답과 같은 판정이다
+ * ({@link jsonMedia} — 모든 줄을 ", " 로 이은 값, 쉼표가 어디든 있으면 아니다 · 헤더 없음도 아니다): 아니면 본문을 읽지 않고
+ * 취소한 뒤 같은 오류다(묶음 v — 완전한 JSON 이어도 `text/plain` · `application/problem+json` 은 쓰지 않는다). Content-Type 의
+ * charset 은 보지 않고(RFC 8259 §8.1 · §11) 바이트에서 인코딩을 짐작하지도 않는다. 앞머리 EF BB BF · 잘 짜이지 않은 UTF-8 ·
+ * JSON 이 아닌 텍스트(0x00 · 빈 본문 · 공백만인 본문 포함)는 원인 없는 {@link KeycloakTransportError} 다 — `JSON.parse` 의
+ * SyntaxError 메시지는 본문을 인용한다. 상한은 걸지 않는다 — 목록은 정당하게 크다.
  *
  * 예전에는 admin-client 처럼 `parse(await res.text())` 였다 — `text()` 가 앞머리 BOM 을 떼고 잘못된 바이트를 U+FFFD 로
  * 바꿨고, JSON 이 아니면 문자열 그대로(빈 본문은 `''`) 표현 타입으로 돌려줬다. `raw()` 는 admin-client 그대로다.
  */
 async function successBody(res: Response): Promise<unknown> {
+  if (!jsonMedia(res.headers.get('content-type'))) {
+    await discard(res)
+    throw new KeycloakTransportError('admin response is not UTF-8 JSON')
+  }
   const bytes = new Uint8Array(await res.arrayBuffer())
   // BOM 은 디코드 전에 바이트로 거부한다 — `ignoreBOM` 이 남긴 U+FEFF 를 `JSON.parse` 도 거부하지만 판정을 그 파서의
   // 공백 규칙에 맡기지 않는다.
@@ -238,8 +244,9 @@ async function successBody(res: Response): Promise<unknown> {
 }
 
 /**
- * GET — on a 2xx, returns the body's JSON value. A body that is not UTF-8 JSON text (whatever its `charset`), an empty one
- * included, is a {@link KeycloakTransportError} with no cause.
+ * GET — on a 2xx, returns the body's JSON value. A Content-Type that is not `application/json` (none included), or a body
+ * that is not UTF-8 JSON text (whatever its `charset`), an empty or whitespace-only one included, is a
+ * {@link KeycloakTransportError} with no cause.
  */
 export async function read<T>(
   http: AdminHttp,

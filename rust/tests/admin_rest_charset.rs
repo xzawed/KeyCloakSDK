@@ -14,6 +14,12 @@
 //! The token comes the SDK's default way (`KeycloakClient::new`'s `ClientCredentialsTokenProvider`) from wiremock's token
 //! endpoint. Every cell must send exactly one admin request — an error without one is not this body's. `TC_PRINT=1` prints
 //! each cell's outcome.
+//!
+//! Batch v adds the media type and the empty body: the body is used only when the Content-Type is `application/json` by
+//! the token-response judge (`token_content_type_is_json` — every line joined with ", ", a comma anywhere is not, the text
+//! before the first `;` trimmed of SP · HTAB, ASCII case ignored; no header is not) and the body is not empty or whitespace
+//! only (RFC 8259 §2: `JSON-text = ws value ws`). Those cells hold `v-marker` in the bound member and compare with the same
+//! `not json` control.
 
 use keycloak_sdk::{AdminClient, KeycloakClient, KeycloakConfig, KeycloakError};
 use serde_json::json;
@@ -187,14 +193,51 @@ const REFUSED_CELLS: [Cell; 10] = [
     ("control: not json", JSON, |_| b"not json".to_vec()),
 ];
 
-/// What every admin path answers — 200 with exactly this Content-Type and these bytes; changed per cell.
+/// The marker the batch v bodies hold in the bound member — read back when used, quoted by no error.
+const MARKER: &str = "v-marker";
+
+fn marked(s: Surface) -> Vec<u8> {
+    text(s, MARKER.as_bytes(), b"")
+}
+
+/// (cell, Content-Type — `None` sends no header) — perfect JSON under a media type that is not `application/json`.
+const MEDIA_REFUSED_CELLS: [(&str, Option<&str>); 6] = [
+    ("text/plain", Some("text/plain")),
+    (
+        "text/plain; charset=utf-8",
+        Some("text/plain; charset=utf-8"),
+    ),
+    ("no Content-Type header", None),
+    ("application/problem+json", Some("application/problem+json")),
+    ("application/jsonx", Some("application/jsonx")),
+    (
+        "application/json, text/plain (one line)",
+        Some("application/json, text/plain"),
+    ),
+];
+
+/// Media types the judge takes as `application/json` — the value (`v-marker`) is returned.
+const MEDIA_USED_CELLS: [&str; 2] = ["APPLICATION/JSON", "application/json ;charset=utf-8"];
+
+/// (cell, body) — `application/json` bodies that are no JSON text.
+const EMPTY_CELLS: [(&str, &[u8]); 2] = [
+    ("a 0-byte body (Content-Length: 0)", b""),
+    ("a whitespace-only body", b" \t\r\n "),
+];
+
+/// What every admin path answers — 200 with exactly this Content-Type (`None`: no header) and these bytes; changed per
+/// cell.
 #[derive(Clone)]
-struct Plan(Arc<Mutex<(String, Vec<u8>)>>);
+struct Plan(Arc<Mutex<(Option<String>, Vec<u8>)>>);
 
 impl Respond for Plan {
     fn respond(&self, _: &Request) -> ResponseTemplate {
         let (content_type, body) = self.0.lock().expect("plan").clone();
-        ResponseTemplate::new(200).set_body_raw(body, &content_type)
+        match content_type {
+            Some(content_type) => ResponseTemplate::new(200).set_body_raw(body, &content_type),
+            // `set_body_bytes` sets no Content-Type (wiremock 0.6 `generate_response` adds one only for a mime).
+            None => ResponseTemplate::new(200).set_body_bytes(body),
+        }
     }
 }
 
@@ -214,7 +257,10 @@ impl Idp {
             ))
             .mount(&server)
             .await;
-        let plan = Plan(Arc::new(Mutex::new((JSON.to_string(), b"[]".to_vec()))));
+        let plan = Plan(Arc::new(Mutex::new((
+            Some(JSON.to_string()),
+            b"[]".to_vec(),
+        ))));
         Mock::given(path_regex("^/admin/"))
             .respond_with(plan.clone())
             .mount(&server)
@@ -244,7 +290,17 @@ impl Idp {
         content_type: &str,
         body: Vec<u8>,
     ) -> (Result<(usize, Option<String>), KeycloakError>, usize) {
-        *self.plan.0.lock().expect("plan") = (content_type.to_string(), body);
+        self.outcome_typed(s, Some(content_type), body).await
+    }
+
+    /// [`Self::outcome`] — `None` answers with no Content-Type header.
+    async fn outcome_typed(
+        &self,
+        s: Surface,
+        content_type: Option<&str>,
+        body: Vec<u8>,
+    ) -> (Result<(usize, Option<String>), KeycloakError>, usize) {
+        *self.plan.0.lock().expect("plan") = (content_type.map(str::to_string), body);
         let before = self.admin_requests().await;
         let r = s.call(self.kc.admin()).await;
         (r, self.admin_requests().await - before)
@@ -254,7 +310,7 @@ impl Idp {
 /// The messages of the source chain that hold a fragment of a body served here.
 fn quoted_body(e: &KeycloakError) -> Vec<String> {
     let fragments = [
-        "\"id\"", "username", "\"name\"", "alice", "\"zz\"", "not json",
+        "\"id\"", "username", "\"name\"", "alice", "\"zz\"", "not json", MARKER,
     ];
     let chars = [
         char::from(0xE9_u8),
@@ -343,6 +399,112 @@ async fn admin_rest_charset_body_not_utf8_json_is_the_not_json_error() {
                 ));
             }
         }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} cell(s) wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// The pinned comparison rule — on this surface, the `not json` control first (it must fail after one request and quote
+/// no body), then each cell `(name, Content-Type, body)` must give the same error (`Debug` — variant and message) after one
+/// request, quoting no body. Returns the wrong cells.
+async fn refused_like_not_json(
+    idp: &Idp,
+    s: Surface,
+    cells: &[(&str, Option<&str>, Vec<u8>)],
+) -> Vec<String> {
+    let (control, sent) = idp.outcome(s, JSON, b"not json".to_vec()).await;
+    note(&format!(
+        "[control] {s:?} · not json: {control:?} · admin requests {sent}"
+    ));
+    let not_json = match control {
+        Err(e) if sent == 1 => e,
+        other => panic!(
+            "{s:?}: the control `not json` did not fail after one request: {other:?} · {sent}"
+        ),
+    };
+    assert!(
+        quoted_body(&not_json).is_empty(),
+        "{s:?} · not json quotes the body"
+    );
+    let want = format!("{not_json:?}");
+    let mut wrong = Vec::new();
+    for (cell, content_type, body) in cells {
+        let (r, sent) = idp.outcome_typed(s, *content_type, body.clone()).await;
+        note(&format!(
+            "[refused] {s:?} · {cell}: {r:?} · admin requests {sent}"
+        ));
+        let ok = match &r {
+            Err(e) => format!("{e:?}") == want && quoted_body(e).is_empty() && sent == 1,
+            Ok(_) => false,
+        };
+        if !ok {
+            wrong.push(format!(
+                "{s:?} · {cell}: {r:?} · admin requests {sent} (want {want})"
+            ));
+        }
+    }
+    wrong
+}
+
+#[tokio::test]
+async fn admin_rest_charset_media_type_not_application_json_is_the_not_json_error() {
+    let idp = Idp::start().await;
+    let mut wrong = Vec::new();
+    for s in SURFACES {
+        let cells: Vec<_> = MEDIA_REFUSED_CELLS
+            .iter()
+            .map(|(cell, content_type)| (*cell, *content_type, marked(s)))
+            .collect();
+        wrong.extend(refused_like_not_json(&idp, s, &cells).await);
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} cell(s) wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+#[tokio::test]
+async fn admin_rest_charset_application_json_media_type_is_used() {
+    let idp = Idp::start().await;
+    let mut wrong = Vec::new();
+    for s in SURFACES {
+        for content_type in MEDIA_USED_CELLS {
+            let (r, sent) = idp.outcome(s, content_type, marked(s)).await;
+            note(&format!(
+                "[used] {s:?} · {content_type}: {r:?} · admin requests {sent}"
+            ));
+            let ok = matches!(&r, Ok((1, Some(v))) if v == MARKER) && sent == 1;
+            if !ok {
+                wrong.push(format!(
+                    "{s:?} · {content_type}: {r:?} · admin requests {sent}"
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} cell(s) wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+#[tokio::test]
+async fn admin_rest_charset_empty_body_is_the_not_json_error() {
+    let idp = Idp::start().await;
+    let mut wrong = Vec::new();
+    for s in SURFACES {
+        let cells: Vec<_> = EMPTY_CELLS
+            .iter()
+            .map(|(cell, body)| (*cell, Some(JSON), body.to_vec()))
+            .collect();
+        wrong.extend(refused_like_not_json(&idp, s, &cells).await);
     }
     assert!(
         wrong.is_empty(),
