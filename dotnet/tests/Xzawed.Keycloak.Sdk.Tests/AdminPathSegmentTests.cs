@@ -1,0 +1,129 @@
+using Keycloak.AuthServices.Sdk.Admin.Models;
+using Xunit;
+using Xzawed.Keycloak.Admin;
+
+namespace Xzawed.Keycloak.Sdk.Tests;
+
+/// <summary>
+/// The fifteen facade methods that put a caller value into the admin path — get · update · delete × users · clients ·
+/// groups · roles (by name) · realms (by realm name) — under the sealed rule of batch w:
+/// <list type="bullet">
+/// <item>(a) <c>"."</c> and <c>".."</c> are refused before any admin request, as <see cref="KeycloakTransportException"/>
+/// with the message all nine SDKs share and no cause. Sent, the client resolved the dot segment onto the realm path, and
+/// Keycloak 26.6 answers <c>DELETE /admin/realms/&lt;realm&gt;/</c> with 204 and deletes the realm.</item>
+/// <item>(b) any other value is exactly one segment — its UTF-8 bytes, every byte outside RFC 3986 unreserved
+/// (<c>A-Z a-z 0-9 - . _ ~</c>) written as uppercase <c>%XX</c>.</item>
+/// </list>
+/// The comparison is the RAW request target the server read off the request line (<see cref="KeepAliveIdp.Req.Target"/>) —
+/// a decoded or normalised path hides exactly this defect.
+/// </summary>
+[Trait("Category", "Unit")]
+public sealed class AdminPathSegmentTests
+{
+    private const string DotSegment = "admin request failed: a path segment cannot be \".\" or \"..\"";
+
+    /// <summary>A facade method: its verb, the path before the caller value, and the call.</summary>
+    private sealed record Method(string Verb, string Prefix, Func<AdminClient, string, Task> Run);
+
+    private static readonly Dictionary<string, Method> Methods = new()
+    {
+        ["Users.GetAsync"] = new("GET", "/admin/realms/r/users/", (a, v) => a.Users.GetAsync(v)),
+        ["Users.UpdateAsync"] = new("PUT", "/admin/realms/r/users/", (a, v) => a.Users.UpdateAsync(v, new UserRepresentation())),
+        ["Users.DeleteAsync"] = new("DELETE", "/admin/realms/r/users/", (a, v) => a.Users.DeleteAsync(v)),
+        ["Clients.GetAsync"] = new("GET", "/admin/realms/r/clients/", (a, v) => a.Clients.GetAsync(v)),
+        ["Clients.UpdateAsync"] = new("PUT", "/admin/realms/r/clients/", (a, v) => a.Clients.UpdateAsync(v, new ClientRepresentation())),
+        ["Clients.DeleteAsync"] = new("DELETE", "/admin/realms/r/clients/", (a, v) => a.Clients.DeleteAsync(v)),
+        ["Groups.GetAsync"] = new("GET", "/admin/realms/r/groups/", (a, v) => a.Groups.GetAsync(v)),
+        ["Groups.UpdateAsync"] = new("PUT", "/admin/realms/r/groups/", (a, v) => a.Groups.UpdateAsync(v, new GroupRepresentation())),
+        ["Groups.DeleteAsync"] = new("DELETE", "/admin/realms/r/groups/", (a, v) => a.Groups.DeleteAsync(v)),
+        ["Roles.GetAsync"] = new("GET", "/admin/realms/r/roles/", (a, v) => a.Roles.GetAsync(v)),
+        ["Roles.UpdateAsync"] = new("PUT", "/admin/realms/r/roles/", (a, v) => a.Roles.UpdateAsync(v, new RoleRepresentation())),
+        ["Roles.DeleteAsync"] = new("DELETE", "/admin/realms/r/roles/", (a, v) => a.Roles.DeleteAsync(v)),
+        ["Realms.GetAsync"] = new("GET", "/admin/realms/", (a, v) => a.Realms.GetAsync(v)),
+        ["Realms.UpdateAsync"] = new("PUT", "/admin/realms/", (a, v) => a.Realms.UpdateAsync(v, new RealmRepresentation())),
+        ["Realms.DeleteAsync"] = new("DELETE", "/admin/realms/", (a, v) => a.Realms.DeleteAsync(v)),
+    };
+
+    /// <summary>Value → the segment it must be sent as. <c>"..."</c> is a legal segment, sent as is.</summary>
+    private static readonly (string Value, string Segment)[] Encoded =
+    {
+        ("a/b?c#d e%f", "a%2Fb%3Fc%23d%20e%25f"),
+        ("é", "%C3%A9"),
+        ("x\\..\\..", "x%5C..%5C.."),
+        (".%2E", ".%252E"),
+        ("%2E%2E", "%252E%252E"),
+        (";", "%3B"),
+        ("...", "..."),
+    };
+
+    public static IEnumerable<object[]> MethodNames => Methods.Keys.Select(m => new object[] { m });
+
+    public static IEnumerable<object[]> RefusedCells =>
+        Methods.Keys.SelectMany(m => new[] { ".", ".." }.Select(v => new object[] { m, v }));
+
+    public static IEnumerable<object[]> EncodedCells =>
+        Methods.Keys.SelectMany(m => Encoded.Select(c => new object[] { m, c.Value, c.Segment }));
+
+    /// <summary>GET answers an empty JSON object, every other verb 204 — the call succeeds whatever the path.</summary>
+    private static KeepAliveIdp Idp() => new(req => req.Method == "GET"
+        ? KeepAliveIdp.Resp.Json("{}")
+        : KeepAliveIdp.Resp.Empty(204));
+
+    private static string[] AdminRequests(KeepAliveIdp idp) =>
+        idp.Seen.Where(r => r.Path.StartsWith("/admin/", StringComparison.Ordinal)).Select(r => $"{r.Method} {r.Target}").ToArray();
+
+    [Theory]
+    [MemberData(nameof(RefusedCells))]
+    public async Task A_dot_segment_is_refused_before_any_admin_request(string method, string value)
+    {
+        using var idp = Idp();
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+
+        var ex = await Record.ExceptionAsync(() => Methods[method].Run(admin, value));
+
+        var sent = AdminRequests(idp);
+        Assert.True(ex is KeycloakTransportException { Message: DotSegment, InnerException: null } && sent.Length == 0,
+            $"[{method}(\"{value}\")] want KeycloakTransportException \"{DotSegment}\" without a cause and no admin request — got "
+            + $"{ex?.GetType().FullName ?? "no exception"} \"{ex?.Message}\" (cause {ex?.InnerException?.GetType().Name ?? "none"}), sent [{string.Join(", ", sent)}]");
+    }
+
+    [Theory]
+    [MemberData(nameof(EncodedCells))]
+    public async Task Any_other_value_is_sent_as_exactly_one_encoded_segment(string method, string value, string segment)
+    {
+        using var idp = Idp();
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+        var m = Methods[method];
+
+        var ex = await Record.ExceptionAsync(() => m.Run(admin, value));
+
+        var want = $"{m.Verb} {m.Prefix}{segment}";
+        var sent = AdminRequests(idp);
+        Assert.True(ex is null && sent.Length == 1 && sent[0] == want,
+            $"[{method}(\"{value}\")] want exactly \"{want}\" and no exception — got sent [{string.Join(", ", sent)}], "
+            + $"{ex?.GetType().FullName ?? "no exception"} \"{ex?.Message}\"");
+    }
+
+    /// <summary>Every ASCII byte after <c>v</c>, on every method: unreserved as is, anything else uppercase <c>%XX</c> — the
+    /// reserved bytes the seven pinned cells do not pick (<c>: @ &amp; = + $ , ! ' ( ) * [ ]</c> …) and the controls.</summary>
+    [Theory]
+    [MemberData(nameof(MethodNames))]
+    public async Task Every_ascii_byte_outside_unreserved_is_percent_encoded(string method)
+    {
+        using var idp = Idp();
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+        var m = Methods[method];
+        var wrong = new List<string>();
+        for (var b = 0; b < 0x80; b++)
+        {
+            var c = (char)b;
+            var want = $"{m.Verb} {m.Prefix}v{(char.IsAsciiLetterOrDigit(c) || "-._~".Contains(c) ? c.ToString() : $"%{b:X2}")}";
+            var before = AdminRequests(idp).Length;
+            var ex = await Record.ExceptionAsync(() => m.Run(admin, "v" + c));
+            var sent = AdminRequests(idp)[before..];
+            if (ex is not null || sent.Length != 1 || sent[0] != want)
+                wrong.Add($"0x{b:X2} → [{string.Join(", ", sent)}] {ex?.GetType().Name} {ex?.Message}");
+        }
+        Assert.True(wrong.Count == 0, $"[{method}] {wrong.Count} byte(s) not sent as v%XX:\n" + string.Join("\n", wrong));
+    }
+}

@@ -180,7 +180,9 @@ public sealed class DrainAfterRejectionTests
 /// </summary>
 internal sealed class KeepAliveIdp : IDisposable
 {
-    internal sealed record Req(int Conn, string Method, string Path, IReadOnlyDictionary<string, string> Headers);
+    /// <param name="Target">The request target exactly as the request line carried it — <paramref name="Path"/> is that with
+    /// the query cut off.</param>
+    internal sealed record Req(int Conn, string Method, string Path, IReadOnlyDictionary<string, string> Headers, string Target = "");
 
     /// <summary><paramref name="Head"/> followed by spaces up to <paramref name="TotalBytes"/> (0 = the head alone). With
     /// <paramref name="StopAfter"/> at 0 or more the server writes that many body bytes and stops — it closes the connection
@@ -291,7 +293,7 @@ internal sealed class KeepAliveIdp : IDisposable
         else
             await SkipAsync(stream, pending, headers.TryGetValue("Content-Length", out var cl) ? int.Parse(cl, System.Globalization.CultureInfo.InvariantCulture) : 0);
         var requestLine = head[0].Split(' ');
-        return new Req(id, requestLine[0], requestLine[1].Split('?')[0], headers);
+        return new Req(id, requestLine[0], requestLine[1].Split('?')[0], headers, requestLine[1]);
     }
 
     /// <summary>Size line, data, CRLF … up to the zero-size chunk (the SDK sends no trailers).</summary>
