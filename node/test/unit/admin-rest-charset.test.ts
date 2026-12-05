@@ -18,6 +18,13 @@
  * `SyntaxError` quotes the body). An empty 2xx body is not JSON text either. `raw()` (admin-client) and error bodies
  * (status ≥ 300) are other rules and keep their behaviour. Every cell also checks that exactly one admin request went out —
  * an error raised without one is no verdict on the response.
+ *
+ * Batch v adds the media type and the empty body: the body is used only when the Content-Type is `application/json` by the
+ * token-response judge (`jsonMedia` — every line joined with ", ", a comma anywhere is not, the text before the first `;`
+ * trimmed of SP · HTAB, ASCII case ignored; no header is not) and the body is not empty or whitespace only (RFC 8259 §2:
+ * `JSON-text = ws value ws`). Measured on main f43ec4f5: every media-refused cell returned the value (`v-marker` read back);
+ * the empty and whitespace-only bodies were already the error. Those cells compare with the `not json` control measured
+ * first in the same test on the same surface — not with a second copy of its message.
  */
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -114,19 +121,48 @@ const REFUSED_CELLS: Readonly<Record<string, Cell>> = {
   'control: not json': [JSON_TYPE, () => Buffer.from('not json')],
 }
 
+/** The marker the batch v bodies carry in the member the representation binds — read back when used, quoted by no error. */
+const MARKER = 'v-marker'
+
+/** The surface's JSON text with `v-marker` where its one `é` is. */
+const marked = (s: Surface): Buffer => utf8(s.text.replace(E_ACUTE, MARKER))
+
+/** Perfect JSON under a media type that is not `application/json` by the judge — `null` sends no Content-Type at all. */
+const MEDIA_REFUSED_CELLS: Readonly<Record<string, string | null>> = {
+  'text/plain': 'text/plain',
+  'text/plain; charset=utf-8': 'text/plain; charset=utf-8',
+  'no Content-Type header': null,
+  'application/problem+json': 'application/problem+json',
+  'application/jsonx': 'application/jsonx',
+  'application/json, text/plain (one line)': 'application/json, text/plain',
+}
+
+/** Media types the judge takes as `application/json` — the value is returned. */
+const MEDIA_USED_CELLS: Readonly<Record<string, string>> = {
+  'APPLICATION/JSON': 'APPLICATION/JSON',
+  'application/json ;charset=utf-8': 'application/json ;charset=utf-8',
+}
+
+/** `application/json` bodies that are no JSON text. */
+const EMPTY_CELLS: Readonly<Record<string, Buffer>> = {
+  'a 0-byte body (Content-Length: 0)': Buffer.alloc(0),
+  'a whitespace-only body': Buffer.from(' \t\r\n '),
+}
+
 let server: Server
 let admin: AdminClient
-/** What every admin GET answers — status 200, this Content-Type and these bytes. */
-let answer: { readonly contentType: string; readonly body: Buffer }
+/** What every admin GET answers — status 200, this Content-Type (`null`: no header) and these bytes. */
+let answer: { readonly contentType: string | null; readonly body: Buffer }
 let adminRequests = 0
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     req.on('end', () => {
       if ((req.url ?? '').startsWith('/admin/')) adminRequests += 1
-      // `res.end(buffer)` sends the bytes as they are — no charset conversion on the wire.
+      // `res.end(buffer)` sends the bytes as they are — no charset conversion on the wire. node:http adds no
+      // Content-Type of its own, so `null` leaves the response without one.
       res.writeHead(200, {
-        'content-type': answer.contentType,
+        ...(answer.contentType === null ? {} : { 'content-type': answer.contentType }),
         'content-length': String(answer.body.length),
       })
       res.end(answer.body)
@@ -179,6 +215,74 @@ describe('admin REST charset — a facade read uses a 2xx body only when it is U
             message: MESSAGE,
             causeIsUndefined: true,
           })
+        })
+      }
+    })
+  }
+})
+
+/** One batch v cell — the admin requests that went out, and the value or the error (class · message · the cause chain). */
+interface Outcome {
+  readonly requests: number
+  readonly value?: unknown
+  readonly error?: { readonly name: string; readonly message: string; readonly causes: string[] }
+}
+
+async function outcome(s: Surface, contentType: string | null, body: Buffer): Promise<Outcome> {
+  answer = { contentType, body }
+  adminRequests = 0
+  try {
+    const value = await s.call(admin)
+    return { requests: adminRequests, value }
+  } catch (e) {
+    const causes: string[] = []
+    for (let c: unknown = (e as Error).cause, i = 0; c !== undefined && i < 10; i += 1) {
+      causes.push(c instanceof Error ? `${c.name}: ${c.message}` : String(c))
+      c = c instanceof Error ? c.cause : undefined
+    }
+    const name = e instanceof Error ? e.constructor.name : typeof e
+    const message = e instanceof Error ? e.message : String(e)
+    return { requests: adminRequests, error: { name, message, causes } }
+  }
+}
+
+/** The messages of the error and its cause chain that quote a body served here. */
+function quotesBody(o: Outcome): string[] {
+  const messages = o.error === undefined ? [] : [o.error.message, ...o.error.causes]
+  return messages.filter((m) => [MARKER, '"id"', 'u1', 'g1'].some((f) => m.includes(f)))
+}
+
+/**
+ * The comparison rule (pinned): in the same test, on the same surface, the `not json` control is measured first; a refused
+ * cell must give the same error class with the same message (and here the same cause chain — none) after one request.
+ */
+async function expectTheNotJsonError(s: Surface, contentType: string | null, body: Buffer) {
+  const control = await outcome(s, JSON_TYPE, Buffer.from('not json'))
+  expect(control.error, 'the control: a 2xx body `not json` fails').toBeDefined()
+  expect(control.requests).toBe(1)
+  const got = await outcome(s, contentType, body)
+  expect(got).toEqual(control)
+  expect(quotesBody(got)).toEqual([])
+}
+
+describe('admin REST charset — a facade read uses a 2xx body only under application/json and only when not empty (batch v)', () => {
+  for (const [surface, s] of Object.entries(SURFACES)) {
+    describe(surface, () => {
+      for (const [cell, contentType] of Object.entries(MEDIA_REFUSED_CELLS)) {
+        it(`media refused: ${cell}`, async () => {
+          await expectTheNotJsonError(s, contentType, marked(s))
+        })
+      }
+      for (const [cell, contentType] of Object.entries(MEDIA_USED_CELLS)) {
+        it(`media used: ${cell}`, async () => {
+          const got = await outcome(s, contentType, marked(s))
+          expect(got).toEqual({ requests: 1, value: JSON.parse(marked(s).toString('utf8')) })
+          expect(JSON.stringify(got.value)).toContain(MARKER)
+        })
+      }
+      for (const [cell, body] of Object.entries(EMPTY_CELLS)) {
+        it(`empty: ${cell}`, async () => {
+          await expectTheNotJsonError(s, JSON_TYPE, body)
         })
       }
     })
