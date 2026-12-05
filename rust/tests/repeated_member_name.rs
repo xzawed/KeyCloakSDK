@@ -943,6 +943,7 @@ async fn duplicate_content_type_oauth_error_still_counts_on_every_lane() {
 
 /// U1: a parameter holding 0x80 — bare or in a quoted-string — is used; the control, 0x80 inside the media type itself,
 /// is refused for its Content-Type on main and after, with no admin request.
+/// Used cells: [`LANES`] only (the nonce lane needs an id_token, which [`good`] lacks); the control: all nine.
 #[tokio::test]
 async fn token_content_type_obs_text_parameter_is_used_on_every_lane() {
     const USED: [(&str, &[u8]); 2] = [
@@ -954,15 +955,17 @@ async fn token_content_type_obs_text_parameter_is_used_on_every_lane() {
     ];
     const CONTROL: &[u8] = b"application/json\x80";
     let mut wrong = Vec::new();
-    let lanes = duplicate_content_type_lanes();
-    for (lane, family) in &lanes {
-        let want = success_value(*family, lane);
+    for (lane, family) in LANES {
+        let want = success_value(family, lane);
         for (cell, line) in USED {
             match outcome_raw_lines(lane, &good(), &[line]).await {
                 (Ok(value), _) if value == want => {}
                 other => wrong.push(format!("{lane} · {cell}: want {want:?}, got {other:?}")),
             }
         }
+    }
+    let lanes = duplicate_content_type_lanes();
+    for (lane, family) in &lanes {
         let (got, admin_requests) = outcome_raw_lines(lane, &good(), &[CONTROL]).await;
         let why = match &got {
             Ok(value) => Some(format!("used the body: {value:?}")),
@@ -981,7 +984,7 @@ async fn token_content_type_obs_text_parameter_is_used_on_every_lane() {
         wrong.is_empty(),
         "{} wrong in {} cells:\n{}",
         wrong.len(),
-        lanes.len() * (USED.len() + 1),
+        LANES.len() * USED.len() + lanes.len(),
         wrong.join("\n")
     );
 }
