@@ -41,11 +41,11 @@ public final class UsersResource {
   }
 
   public Optional<UserRepresentation> get(String id) {
-    return Optional.of(AdminExceptions.call(() -> delegate.get(id).toRepresentation()));
+    return Optional.of(AdminExceptions.read(() -> delegate.get(id).toRepresentation()));
   }
 
   public List<UserRepresentation> search(String username, int first, int max) {
-    return AdminExceptions.call(() -> delegate.search(username, first, max));
+    return AdminExceptions.read(() -> delegate.search(username, first, max));
   }
 
   public void update(String id, UserRepresentation representation) {

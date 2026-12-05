@@ -47,7 +47,8 @@ import java.io.InputStream;
  * 거부됐다(실측 {@code AdminRestCharsetTest}). 바꾼 Content-Type 은 파사드 안에 머문다 — 쓰기(create · update · delete)는 본문을 읽지
  * 않고 Response 를 내보내지 않는다. 빈 본문(0 바이트 · 공백뿐 — RFC 8259 §2 {@code ws value ws})도 같은 거부다: Jackson 프로바이더는 빈
  * 입력에 null 을 돌려주어 {@code search} 는 null, {@code get} 은 {@link NullPointerException} 이었다 — {@link Utf8Only} 가 끝에서 공백
- * 아닌 바이트를 못 보았으면 던진다.
+ * 아닌 바이트를 못 보았으면 던진다. 엔티티 없는 204 는 RESTEasy 가 리더를 부르지 않아 여기 오지 않는다 — {@link AdminExceptions#read} 가
+ * 그 null 을 거부한다.
  */
 final class AdminJsonBody implements ClientResponseFilter, ReaderInterceptor {
   /** ReaderInterceptor 로서의 우선순위 — 해제기보다 안쪽, 토큰 가드 바로 바깥(오름차순으로 돈다). */

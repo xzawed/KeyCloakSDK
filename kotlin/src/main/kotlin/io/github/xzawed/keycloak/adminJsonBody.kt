@@ -48,7 +48,8 @@ import java.io.InputStream
  * `admin.AdminRestCharsetTest`). 바꾼 Content-Type 은 파사드 안에 머문다 — 쓰기(create · update · delete)는 본문을 읽지 않고 Response 를
  * 내보내지 않는다. 빈 본문(0 바이트 · 공백뿐 — RFC 8259 §2 `ws value ws`)도 같은 거부다: Jackson 프로바이더는 빈 입력에 null 을 돌려주어
  * `adminCall` 의 결과가 날것 `NullPointerException`(「adminCall(...) must not be null」)이었다 — [Utf8JsonInput] 이 끝에서 공백 아닌
- * 바이트를 못 보았으면 던진다.
+ * 바이트를 못 보았으면 던진다. 엔티티 없는 204 는 RESTEasy 가 리더를 부르지 않아 여기 오지 않는다 — `admin.adminRead` 가 그 null 을
+ * 거부한다.
  */
 internal class AdminJsonBody :
     ClientResponseFilter,

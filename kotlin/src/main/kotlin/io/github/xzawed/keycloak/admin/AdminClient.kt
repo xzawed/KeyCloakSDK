@@ -6,6 +6,7 @@ import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.KeycloakConfigException
 import io.github.xzawed.keycloak.KeycloakTransportException
+import io.github.xzawed.keycloak.NotUtf8JsonBody
 import io.github.xzawed.keycloak.OAuthErrorTokenResponse
 import io.github.xzawed.keycloak.RESPONSE_LATE
 import io.github.xzawed.keycloak.RESPONSE_MAX_HEADER_COUNT
@@ -552,6 +553,19 @@ internal suspend fun <T> adminCall(block: () -> T): T =
         val grant = grantFailure(e)
         if (grant != null) throw KeycloakAuthException(grant, oauthError = grantCode(e), c = RedactedCause.of(e))
         throw KeycloakTransportException("Admin request failed", transportCause(e))
+    }
+
+/**
+ * 파사드 **읽기** — 값은 디코드한 2xx 본문이고 null 이 아니다(묶음 v, Java `AdminExceptions.read` 동형). RESTEasy 는 엔티티 없는 204 에
+ * 리더를 부르지 않고 null 을 돌려주고(`BuiltResponse.readEntity` — [io.github.xzawed.keycloak.AdminJsonBody] 의 판정이 닿지 않는다),
+ * Jackson 은 JSON `null` 을 null 로 읽는다. 어느 쪽도 표현이 아니다 — JSON 이 아닌 2xx 본문과 같은 실패다: 결합이 본문을 못 읽었을 때와
+ * 같은 [ResponseProcessingException] 으로 던져 [adminCall] 이 같은 「Admin request failed」 로 바꾸고 원인은 [RedactedCause] 로 간다
+ * ([transportCause]). 수정 전(main f43ec4f5)에는 파사드의 non-null 반환이 날것 `NullPointerException`(「adminCall(...) must not be
+ * null」)으로 경계를 넘었다(실측 `AdminRestCharsetTest`). 쓰기(create · update · delete)는 [adminCall] 그대로다 — 그 204 는 성공이다.
+ */
+internal suspend fun <T : Any> adminRead(block: () -> T?): T =
+    adminCall {
+        block() ?: throw ResponseProcessingException(null, NotUtf8JsonBody())
     }
 
 // 지금 스레드에서 도는 파사드 호출 하나가 받은 3xx 자원 응답 — 엔진이 알리고([noteRedirect]) [refusingRedirects] 가 판정한다. 파사드 호출

@@ -39,11 +39,11 @@ public final class ClientsResource {
   }
 
   public Optional<ClientRepresentation> get(String id) {
-    return Optional.of(AdminExceptions.call(() -> delegate.get(id).toRepresentation()));
+    return Optional.of(AdminExceptions.read(() -> delegate.get(id).toRepresentation()));
   }
 
   public List<ClientRepresentation> findByClientId(String clientId) {
-    return AdminExceptions.call(() -> delegate.findByClientId(clientId));
+    return AdminExceptions.read(() -> delegate.findByClientId(clientId));
   }
 
   public void update(String id, ClientRepresentation representation) {

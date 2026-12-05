@@ -29,14 +29,14 @@ public final class RealmsResource {
   }
 
   public Optional<RealmRepresentation> get(String realmName) {
-    return Optional.of(AdminExceptions.call(() -> delegate.realm(realmName).toRepresentation()));
+    return Optional.of(AdminExceptions.read(() -> delegate.realm(realmName).toRepresentation()));
   }
 
   /**
    * All realms the caller can see. A service account usually sees only its own realm — do not assume all realms.
    */
   public List<RealmRepresentation> list() {
-    return AdminExceptions.call(delegate::findAll);
+    return AdminExceptions.read(delegate::findAll);
   }
 
   /**

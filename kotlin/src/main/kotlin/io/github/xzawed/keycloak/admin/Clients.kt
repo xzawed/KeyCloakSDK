@@ -37,9 +37,9 @@ public class ClientsResource internal constructor(
         }
     }
 
-    public suspend fun get(id: String): ClientRepresentation = adminCall { delegate.get(id).toRepresentation() }
+    public suspend fun get(id: String): ClientRepresentation = adminRead { delegate.get(id).toRepresentation() }
 
-    public suspend fun findByClientId(clientId: String): List<ClientRepresentation> = adminCall { delegate.findByClientId(clientId) }
+    public suspend fun findByClientId(clientId: String): List<ClientRepresentation> = adminRead { delegate.findByClientId(clientId) }
 
     public suspend fun update(
         id: String,
