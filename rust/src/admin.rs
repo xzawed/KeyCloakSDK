@@ -98,6 +98,19 @@ fn transport(e: reqwest::Error) -> KeycloakError {
     KeycloakError::Transport(format!("admin request: {e}"))
 }
 
+/// 2xx 본문을 쓸 수 없을 때의 문구 — reqwest `json()` 의 해석 오류가 [`transport`] 로 내던 것 그대로(해석 오류는 url 없이
+/// `error decoding response body` 로 보인다 — reqwest 0.12 `error.rs` 의 `Kind::Decode`).
+const UNDECODABLE_BODY: &str = "admin request: error decoding response body";
+
+/// UTF-8 JSON 텍스트의 바이트 조건 — 앞머리 EF BB BF 없음 · 0x00 없음 · 잘 짜인 UTF-8([`std::str::from_utf8`]). serde_json 은
+/// 묶지 않는 멤버의 문자열을 UTF-8 검사 없이 건너뛴다(`SliceRead::ignore_str` — serde_json-1.0.154 `read.rs:625`) — 그래서
+/// 해석 전에 본문 전체를 본다.
+fn utf8_json_text(body: &[u8]) -> bool {
+    !body.starts_with(&[0xEF, 0xBB, 0xBF])
+        && !body.contains(&0)
+        && std::str::from_utf8(body).is_ok()
+}
+
 /// 생성된 리소스의 id — 등록부 admin-create-relative-location 의 규칙(아홉 SDK 가 같다). `Location` 값(앞뒤 SP · HTAB 를 뗀)을
 /// 요청 URL 에 대해 풀고(RFC 9110 §10.2.2 — 상대 값도), 풀린 경로(디코딩하지 않고 · 끝 `/` 하나는 무시)의 마지막 조각이 id 다 —
 /// 그 앞 조각은 보낸 컬렉션이어야 한다. 쿼리 · 조각은 id 가 아니다. 없거나 비었거나 풀리지 않는 값, 그 컬렉션의 id 를 이름하지
@@ -204,10 +217,17 @@ impl AdminClient {
         }
     }
 
-    /// GET — 2xx 본문을 JSON 으로 읽는다. 상한은 없다(정책 — `tests/token_response_cap.rs` 의
-    /// `admin_rest_response_is_not_capped`).
+    /// GET — 2xx 본문을 **UTF-8 JSON 텍스트일 때만** 읽는다. Content-Type 의 `charset` 은 보지 않는다(RFC 8259 §8.1 · §11 —
+    /// 묶음 u, 등록부 `jvm-admin-rest-utf16-accepted` 의 부류). 쓸 수 없는 본문([`utf8_json_text`] 밖이거나 JSON 이 아닌 것)은
+    /// 어디에 그 바이트가 있든 [`UNDECODABLE_BODY`] 의 `Transport` 하나다 — `not json` 본문과 같은 오류(`tests/admin_rest_charset.rs`).
+    /// 본문을 받다 난 오류는 전처럼 [`transport`] 다. `raw()` 는 crate 그대로라 이 규칙 밖이다. 상한은 없다(정책 —
+    /// `tests/token_response_cap.rs` 의 `admin_rest_response_is_not_capped`).
     async fn fetch<T: DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> Result<T> {
-        self.send(req).await?.json().await.map_err(transport)
+        let body = self.send(req).await?.bytes().await.map_err(transport)?;
+        if !utf8_json_text(&body) {
+            return Err(KeycloakError::Transport(UNDECODABLE_BODY.into()));
+        }
+        serde_json::from_slice(&body).map_err(|_| KeycloakError::Transport(UNDECODABLE_BODY.into()))
     }
 
     // ── Users ──

@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+Rust admin 파사드 읽기(사용자 검색 · 단건 조회 등)는 2xx 본문의 묶이지 않는 멤버에 UTF-8 이 아닌 바이트가 있으면 전에는 그 본문을 그대로 썼지만, 이제 JSON 이 아닌 본문과 같은 Transport 오류(admin request: error decoding response body)로 끝납니다.
