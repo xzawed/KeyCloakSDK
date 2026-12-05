@@ -7,6 +7,7 @@ from typing import Any
 
 from keycloak import KeycloakAdmin
 
+from .._internal.admin_path import path_segment
 from ._translate import call, encodable, write_call
 
 
@@ -26,7 +27,8 @@ class RolesResource:
     def get(self, name: str) -> dict[str, Any] | None:
         """Looks up a role by name. If it does not exist, `KeycloakNotFoundError` propagates
         (None is not returned)."""
-        return call(lambda: self._admin.get_realm_role(name))
+        segment = path_segment(name)
+        return call(lambda: self._admin.get_realm_role(segment))
 
     def list(self) -> list[dict[str, Any]]:
         return call(lambda: self._admin.get_realm_roles())
@@ -37,8 +39,10 @@ class RolesResource:
 
         Do not merge the path (`name`) and the body (`rep`).
         """
+        segment = path_segment(name)
         encodable(rep)
-        write_call(lambda: self._admin.update_realm_role(name, rep))
+        write_call(lambda: self._admin.update_realm_role(segment, rep))
 
     def delete(self, name: str) -> None:
-        write_call(lambda: self._admin.delete_realm_role(name))
+        segment = path_segment(name)
+        write_call(lambda: self._admin.delete_realm_role(segment))
