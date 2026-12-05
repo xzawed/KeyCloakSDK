@@ -97,7 +97,6 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         try { return await fn(_typed).ConfigureAwait(false); }
         catch (KeycloakHttpClientException ex) { throw HttpError(ex); }
         catch (JsonException ex) when (!call.Value.TokenProviderFailed) { throw Undecodable(call.Value.Status, ex); }
-        catch (Exception ex) when (AdminResponseBody.IsRejectedBody(ex)) { throw Undecodable(call.Value.Status == 0 ? 200 : call.Value.Status, ErrorCause.WithholdAll(ex)); }
         catch (Exception ex) when (call.Value.Status != 0 && IsUnsupportedCharset(ex)) { throw Undecodable(call.Value.Status, ErrorCause.WithholdAll(ex)); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
         catch (OperationCanceledException ex) when (ex.InnerException is TimeoutException) { throw new KeycloakTransportException("admin request timed out", ex); }
@@ -136,7 +135,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         ? KeycloakErrorMapping.MapHttpError(ex.StatusCode, ex.Response?.ErrorDescription ?? ex.HttpResponse ?? ex.Message, ex)
         : Undecodable(ex.StatusCode, ErrorCause.WithholdAll(ex));
 
-    private const string UndecodableBody = "admin response body could not be decoded";
+    internal const string UndecodableBody = "admin response body could not be decoded";
 
     /// <summary>The message for a request body System.Text.Json would not write, or would rewrite (an unpaired surrogate,
     /// <see cref="EncodableBody"/>) — every admin write, typed or raw.</summary>
@@ -181,7 +180,6 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     {
         HttpResponseMessage resp;
         try { resp = await _http.SendAsync(req, ct).ConfigureAwait(false); }
-        catch (Exception ex) when (AdminResponseBody.IsRejectedBody(ex)) { throw new KeycloakAdminException(500, UndecodableBody, ErrorCause.WithholdAll(ex)); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
         catch (OperationCanceledException ex) when (ex.InnerException is TimeoutException) { throw new KeycloakTransportException("admin request timed out", ex); }
         if (!resp.IsSuccessStatusCode)
