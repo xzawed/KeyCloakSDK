@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.github.xzawed.keycloak.core.KeycloakConfig;
+import io.github.xzawed.keycloak.core.exception.KeycloakAdminException;
+import io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException;
 import io.github.xzawed.keycloak.core.exception.KeycloakTransportException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -39,7 +41,7 @@ import org.keycloak.representations.idm.UserRepresentation;
  * <p>A body that is not UTF-8 JSON text — a leading EF BB BF, a 0x00 byte anywhere, bytes that are not well-formed UTF-8
  * anywhere (in a member the target type does not bind too) — gets exactly what the lane gives a 2xx {@code not json} body:
  * {@link KeycloakTransportException} {@value #NOT_JSON_MESSAGE}, no part of the body in any message of its cause chain.
- * {@code raw()} keeps its behaviour.
+ * {@code raw()} keeps its behaviour, and so does the body of an error status.
  *
  * <p>Measured on main 91e6f67a (this class, before the fix): 15 of 27 refused cells were used, the same five on each surface —
  * RESTEasy's Jackson provider sniffed UTF-16 from the 0x00 pattern (n2 · n4 · n7 · utf-16be) and skipped a leading BOM (n5) —
@@ -118,11 +120,34 @@ class AdminRestCharsetTest {
           s -> concat(utf8(s.open() + "a"), bytes(0x00), utf8("b" + s.close()))),
       new Cell("control: not json", JSON, s -> utf8("not json")));
 
+  /** An error status on a facade read, and the lane's error for it. */
+  private record ErrorStatus(Surface surface, int status, Class<? extends KeycloakAdminException> type) {}
+
+  private static final List<ErrorStatus> ERROR_STATUSES = List.of(
+      new ErrorStatus(SURFACES.get(1), 404, KeycloakNotFoundException.class),
+      new ErrorStatus(SURFACES.get(0), 400, KeycloakAdminException.class),
+      new ErrorStatus(SURFACES.get(0), 500, KeycloakAdminException.class));
+
+  /** An error body that is not UTF-8 JSON text, and the text the lane reads from it (UTF-8 decoding, as on main). */
+  private record ErrorBody(String id, Reply reply, String read) {}
+
+  private static final String ERROR_TEXT = "{\"error\":\"x\"}";
+  /** U+FFFD — what a UTF-8 decoder puts for a C3 that 0x28 cannot end. Built from a number, no escape. */
+  private static final String REPLACEMENT = String.valueOf((char) 0xFFFD);
+
+  private static final List<ErrorBody> ERROR_BODIES = List.of(
+      new ErrorBody("UTF-16LE " + ERROR_TEXT, new Reply(JSON, null, ERROR_TEXT.getBytes(StandardCharsets.UTF_16LE)),
+          eachThenNul(ERROR_TEXT)),
+      new ErrorBody("C3 28 in the error value", new Reply(JSON, null, concat(utf8("{\"error\":\""), BAD, utf8("\"}"))),
+          "{\"error\":\"" + REPLACEMENT + "(\"}"));
+
   private HttpServer server;
   private ExecutorService handlers;
   private volatile Reply reply;
+  /** The status every admin GET answers — 200 unless an error-status cell sets it. */
+  private volatile int status = 200;
 
-  /** What every admin GET answers — 200, this Content-Type, this Content-Encoding (null: none), these bytes. */
+  /** What every admin GET answers — {@link #status}, this Content-Type, this Content-Encoding (null: none), these bytes. */
   private record Reply(String type, String encoding, byte[] body) {}
 
   @BeforeEach void start() throws IOException {
@@ -145,7 +170,7 @@ class AdminRestCharsetTest {
       send(ex, 200, JSON, null, TOKEN);
     } else if (path.startsWith("/admin/")) {
       Reply r = reply;
-      send(ex, 200, r.type(), r.encoding(), r.body());
+      send(ex, status, r.type(), r.encoding(), r.body());
     } else {
       send(ex, 404, JSON, null, utf8("{\"error\":\"not found\"}"));
     }
@@ -198,6 +223,20 @@ class AdminRestCharsetTest {
     return null;
   }
 
+  /** The verdict for an error status: the lane's error for it, with the body read as on main — null when right. */
+  private static String errorStatus(Object got, ErrorStatus e, String read) {
+    String type = e.type().getSimpleName();
+    if (!(got instanceof KeycloakAdminException x)) return "must be " + type + " — got " + got;
+    if (x.getClass() != e.type()) return "must be " + type + " — " + x;
+    if (x.getStatus() != e.status()) return "status must be " + e.status() + " — " + x.getStatus();
+    String message = "Keycloak admin error (HTTP " + e.status() + ")";
+    if (!message.equals(x.getMessage())) return "message must be 「" + message + "」 — " + x.getMessage();
+    if (!read.equals(x.getKeycloakError())) {
+      return "keycloakError must be the body read as text, as on main (" + visible(read) + ") — " + visible(x.getKeycloakError());
+    }
+    return null;
+  }
+
   @Test void adminRestCharset_usedCells_returnTheValue_whateverTheCharset() {
     List<String> table = new ArrayList<>();
     List<String> wrong = new ArrayList<>();
@@ -219,6 +258,26 @@ class AdminRestCharsetTest {
       }
     }
     report("refused", table, wrong);
+  }
+
+  /**
+   * The rule is the 2xx body's — an error status keeps the lane's error for it, its body read as it is on main, not judged as
+   * UTF-8 JSON text (review of #1315: with the 2xx condition dropped every other cell here still passed). Measured on main
+   * 91e6f67a (a probe on this harness): users.get 404 → KeycloakNotFoundException, users.search 400 · 500 →
+   * KeycloakAdminException, message 「Keycloak admin error (HTTP n)」, keycloakError the body decoded as UTF-8 — the UTF-16LE text
+   * keeps a 0x00 after each character, C3 28 reads as U+FFFD then 「(」. None is the transport (not json) error.
+   */
+  @Test void adminRestCharset_errorStatusBodies_areOutsideTheUtf8Rule() {
+    List<String> table = new ArrayList<>();
+    List<String> wrong = new ArrayList<>();
+    for (ErrorStatus e : ERROR_STATUSES) {
+      for (ErrorBody b : ERROR_BODIES) {
+        status = e.status();
+        Object got = attempt(e.surface(), b.reply());
+        record(table, wrong, e.surface().name() + " · " + e.status() + " · " + b.id(), errorStatus(got, e, b.read()));
+      }
+    }
+    report("error status", table, wrong);
   }
 
   /**
@@ -361,6 +420,21 @@ class AdminRestCharsetTest {
 
   private static byte[] utf8(String s) {
     return s.getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** {@code s} with a U+0000 after each character — its UTF-16LE bytes read one byte per character. */
+  private static String eachThenNul(String s) {
+    StringBuilder out = new StringBuilder();
+    for (char c : s.toCharArray()) out.append(c).append((char) 0);
+    return out.toString();
+  }
+
+  /** {@code s} with each character outside printable ASCII as {@code <U+XXXX>} — a failure line stays readable. */
+  private static String visible(String s) {
+    if (s == null) return "null";
+    StringBuilder out = new StringBuilder();
+    for (char c : s.toCharArray()) out.append(c >= 0x20 && c < 0x7F ? String.valueOf(c) : String.format("<U+%04X>", (int) c));
+    return out.toString();
   }
 
   private static byte[] bytes(int... values) {

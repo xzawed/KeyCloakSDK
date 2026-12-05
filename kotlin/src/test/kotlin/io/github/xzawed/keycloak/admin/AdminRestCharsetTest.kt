@@ -2,6 +2,7 @@ package io.github.xzawed.keycloak.admin
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import io.github.xzawed.keycloak.KeycloakAdminException
 import io.github.xzawed.keycloak.KeycloakConfig
 import io.github.xzawed.keycloak.KeycloakException
 import io.github.xzawed.keycloak.KeycloakTransportException
@@ -17,6 +18,7 @@ import java.time.Duration
 import java.util.IdentityHashMap
 import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
+import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -31,7 +33,7 @@ import kotlin.test.assertTrue
  * A body that is not UTF-8 JSON text — a leading EF BB BF, a 0x00 byte anywhere, bytes that are not well-formed UTF-8 anywhere
  * (in a member the target type does not bind too) — gets exactly what the lane gives a 2xx `not json` body:
  * [KeycloakTransportException] [NOT_JSON_MESSAGE], no part of the body in any message of its cause chain. `raw()` keeps its
- * behaviour.
+ * behaviour, and so does the body of an error status.
  *
  * Measured on main 91e6f67a (this class, before the fix): 15 of 27 refused cells were used, the same five on each surface —
  * RESTEasy's Jackson provider sniffed UTF-16 from the 0x00 pattern (n2 · n4 · n7 · utf-16be) and skipped a leading BOM (n5) —
@@ -66,17 +68,34 @@ class AdminRestCharsetTest {
         val body: (Surface) -> ByteArray,
     )
 
-    /** What every admin GET answers — 200, this Content-Type, this Content-Encoding (null: none), these bytes. */
+    /** What every admin GET answers — [status], this Content-Type, this Content-Encoding (null: none), these bytes. */
     private class Reply(
         val type: String,
         val encoding: String?,
         val body: ByteArray,
     )
 
+    /** An error status on a facade read, and the lane's error for it. */
+    private class ErrorStatus(
+        val surface: Surface,
+        val status: Int,
+        val type: KClass<out KeycloakAdminException>,
+    )
+
+    /** An error body that is not UTF-8 JSON text, and the text the lane reads from it (UTF-8 decoding, as on main). */
+    private class ErrorBody(
+        val id: String,
+        val body: ByteArray,
+        val read: String,
+    )
+
     private lateinit var server: HttpServer
     private val handlers = Executors.newCachedThreadPool()
 
     @Volatile private var reply: Reply = Reply(JSON, null, utf8("[]"))
+
+    /** The status every admin GET answers — 200 unless an error-status cell sets it. */
+    @Volatile private var status: Int = 200
 
     @BeforeTest
     fun start() {
@@ -97,7 +116,7 @@ class AdminRestCharsetTest {
         val path = ex.requestURI.path
         when {
             ex.requestMethod == "POST" && path == TOKEN_PATH -> send(ex, 200, JSON, null, TOKEN)
-            path.startsWith("/admin/") -> reply.let { send(ex, 200, it.type, it.encoding, it.body) }
+            path.startsWith("/admin/") -> reply.let { send(ex, status, it.type, it.encoding, it.body) }
             else -> send(ex, 404, JSON, null, utf8("{\"error\":\"not found\"}"))
         }
     }
@@ -186,6 +205,56 @@ class AdminRestCharsetTest {
         }
 
     /**
+     * The rule is the 2xx body's — an error status keeps the lane's error for it, its body read as it is on main, not judged as
+     * UTF-8 JSON text (review of #1315: with the 2xx condition dropped every other cell here still passed). Measured on main
+     * 91e6f67a (a probe on this harness): users.get 404 → KeycloakAdminException.NotFound, users.search 400 · 500 →
+     * KeycloakAdminException.Other, message 「Keycloak admin error (HTTP n)」, keycloakError the body decoded as UTF-8 — the
+     * UTF-16LE text keeps a 0x00 after each character, C3 28 reads as U+FFFD then 「(」. None is the transport (not json) error.
+     */
+    @Test
+    fun adminRestCharset_errorStatusBodies_areOutsideTheUtf8Rule(): Unit =
+        runBlocking {
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            val statuses =
+                listOf(
+                    ErrorStatus(SURFACES[1], 404, KeycloakAdminException.NotFound::class),
+                    ErrorStatus(SURFACES[0], 400, KeycloakAdminException.Other::class),
+                    ErrorStatus(SURFACES[0], 500, KeycloakAdminException.Other::class),
+                )
+            val bodies =
+                listOf(
+                    ErrorBody("UTF-16LE $ERROR_TEXT", ERROR_TEXT.toByteArray(Charsets.UTF_16LE), eachThenNul(ERROR_TEXT)),
+                    ErrorBody("C3 28 in the error value", concat(utf8("{\"error\":\""), BAD, utf8("\"}")), "{\"error\":\"$REPLACEMENT(\"}"),
+                )
+            for (e in statuses) {
+                for (b in bodies) {
+                    status = e.status
+                    val got = attempt(e.surface, Reply(JSON, null, b.body))
+                    record(table, wrong, "${e.surface.name} · ${e.status} · ${b.id}", errorStatus(got, e, b.read))
+                }
+            }
+            report("error status", table, wrong)
+        }
+
+    /** The verdict for an error status: the lane's error for it, with the body read as on main — null when right. */
+    private fun errorStatus(
+        got: Any,
+        e: ErrorStatus,
+        read: String,
+    ): String? {
+        val type = e.type.simpleName
+        if (got !is KeycloakAdminException || got::class != e.type) return "must be KeycloakAdminException.$type — got $got"
+        if (got.status != e.status) return "status must be ${e.status} — ${got.status}"
+        val message = "Keycloak admin error (HTTP ${e.status})"
+        if (got.message != message) return "message must be 「$message」 — ${got.message}"
+        if (got.keycloakError != read) {
+            return "keycloakError must be the body read as text, as on main (${visible(read)}) — ${visible(got.keycloakError)}"
+        }
+        return null
+    }
+
+    /**
      * The judgement reads the bytes Jackson reads — after the content-coding is undone (`resteasy.allowGzip` →
      * GZIPDecodingInterceptor). A gzip stream carries 0x00 bytes of its own, so a judgement of the bytes on the wire would refuse
      * the UTF-8 cell.
@@ -272,6 +341,11 @@ class AdminRestCharsetTest {
 
         /** 0xC3 opens a two-byte UTF-8 sequence that 0x28 cannot end. */
         val BAD = bytes(0xC3, 0x28)
+
+        const val ERROR_TEXT = "{\"error\":\"x\"}"
+
+        /** U+FFFD — what a UTF-8 decoder puts for a C3 that 0x28 cannot end. Built from a number, no escape. */
+        val REPLACEMENT = 0xFFFD.toChar().toString()
 
         /** What a refusal must not quote — fragments of every body below (keys, values, the `not json` text). */
         val BODY_FRAGMENTS = listOf("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã")
@@ -395,6 +469,13 @@ class AdminRestCharsetTest {
         }
 
         fun utf8(s: String): ByteArray = s.toByteArray(Charsets.UTF_8)
+
+        /** [s] with a U+0000 after each character — its UTF-16LE bytes read one byte per character. */
+        fun eachThenNul(s: String): String = s.map { "$it" + 0.toChar() }.joinToString("")
+
+        /** [s] with each character outside printable ASCII as `<U+XXXX>` — a failure line stays readable. */
+        fun visible(s: String?): String =
+            s?.map { c -> if (c.code in 0x20 until 0x7F) "$c" else String.format("<U+%04X>", c.code) }?.joinToString("") ?: "null"
 
         fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
 
