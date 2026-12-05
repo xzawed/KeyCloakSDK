@@ -120,9 +120,7 @@ ContentType = str | tuple[str, ...] | None
 
 
 @contextlib.contextmanager
-def _idp(
-    status: int, content_type: ContentType, body: bytes
-) -> Iterator[tuple[str, list[str]]]:
+def _idp(status: int, content_type: ContentType, body: bytes) -> Iterator[tuple[str, list[str]]]:
     """Every POST (token · introspection) answers with exactly this status, Content-Type field
     line(s) (none when None) and body; an admin GET answers `[]` and is recorded. Yields the URL and
     the admin GETs."""
@@ -551,7 +549,8 @@ NUL_BYTE_ERROR_CELLS: dict[str, bytes] = {
 async def test_nul_byte_at_200_json_is_refused_as_not_json(
     lane: str, surface: str, cell: str
 ) -> None:
-    """At 200 `application/json` the lane's not-JSON refusal: no token, no code, no admin request."""
+    """At 200 `application/json` the lane's not-JSON refusal: no token, no code, no admin
+    request."""
     _, err, sent = await _run(lane, surface, 200, JSON, NUL_BYTE_200_CELLS[cell](surface))
     _refused(err, sent, f"{SURFACES[surface][1]} response {NOT_JSON_TEXT}")
 
@@ -579,10 +578,10 @@ def test_nul_byte_judgement(cell: str) -> None:
 
 
 # --- C1: the Content-Type field given more than once ----------------------------------------------
-# The predicate sees the field value as RFC 9110 §5.3 combines it — every line, in order, joined with
-# ", " (requests and httpx both join) — and refuses any value holding a comma, even inside a
-# quoted-string. Measured on main f8b514c6: D1–D4 and D6 were already refused (the join leaves
-# `application/json, …` before the first `;`), D7–D9 were used (the comma sat after the `;`).
+# The predicate sees the field value as RFC 9110 §5.3 combines it — every line, in order, joined
+# with ", " (requests and httpx both join) — and refuses any value holding a comma, even inside a
+# quoted-string. Measured on main f8b514c6: D1 to D4 and D6 were already refused (the join leaves
+# `application/json, …` before the first `;`), D7 to D9 were used (the comma sat after the `;`).
 
 #: cell → the Content-Type field line(s) of the 200, in order
 DUPLICATE_CONTENT_TYPE_CELLS: dict[str, tuple[str, ...]] = {
@@ -691,9 +690,7 @@ async def test_duplicate_content_type_both_libraries_join_the_lines(cell: str) -
         ("application/json; charset=utf-8", True),
     ],
 )
-def test_duplicate_content_type_predicate_refuses_any_comma(
-    content_type: str, json: bool
-) -> None:
+def test_duplicate_content_type_predicate_refuses_any_comma(content_type: str, json: bool) -> None:
     from keycloak_sdk._internal.json_text import is_json_media_type
 
     assert is_json_media_type(content_type) is json
