@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="upd-title upd-desc">
   <title id="upd-title">Updating</title>
-  <desc id="upd-desc">Versions are MAJOR.MINOR.PATCH. A breaking change to the public API needs a new MAJOR, and CI compares every build's public API with the last published release; MINOR and PATCH keep the public API compatible. Behaviour can still change without an API change, so read the Changed entries since your version. To update: read your language's entries in the CHANGELOG, move to the newest release, then run your tests. Only the newest release of each language receives fixes.</desc>
+  <desc id="upd-desc">Versions are MAJOR.MINOR.PATCH. A breaking change to the public API needs a new MAJOR, and CI compares the public API with the last published release; MINOR and PATCH keep the public API compatible. Behaviour can still change without an API change, so read the Changed entries since your version. To update: read your language's entries in the CHANGELOG, move to the newest release, then run your tests. Only the newest release of each language receives fixes.</desc>
   <defs>
     <linearGradient id="u-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0a1020"/>
@@ -41,7 +41,7 @@
     <g font-size="17">
       <rect x="92" y="286" width="504" height="70" rx="14" fill="#fb7185" fill-opacity="0.08" stroke="#fb7185" stroke-opacity="0.5"/>
       <text x="112" y="314" font-weight="700" fill="#fecdd3">MAJOR — a breaking public-API change</text>
-      <text x="112" y="340" font-size="15.5" fill="#fda4af">CI compares every build's API with the last release</text>
+      <text x="112" y="340" font-size="15.5" fill="#fda4af">CI compares the API with the last release</text>
       <rect x="92" y="366" width="504" height="70" rx="14" fill="#38bdf8" fill-opacity="0.08" stroke="#38bdf8" stroke-opacity="0.5"/>
       <text x="112" y="394" font-weight="700" fill="#bae6fd">MINOR · PATCH — the public API stays compatible</text>
       <text x="112" y="420" font-size="15.5" fill="#7dd3fc">new features · fixes</text>

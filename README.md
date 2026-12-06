@@ -212,7 +212,7 @@ The same three steps in the other eight languages, plus async variants, are in t
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **Read the [CHANGELOG](CHANGELOG.md) first** — each release's entry names its language and lists what changed.
-- **A breaking change to the public API requires a major bump**, and each language's CI enforces that by diffing its API against its previously published artifact. That gate sees the API *surface*, so behaviour can still change in a minor release — read the **Changed** entries since your version.
+- **A breaking change to the public API requires a major bump**, and each language's CI checks for one by diffing its API against its previously published artifact. That diff sees only the API *surface* — less of it on Ruby and Node ([SECURITY.md](SECURITY.md)) — and behaviour can change in a minor release, so read the **Changed** entries since your version.
 - Composer, Cargo and Bundler follow the version constraint in your manifest, so they stay within your current major; moving to a new major is a deliberate edit.
 - **Only the newest release of each language is supported** and receives fixes — see [SECURITY.md](SECURITY.md).
 
@@ -228,7 +228,7 @@ The same three steps in the other eight languages, plus async variants, are in t
 
 ### How a change reaches you
 
-<img src="docs/assets/readme/release-flow.svg" alt="Build: pull request, CI with unit tests, lint and coverage gates, integration tests against a real Keycloak, review and merge. Release: a person approves and the tag is cut; the version check, real-Keycloak end-to-end tests and an install smoke test must pass before the package is published to its registry, where you update." width="100%">
+<img src="docs/assets/readme/release-flow.svg" alt="Build: pull request, CI with unit tests, lint and coverage gates, integration tests against a real Keycloak, review and merge. Release: a person approves and the tag is cut; the version is read from the tag, and real-Keycloak end-to-end tests and an install smoke test must pass before the package is published to its registry, where you update." width="100%">
 
 Each language has its own CI lane and release workflow; a release starts only when a person approves it, and publishes only after its gates pass ([DEPLOY.md](DEPLOY.md)).
 
@@ -268,7 +268,7 @@ KeyCloakSDK/
 
 | | Same everywhere | Where it differs |
 |---|---|---|
-| **Operations** | client-credentials token · authorization request (PKCE S256) · code exchange · refresh · introspect · logout · validate · validate id_token | PHP and Rust take `redirectUri` from config rather than as an argument; Python names the start `authorization_url` |
+| **Operations** | client-credentials token · authorization request (PKCE S256) · code exchange · refresh · introspect · logout · validate · validate id_token | Rust takes a per-call redirect through separate `*_with_redirect` methods; Python names the start `authorization_url` |
 | **Value types** | `TokenSet` / `ValidatedToken` / `IntrospectionResult` | a few fields differ — `expires_in` is not on Java/Python/Kotlin |
 | **Missing `expiresAt`** | read as *expired*, not as fresh — an unknown expiry means the server omitted `expires_in`, so the safe reading is "re-issue" | — |
 

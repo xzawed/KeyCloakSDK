@@ -144,22 +144,33 @@ svg_texts() { # <파일> <class> → 그 class 인 <text> 의 글자(태그 제�
   grep -oE "<text[^>]* class=\"$2\"[^>]*>.*</text>" "$1" 2>/dev/null \
     | sed -E 's/<[^>]*>//g; s/&#160;/ /g; s/[[:space:]]+/ /g; s/^ //; s/ $//' || true
 }
-py_fence() { # <파일> → 첫 python 펜스를 한 줄로(공백 접기)
-  awk '/^```python/ { f = 1; next } /^```/ { if (f) exit } f' "$1" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g'
+py_lines() { # <파일> → 첫 python 펜스의 줄(뒤 주석 · 공백 접기), 빈 줄 제외
+  awk '/^```python/ { f = 1; next } /^```/ { if (f) exit } f' "$1" \
+    | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+/ /g; s/^ //; s/ $//' | grep . || true
 }
-code_missing() { # <svg> <README> → README python 펜스에 없는 code 조각, 한 줄에 하나
-  _cm_f="$(py_fence "$2")"
-  svg_texts "$1" code | while IFS= read -r _cm_l; do
-    case "$_cm_f" in *"$_cm_l"*) : ;; *) printf '%s\n' "$_cm_l" ;; esac
-  done
+code_missing() { # <svg> <README> → 펜스 어느 줄의 **끝**(줄 전체, 또는 공백 · `.` 뒤)도 아닌 code 조각, 한 줄에 하나
+  # 부분 문자열이면 통과시키지 않는다 — `validate(token)` · `search(first=0)` 처럼 잘린 호출이 그 판정에는 초록이다.
+  svg_texts "$1" code | FENCE="$(py_lines "$2")" awk '
+    BEGIN { n = split(ENVIRON["FENCE"], L, "\n") }
+    { ok = 0
+      for (i = 1; i <= n; i++) {
+        k = length(L[i]) - length($0)
+        if (L[i] == $0) ok = 1
+        else if (k > 0 && substr(L[i], k + 1) == $0 && (substr(L[i], k, 1) == " " || substr(L[i], k, 1) == ".")) ok = 1
+      }
+      if (!ok) print }'
 }
-svg_versions() { # <파일> → 글자 속 버전 꼴 토큰. 「OAuth 2.0」 은 규격 이름이라 뺀다. 속성값은 태그째 지운다
-  sed -E 's/<[^>]*>/ /g; s/[Oo][Aa][Uu][Tt][Hh] 2\.0//g' "$1" | grep -oE '[0-9]+(\.[0-9]+)+' || true
+svg_versions() { # <파일> → 글자 속 버전 꼴 토큰. 「OAuth 2.0」 은 규격 이름이라 뺀다. 태그는 빈 문자열로 지운다
+  # (공백으로 지우면 `26<tspan>.</tspan>6` 이 `26 . 6` 이 되어 빠진다). 뒤에 `.`·숫자가 이어지면 규격 이름이 아니다.
+  sed -E 's/<[^>]*>//g; s/[Oo][Aa][Uu][Tt][Hh] 2\.0([^.0-9]|$)/\1/g' "$1" | grep -oE '[0-9]+(\.[0-9]+)+' || true
 }
+chip_dups() { printf '%s\n' "$1" | grep . | sort | uniq -d; } # <칩 목록> → 두 번 이상 나온 칩
 # 7a — 언어가 늘거나 줄면 히어로의 칩도 바뀌어야 한다. 칩 이름은 README 언어 표의 행 이름이다.
 _chips="$(svg_texts "$ASSETS/hero.svg" lang)"
 assert_eq "$LANG_N" "$(printf '%s\n' "$_chips" | grep -c . || true)" \
   "hero.svg: 언어 칩 수가 DEPLOY_LANGS 개수와 다르다"
+# 수만 맞으면 `Java` 를 두 번 쓰고 `Kotlin` 을 뺀 아홉도 통과한다 — 중복이 없어야 표의 행과 일대일이다.
+assert_eq "" "$(chip_dups "$_chips")" "hero.svg: 언어 칩이 겹친다"
 while IFS= read -r _c; do
   assert_eq "ok" "$(grep -qF "| **$_c** |" "$EN" && echo ok || echo MISSING)" "hero.svg: 언어 칩 「$_c」 가 README 언어 표의 행 이름이 아니다"
 done <<EOF
@@ -213,14 +224,21 @@ printf '%s\n' '<text class="code" x="1"><tspan>token&#160;&#160;= kc.</tspan><ts
   '<text class="lang" x="2">Go</text>' > "$_rb_fx/a.svg"
 assert_eq "token = kc.x()" "$(svg_texts "$_rb_fx/a.svg" code)" "[대조군] svg_texts 가 tspan · &#160; 를 풀지 못한다"
 assert_eq "Go" "$(svg_texts "$_rb_fx/a.svg" lang)" "[대조군] svg_texts 가 class 로 가르지 못한다"
-printf '%s\n' '```python' 'with kc:' '    x  = kc.y()   # c' '```' > "$_rb_fx/r.md"
-printf '%s\n' '<text class="code">x&#160;&#160;= kc.y()</text>' '<text class="code">x = kc.z()</text>' > "$_rb_fx/c.svg"
-assert_eq "x = kc.z()" "$(code_missing "$_rb_fx/c.svg" "$_rb_fx/r.md")" \
-  "[대조군] code_missing 이 펜스에 없는 조각을 못 집거나, 있는 조각을 집는다"
+printf '%s\n' '```python' 'with kc:' '    x  = kc.y(a.b, n=10)   # c' '```' > "$_rb_fx/r.md"
+# 통과 셋(줄 전체 · 공백 뒤 끝 · `.` 뒤 끝) + 잡혀야 할 넷(없는 호출 · 앞부분 · 가운데 · 줄 끝이 아닌 앞부분 숫자).
+printf '%s\n' '<text class="code">x&#160;&#160;= kc.y(a.b, n=10)</text>' '<text class="code">kc.y(a.b, n=10)</text>' \
+  '<text class="code">y(a.b, n=10)</text>' '<text class="code">x = kc.z()</text>' '<text class="code">x = kc.y(a)</text>' \
+  '<text class="code">kc.y(a.b</text>' '<text class="code">y(a.b, n=1</text>' > "$_rb_fx/c.svg"
+assert_eq "x = kc.z() | x = kc.y(a) | kc.y(a.b | y(a.b, n=1" \
+  "$(code_missing "$_rb_fx/c.svg" "$_rb_fx/r.md" | awk 'NR > 1 { printf " | " } { printf "%s", $0 }')" \
+  "[대조군] code_missing 이 펜스에 없거나 잘린 조각을 못 집거나, 줄 끝에 맞는 조각을 집는다"
+assert_eq "Go" "$(chip_dups "$(printf '%s\n' Java Go Rust Go)")" "[대조군] chip_dups 가 겹친 칩을 못 집는다"
+assert_eq "" "$(chip_dups "$(printf '%s\n' Java Go Rust)")" "[대조군] chip_dups 가 겹치지 않은 칩을 집는다 — 오탐"
 printf '%s\n' '<text>OIDC · OAuth 2.0 · OAUTH 2.0</text>' > "$_rb_fx/v0.svg"
 assert_eq "" "$(svg_versions "$_rb_fx/v0.svg")" "[대조군] svg_versions 가 규격 이름(OAuth 2.0)을 버전으로 센다 — 오탐"
-printf '%s\n' '<rect stroke-width="1.5"/><text>Keycloak 26.6 · v1.3.0</text>' > "$_rb_fx/v1.svg"
-assert_eq "26.6 1.3.0" "$(svg_versions "$_rb_fx/v1.svg" | tr '\n' ' ' | sed 's/ $//')" \
-  "[대조군] svg_versions 가 글자의 버전 꼴을 못 집거나, 속성값을 집는다"
+printf '%s\n' '<rect stroke-width="1.5"/><text>Keycloak 26.6 · v1.3.0</text>' '<text>Keycloak 26<tspan>.</tspan>4</text>' \
+  '<text>OAuth 2.0.1</text>' > "$_rb_fx/v1.svg"
+assert_eq "26.6 1.3.0 26.4 2.0.1" "$(svg_versions "$_rb_fx/v1.svg" | tr '\n' ' ' | sed 's/ $//')" \
+  "[대조군] svg_versions 가 글자의 버전 꼴(태그로 쪼갠 것 · 규격 이름 뒤에 붙은 것 포함)을 못 집거나, 속성값을 집는다"
 
 assert_report

@@ -207,7 +207,7 @@ with KeycloakClient.create(config) as kc:
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **먼저 [CHANGELOG](CHANGELOG.md)를 읽으세요** — 릴리스마다 어느 언어의 것인지와 무엇이 바뀌었는지가 적혀 있습니다.
-- **공개 API를 깨려면 major가 필요하고**, 언어별 CI가 공개 API를 **직전 게시본**과 대조해 그것을 강제합니다. 그 게이트는 API의 *표면*만 보므로 minor 릴리스에서도 동작은 바뀔 수 있습니다 — 쓰고 있는 버전 이후의 **Changed** 항목을 읽으세요.
+- **공개 API를 깨려면 major가 필요하고**, 언어별 CI가 공개 API를 **직전 게시본**과 대조해 그것을 잡아냅니다. 그 대조는 API의 *표면*만 보고 Ruby·Node에서는 그보다 좁으며([SECURITY.md](SECURITY.md)), minor 릴리스에서도 동작은 바뀔 수 있으니 쓰고 있는 버전 이후의 **Changed** 항목을 읽으세요.
 - Composer · Cargo · Bundler는 매니페스트의 버전 제약을 따르므로 지금의 major 안에서만 올라갑니다. 새 major로 가는 것은 의도적인 수정입니다.
 - **지원되는 것은 언어별 최신 릴리스뿐이며** 수정도 거기에만 들어갑니다 — [SECURITY.md](SECURITY.md)를 보세요.
 
@@ -223,7 +223,7 @@ with KeycloakClient.create(config) as kc:
 
 ### 변경이 사용자에게 닿기까지
 
-<img src="docs/assets/readme/release-flow.svg" alt="빌드: 풀 리퀘스트, 단위 테스트·린트·커버리지 게이트를 도는 CI, 실제 Keycloak 통합 테스트, 리뷰와 병합. 릴리스: 사람이 승인하면 태그가 생기고, 버전 대조·실제 Keycloak E2E·설치 스모크가 통과해야 패키지가 레지스트리에 게시되며, 거기서 사용자가 업데이트합니다." width="100%">
+<img src="docs/assets/readme/release-flow.svg" alt="빌드: 풀 리퀘스트, 단위 테스트·린트·커버리지 게이트를 도는 CI, 실제 Keycloak 통합 테스트, 리뷰와 병합. 릴리스: 사람이 승인하면 태그가 생기고, 태그에서 버전을 읽고 실제 Keycloak E2E·설치 스모크가 통과해야 패키지가 레지스트리에 게시되며, 거기서 사용자가 업데이트합니다." width="100%">
 
 언어마다 CI 레인과 릴리스 워크플로가 따로 있고, 릴리스는 사람이 승인해야 시작되며 게이트를 모두 통과해야 게시됩니다([DEPLOY.md](DEPLOY.md)).
 
@@ -263,7 +263,7 @@ KeyCloakSDK/
 
 | | 어디서나 같은 것 | 다른 점 |
 |---|---|---|
-| **오퍼레이션** | client-credentials 토큰 · 인가 요청(PKCE S256) · 코드 교환 · refresh · introspect · logout · validate · id_token 검증 | PHP·Rust는 `redirectUri`를 인자가 아니라 설정에서 읽고, Python 시작점은 `authorization_url`입니다 |
+| **오퍼레이션** | client-credentials 토큰 · 인가 요청(PKCE S256) · 코드 교환 · refresh · introspect · logout · validate · id_token 검증 | Rust는 호출별 redirect를 별도의 `*_with_redirect` 메서드로 받고, Python 시작점은 `authorization_url`입니다 |
 | **값 타입** | `TokenSet` / `ValidatedToken` / `IntrospectionResult` | 필드 집합은 조금 다릅니다 — `expires_in`은 Java·Python·Kotlin에 없습니다 |
 | **`expiresAt` 부재** | 아홉 모두 "만료됨"으로 읽습니다 — 만료 시각을 모르면(서버가 `expires_in`을 안 보냄) 안전한 쪽은 재발급입니다 | — |
 

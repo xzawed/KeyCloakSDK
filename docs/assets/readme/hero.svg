@@ -108,7 +108,7 @@
 
     <!-- languages -->
     <line x1="72" y1="398" x2="1208" y2="398" stroke="#2a3654" stroke-width="1.5"/>
-    <text x="72" y="436" font-size="14" font-weight="700" fill="#64748b" letter-spacing="2">IDIOMATIC IN</text>
+    <text x="72" y="436" font-size="15" font-weight="700" fill="#9aa8bd" letter-spacing="2">IDIOMATIC IN</text>
     <g font-size="18" font-weight="600" fill="#e2e8f0">
       <rect x="72" y="452" width="96" height="40" rx="20" fill="#ffffff" fill-opacity="0.05" stroke="#94a3b8" stroke-opacity="0.30"/>
       <circle cx="92" cy="472" r="6" fill="#f89820"/><text class="lang" x="106" y="478">Java</text>
