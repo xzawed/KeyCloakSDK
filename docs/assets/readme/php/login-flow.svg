@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1000" viewBox="0 0 1280 1000" role="img" aria-labelledby="pl-title pl-desc">
+  <title id="pl-title">Signing a user in</title>
+  <desc id="pl-desc">The authorization-code flow with PKCE and a nonce, between the browser, your PHP app, the SDK and Keycloak. Start the login: the browser asks your app to log in; createAuthorizationRequest($callback) returns the login URL, the state, the PKCE code verifier and the nonce; your app keeps those in the session and redirects the browser to the URL. At Keycloak: the browser sends the authorization request with the S256 code challenge, state and nonce, the user signs in, and Keycloak redirects back to the callback with a code and the state. On the callback: your app checks the state with hash_equals and throws on a mismatch, then exchangeCode() sends the code, the code verifier and the redirect URI to the token endpoint, receives the access, refresh and id tokens, validates the id_token and compares its nonce, and returns a TokenSet.</desc>
+  <defs>
+    <linearGradient id="pl-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#151c3a"/>
+    </linearGradient>
+    <radialGradient id="pl-glow" cx="0.15" cy="0.02" r="0.6">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="pl-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <marker id="pl-a-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#38bdf8"/></marker>
+    <marker id="pl-a-amb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#f59e0b"/></marker>
+    <marker id="pl-a-grn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#34d399"/></marker>
+    <marker id="pl-a-gry" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#94a3b8"/></marker>
+    <clipPath id="pl-clip"><rect width="1280" height="1000" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#pl-clip)">
+    <rect width="1280" height="1000" fill="url(#pl-bg)"/>
+    <rect width="1280" height="1000" fill="url(#pl-dots)"/>
+    <rect width="1280" height="1000" fill="url(#pl-glow)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="998" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <text x="64" y="74" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">Signing a user in</text>
+    <text x="64" y="106" font-size="18" fill="#94a3b8">Authorization code + PKCE (S256) + nonce — the SDK issues the secrets, your app keeps them in the session</text>
+
+    <!-- phase bands -->
+    <rect x="24" y="186" width="1232" height="266" rx="16" fill="#38bdf8" fill-opacity="0.045" stroke="#38bdf8" stroke-opacity="0.18"/>
+    <rect x="24" y="460" width="1232" height="156" rx="16" fill="#f59e0b" fill-opacity="0.045" stroke="#f59e0b" stroke-opacity="0.18"/>
+    <rect x="24" y="624" width="1232" height="342" rx="16" fill="#34d399" fill-opacity="0.045" stroke="#34d399" stroke-opacity="0.18"/>
+
+    <!-- lifeline heads -->
+    <g font-size="15.5" font-weight="700" text-anchor="middle">
+      <rect x="45" y="130" width="150" height="40" rx="12" fill="#1e293b" stroke="#94a3b8" stroke-width="1.4"/>
+      <text x="120" y="155" fill="#f1f5f9">Browser</text>
+      <rect x="265" y="130" width="190" height="40" rx="12" fill="#0c2238" stroke="#38bdf8" stroke-width="1.4"/>
+      <text x="360" y="155" fill="#e0f2fe">Your PHP app</text>
+      <rect x="790" y="130" width="220" height="40" rx="12" fill="#172036" stroke="#a5b4fc" stroke-width="1.4"/>
+      <text x="900" y="155" fill="#e0e7ff">Keycloak SDK for PHP</text>
+      <rect x="1080" y="130" width="160" height="40" rx="12" fill="#2a1c05" stroke="#f59e0b" stroke-width="1.4"/>
+      <text x="1160" y="155" fill="#fde68a">Keycloak</text>
+    </g>
+    <g stroke-width="2" stroke-dasharray="3 6" fill="none">
+      <line x1="120" y1="170" x2="120" y2="972" stroke="#94a3b8" stroke-opacity="0.45"/>
+      <line x1="360" y1="170" x2="360" y2="972" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <line x1="900" y1="170" x2="900" y2="972" stroke="#a5b4fc" stroke-opacity="0.45"/>
+      <line x1="1160" y1="170" x2="1160" y2="972" stroke="#f59e0b" stroke-opacity="0.45"/>
+    </g>
+
+    <!-- band pills (opaque, so the lifelines pass behind) -->
+    <g font-size="12" font-weight="800" letter-spacing="1.4">
+      <rect x="440" y="194" width="210" height="26" rx="13" fill="#0d1a2e" stroke="#38bdf8" stroke-opacity="0.6"/>
+      <text x="545" y="211.5" fill="#7dd3fc" text-anchor="middle">1 · START THE LOGIN</text>
+      <rect x="440" y="468" width="210" height="26" rx="13" fill="#1d1606" stroke="#f59e0b" stroke-opacity="0.6"/>
+      <text x="545" y="485.5" fill="#fcd34d" text-anchor="middle">2 · AT KEYCLOAK</text>
+      <rect x="440" y="632" width="210" height="26" rx="13" fill="#0a201b" stroke="#34d399" stroke-opacity="0.6"/>
+      <text x="545" y="649.5" fill="#6ee7b7" text-anchor="middle">3 · ON THE CALLBACK</text>
+    </g>
+
+    <!-- ===== 1 · start the login ===== -->
+    <line x1="126" y1="244" x2="354" y2="244" stroke="#94a3b8" stroke-width="2" marker-end="url(#pl-a-gry)"/>
+    <text x="240" y="234" font-size="13.5" fill="#cbd5e1" text-anchor="middle">“Log in”</text>
+
+    <line x1="366" y1="286" x2="894" y2="286" stroke="#38bdf8" stroke-width="2" marker-end="url(#pl-a-sky)"/>
+    <text class="code" x="630" y="276" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#e0f2fe" text-anchor="middle"><tspan fill="#7dd3fc">$auth</tspan>-><tspan fill="#c4b5fd">createAuthorizationRequest</tspan>(<tspan fill="#7dd3fc">$callback</tspan>);</text>
+
+    <line x1="894" y1="330" x2="366" y2="330" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#pl-a-sky)"/>
+    <rect x="482" y="304" width="296" height="24" rx="12" fill="#0d1a2e" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <text x="630" y="321" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" fill="#e0f2fe" text-anchor="middle">url · state · codeVerifier · nonce</text>
+    <text x="630" y="350" font-size="12.5" fill="#7dd3fc" text-anchor="middle">all random per request — the URL carries the S256 challenge, the state and the nonce</text>
+
+    <rect x="214" y="366" width="292" height="34" rx="10" fill="#0c2238" stroke="#38bdf8" stroke-opacity="0.8"/>
+    <text x="360" y="388" font-size="13.5" font-weight="600" fill="#e0f2fe" text-anchor="middle">keep state, verifier, nonce in $_SESSION</text>
+
+    <line x1="354" y1="430" x2="126" y2="430" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#pl-a-sky)"/>
+    <text x="240" y="420" font-size="13" fill="#bae6fd" text-anchor="middle">302 · Location: $req->url</text>
+
+    <!-- ===== 2 · at keycloak ===== -->
+    <line x1="126" y1="518" x2="1154" y2="518" stroke="#f59e0b" stroke-width="2" marker-end="url(#pl-a-amb)"/>
+    <text x="760" y="508" font-size="13.5" fill="#fde68a" text-anchor="middle">authorization request · code_challenge (S256) · state · nonce</text>
+
+    <rect x="1070" y="538" width="180" height="34" rx="10" fill="#2a1c05" stroke="#f59e0b" stroke-opacity="0.85"/>
+    <text x="1160" y="560" font-size="13.5" font-weight="600" fill="#fde68a" text-anchor="middle">the user signs in</text>
+
+    <line x1="1154" y1="600" x2="126" y2="600" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#pl-a-amb)"/>
+    <text x="760" y="590" font-size="13.5" fill="#fde68a" text-anchor="middle">302 back to $callback with a one-time code and the same state</text>
+
+    <!-- ===== 3 · on the callback ===== -->
+    <line x1="126" y1="682" x2="354" y2="682" stroke="#94a3b8" stroke-width="2" marker-end="url(#pl-a-gry)"/>
+    <text x="240" y="672" font-size="13.5" fill="#cbd5e1" text-anchor="middle">GET /callback · code, state</text>
+
+    <rect x="180" y="700" width="360" height="36" rx="10" fill="#2a0f14" stroke="#f87171" stroke-opacity="0.75"/>
+    <text x="360" y="723" font-size="13.5" font-weight="600" fill="#fecaca" text-anchor="middle">state check with hash_equals() — throw on mismatch</text>
+
+    <line x1="366" y1="772" x2="894" y2="772" stroke="#34d399" stroke-width="2" marker-end="url(#pl-a-grn)"/>
+    <text class="code" x="630" y="762" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.4" fill="#d1fae5" text-anchor="middle"><tspan fill="#7dd3fc">$auth</tspan>-><tspan fill="#c4b5fd">exchangeCode</tspan>(<tspan fill="#7dd3fc">$code</tspan>, <tspan fill="#7dd3fc">$kc</tspan>[<tspan fill="#86efac">'verifier'</tspan>], <tspan fill="#7dd3fc">$kc</tspan>[<tspan fill="#86efac">'nonce'</tspan>], <tspan fill="#7dd3fc">$callback</tspan>);</text>
+
+    <line x1="906" y1="806" x2="1154" y2="806" stroke="#34d399" stroke-width="2" marker-end="url(#pl-a-grn)"/>
+    <text x="1030" y="796" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#d1fae5" text-anchor="middle">POST …/token</text>
+    <text x="1030" y="826" font-size="12.5" fill="#6ee7b7" text-anchor="middle">code · code_verifier · redirect_uri</text>
+
+    <line x1="1154" y1="870" x2="906" y2="870" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#pl-a-gry)"/>
+    <text x="1030" y="860" font-size="13" fill="#cbd5e1" text-anchor="middle">200 · access, refresh, id_token</text>
+
+    <rect x="740" y="888" width="320" height="34" rx="10" fill="#0a2a24" stroke="#34d399" stroke-opacity="0.85"/>
+    <text x="900" y="910" font-size="13.5" font-weight="600" fill="#d1fae5" text-anchor="middle">validateIdToken() · then compare the nonce</text>
+
+    <line x1="894" y1="954" x2="366" y2="954" stroke="#34d399" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#pl-a-grn)"/>
+    <rect x="586" y="930" width="88" height="24" rx="12" fill="#0a201b" stroke="#34d399" stroke-opacity="0.7"/>
+    <text x="630" y="947" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" fill="#d1fae5" text-anchor="middle">TokenSet</text>
+  </g>
+</svg>

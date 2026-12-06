@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="680" viewBox="0 0 1280 680" role="img" aria-labelledby="pe-title pe-desc">
+  <title id="pe-title">What the SDK throws</title>
+  <desc id="pe-desc">Exception hierarchy of the Keycloak SDK for PHP. RuntimeException, then KeycloakException in the namespace Xzawed\Keycloak\Exception, so one catch covers everything. Its subclasses: KeycloakConfigError for a bad configuration or redirect URI, caught before any request; KeycloakAuthError with oauthError, when Keycloak refused a token, introspection or logout request or the admin facade's own token; TokenValidationError when validate() or validateIdToken() rejected a token; KeycloakTransportError for a network, TLS, timeout or size-cap failure or a request the SDK refused to send; and KeycloakAdminError with getStatusCode() when an admin call failed, narrowed by KeycloakNotFoundError for 404, KeycloakConflictError for 409 and KeycloakForbiddenError for 403. A code example catches KeycloakNotFoundError and KeycloakAuthError around a delete. When a lower library failed, getPrevious() is a SanitizedCause that keeps the original class name, code, file and line but no secret.</desc>
+  <defs>
+    <linearGradient id="pe-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#151c3a"/>
+    </linearGradient>
+    <radialGradient id="pe-glow" cx="0.5" cy="0.2" r="0.55">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="pe-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <linearGradient id="pe-root" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1e1b4b"/>
+      <stop offset="1" stop-color="#262063"/>
+    </linearGradient>
+    <filter id="pe-shadow" x="-8%" y="-10%" width="116%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.42"/>
+    </filter>
+    <clipPath id="pe-clip"><rect width="1280" height="680" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#pe-clip)">
+    <rect width="1280" height="680" fill="url(#pe-bg)"/>
+    <rect width="1280" height="680" fill="url(#pe-dots)"/>
+    <rect width="1280" height="680" fill="url(#pe-glow)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="678" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <text x="64" y="74" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">What the SDK throws</text>
+    <text x="64" y="106" font-size="18" fill="#94a3b8">One base class to catch — and a subclass that tells you what went wrong</text>
+
+    <!-- tree lines -->
+    <g stroke="#475569" stroke-width="2" fill="none">
+      <line x1="640" y1="160" x2="640" y2="186"/>
+      <line x1="640" y1="246" x2="640" y2="270"/>
+      <line x1="170" y1="270" x2="1110" y2="270"/>
+      <line x1="170" y1="270" x2="170" y2="292"/>
+      <line x1="405" y1="270" x2="405" y2="292"/>
+      <line x1="640" y1="270" x2="640" y2="292"/>
+      <line x1="875" y1="270" x2="875" y2="292"/>
+      <line x1="1110" y1="270" x2="1110" y2="292"/>
+    </g>
+    <g stroke="#34d399" stroke-opacity="0.6" stroke-width="2" fill="none">
+      <path d="M1020 460 V602"/>
+      <line x1="1020" y1="498" x2="1032" y2="498"/>
+      <line x1="1020" y1="550" x2="1032" y2="550"/>
+      <line x1="1020" y1="602" x2="1032" y2="602"/>
+    </g>
+
+    <!-- roots -->
+    <rect x="550" y="128" width="180" height="32" rx="16" fill="#1e293b" stroke="#64748b"/>
+    <text x="640" y="149" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#cbd5e1" text-anchor="middle">\RuntimeException</text>
+    <g filter="url(#pe-shadow)">
+      <rect x="430" y="186" width="420" height="60" rx="16" fill="url(#pe-root)" stroke="#a5b4fc" stroke-width="1.6"/>
+    </g>
+    <text x="640" y="213" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="19" font-weight="700" fill="#e0e7ff" text-anchor="middle">KeycloakException</text>
+    <text x="640" y="235" font-size="13.5" fill="#a5b4fc" text-anchor="middle">Xzawed\Keycloak\Exception · one catch covers the lot</text>
+
+    <!-- children -->
+    <g filter="url(#pe-shadow)">
+      <rect x="64" y="292" width="212" height="168" rx="16" fill="#241a06" stroke="#f59e0b" stroke-opacity="0.75" stroke-width="1.5"/>
+      <rect x="299" y="292" width="212" height="168" rx="16" fill="#2a0f22" stroke="#f472b6" stroke-opacity="0.75" stroke-width="1.5"/>
+      <rect x="534" y="292" width="212" height="168" rx="16" fill="#171334" stroke="#a78bfa" stroke-opacity="0.75" stroke-width="1.5"/>
+      <rect x="769" y="292" width="212" height="168" rx="16" fill="#0c2238" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.5"/>
+      <rect x="1004" y="292" width="212" height="168" rx="16" fill="#0a2a24" stroke="#34d399" stroke-opacity="0.75" stroke-width="1.5"/>
+    </g>
+    <g font-size="11.5" font-weight="800" letter-spacing="1.4">
+      <text x="80" y="318" fill="#fbbf24">BEFORE ANY REQUEST</text>
+      <text x="315" y="318" fill="#f9a8d4">KEYCLOAK SAID NO</text>
+      <text x="550" y="318" fill="#c4b5fd">BAD TOKEN</text>
+      <text x="785" y="318" fill="#7dd3fc">DID NOT COMPLETE</text>
+      <text x="1020" y="318" fill="#6ee7b7">ADMIN CALL FAILED</text>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" font-weight="700">
+      <text x="80" y="344" fill="#fef3c7">KeycloakConfigError</text>
+      <text x="315" y="344" fill="#fce7f3">KeycloakAuthError</text>
+      <text x="550" y="344" fill="#ede9fe">TokenValidationError</text>
+      <text x="785" y="344" fill="#e0f2fe">KeycloakTransportError</text>
+      <text x="1020" y="344" fill="#d1fae5">KeycloakAdminError</text>
+    </g>
+    <g font-size="13.5">
+      <text fill="#fde68a"><tspan x="80" y="372">The configuration or a</tspan><tspan x="80" y="391">redirect URI is invalid —</tspan><tspan x="80" y="410">caught before anything is</tspan><tspan x="80" y="429">sent.</tspan></text>
+      <text fill="#fbcfe8"><tspan x="315" y="372">Keycloak refused a token,</tspan><tspan x="315" y="391">introspection or logout</tspan><tspan x="315" y="410">call — the admin token too.</tspan></text>
+      <text fill="#ddd6fe"><tspan x="550" y="372">validate() or</tspan><tspan x="550" y="391">validateIdToken() rejected</tspan><tspan x="550" y="410">the token.</tspan></text>
+      <text fill="#bae6fd"><tspan x="785" y="372">Network, TLS, timeout or a</tspan><tspan x="785" y="391">size cap — or the SDK</tspan><tspan x="785" y="410">refused to send it at all.</tspan></text>
+      <text fill="#a7f3d0"><tspan x="1020" y="372">An admin call failed. The</tspan><tspan x="1020" y="391">status, when there is one,</tspan><tspan x="1020" y="410">says which subclass.</tspan></text>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5">
+      <rect x="315" y="428" width="104" height="22" rx="11" fill="#f472b6" fill-opacity="0.14" stroke="#f472b6" stroke-opacity="0.55"/>
+      <text x="367" y="443.5" fill="#fbcfe8" text-anchor="middle">->oauthError</text>
+      <rect x="1020" y="428" width="130" height="22" rx="11" fill="#34d399" fill-opacity="0.14" stroke="#34d399" stroke-opacity="0.55"/>
+      <text x="1085" y="443.5" fill="#d1fae5" text-anchor="middle">getStatusCode()</text>
+    </g>
+
+    <!-- admin subclasses -->
+    <g fill="#0b211d" stroke="#34d399" stroke-opacity="0.6">
+      <rect x="1032" y="476" width="184" height="44" rx="10"/>
+      <rect x="1032" y="528" width="184" height="44" rx="10"/>
+      <rect x="1032" y="580" width="184" height="44" rx="10"/>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#d1fae5">
+      <text x="1043" y="495">KeycloakNotFoundError</text>
+      <text x="1043" y="547">KeycloakConflictError</text>
+      <text x="1043" y="599">KeycloakForbiddenError</text>
+    </g>
+    <g font-size="11.5" font-weight="700" fill="#6ee7b7">
+      <text x="1043" y="512">HTTP 404</text>
+      <text x="1043" y="564">HTTP 409</text>
+      <text x="1043" y="616">HTTP 403</text>
+    </g>
+
+    <!-- code example -->
+    <g filter="url(#pe-shadow)">
+      <rect x="64" y="486" width="560" height="150" rx="16" fill="#0c1424" stroke="#2c3a5c" stroke-width="1.5"/>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#cbd5e1">
+      <text class="code" x="86" y="516"><tspan fill="#c4b5fd">try</tspan> {</text>
+      <text class="code" x="114" y="538"><tspan fill="#7dd3fc">$client</tspan>-><tspan fill="#c4b5fd">admin</tspan>()-><tspan fill="#c4b5fd">users</tspan>()-><tspan fill="#c4b5fd">delete</tspan>(<tspan fill="#7dd3fc">$userId</tspan>);</text>
+      <text class="code" x="86" y="560">} <tspan fill="#c4b5fd">catch</tspan> (<tspan fill="#fcd34d">KeycloakNotFoundError</tspan>) {</text>
+      <text x="114" y="582" fill="#94a3b8">// already gone</text>
+      <text class="code" x="86" y="604">} <tspan fill="#c4b5fd">catch</tspan> (<tspan fill="#fcd34d">KeycloakAuthError</tspan> <tspan fill="#7dd3fc">$e</tspan>) {</text>
+      <text x="114" y="626" fill="#94a3b8">// wrong client secret, or service account disabled</text>
+    </g>
+
+    <!-- sanitized cause -->
+    <g filter="url(#pe-shadow)">
+      <rect x="648" y="486" width="350" height="150" rx="16" fill="#141c33" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.5"/>
+    </g>
+    <text x="670" y="518" font-size="12" font-weight="800" fill="#fbbf24" letter-spacing="1.4">NO SECRET IN THE CHAIN</text>
+    <text x="670" y="546" font-size="14.5" fill="#f1f5f9">When a lower library failed,</text>
+    <text x="670" y="568" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" fill="#fde68a">getPrevious() is a SanitizedCause</text>
+    <text font-size="13.5" fill="#cbd5e1"><tspan x="670" y="594">original class, code, file, line and a</tspan><tspan x="670" y="614">trace without arguments — no secrets.</tspan></text>
+  </g>
+</svg>

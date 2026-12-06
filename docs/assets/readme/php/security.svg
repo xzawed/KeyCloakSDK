@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="680" viewBox="0 0 1280 680" role="img" aria-labelledby="ps-title ps-desc">
+  <title id="ps-title">What validate() does to a token</title>
+  <desc id="ps-desc">Six gates, in order. 1, size cap: a token longer than JWT_MAX_BYTES is refused before decoding and without a JWKS request. 2, shape: exactly two dots, or it is refused before splitting. 3, algorithm: the header alg must be on the pinned list, RS256 by default, and none is never accepted. 4, signing key: the key id is looked up in the cache; an unknown key id causes a rate-limited refetch and failed fetches back off. 5, signature: verified with that key, and a bad signature never triggers a refetch. 6, claims: exact iss, aud containment, exp required, bounded clock skew, typ Bearer or DPoP. Only then does it return a ValidatedToken; any failure throws. Around every call: secrets are masked, TLS verification is on, timeouts are always set, redirects are not followed, response bodies are size-capped and a key set is never used after it expires.</desc>
+  <defs>
+    <linearGradient id="ps-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#151c3a"/>
+    </linearGradient>
+    <radialGradient id="ps-glow" cx="0.35" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="ps-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <linearGradient id="ps-panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#141c33"/>
+      <stop offset="1" stop-color="#10172b"/>
+    </linearGradient>
+    <filter id="ps-shadow" x="-8%" y="-10%" width="116%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.42"/>
+    </filter>
+    <marker id="ps-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#94a3b8"/></marker>
+    <marker id="ps-arrow-grn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#34d399"/></marker>
+    <clipPath id="ps-clip"><rect width="1280" height="680" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#ps-clip)">
+    <rect width="1280" height="680" fill="url(#ps-bg)"/>
+    <rect width="1280" height="680" fill="url(#ps-dots)"/>
+    <rect width="1280" height="680" fill="url(#ps-glow)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="678" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <text x="64" y="74" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">What <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="700">validate()</tspan> does to a token</text>
+    <text x="64" y="106" font-size="18" fill="#94a3b8">Six gates, in order — nothing in the token is trusted before its gate, and any failure throws</text>
+
+    <!-- token in -->
+    <rect x="64" y="134" width="186" height="30" rx="15" fill="#1e293b" stroke="#94a3b8" stroke-opacity="0.7"/>
+    <text x="157" y="154" font-size="13.5" font-weight="600" fill="#e2e8f0" text-anchor="middle">an access token arrives</text>
+    <line x1="157" y1="164" x2="157" y2="180" stroke="#94a3b8" stroke-width="2" marker-end="url(#ps-arrow)"/>
+
+    <!-- connectors -->
+    <g stroke="#94a3b8" stroke-width="2" fill="none">
+      <line x1="300" y1="262" x2="332" y2="262" marker-end="url(#ps-arrow)"/>
+      <line x1="572" y1="262" x2="604" y2="262" marker-end="url(#ps-arrow)"/>
+      <path d="M726 344 V362 Q726 368 720 368 H163 Q157 368 157 374 V390" marker-end="url(#ps-arrow)"/>
+      <line x1="300" y1="472" x2="332" y2="472" marker-end="url(#ps-arrow)"/>
+      <line x1="572" y1="472" x2="604" y2="472" marker-end="url(#ps-arrow)"/>
+    </g>
+    <line x1="726" y1="554" x2="726" y2="586" stroke="#34d399" stroke-width="2.2" marker-end="url(#ps-arrow-grn)"/>
+
+    <!-- row 1: input gates -->
+    <g filter="url(#ps-shadow)">
+      <rect x="64" y="182" width="236" height="162" rx="16" fill="#0c2238" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.5"/>
+      <rect x="336" y="182" width="236" height="162" rx="16" fill="#0c2238" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.5"/>
+      <rect x="608" y="182" width="236" height="162" rx="16" fill="#0c2238" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.5"/>
+    </g>
+    <g font-size="13" font-weight="800" fill="#0a1020" text-anchor="middle">
+      <circle cx="94" cy="212" r="13" fill="#38bdf8"/><text x="94" y="216.5">1</text>
+      <circle cx="366" cy="212" r="13" fill="#38bdf8"/><text x="366" y="216.5">2</text>
+      <circle cx="638" cy="212" r="13" fill="#38bdf8"/><text x="638" y="216.5">3</text>
+    </g>
+    <g font-size="18" font-weight="700" fill="#f0f9ff">
+      <text x="116" y="218">Size cap</text>
+      <text x="388" y="218">Shape</text>
+      <text x="660" y="218">Algorithm</text>
+    </g>
+    <g font-size="14" fill="#bae6fd">
+      <text x="84" y="256">Longer than</text>
+      <text x="84" y="278"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#e0f2fe">JWT_MAX_BYTES</tspan>: refused</text>
+      <text x="84" y="300">before it is decoded, and</text>
+      <text x="84" y="322">no JWKS request is made.</text>
+
+      <text x="356" y="256">Exactly two dots, or it</text>
+      <text x="356" y="278">is refused before it is</text>
+      <text x="356" y="300">split — a malformed token</text>
+      <text x="356" y="322">costs nothing to reject.</text>
+
+      <text x="628" y="256">The header's alg must be</text>
+      <text x="628" y="278">on the pinned list (RS256</text>
+      <text x="628" y="300">by default). <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#e0f2fe">none</tspan> is never</text>
+      <text x="628" y="322">accepted.</text>
+    </g>
+
+    <!-- row 2: keys and claims -->
+    <g filter="url(#ps-shadow)">
+      <rect x="64" y="392" width="236" height="162" rx="16" fill="#171334" stroke="#a78bfa" stroke-opacity="0.7" stroke-width="1.5"/>
+      <rect x="336" y="392" width="236" height="162" rx="16" fill="#171334" stroke="#a78bfa" stroke-opacity="0.7" stroke-width="1.5"/>
+      <rect x="608" y="392" width="236" height="162" rx="16" fill="#0a2a24" stroke="#34d399" stroke-opacity="0.7" stroke-width="1.5"/>
+    </g>
+    <g font-size="13" font-weight="800" fill="#0a1020" text-anchor="middle">
+      <circle cx="94" cy="422" r="13" fill="#a78bfa"/><text x="94" y="426.5">4</text>
+      <circle cx="366" cy="422" r="13" fill="#a78bfa"/><text x="366" y="426.5">5</text>
+      <circle cx="638" cy="422" r="13" fill="#34d399"/><text x="638" y="426.5">6</text>
+    </g>
+    <g font-size="18" font-weight="700">
+      <text x="116" y="428" fill="#f5f3ff">Signing key</text>
+      <text x="388" y="428" fill="#f5f3ff">Signature</text>
+      <text x="660" y="428" fill="#ecfdf5">Claims</text>
+    </g>
+    <g font-size="14" fill="#ddd6fe">
+      <text x="84" y="466">kid looked up in the cache.</text>
+      <text x="84" y="488">An unknown kid refetches —</text>
+      <text x="84" y="510">rate-limited; failed fetches</text>
+      <text x="84" y="532">back off and fail fast.</text>
+
+      <text x="356" y="466">Verified with that key.</text>
+      <text x="356" y="488">A bad signature never</text>
+      <text x="356" y="510">triggers a refetch, so</text>
+      <text x="356" y="532">forgeries cannot flood the IdP.</text>
+    </g>
+    <g font-size="14" fill="#a7f3d0">
+      <text x="628" y="466">exact <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#d1fae5">iss</tspan> · <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#d1fae5">aud</tspan> contains yours</text>
+      <text x="628" y="488"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#d1fae5">exp</tspan> required · bounded skew</text>
+      <text x="628" y="510"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#d1fae5">typ</tspan> Bearer or DPoP — not an</text>
+      <text x="628" y="532">id, refresh or logout token</text>
+    </g>
+
+    <!-- outcomes -->
+    <rect x="64" y="590" width="500" height="46" rx="23" fill="#f87171" fill-opacity="0.10" stroke="#f87171" stroke-opacity="0.6"/>
+    <circle cx="90" cy="613" r="11" fill="#f87171"/>
+    <path d="M85.5 608.5 L94.5 617.5 M94.5 608.5 L85.5 617.5" stroke="#2a0f14" stroke-width="2.6" stroke-linecap="round"/>
+    <text x="112" y="618.5" font-size="15" fill="#fecaca">Any gate fails → it throws; nothing is returned</text>
+
+    <rect x="608" y="590" width="236" height="46" rx="23" fill="#064e3b" stroke="#34d399" stroke-opacity="0.8" stroke-width="1.5"/>
+    <circle cx="634" cy="613" r="11" fill="#34d399"/>
+    <path d="M628.5 613.5 L632.6 617.6 L640 609.6" fill="none" stroke="#052e1f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="656" y="619" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15.5" font-weight="700" fill="#d1fae5">ValidatedToken</text>
+
+    <!-- around every call -->
+    <g filter="url(#ps-shadow)">
+      <rect x="884" y="134" width="332" height="512" rx="18" fill="url(#ps-panel)" stroke="#2c3a5c" stroke-width="1.5"/>
+    </g>
+    <text x="910" y="172" font-size="12.5" font-weight="800" fill="#fbbf24" letter-spacing="1.8">AROUND EVERY CALL</text>
+    <g font-size="15.5" font-weight="700" fill="#f1f5f9">
+      <text x="946" y="216">Secrets masked</text>
+      <text x="946" y="290">TLS verified</text>
+      <text x="946" y="364">Timeouts always set</text>
+      <text x="946" y="438">No redirects followed</text>
+      <text x="946" y="512">Bodies size-capped</text>
+      <text x="946" y="586">Keys expire</text>
+    </g>
+    <g font-size="13.5" fill="#94a3b8">
+      <text x="946" y="238">secret, tokens and PKCE verifier</text>
+      <text x="946" y="256">print as ***</text>
+      <text x="946" y="312">certificate checks are on by</text>
+      <text x="946" y="330">default</text>
+      <text x="946" y="386">connect and read — a value of</text>
+      <text x="946" y="404">zero or less is refused</text>
+      <text x="946" y="460">a 307 or 308 cannot replay a</text>
+      <text x="946" y="478">secret to another origin</text>
+      <text x="946" y="534">token, JWKS and logout replies</text>
+      <text x="946" y="552">past their limit are refused</text>
+      <text x="946" y="608">an expired key set is never</text>
+      <text x="946" y="626">used, even in an IdP outage</text>
+    </g>
+    <g fill="#fbbf24" fill-opacity="0.16" stroke="#fbbf24" stroke-opacity="0.7">
+      <circle cx="922" cy="211" r="12"/>
+      <circle cx="922" cy="285" r="12"/>
+      <circle cx="922" cy="359" r="12"/>
+      <circle cx="922" cy="433" r="12"/>
+      <circle cx="922" cy="507" r="12"/>
+      <circle cx="922" cy="581" r="12"/>
+    </g>
+    <g fill="none" stroke="#fcd34d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M916.5 211.5 L920.6 215.6 L928 207.6"/>
+      <path d="M916.5 285.5 L920.6 289.6 L928 281.6"/>
+      <path d="M916.5 359.5 L920.6 363.6 L928 355.6"/>
+      <path d="M916.5 433.5 L920.6 437.6 L928 429.6"/>
+      <path d="M916.5 507.5 L920.6 511.6 L928 503.6"/>
+      <path d="M916.5 581.5 L920.6 585.6 L928 577.6"/>
+    </g>
+  </g>
+</svg>

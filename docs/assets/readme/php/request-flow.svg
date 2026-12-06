@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" role="img" aria-labelledby="pr-title pr-desc">
+  <title id="pr-title">Quick start, step by step</title>
+  <desc id="pr-desc">The three quick-start calls and what travels between your code, the SDK and Keycloak. 1, get a token: clientCredentialsToken() sends a client-credentials grant to the token endpoint and returns a TokenSet. 2, validate it: validate() fetches the realm's signing keys only on a cold cache or an unknown key id, checks the token locally and returns a ValidatedToken or throws TokenValidationError. 3, call the Admin API: create() uses the admin facade's own token, which the admin library caches and refreshes, posts the user to the Admin REST API and returns nothing.</desc>
+  <defs>
+    <linearGradient id="pr-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#151c3a"/>
+    </linearGradient>
+    <radialGradient id="pr-glow" cx="0.85" cy="0.05" r="0.6">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="pr-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <filter id="pr-shadow" x="-5%" y="-10%" width="110%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.4"/>
+    </filter>
+    <marker id="pr-a-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#38bdf8"/></marker>
+    <marker id="pr-a-vio" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#a78bfa"/></marker>
+    <marker id="pr-a-grn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#34d399"/></marker>
+    <marker id="pr-a-amb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#f59e0b"/></marker>
+    <marker id="pr-a-gry" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#94a3b8"/></marker>
+    <clipPath id="pr-clip"><rect width="1280" height="800" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#pr-clip)">
+    <rect width="1280" height="800" fill="url(#pr-bg)"/>
+    <rect width="1280" height="800" fill="url(#pr-dots)"/>
+    <rect width="1280" height="800" fill="url(#pr-glow)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="798" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <text x="64" y="74" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">Quick start, step by step</text>
+    <text x="64" y="106" font-size="18" fill="#94a3b8">Get a token → validate it → call the Admin API — and what travels on the wire for each</text>
+
+    <!-- column heads -->
+    <text x="72" y="156" font-size="12.5" font-weight="700" fill="#64748b" letter-spacing="1.8">YOUR PHP CODE</text>
+    <rect x="690" y="132" width="220" height="40" rx="12" fill="#172036" stroke="#a5b4fc" stroke-width="1.4"/>
+    <text x="800" y="157" font-size="15.5" font-weight="700" fill="#e0e7ff" text-anchor="middle">Keycloak SDK for PHP</text>
+    <rect x="1030" y="132" width="180" height="40" rx="12" fill="#2a1c05" stroke="#f59e0b" stroke-width="1.4"/>
+    <text x="1120" y="157" font-size="15.5" font-weight="700" fill="#fde68a" text-anchor="middle">Keycloak</text>
+    <g stroke-width="2" stroke-dasharray="3 6" fill="none">
+      <line x1="800" y1="172" x2="800" y2="772" stroke="#a5b4fc" stroke-opacity="0.45"/>
+      <line x1="1120" y1="172" x2="1120" y2="772" stroke="#f59e0b" stroke-opacity="0.45"/>
+    </g>
+
+    <!-- ============ step 1 ============ -->
+    <g filter="url(#pr-shadow)">
+      <rect x="64" y="196" width="560" height="170" rx="18" fill="#0c2238" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.5"/>
+    </g>
+    <circle cx="100" cy="232" r="16" fill="#38bdf8"/>
+    <text x="100" y="238" font-size="16" font-weight="800" fill="#0a1020" text-anchor="middle">1</text>
+    <text x="128" y="239" font-size="20" font-weight="700" fill="#f0f9ff">Get a token</text>
+    <rect x="84" y="258" width="520" height="38" rx="10" fill="#081626" stroke="#1e3a5f"/>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#cbd5e1">
+      <text class="code" x="100" y="282"><tspan fill="#7dd3fc">$token</tspan> = <tspan fill="#7dd3fc">$client</tspan>-><tspan fill="#c4b5fd">auth</tspan>()-><tspan fill="#c4b5fd">clientCredentialsToken</tspan>();</text>
+    </g>
+    <text font-size="14.5" fill="#bae6fd">
+      <tspan x="86" y="324">A client-credentials grant. Returns a TokenSet — accessToken,</tspan>
+      <tspan x="86" y="346">tokenType, expiresIn — whose tokens print as ***.</tspan>
+    </text>
+
+    <line x1="626" y1="236" x2="794" y2="236" stroke="#38bdf8" stroke-width="2" marker-end="url(#pr-a-sky)"/>
+    <line x1="806" y1="236" x2="1114" y2="236" stroke="#38bdf8" stroke-width="2" marker-end="url(#pr-a-sky)"/>
+    <text x="960" y="226" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#e0f2fe" text-anchor="middle">POST …/openid-connect/token</text>
+    <text x="960" y="256" font-size="13" fill="#7dd3fc" text-anchor="middle">grant_type=client_credentials</text>
+    <line x1="1114" y1="292" x2="806" y2="292" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#pr-a-gry)"/>
+    <text x="960" y="282" font-size="13" fill="#cbd5e1" text-anchor="middle">200 · access_token, expires_in</text>
+    <line x1="794" y1="336" x2="630" y2="336" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#pr-a-sky)"/>
+    <rect x="666" y="308" width="96" height="26" rx="13" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <text x="714" y="326" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#e0f2fe" text-anchor="middle">TokenSet</text>
+
+    <!-- ============ step 2 ============ -->
+    <g filter="url(#pr-shadow)">
+      <rect x="64" y="386" width="560" height="190" rx="18" fill="#171334" stroke="#a78bfa" stroke-opacity="0.7" stroke-width="1.5"/>
+    </g>
+    <circle cx="100" cy="422" r="16" fill="#a78bfa"/>
+    <text x="100" y="428" font-size="16" font-weight="800" fill="#0a1020" text-anchor="middle">2</text>
+    <text x="128" y="429" font-size="20" font-weight="700" fill="#f5f3ff">Validate it</text>
+    <rect x="84" y="448" width="520" height="38" rx="10" fill="#100d26" stroke="#3b2f6b"/>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.4" fill="#cbd5e1">
+      <text class="code" x="98" y="472"><tspan fill="#7dd3fc">$validated</tspan> = <tspan fill="#7dd3fc">$client</tspan>-><tspan fill="#c4b5fd">auth</tspan>()-><tspan fill="#c4b5fd">validate</tspan>(<tspan fill="#7dd3fc">$token</tspan>->accessToken);</text>
+    </g>
+    <text font-size="14.5" fill="#ddd6fe">
+      <tspan x="86" y="514">Checked locally against the realm's signing keys — no</tspan>
+      <tspan x="86" y="536">round trip per token. Any failed check throws, so a bad</tspan>
+      <tspan x="86" y="558">token never comes back as a result.</tspan>
+    </text>
+
+    <line x1="626" y1="426" x2="794" y2="426" stroke="#a78bfa" stroke-width="2" marker-end="url(#pr-a-vio)"/>
+    <line x1="806" y1="426" x2="1114" y2="426" stroke="#a78bfa" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#pr-a-vio)"/>
+    <text x="960" y="416" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#ede9fe" text-anchor="middle">GET …/certs  (JWKS)</text>
+    <text x="960" y="446" font-size="13" fill="#c4b5fd" text-anchor="middle">only on a cold cache or an unknown key id</text>
+    <line x1="1114" y1="478" x2="806" y2="478" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#pr-a-gry)"/>
+    <text x="960" y="468" font-size="13" fill="#cbd5e1" text-anchor="middle">signing keys — cached until they expire</text>
+    <rect x="680" y="494" width="240" height="34" rx="10" fill="#1f1842" stroke="#a78bfa" stroke-opacity="0.8"/>
+    <text x="800" y="516" font-size="13.5" font-weight="600" fill="#ede9fe" text-anchor="middle">alg · signature · iss · aud · exp · typ</text>
+    <line x1="680" y1="546" x2="630" y2="546" stroke="#34d399" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#pr-a-grn)"/>
+    <rect x="690" y="533" width="138" height="26" rx="13" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.7"/>
+    <text x="759" y="551" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#d1fae5" text-anchor="middle">ValidatedToken</text>
+    <rect x="838" y="533" width="250" height="26" rx="13" fill="#f87171" fill-opacity="0.12" stroke="#f87171" stroke-opacity="0.65"/>
+    <text x="963" y="551" font-size="13.5" fill="#fecaca" text-anchor="middle">or throws <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">TokenValidationError</tspan></text>
+
+    <!-- ============ step 3 ============ -->
+    <g filter="url(#pr-shadow)">
+      <rect x="64" y="596" width="560" height="170" rx="18" fill="#0a2a24" stroke="#34d399" stroke-opacity="0.7" stroke-width="1.5"/>
+    </g>
+    <circle cx="100" cy="632" r="16" fill="#34d399"/>
+    <text x="100" y="638" font-size="16" font-weight="800" fill="#0a1020" text-anchor="middle">3</text>
+    <text x="128" y="639" font-size="20" font-weight="700" fill="#ecfdf5">Call the Admin API</text>
+    <rect x="84" y="658" width="520" height="38" rx="10" fill="#071d19" stroke="#14532d"/>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.6" fill="#cbd5e1">
+      <text class="code" x="98" y="682"><tspan fill="#7dd3fc">$users</tspan>-><tspan fill="#c4b5fd">create</tspan>(new <tspan fill="#fcd34d">User</tspan>(<tspan fill="#f9a8d4">username:</tspan> <tspan fill="#86efac">'alice'</tspan>, <tspan fill="#f9a8d4">enabled:</tspan> true));</text>
+    </g>
+    <text font-size="14.5" fill="#a7f3d0">
+      <tspan x="86" y="724">create() returns nothing — look the new id up with</tspan>
+      <tspan x="86" y="746">findIdByUsername(). The admin side holds its own token.</tspan>
+    </text>
+
+    <line x1="626" y1="636" x2="794" y2="636" stroke="#34d399" stroke-width="2" marker-end="url(#pr-a-grn)"/>
+    <line x1="806" y1="636" x2="1114" y2="636" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="2 5" stroke-linecap="round" marker-end="url(#pr-a-amb)"/>
+    <text x="960" y="626" font-size="13" fill="#fde68a" text-anchor="middle">its own admin token — cached, refreshed when it expires</text>
+    <line x1="806" y1="690" x2="1114" y2="690" stroke="#34d399" stroke-width="2" marker-end="url(#pr-a-grn)"/>
+    <text x="960" y="680" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13.5" fill="#d1fae5" text-anchor="middle">POST /admin/realms/myrealm/users</text>
+    <line x1="1114" y1="730" x2="806" y2="730" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#pr-a-gry)"/>
+    <text x="960" y="720" font-size="13" fill="#cbd5e1" text-anchor="middle">201 Created</text>
+    <line x1="794" y1="746" x2="630" y2="746" stroke="#34d399" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#pr-a-grn)"/>
+    <rect x="684" y="718" width="60" height="24" rx="12" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.6"/>
+    <text x="714" y="735" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="13" fill="#d1fae5" text-anchor="middle">void</text>
+  </g>
+</svg>
