@@ -185,11 +185,15 @@ jobs:
             echo "::error::NuGet Trusted Publishing 이 빈 키를 냈다 — 배포를 중단한다."
             exit 1
           fi
+          # 파이프 없이 셸 패턴으로 대조한다 — pipefail 아래 읽는 쪽이 먼저 끝나 쓰는 쪽이 SIGPIPE 로 죽는 길을 아예 없앤다(Grok 레그).
           push_help="$(dotnet nuget push --help)"
-          if ! printf '%s\n' "$push_help" | grep -F 'If not set, the NUGET_API_KEY environment variable is read' >/dev/null; then
-            echo "::error::이 SDK 의 dotnet nuget push 는 NUGET_API_KEY 를 env 에서 읽지 않는다($(dotnet --version)) — 키 없이 올리지 않는다."
-            exit 1
-          fi
+          case "$push_help" in
+            *'If not set, the NUGET_API_KEY environment variable is read'*) ;;
+            *)
+              echo "::error::이 SDK 의 dotnet nuget push 는 NUGET_API_KEY 를 env 에서 읽지 않는다($(dotnet --version)) — 키 없이 올리지 않는다."
+              exit 1
+              ;;
+          esac
           dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json
       # ⚠️ `--prerelease`를 붙이지 않으면 GitHub은 RC를 저장소의 **Latest release**로 내건다
       # (php-v0.1.0-rc.1의 첫 실행에서 실제로 그랬다 — 파이프라인은 전부 green이었고 이것만 틀렸다).

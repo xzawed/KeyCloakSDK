@@ -531,8 +531,9 @@ jobs:
         # 규칙 11·12(PR 에서 시크릿을 쥐는 잡)는 하한이 없다 — SonarCloud 퇴역(2026-12-01)으로 그런 잡이 0 이고,
         # 0 인 것은 자가테스트가 실제 트리에 대고 고정한다(다시 들이는 PR 이 그 단언을 고친다 — 리뷰 신호).
         # `--min-uses=204` 는 2026-10-23 실측(sonarcloud 를 두 잡으로 나누며 +3 — 그 전 실측 201 인데 하한은 187 에 남아 있었다).
-        # `--min-secret-expansions=15` 는 규칙 13(배포 시크릿을 명령줄에 싣지 않는다)이 가른 확장 수의 하한이다(2026-11-16 실측 15).
-        run: node scripts/check-ci-permissions.mjs . --min-release=10 --min-publish=9 --min-uses=204 --min-escalations=6 --min-write-checkout=5 --min-secret-expansions=15
+        # `--min-secret-expansions=14` 는 규칙 13(배포 시크릿을 명령줄에 싣지 않는다)이 가른 확장 수의 하한이다(2026-11-16 실측 15 →
+        # 2026-12-06 14: dotnet 의 면제 자리 `--api-key "$NUGET_API_KEY"` 가 env 로 옮겨 갔다 — 사라진 것은 그 한 확장뿐이다).
+        run: node scripts/check-ci-permissions.mjs . --min-release=10 --min-publish=9 --min-uses=204 --min-escalations=6 --min-write-checkout=5 --min-secret-expansions=14
 
   coverage-boundary:
     # 커버리지 omit SSOT ↔ 사본(하네스 · 규칙 문서) 대조 — **실제 트리**. 가드 자신의

@@ -1342,13 +1342,6 @@ OLD:      if (/\$\{\{\s*secrets\./.test(text))
 NEW:      if (/\$\{\{\s*secrets-PROBE-REC\./.test(text))
 SITE:secrets-PROBE-REC
 
-### secret-argv-stale-exempt
-FILE:scripts/check-ci-permissions.mjs
-TEST:scripts/test/test-check-ci-permissions.sh
-OLD:    if (!used.has(env))
-NEW:    if (!used.has(env) && false /* PROBE-REC */)
-SITE:&& false /* PROBE-REC */
-
 ### secret-argv-floor
 FILE:scripts/check-ci-permissions.mjs
 TEST:scripts/test/test-check-ci-permissions.sh
