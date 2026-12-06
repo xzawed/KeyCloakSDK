@@ -173,16 +173,24 @@ jobs:
         with:
           user: xzawed
       # `--skip-duplicate`는 이미 존재하는 버전에 대한 push를 성공으로 위장해 "태워버린 버전"을 숨기므로 쓰지 않는다(중복이면
-      # 실패해야 사람이 알아챈다). 키는 `--api-key` 로만 받을 수 있다 — check-ci-permissions 규칙 13 의 면제(근거는 그 표).
+      # 실패해야 사람이 알아챈다). 키는 env 로만 넘긴다 — `--api-key` 로 실으면 argv 라 러너의 모든 프로세스가 읽는다(규칙 13).
+      # `-k` 가 없으면 nuget 이 `NUGET_API_KEY` 를 읽는다 — 그 판부터만이라 도움말로 먼저 확인한다(실측: SDK 10.0.404 의 nuget
+      # 7.9 는 env 의 키를 `X-NuGet-ApiKey` 로 보냈고 문구가 있다, 10.0.102 의 7.0.2 는 키 없이 보냈고 문구도 없다). 없으면 멈춘다.
       - name: Publish to NuGet (human-gated; Trusted Publishing key)
         env:
           NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          DOTNET_CLI_UI_LANGUAGE: en
         run: |
           if [ -z "$NUGET_API_KEY" ]; then
             echo "::error::NuGet Trusted Publishing 이 빈 키를 냈다 — 배포를 중단한다."
             exit 1
           fi
-          dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+          push_help="$(dotnet nuget push --help)"
+          if ! printf '%s\n' "$push_help" | grep -F 'If not set, the NUGET_API_KEY environment variable is read' >/dev/null; then
+            echo "::error::이 SDK 의 dotnet nuget push 는 NUGET_API_KEY 를 env 에서 읽지 않는다($(dotnet --version)) — 키 없이 올리지 않는다."
+            exit 1
+          fi
+          dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json
       # ⚠️ `--prerelease`를 붙이지 않으면 GitHub은 RC를 저장소의 **Latest release**로 내건다
       # (php-v0.1.0-rc.1의 첫 실행에서 실제로 그랬다 — 파이프라인은 전부 green이었고 이것만 틀렸다).
       # 불리언은 `--prerelease=true|false`로 **명시**한다: 값이 비거나 오염되면 gh의 pflag가
