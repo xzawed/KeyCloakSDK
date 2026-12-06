@@ -1128,8 +1128,8 @@ SITE:set -- "$1" ""; assert_not_contains
 FILE:scripts/test/test-publication-claims.sh
 TEST:scripts/test/test-publication-claims.sh
 OLD:  _ko_t="$(cat "$ROOT/README.ko.md")"
-NEW:  _ko_t="아홉 언어 전부 정식 릴리스를 냈고, 번호는 갈렸습니다 / 아홉 전부 정식 릴리스를 공개 레지스트리에 게시했습니다"
-SITE:번호는 갈렸습니다 / 아홉
+NEW:  _ko_t="아홉 언어 모두 정식 버전을 출시했고, 버전 번호는 언어마다 다릅니다 / 아홉 언어 모두 정식 버전을 공개 레지스트리에 게시했습니다"
+SITE:언어마다 다릅니다 / 아홉
 
 # ── 소비자 유입 표면(consumer-intake-surface-absent, 2026-11-15) — 판정 다섯이 음성 대조에 잡히는가
 

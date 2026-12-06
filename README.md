@@ -39,8 +39,8 @@
 
 <h1 align="center"><img src="docs/assets/readme/hero.svg" alt="Keycloak SDK — get a token, validate it, call the Admin API, in Java, Python, Node, Go, C# / .NET, PHP, Rust, Ruby and Kotlin" width="100%"></h1>
 
-**One SDK shape for [Keycloak](https://www.keycloak.org/), in all nine languages.**<br>
-Issue a token, validate it safely and drive the Admin REST API — same concepts, layers and flows in every language above.
+**A [Keycloak](https://www.keycloak.org/) SDK that works the same way in nine languages.**<br>
+Get a token, validate it safely and call the Admin REST API — the same concepts, layers and flow in every language above.
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Languages](https://img.shields.io/badge/languages-9-brightgreen)
@@ -54,7 +54,7 @@ Issue a token, validate it safely and drive the Admin REST API — same concepts
 </div>
 
 > [!NOTE]
-> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. **They do not move as a fleet**: a language gets a new number only when something consumer-visible changed in it, and every release is human-gated. How to move up is under [Updating](#updating).
+> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. Languages are not released together: a language gets a new version only when something you can notice changed in it, and a person approves every release. To upgrade, see [Updating](#updating).
 
 ## At a glance
 
@@ -63,7 +63,7 @@ Issue a token, validate it safely and drive the Admin REST API — same concepts
 <td width="50%" valign="top">
 
 **🧭 One shape, every language**<br>
-The same `auth` / `admin` facade, token and validation types and error hierarchy in all nine — the Go service and the PHP service review the same way.
+The same `auth` / `admin` facade, token and validation types and error hierarchy in all nine, so a Go service and a PHP service read the same way.
 
 </td>
 <td width="50%" valign="top">
@@ -77,7 +77,7 @@ Token validation runs through the SDK's own hardened checks rather than each lib
 <td width="50%" valign="top">
 
 **🧰 Nothing taken away**<br>
-It **wraps the best client in each ecosystem** instead of replacing it, and a `raw` escape hatch hands that client back whenever the facade doesn't cover what you need.
+It **wraps the best client in each ecosystem** instead of replacing it. When the facade doesn't cover something, `raw` hands you that client directly.
 
 </td>
 <td width="50%" valign="top">
@@ -89,7 +89,7 @@ Every language runs its integration tests against a real Keycloak 26.6 server, a
 </tr>
 </table>
 
-**What it is:** a client library — the Keycloak server is a separate product, and [step 2](#2-run-a-keycloak-server) starts a throwaway one. **Who it's for:** teams running Keycloak behind services written in more than one language. *"Nine languages" means **programming languages**, not natural-language localization.*
+**What it is:** a client library. The Keycloak server is a separate product; [step 2](#2-run-a-keycloak-server) starts a throwaway one. **Who it's for:** teams that use Keycloak to authenticate services written in more than one language. *"Nine languages" means **programming languages**, not natural-language localization.*
 
 ## Languages
 
@@ -109,7 +109,7 @@ Every language runs its integration tests against a real Keycloak 26.6 server, a
 
 ## Install
 
-Three things: the package, a Keycloak server to talk to, and a client in that server for the SDK to authenticate as.
+You need three things: the package, a Keycloak server to connect to, and a client on that server for the SDK to authenticate as.
 
 ### 1. Add the package
 
@@ -123,7 +123,7 @@ cargo add keycloak-sdk                                # Rust
 gem install keycloak-sdk                              # Ruby
 ```
 
-JVM — add the coordinate to your build file:
+For Java and Kotlin, add the coordinate to your build file:
 
 ```
 io.github.xzawed:keycloak-sdk:1.3.0                   # Java   (Maven Central)
@@ -162,8 +162,8 @@ In the admin console, set up the client the SDK will authenticate as:
 | Set this | Why |
 |---|---|
 | A **confidential client with its service account enabled** (*Service accounts roles* on) | That pair is the `client_id` / `client_secret` the examples take |
-| On the client's **Service account roles** tab, the `realm-management` roles `manage-users` and `view-users` | The toggle grants a token, not permission — without these roles every Admin call is `403` |
-| An **Audience** protocol mapper on the client — *or* the expected audience configured in the SDK | `validate()` requires the token's `aud` to contain the audience you expect (your client id by default), and a stock realm does not put the client id into a client-credentials token |
+| On the client's **Service account roles** tab, the `realm-management` roles `manage-users` and `view-users` | The toggle gives you a token, not permissions — without these roles every Admin call returns `403` |
+| An **Audience** protocol mapper on the client — *or* the expected audience configured in the SDK | `validate()` requires the token's `aud` to contain the audience you expect (your client id by default), and a default realm does not put the client id into a client-credentials token |
 
 ---
 
@@ -212,7 +212,7 @@ The same three steps in the other eight languages, plus async variants, are in t
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **Read the [CHANGELOG](CHANGELOG.md) first** — each release's entry names its language and lists what changed.
-- **A breaking change to the public API requires a major bump**, and each language's CI checks for one by diffing its API against its previously published artifact. That diff sees only the API *surface* — less of it on Ruby and Node ([SECURITY.md](SECURITY.md)) — and behaviour can change in a minor release, so read the **Changed** entries since your version.
+- **A breaking change to the public API requires a major bump**, and each language's CI checks for one by diffing its API against its previously published artifact. That check compares only the API's *shape*, and less of it on Ruby and Node ([SECURITY.md](SECURITY.md)). Behaviour can still change in a minor release, so read the **Changed** entries since your version.
 - Composer, Cargo and Bundler follow the version constraint in your manifest, so they stay within your current major; moving to a new major is a deliberate edit.
 - **Only the newest release of each language is supported** and receives fixes — see [SECURITY.md](SECURITY.md).
 
@@ -230,7 +230,7 @@ The same three steps in the other eight languages, plus async variants, are in t
 
 <img src="docs/assets/readme/release-flow.svg" alt="Build: pull request, CI with unit tests, lint and coverage gates, integration tests against a real Keycloak, review and merge. Release: a person approves and the tag is cut; the version is read from the tag, and real-Keycloak end-to-end tests and an install smoke test must pass before the package is published to its registry, where you update." width="100%">
 
-Each language has its own CI lane and release workflow; a release starts only when a person approves it, and publishes only after its gates pass ([DEPLOY.md](DEPLOY.md)).
+Each language has its own CI and release workflow. A release starts only when a person approves it, and is published only after all its checks pass ([DEPLOY.md](DEPLOY.md)).
 
 ---
 
@@ -243,7 +243,7 @@ Each language has its own CI lane and release workflow; a release starts only wh
 | `KeycloakClient` | The entry point. Builds `auth` immediately and `admin` lazily on first use (Rust builds both up front); closing it releases only what was actually built |
 | `auth` | Wraps each ecosystem's OIDC/OAuth2 library for the token flows, and runs `validate` through the SDK's own hardened JWT checks and DoS-safe JWKS cache — not the library's defaults |
 | `admin` | Five resources over the wrapped admin client; Ruby calls the Admin REST API directly over Faraday. It does not depend on `auth` |
-| Token source for `admin` | Node · Rust · Ruby · .NET · Go: a `TokenProvider` (cache · single-flight) is the only glue. Java · Kotlin · PHP · Python: the admin facade owns its token, so you cannot inject a token source |
+| Token source for `admin` | Node · Rust · Ruby · .NET · Go: `admin` gets its token only through a `TokenProvider` (cache · single-flight). Java · Kotlin · PHP · Python: the admin facade owns its token, so you cannot inject a token source |
 | `raw` | Returns the wrapped client for anything the facade doesn't cover — errors on that path are the lower library's own |
 | Errors | Lower-library errors are converted to SDK types at the boundary: Go and Rust return error values; the other seven raise a `Keycloak*` hierarchy |
 
@@ -291,7 +291,7 @@ KeyCloakSDK/
 | **roles** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **groups** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-What still differs is shape, not coverage: Rust's facade is flat (`admin.update_role(name, rep)`) while the rest nest (`admin.roles().update(…)`), and four — Rust, Go, Java and Kotlin — take list pagination explicitly, with no defaults. The exact per-language table is the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
+The languages differ in call shape, not coverage: Rust's facade is flat (`admin.update_role(name, rep)`) while the others nest by resource (`admin.roles().update(…)`), and Rust, Go, Java and Kotlin need list pagination passed explicitly, with no defaults. The exact per-language table is the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
 
 ---
 
@@ -303,7 +303,7 @@ What still differs is shape, not coverage: Rust's facade is flat (`admin.update_
 | **Real-server tests** | each is verified against a **real Keycloak 26.6 server** (Testcontainers; PHP and Ruby shell out to the docker CLI) |
 | **Coverage gates** | logic modules are held to a line ≥ 90% gate; six languages also gate branch ≥ 85% (Go, PHP and Rust measure lines only) |
 
-All nine have shipped a stable release to a public registry, each behind a human tag gate, and each preceded by a release candidate that stays on its registry. The exact version each language shipped, with the libraries it wraps, is the [compatibility table](docs/reference/compatibility.md#compatibility); the release procedure is [DEPLOY.md](DEPLOY.md).
+All nine have shipped a stable release to a public registry. Each was tagged by a person and preceded by a release candidate that stays on its registry. The exact version each language shipped, with the libraries it wraps, is the [compatibility table](docs/reference/compatibility.md#compatibility); the release procedure is [DEPLOY.md](DEPLOY.md).
 
 ---
 
@@ -318,7 +318,7 @@ All nine have shipped a stable release to a public registry, each behind a human
 | 🔍 **[Verifying a release](docs/guides/verifying-releases.md)** | per-registry commands to check what you installed, and what they do not prove |
 | 🔒 **[Security policy](SECURITY.md)** | reporting, supported versions, what `1.0` means here |
 | 🗺️ **[Language roadmap](docs/roadmap/language-support.md)** | what exists today and what may come next |
-| 📦 **[Deploy](DEPLOY.md)** | the human-gated release procedure for all nine |
+| 📦 **[Deploy](DEPLOY.md)** | the person-approved release procedure for all nine |
 
 ## Contributing
 
