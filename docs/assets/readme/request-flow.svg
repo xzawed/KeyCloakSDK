@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="850" viewBox="0 0 1280 850" role="img" aria-labelledby="flow-title flow-desc">
   <title id="flow-title">One call, end to end</title>
-  <desc id="flow-desc">Three steps between your service, the Keycloak SDK and Keycloak. 1, get a token: auth.client_credentials_token() sends a client-credentials token request and returns a TokenSet. 2, validate it: auth.validate(access_token) fetches the signing keys (JWKS) when needed, verifies the token locally with the SDK's hardened checks, and returns a ValidatedToken or an error. 3, call the Admin API: admin.users.search(first=0, max=10) makes an Admin REST call with a service-account token and returns the users.</desc>
+  <desc id="flow-desc">Three steps between your service, the Keycloak SDK and Keycloak. 1, get a token: auth.client_credentials_token() sends a client-credentials token request and returns a TokenSet. 2, validate it: auth.validate(token.access_token) fetches the signing keys (JWKS) when needed, verifies the token locally with the SDK's hardened checks, and returns a ValidatedToken or an error. 3, call the Admin API: admin.users.search(first=0, max=10) makes an Admin REST call with a service-account token and returns the users.</desc>
   <defs>
     <linearGradient id="f-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0a1020"/>

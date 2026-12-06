@@ -84,15 +84,15 @@
       <text x="376" y="414" font-size="20" font-weight="700" fill="#f1f5f9">Release gates</text>
       <text x="520" y="414" font-size="16" fill="#94a3b8">— all must pass before anything ships</text>
       <g font-size="16.5" fill="#e2e8f0" text-anchor="middle">
-        <rect x="376" y="436" width="160" height="50" rx="12" fill="#ffffff" fill-opacity="0.04" stroke="#475569"/>
-        <text x="456" y="459">version check</text>
-        <text x="456" y="478" font-size="14" fill="#94a3b8">tag = manifest</text>
-        <rect x="548" y="436" width="172" height="50" rx="12" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-opacity="0.6"/>
-        <text x="634" y="459">end-to-end tests</text>
-        <text x="634" y="478" font-size="14" fill="#fcd34d">real Keycloak</text>
-        <rect x="732" y="436" width="160" height="50" rx="12" fill="#ffffff" fill-opacity="0.04" stroke="#475569"/>
-        <text x="812" y="459">install smoke</text>
-        <text x="812" y="478" font-size="14" fill="#94a3b8">the built package</text>
+        <rect x="376" y="436" width="160" height="54" rx="12" fill="#ffffff" fill-opacity="0.04" stroke="#475569"/>
+        <text x="456" y="460">version check</text>
+        <text x="456" y="481" font-size="15.5" fill="#94a3b8">tag = manifest</text>
+        <rect x="548" y="436" width="172" height="54" rx="12" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-opacity="0.6"/>
+        <text x="634" y="460">end-to-end tests</text>
+        <text x="634" y="481" font-size="15.5" fill="#fcd34d">real Keycloak</text>
+        <rect x="732" y="436" width="160" height="54" rx="12" fill="#ffffff" fill-opacity="0.04" stroke="#475569"/>
+        <text x="812" y="460">install smoke</text>
+        <text x="812" y="481" font-size="15.5" fill="#94a3b8">the built package</text>
       </g>
 
       <line x1="916" y1="442" x2="944" y2="442" stroke="#7c8aa5" stroke-width="2" marker-end="url(#r-arrow)"/>
@@ -109,6 +109,6 @@
     <path d="M1082 508 V546" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#r-arrow)"/>
     <rect x="884" y="550" width="332" height="56" rx="28" fill="#34d399" fill-opacity="0.14" stroke="#34d399" stroke-width="1.6"/>
     <text x="1050" y="585" font-size="19" font-weight="700" fill="#d1fae5" text-anchor="middle">You update — see “Updating”</text>
-    <text x="64" y="585" font-size="16" fill="#64748b">Numbers differ per language: each one moves only when something you can see changed in it.</text>
+    <text x="64" y="585" font-size="16" fill="#8391ab">Numbers differ per language: each one moves only when something you can see changed in it.</text>
   </g>
 </svg>

@@ -56,8 +56,8 @@
     <!-- auth facade -->
     <rect x="96" y="370" width="512" height="182" rx="18" fill="#0b2236" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.8"/>
     <text x="124" y="408" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="24" font-weight="700" fill="#7dd3fc">auth</text>
-    <rect x="370" y="385" width="214" height="30" rx="15" fill="#38bdf8" fill-opacity="0.12"/>
-    <text x="477" y="405" font-size="15.5" fill="#bae6fd" text-anchor="middle">created with the client</text>
+    <rect x="360" y="385" width="228" height="30" rx="15" fill="#38bdf8" fill-opacity="0.12"/>
+    <text x="474" y="405" font-size="16.5" fill="#bae6fd" text-anchor="middle">created with the client</text>
     <g font-size="17" fill="#e0f2fe">
       <rect x="124" y="426" width="172" height="32" rx="16" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-opacity="0.45"/>
       <text x="210" y="448" text-anchor="middle">client credentials</text>
@@ -80,8 +80,8 @@
     <!-- admin facade -->
     <rect x="672" y="370" width="512" height="182" rx="18" fill="#062a24" stroke="#34d399" stroke-opacity="0.75" stroke-width="1.8"/>
     <text x="700" y="408" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="24" font-weight="700" fill="#6ee7b7">admin</text>
-    <rect x="852" y="385" width="308" height="30" rx="15" fill="#34d399" fill-opacity="0.12"/>
-    <text x="1006" y="405" font-size="15.5" fill="#a7f3d0" text-anchor="middle">created on first use · Rust: up front</text>
+    <rect x="836" y="385" width="324" height="30" rx="15" fill="#34d399" fill-opacity="0.12"/>
+    <text x="998" y="405" font-size="16.5" fill="#a7f3d0" text-anchor="middle">created on first use · Rust: up front</text>
     <g font-size="17" fill="#d1fae5">
       <rect x="700" y="426" width="78" height="32" rx="16" fill="#34d399" fill-opacity="0.10" stroke="#34d399" stroke-opacity="0.45"/>
       <text x="739" y="448" text-anchor="middle">users</text>
@@ -108,17 +108,17 @@
     <g>
       <rect x="96" y="578" width="162" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
       <text x="177" y="607" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">OIDC endpoints</text>
-      <text x="177" y="636" font-size="15" fill="#94a3b8" text-anchor="middle">built from config</text>
+      <text x="177" y="636" font-size="16.5" fill="#a3b1c6" text-anchor="middle">built from config</text>
       <rect x="271" y="578" width="162" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
       <text x="352" y="607" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">JWT validator</text>
-      <text x="352" y="636" font-size="15" fill="#94a3b8" text-anchor="middle">the SDK's own checks</text>
+      <text x="352" y="636" font-size="16.5" fill="#a3b1c6" text-anchor="middle">SDK's own checks</text>
       <rect x="446" y="578" width="162" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
       <text x="527" y="607" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">JWKS cache</text>
-      <text x="527" y="636" font-size="15" fill="#94a3b8" text-anchor="middle">signing keys</text>
+      <text x="527" y="636" font-size="16.5" fill="#a3b1c6" text-anchor="middle">signing keys</text>
       <rect x="672" y="578" width="512" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
       <text x="928" y="604" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">Token source</text>
-      <text x="928" y="626" font-size="15" fill="#94a3b8" text-anchor="middle">a shared TokenProvider (cached, single-flight)</text>
-      <text x="928" y="646" font-size="15" fill="#94a3b8" text-anchor="middle">or the admin facade's own token, by language</text>
+      <text x="928" y="625" font-size="16.5" fill="#a3b1c6" text-anchor="middle">a shared TokenProvider (cached, single-flight)</text>
+      <text x="928" y="648" font-size="16.5" fill="#a3b1c6" text-anchor="middle">or the admin facade's own token, by language</text>
     </g>
 
     <!-- shared band -->
@@ -127,7 +127,7 @@
 
     <!-- boundary pill -->
     <rect x="296" y="730" width="688" height="32" rx="16" fill="#1a2238" stroke="#64748b" stroke-width="1.2"/>
-    <text x="640" y="751" font-size="16" fill="#cbd5e1" text-anchor="middle">errors from below become SDK error types here — except via raw()</text>
+    <text x="640" y="751" font-size="17" fill="#cbd5e1" text-anchor="middle">errors from below become SDK error types here — except via raw()</text>
 
     <g stroke="#7c8aa5" stroke-width="2">
       <line x1="352" y1="762" x2="352" y2="794" marker-end="url(#a-arrow)"/>
