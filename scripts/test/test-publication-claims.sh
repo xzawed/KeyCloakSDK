@@ -666,10 +666,10 @@ pc_ko_mirror() {
       pc_ko_at "$pub_ko 언어 전부 정식 \`$fleet_ver\`이 공개 레지스트리에 게시됐습니다" \
         "README.ko.md 상단 배너가 DF_PUBLISHED 파생 게시수($pub_n)를 '전부'로 말하지 않는다"
     else
-      pc_ko_at "$pub_ko 언어 전부 정식 릴리스를 냈고, 번호는 갈렸습니다" \
+      pc_ko_at "$pub_ko 언어 모두 정식 버전을 출시했고, 버전 번호는 언어마다 다릅니다" \
         "README.ko.md 상단 배너가 갈린 함대를 말하지 않는다(한 숫자로 말하면 거짓이다)"
     fi
-    pc_ko_at "$pub_ko 전부 정식 릴리스를 공개 레지스트리에 게시했습니다" \
+    pc_ko_at "$pub_ko 언어 모두 정식 버전을 공개 레지스트리에 게시했습니다" \
       "README.ko.md 하단 서술이 DF_PUBLISHED 파생 게시수($pub_n)를 '전부'로 말하지 않는다"
   elif [ "$unpub_n" -eq 0 ]; then
     pc_ko_at "$pub_ko 언어 전부 첫 릴리스 후보(RC)가 공개 레지스트리에 게시됐습니다" \
@@ -1005,7 +1005,7 @@ for _ff in README.md README.ko.md SECURITY.md docs/guides/getting-started.md; do
   else
     case "$_ff" in
       README.md)    _fa="All nine languages have shipped" ;;
-      README.ko.md) _fa="아홉 언어 전부 정식 릴리스를 냈고" ;;
+      README.ko.md) _fa="아홉 언어 모두 정식 버전을 출시했고" ;;
       SECURITY.md)  _fa="because a language" ;;
       *)            _fa="All nine are on a public registry" ;;
     esac
