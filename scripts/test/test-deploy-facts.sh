@@ -16,8 +16,9 @@ assert_eq "kotlin-v0.1.0" "$(printf "$(df_tag kotlin)" 0.1.0)" "kotlin 태그"
 # 시크릿(정확 이름·개수)
 assert_eq "MAVEN_GPG_PRIVATE_KEY MAVEN_GPG_PASSPHRASE CENTRAL_TOKEN_USER CENTRAL_TOKEN_PW" "$(df_secrets java)" "java 시크릿"
 assert_eq "MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_IN_MEMORY_KEY SIGNING_IN_MEMORY_KEY_PASSWORD" "$(df_secrets kotlin)" "kotlin 시크릿"
-assert_eq "NUGET_API_KEY" "$(df_secrets dotnet)" "dotnet 시크릿"
-assert_eq "CARGO_REGISTRY_TOKEN" "$(df_secrets rust)" "rust 시크릿"
+# dotnet · rust 는 Trusted Publishing(OIDC)이라 저장 시크릿이 없다 — 물결 9 에서 만료된 둘(release-secret-expiry-unwatched).
+assert_eq "" "$(df_secrets dotnet)" "dotnet 시크릿 없음(Trusted Publishing)"
+assert_eq "" "$(df_secrets rust)" "rust 시크릿 없음(Trusted Publishing)"
 # php는 subtree split 미러 push에 write 토큰이 필요하다 — 예전처럼 시크릿 0개가 아니다.
 # (0개면 rr_verdict가 "✅ 준비완료"로 오탐한다 — 미러/토큰 미설정 상태에서 false green.)
 assert_eq "PHP_SPLIT_TOKEN" "$(df_secrets php)" "php 시크릿"
@@ -28,7 +29,8 @@ assert_eq "none" "$(df_auth go)" "go auth"
 # php는 webhook이 아니다 — Packagist는 이 모노레포를 추적할 수 없어(루트 composer.json 부재)
 # php/ 하위트리를 미러 저장소로 split-push하는 것이 유일한 게시 경로다.
 assert_eq "split-token" "$(df_auth php)" "php auth(split-token)"
-assert_eq "api-token" "$(df_auth rust)" "rust auth"
+assert_eq "OIDC" "$(df_auth rust)" "rust auth(Trusted Publishing)"
+assert_eq "OIDC" "$(df_auth dotnet)" "dotnet auth(Trusted Publishing)"
 assert_eq "OIDC" "$(df_auth python)" "python auth"
 assert_eq "maven-gpg" "$(df_auth java)" "java auth"
 # 설치 좌표(go는 버전 주입)
@@ -37,6 +39,10 @@ assert_eq "pip install keycloak-sdk" "$(df_install python)" "python 설치"
 # 워크플로 힌트(Task 2 소비 예정)
 assert_eq "python-release.yml" "$(df_workflow_hint python)" "python 워크플로 힌트"
 assert_eq "" "$(df_workflow_hint go)" "go 워크플로 힌트 없음"
+# OIDC 다섯은 모두 정책에 적을 워크플로 파일명이 있어야 한다 — 비면 release-trigger 의 안내가 `workflow=` 빈칸으로 나간다.
+for _wh in python node ruby rust dotnet; do
+  assert_eq "$_wh-release.yml" "$(df_workflow_hint "$_wh")" "$_wh 워크플로 힌트(OIDC 정책의 워크플로 파일명)"
+done
 # 프리릴리스 판정
 assert_ok   df_is_prerelease 0.1.0rc1
 assert_fails df_is_prerelease 0.1.0

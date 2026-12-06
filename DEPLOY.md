@@ -33,10 +33,10 @@ Rows are in the recommended deployment order explained below.
 | Language | Registry | Auth | Tag | Version bump | Secrets (count) | Install after release |
 |---|---|---|---|---|---|---|
 | **Python** | PyPI | OIDC | `py-v*` | `python/pyproject.toml` `[project].version` | 0 (OIDC) | `pip install keycloak-sdk` |
-| **.NET** | NuGet | api-token | `dotnet-v*` | none (tag injected via `-p:Version`) | 1 (`NUGET_API_KEY` · **hard-fails if unset**) | `dotnet add package Xzawed.Keycloak.Sdk` |
+| **.NET** | NuGet | OIDC | `dotnet-v*` | none (tag injected via `-p:Version`) | 0 (Trusted Publishing — §2-C) | `dotnet add package Xzawed.Keycloak.Sdk` |
 | **Ruby** | RubyGems | OIDC | `ruby-v*` | `ruby/lib/keycloak_sdk/version.rb` `VERSION` | 0 (OIDC + `release` environment) | `gem install keycloak-sdk` |
 | **Node** | npm | OIDC | `node-v*` | `node/package.json` `version` | 0 (OIDC + provenance) | `npm install @xzawed/keycloak-sdk` |
-| **Rust** | crates.io | api-token | `rust-v*` | `rust/Cargo.toml` `[package].version` | 1 (`CARGO_REGISTRY_TOKEN` · hard-fails if unset) | `cargo add keycloak-sdk` |
+| **Rust** | crates.io | OIDC | `rust-v*` | `rust/Cargo.toml` `[package].version` | 0 (Trusted Publishing — §2-C) | `cargo add keycloak-sdk` |
 | **Java** | Maven Central | maven-gpg | `v*` | automatic (versions-maven-plugin, tag value injected) | 4 (GPG 2 + Portal token 2 · **all four checked, hard-fails if any is unset**) | `io.github.xzawed:keycloak-sdk` |
 | **Kotlin** | Maven Central | maven-gpg | `kotlin-v*` | `kotlin/build.gradle.kts` `version` (manual) | 4 (vanniktech names · **all four checked, hard-fails if any is unset**) | `io.github.xzawed:keycloak-sdk-kotlin` |
 | **Go** | Go module proxy (proxy.golang.org) | none | `go/v*` | none (tag = SSOT) | 0 | `go get github.com/xzawed/KeyCloakSDK/go@vX.Y.Z` |
@@ -164,16 +164,15 @@ Since the same auth model has the same setup procedure, it is explained once per
 
 > ⚠️ Do not hand-push a first `gem push` — it bypasses `install-smoke`, the integration gate and the tag↔version guard, and burns the coordinate outside the pipeline.
 
-### C. API Token (.NET · Rust)
+### C. Trusted Publishing (.NET · Rust)
 
-1. Issue an API token from the registry (NuGet: nuget.org → API Keys, crates.io: Account Settings → API Tokens).
-2. Register it in GitHub Secrets:
-   - .NET: `NUGET_API_KEY` — exercised for real by the `dotnet-v0.1.0-rc.1` release
-   - Rust: `CARGO_REGISTRY_TOKEN`
-   - ⚠️ **crates.io additionally requires a verified email on the publishing account** — <https://crates.io/settings/profile>. Setting the address is not enough; the confirmation link must be clicked. A registered secret tells you nothing about this: the first `rust-v0.1.0-rc.1` attempt passed every gate and then died on `400 Bad Request: A verified email address is required to publish crates to crates.io`. Nothing was published, but the tag was spent. See §5 for the full list of account-state preconditions no local check can reach.
-3. **Behavior when unset — both fail closed now**:
-   - .NET: if `NUGET_API_KEY` is missing, the publish step emits `::error::` and exits 1.
-   - Rust: if `CARGO_REGISTRY_TOKEN` is missing, a step before `cargo publish` emits `::error::` and exits 1.
+Stored tokens expired and stopped both publishes in wave 9 (`403`); a login action now trades the job's OIDC token for a short-lived key each run.
+
+1. **Register the policy** — owner `xzawed` · repo `KeyCloakSDK` · environment blank:
+   - NuGet: profile → **Trusted Publishing** → `dotnet-release.yml`. ⚠️ A new policy may be **temporarily active for 7 days** and lapses if nothing publishes — check it before the wave.
+   - crates.io: `keycloak-sdk` → Settings → **Trusted Publishing** → `rust-release.yml`. ⚠️ **The account still needs a verified email** — <https://crates.io/settings/profile>. The first `rust-v0.1.0-rc.1` passed every gate, then died on `400 Bad Request: A verified email address is required to publish crates to crates.io`; the tag was spent (§5).
+2. **Fails closed**: no matching policy fails the login step before any upload; an empty key exits 1 (`check-ci-permissions.mjs` rule 8).
+3. After the first green wave over it, delete the `NUGET_API_KEY` / `CARGO_REGISTRY_TOKEN` secrets and revoke the tokens.
 4. **`--skip-duplicate` has been removed from `dotnet nuget push`.** It reported a push of an already-published version as success, which is exactly the signal you need when a version has been burned. A duplicate now fails the job.
 
 ### D. Subtree Split → Mirror Repository (PHP)
@@ -252,14 +251,14 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
 
 ### 2. .NET
 
-- One-time setup: §2-C (`NUGET_API_KEY`).
+- One-time setup: §2-C (NuGet Trusted Publishing policy).
 - Version bump: none (the tag is injected via `-p:Version`).
 - dry-run: `dotnet pack dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj -c Release` — confirm the `.nupkg` contains the README and the licence (both are now packed).
 - Tag: `dotnet-vX.Y.Z` — guidance command: `./scripts/release-trigger.sh dotnet 0.1.0-rc.1`
   ```bash
   git tag dotnet-v0.1.0-rc.1 && git push origin dotnet-v0.1.0-rc.1
   ```
-- Deployment check: confirm GitHub Actions `dotnet-release.yml` succeeded → https://www.nuget.org/packages/Xzawed.Keycloak.Sdk. A green run now means the push actually happened: a missing `NUGET_API_KEY` fails the job, and `--skip-duplicate` is gone, so an already-published version fails rather than reporting success (§2-C).
+- Deployment check: confirm GitHub Actions `dotnet-release.yml` succeeded → https://www.nuget.org/packages/Xzawed.Keycloak.Sdk. A green run now means the push actually happened: a missing or inactive Trusted Publishing policy fails the job, and `--skip-duplicate` is gone, so an already-published version fails rather than reporting success (§2-C).
 - Install: `dotnet add package Xzawed.Keycloak.Sdk`
 
 ### 3. Ruby
@@ -289,7 +288,7 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
 
 ### 5. Rust
 
-- One-time setup: §2-C (`CARGO_REGISTRY_TOKEN`).
+- One-time setup: §2-C (crates.io Trusted Publishing policy).
 - Version bump: `rust/Cargo.toml` `[package].version` — guarded against the tag (§1).
 - dry-run: `cd rust && cargo build --locked --all-targets && cargo test --locked && cargo clippy --all-targets -- -D warnings && cargo fmt --all --check && cargo publish --dry-run --locked`
   > `rust/Cargo.lock` is committed, so `--locked` verifies exactly the dependency graph that will be built. `cargo publish --dry-run` is the only way to see the file list that would actually be uploaded (the crate now declares an `exclude` for `tests/`) and to validate the packaging metadata — a plain `cargo build` does not check any of it. Judge that list by **kind**, not by count: `tests/` must be absent (`rust/Cargo.toml` `exclude = ["/tests", "/rustfmt.toml"]`). Do not pin a file count — it has no guard and goes stale when any source file is added.
@@ -299,7 +298,7 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
   ```bash
   git tag rust-v0.1.0-rc.1 && git push origin rust-v0.1.0-rc.1
   ```
-- Deployment check: confirm GitHub Actions `rust-release.yml` (`cargo publish`) succeeded → https://crates.io/crates/keycloak-sdk. A missing secret surfaces immediately as a hard failure.
+- Deployment check: confirm GitHub Actions `rust-release.yml` (`cargo publish`) succeeded → https://crates.io/crates/keycloak-sdk. A missing Trusted Publishing policy surfaces immediately as a hard failure.
 - Install: `cargo add keycloak-sdk`
 
 ### 6. Java
@@ -425,8 +424,8 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
 
   | Registry | Account state no local check can see |
   |---|---|
-  | **crates.io** (rust) | **Verified email** on the account owning the token · token not revoked · token scopes cover `publish-new` for a crate that does not exist yet |
-  | **NuGet** (dotnet) | API key still valid and permitted to push this package id |
+  | **crates.io** (rust) | **Verified email** on the publishing account · Trusted Publishing policy present |
+  | **NuGet** (dotnet) | Trusted Publishing policy **active** (7-day temporary window) |
   | **npm** (node) | The package must already exist before `npm trust` — hence the bootstrap in §2-B · account-level 2FA · `npm ≥ 11.15.0` |
   | **RubyGems** (ruby) | Pending trusted publisher registered **and not expired** (~12h) · its `environment` value matching `release` · account MFA policy vs. the gemspec's `rubygems_mfa_required` |
   | **PyPI** (python) | Trusted publisher still bound to `python-release.yml` |

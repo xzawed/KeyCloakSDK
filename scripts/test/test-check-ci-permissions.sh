@@ -27,7 +27,7 @@ assert_ok node "$GUARD" "$TMP"
 # 계수를 동시에 고정한다 — 특히 write 계수는 주석 제거(`write # 이유` → `write`)가 살아
 # 있어야만 1이 나온다. 주석을 안 걷어내면 값이 "write # ..."가 되어 상승이 보이지 않는다.
 out=$(node "$GUARD" "$TMP" 2>&1)
-assert_contains "$out" "릴리스 1개 · 잡 11개 · 게시 잡 1개 · 비로컬 uses 5개 · 릴리스 잡의 write 상승 2건 · write+체크아웃 잡 1개 · PR 시크릿 잡 1개 · 시크릿 확장 3개(빈값 검사 2 · 자격 증명 도우미 1 · 면제 0 · 명령줄 0)" "잡·릴리스·게시잡·uses·권한상승·write+체크아웃·PR 시크릿 잡·시크릿 확장을 실제로 센다"
+assert_contains "$out" "릴리스 1개 · 잡 11개 · 게시 잡 1개 · 비로컬 uses 5개 · 릴리스 잡의 write 상승 2건 · write+체크아웃 잡 1개 · PR 시크릿 잡 1개 · 시크릿 확장 3개(빈값 검사 2 · 자격 증명 도우미 1 · 명령줄 0)" "잡·릴리스·게시잡·uses·권한상승·write+체크아웃·PR 시크릿 잡·시크릿 확장을 실제로 센다"
 
 # ── 변이 1b: 쓰기 토큰을 쥔 잡이 체크아웃 자격증명을 남긴다 ──
 # ⚠️ **이 규칙은 오래 자가테스트가 전혀 덮지 않았다**(픽스처에 write+체크아웃 잡이 없었다).
@@ -691,7 +691,7 @@ r13 "외부 명령 [ 를 빈값 검사로 받지 않는다" "배포 시크릿 \`
 fresh; r13_put 'git -c credential.helper='"'"'!f() { echo username=x-access-token; echo "password=$DEMO_TOKEN"; }; f'"'"' --version'
 assert_ok node "$GUARD" "$TMP"
 out=$(node "$GUARD" "$TMP" 2>&1 || true)
-assert_contains "$out" "자격 증명 도우미 1 · 면제 0 · 명령줄 0" "한 줄 -c 꼴의 도우미를 도우미로 센다"
+assert_contains "$out" "자격 증명 도우미 1 · 명령줄 0" "한 줄 -c 꼴의 도우미를 도우미로 센다"
 fresh; r13_put '# some-tool --token "$DEMO_TOKEN"'
 assert_ok node "$GUARD" "$TMP"
 fresh; r13_put 'some-tool --token "$GH_TOKEN"'
@@ -699,10 +699,59 @@ assert_ok node "$GUARD" "$TMP"
 fresh; r13_put 'true || [ -n "$DEMO_TOKEN" ]; [ -z "$DEMO_TOKEN" ] && exit 1'
 assert_ok node "$GUARD" "$TMP"
 out=$(node "$GUARD" "$TMP" 2>&1 || true)
-assert_contains "$out" "시크릿 확장 4개(빈값 검사 4 · 자격 증명 도우미 0 · 면제 0 · 명령줄 0)" "명령 자리의 [ 를 연산자 뒤에서도 빈값 검사로 센다"
-# 면제 — 명령줄 말고는 받을 길이 없는 자리(파일 → env 이름). 쓰이면 세고, 그 파일에서 안 쓰이면 낡은 면제라 실패다.
-fresh
-cat > "$TMP/.github/workflows/dotnet-release.yml" <<'EOF'
+assert_contains "$out" "시크릿 확장 4개(빈값 검사 4 · 자격 증명 도우미 0 · 명령줄 0)" "명령 자리의 [ 를 연산자 뒤에서도 빈값 검사로 센다"
+# Trusted Publishing — 레지스트리 로그인 액션(`NuGet/login` · `rust-lang/crates-io-auth-action`)이 내는 단계 출력은 저장
+# 시크릿과 같은 배포 자격 증명이다. 규칙 8 · 13 이 `secrets.*` 바인딩과 똑같이 본다(release-secret-expiry-unwatched —
+# dotnet · rust 가 만료되는 시크릿에서 옮겨 갔다). 자격 증명 액션이 아닌 단계의 출력(`steps.derive.outputs.version`)은 아니다.
+tp_rust() { # $1 = 게시 줄
+  cat > "$TMP/.github/workflows/rust-release.yml" <<EOF
+name: rust-release
+on:
+  push:
+    tags: ['rust-v*']
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Trusted Publishing(OIDC)
+    steps:
+      - id: derive
+        run: echo "version=1" >> "\$GITHUB_OUTPUT"
+      - name: crates.io Trusted Publishing
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@0000000000000000000000000000000000000000 # v1
+      - name: publish
+        env:
+          CARGO_REGISTRY_TOKEN: \${{ steps.crates-io-auth.outputs.token }}
+          VERSION: \${{ steps.derive.outputs.version }}
+        run: |
+          if [ -z "\$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::error::빈 토큰"
+            exit 1
+          fi
+          $1
+EOF
+}
+fresh; tp_rust 'cargo publish --locked --features "v$VERSION"'
+assert_ok node "$GUARD" "$TMP"
+out=$(node "$GUARD" "$TMP" 2>&1 || true)
+assert_contains "$out" "시크릿 확장 4개(빈값 검사 3 · 자격 증명 도우미 1 · 명령줄 0)" "자격 증명 액션 출력의 빈값 검사를 세고, 다른 단계의 출력은 세지 않는다"
+fresh; tp_rust 'cargo publish --locked --token "$CARGO_REGISTRY_TOKEN"'
+r13 "자격 증명 액션 출력을 명령줄에 실으면 지목한다" "배포 시크릿 \`\$CARGO_REGISTRY_TOKEN\` 를 명령줄에 싣는다"
+fresh; tp_rust 'cargo publish --locked'
+sed -i 's|^          if \[ -z "\$CARGO_REGISTRY_TOKEN" \]; then$|          if false; then|' "$TMP/.github/workflows/rust-release.yml"
+assert_not_contains "$(cat "$TMP/.github/workflows/rust-release.yml")" '-z "$CARGO_REGISTRY_TOKEN"' "(변이가 착지했는지 먼저 본다)"
+r13 "자격 증명 액션 출력에도 빈값 검사를 요구한다" "steps.crates-io-auth.outputs.token"
+# 대조군 — 같은 게시 줄이라도 출력의 주인이 자격 증명 액션이 아니면 범위 밖이다(주인으로 가른다, 이름으로 가르지 않는다).
+fresh; tp_rust 'cargo publish --locked --token "$CARGO_REGISTRY_TOKEN"'
+sed -i 's|rust-lang/crates-io-auth-action@|actions/some-other-action@|' "$TMP/.github/workflows/rust-release.yml"
+assert_ok node "$GUARD" "$TMP"
+# NuGet — 면제는 없다. 예전에는 `dotnet nuget push` 의 키 입력이 `--api-key` 하나라 dotnet-release.yml 만 명령줄을 허락받았지만,
+# CI 의 SDK 10.0.404(nuget 7.9)는 `-k` 가 없으면 `NUGET_API_KEY` 를 env 에서 읽는다(실측: 그 키가 `X-NuGet-ApiKey` 로 갔다 ·
+# 10.0.102 의 7.0.2 는 키 없이 보냈다 — Cursor Bugbot 지목, #1350). 이제 그 파일도 다른 파일과 같다.
+tp_nuget() { # $1 = 게시 줄
+  cat > "$TMP/.github/workflows/dotnet-release.yml" <<EOF
 name: dotnet-release
 on:
   push:
@@ -712,23 +761,30 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write # Trusted Publishing(OIDC)
     steps:
+      - id: nuget-login
+        uses: NuGet/login@0000000000000000000000000000000000000000 # v1
+        with:
+          user: someone
       - name: push
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: \${{ steps.nuget-login.outputs.NUGET_API_KEY }}
         run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "::error::NUGET_API_KEY 미설정"
+          if [ -z "\$NUGET_API_KEY" ]; then
+            echo "::error::빈 키"
             exit 1
           fi
-          dotnet nuget push "a.nupkg" --api-key "$NUGET_API_KEY" --source https://example.invalid/v3/index.json
+          $1
 EOF
+}
+fresh; tp_nuget 'dotnet nuget push "a.nupkg" --source https://example.invalid/v3/index.json'
 assert_ok node "$GUARD" "$TMP"
 out=$(node "$GUARD" "$TMP" 2>&1 || true)
-assert_contains "$out" "시크릿 확장 5개(빈값 검사 3 · 자격 증명 도우미 1 · 면제 1 · 명령줄 0)" "면제된 명령줄 확장을 따로 센다"
-sed -i 's| --api-key "\$NUGET_API_KEY"||' "$TMP/.github/workflows/dotnet-release.yml"
-assert_not_contains "$(cat "$TMP/.github/workflows/dotnet-release.yml")" '--api-key' "(변이가 착지했는지 먼저 본다)"
-r13 "그 파일에서 쓰이지 않는 면제를 낡은 것으로 본다" "명령줄 면제 \`NUGET_API_KEY\` 가 쓰이지 않는다"
+assert_contains "$out" "시크릿 확장 4개(빈값 검사 3 · 자격 증명 도우미 1 · 명령줄 0)" "OIDC 로 받은 NuGet 키의 빈값 검사를 센다(- id: 첫 줄 꼴)"
+fresh; tp_nuget 'dotnet nuget push "a.nupkg" --api-key "$NUGET_API_KEY" --source https://example.invalid/v3/index.json'
+assert_contains "$(cat "$TMP/.github/workflows/dotnet-release.yml")" '--api-key "$NUGET_API_KEY"' "(변이가 착지했는지 먼저 본다)"
+r13 "dotnet-release.yml 의 --api-key 도 명령줄로 본다 — 면제가 없다" "배포 시크릿 \`\$NUGET_API_KEY\` 를 명령줄에 싣는다"
 # 공허성 — 하한.
 fresh
 assert_ok node "$GUARD" "$TMP" --min-secret-expansions=3

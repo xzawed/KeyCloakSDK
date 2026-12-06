@@ -465,7 +465,7 @@ const ruleGovulncheckPinAligned = (wfs, out) => {
 // 아홉 레인 중 rust 하나가 빠져 있었다(2026-08-31 실측: java·kotlin·dotnet·php·dispatch 는
 // 있고 rust 만 없음). 아무것도 게시하지 않은 실행이 green 으로 끝나면 성공한 실행과 구분되지 않는다.
 //
-// ⚠️ **주석을 가드로 세지 않는다.** rust-release.yml:5 는 「CARGO_REGISTRY_TOKEN 시크릿 미설정
+// ⚠️ **주석을 가드로 세지 않는다.** rust-release.yml:5 는 (Trusted Publishing 전까지) 「CARGO_REGISTRY_TOKEN 시크릿 미설정
 // 시 …」라는 주석을 **갖고 있으면서** 가드가 없었다. `미설정` 문자열을 찾는 규칙이었다면 그
 // 구멍을 그대로 통과시켰을 것이다.
 // ⚠️ **시크릿 이름이 아니라 env 이름으로 건다.** 셋이 이름을 바꿔 받는다 — dispatch 는
@@ -484,6 +484,37 @@ const ruleGovulncheckPinAligned = (wfs, out) => {
 // ⚠️ `exit 1` 은 **같은 줄 인라인 형태**도 세야 한다(`[ -n "$X" ] || { echo …; exit 1; }`).
 // 줄 단독으로만 세면 정당한 두 자리를 거짓 양성으로 잡는다(실측으로 겪었다).
 const ENV_SECRET_BINDING = /^\s*([A-Za-z_][A-Za-z0-9_]*):\s*\$\{\{\s*secrets\.([A-Z_][A-Z0-9_]*)\s*\}\}/
+// ⚠️ **Trusted Publishing 의 출력도 배포 자격 증명이다.** dotnet · rust 는 만료되는 저장 시크릿(물결 9 에서 둘 다 403)을 버리고
+// 레지스트리 로그인 액션이 OIDC 로 받아 오는 짧은 토큰을 쓴다 — `env: X: ${{ steps.<id>.outputs.<o> }}`. 그 바인딩을 안 세면
+// 규칙 13 은 그 토큰을 명령줄에 실어도 모른다. 그래서 **출력의 주인**으로 가른다 —
+// 그 잡에서 `id:` 가 `<id>` 인 단계가 아래 액션을 부를 때만 자격 증명이다(`steps.derive.outputs.version` 은 아니다).
+// 새 레지스트리 로그인 액션을 들이면 여기 더한다 — 그 diff 가 리뷰 대상이다.
+const CREDENTIAL_ACTIONS = /^(NuGet\/login|rust-lang\/crates-io-auth-action)@/
+const ENV_STEP_OUTPUT_BINDING = /^\s*([A-Za-z_][A-Za-z0-9_]*):\s*\$\{\{\s*steps\.([A-Za-z_][A-Za-z0-9_-]*)\.outputs\.([A-Za-z_][A-Za-z0-9_-]*)\s*\}\}/
+// 잡 원문(주석 포함) → Map(env 이름 → 출처 표기: 시크릿 이름 또는 `steps.<id>.outputs.<o>`). `GITHUB_TOKEN` 은 뺀다(규칙 8 주석).
+// 단계의 키는 `- ` 바로 뒤(대시 + 2)에만 있다 — `with:` 아래의 같은 이름 키는 그 단계의 값이다.
+const credentialBindingsOf = (raw) => {
+  const body = raw.map((l) => splitComment(l).body)
+  const credSteps = new Set()
+  for (let i = 0; i < body.length; i++) {
+    const m = /^(\s*)-\s+\S/.exec(body[i])
+    if (!m) continue
+    const keyAt = m[1].length + 2
+    const keys = [body[i].slice(0, m[1].length) + '  ' + body[i].slice(keyAt), ...stepTail(body, i)].filter(
+      (l) => l.length - l.trimStart().length === keyAt,
+    )
+    const val = (k) => keys.map((l) => new RegExp(`^\\s*${k}:\\s*(.*)$`).exec(l)).find(Boolean)?.[1].trim() ?? ''
+    if (CREDENTIAL_ACTIONS.test(unquote(val('uses')))) credSteps.add(unquote(val('id')))
+  }
+  const bound = new Map()
+  for (const l of body) {
+    const s = ENV_SECRET_BINDING.exec(l)
+    if (s && s[2] !== 'GITHUB_TOKEN') bound.set(s[1], s[2])
+    const o = ENV_STEP_OUTPUT_BINDING.exec(l)
+    if (o && credSteps.has(o[2])) bound.set(o[1], `steps.${o[2]}.outputs.${o[3]}`)
+  }
+  return bound
+}
 const EXITS_NONZERO = /(^|\s|;|&&|\|\|)exit\s+1(\s|;|\}|$)/
 // 그 줄을 품은 `run: |` 블록(들여쓰기가 더 깊은 연속 줄)을 돌려준다.
 const runBlockAround = (lines, idx) => {
@@ -499,12 +530,9 @@ const runBlockAround = (lines, idx) => {
 }
 const ruleSecretPreflight = (wf, out) => {
   for (const job of wf.jobs) {
-    const body = jobLines(wf, job).map((l) => splitComment(l).body)
-    const bound = new Map()
-    for (const l of body) {
-      const m = ENV_SECRET_BINDING.exec(l)
-      if (m && m[2] !== 'GITHUB_TOKEN') bound.set(m[1], m[2])
-    }
+    const raw = jobLines(wf, job)
+    const body = raw.map((l) => splitComment(l).body)
+    const bound = credentialBindingsOf(raw)
     for (const [env, secret] of bound) {
       const test = new RegExp(`\\[\\s+-[zn]\\s+"\\$${env}"\\s+\\]`)
       const at = body.findIndex((l) => test.test(l))
@@ -1034,25 +1062,19 @@ const rulePrSecretJobRunsNoCode = (wf, out) => {
 // 한 번 더 실었다(실측 cargo 1.89 · 오프라인: env 만 주면 토큰 검사를 지나 업로드로 간다, 없으면 「no token found, please run
 // `cargo login` or use environment variable CARGO_REGISTRY_TOKEN」).
 //
-// 판정 — 잡이 `secrets.*` 에 묶은 env 이름(규칙 8 의 바인딩)의 셸 확장을 `run:` 본문에서 전부 찾고, **받는 꼴 둘 · 면제**
+// 판정 — 잡이 `secrets.*` 에 묶은 env 이름(규칙 8 의 바인딩)의 셸 확장을 `run:` 본문에서 전부 찾고, **받는 꼴 둘**
 // 밖이면 실패다(확장마다 그 `$` 의 자리로 가린다 — 같은 줄의 다른 확장은 따로 본다):
 //   · 빈값 검사 `[ -z "$X" ]` · `[ -n "$X" ]` — `[` 가 명령 자리의 셸 내장이라 argv 가 없다(`/usr/bin/[` 는 외부 명령이다)
 //   · 자격 증명 도우미 `credential.helper='!f() { … echo "password=$X"; }; f'` — 글자 그대로 넘어가, git 이 돌리는 셸의
 //     내장 `echo` 가 실행 때 env 에서 읽어 표준 출력으로 낸다
-//   · 면제(`ARGV_SECRET_EXEMPT`) — 명령줄 말고는 받을 길이 없는 자리, 근거와 함께
+// ⚠️ 면제는 없다 — 하나 있던 것(dotnet 의 `--api-key`)은 nuget 7.9 가 env 를 읽게 되며 사라졌다(#1350 · 실측은 그 워크플로 주석).
+// 명령줄 말고는 받을 길이 없는 도구가 생기면 그 도구를 감싸지 말고 여기서 다시 판정한다.
 // ⚠️ 작은따옴표 안이라고 다 받지 않는다 — 그 글을 나중에 푸는 셸이 명령줄에 싣는다(`sh -c 'tool --key "$X"'` · Grok 레그).
 // 그리고 `run:` 본문의 `${{ secrets.… }}` 는 값이 스크립트 글자에 박히므로 늘 실패다(주석 안이어도 — 식은 실행 전에 풀린다).
 // ⚠️ 범위 밖 — `GITHUB_TOKEN` · `github.token` 은 잡이 끝나면 만료되는 잡 범위 토큰이다(dispatch-release 의 curl
 // `-H "Authorization: Bearer …"` 가 그것이다). 환경을 다시 읽어 싣는 길(`$(printenv X)` · `printenv X | xargs …` ·
 // 인터프리터의 `os.environ`)과 옮겨 싣기(`K="$X"; tool --key "$K"`) · `eval` 은 이름의 확장이 아니라 쫓지 않는다.
 // 받는 꼴 밖은 안전해도 실패다 — `printf '%s' "$X" | tool --password-stdin` 처럼 표준 입력으로 넘기는 꼴이 생기면 그때 넓힌다.
-const ARGV_SECRET_EXEMPT = {
-  // 파일 → env 이름 → 근거. 그 파일에서 쓰이지 않는 면제는 낡은 것이라 실패다.
-  'dotnet-release.yml': {
-    NUGET_API_KEY:
-      '`dotnet nuget push` 는 API 키 입력이 `-k|--api-key` 하나다(learn.microsoft.com 의 dotnet-nuget-push 옵션 — 환경 변수 경로가 없다)',
-  },
-}
 // `$NAME` · `${NAME…}` 확장의 자리 → [{ i(본문 안 위치), line, st }]. 셸 주석은 건너뛰고, 따옴표 상태(none · double ·
 // single)를 줄을 넘어 이어 간다. 역슬래시는 작은따옴표 밖에서 다음 글자를 글자로 만든다(`\$X` 는 확장이 아니다).
 const expansionsOf = (text, name) => {
@@ -1090,16 +1112,10 @@ const ALLOWED_SECRET_FORMS = (env) => [
   },
 ]
 const ruleSecretNotOnCommandLine = (wf, out) => {
-  const tally = { test: 0, helper: 0, exempt: 0, argv: 0 }
-  const exempt = ARGV_SECRET_EXEMPT[wf.file] ?? {}
-  const used = new Set()
+  const tally = { test: 0, helper: 0, argv: 0 }
   for (const job of wf.jobs) {
     const raw = jobLines(wf, job)
-    const bound = new Set()
-    for (const l of raw) {
-      const m = ENV_SECRET_BINDING.exec(splitComment(l).body)
-      if (m && m[2] !== 'GITHUB_TOKEN') bound.add(m[1])
-    }
+    const bound = new Set(credentialBindingsOf(raw).keys())
     for (const { at, text } of runBlocksOf(raw)) {
       const where = `${wf.file}:${job.node.n + at} 잡 \`${job.name}\``
       if (/\$\{\{\s*secrets\./.test(text))
@@ -1113,11 +1129,6 @@ const ruleSecretNotOnCommandLine = (wf, out) => {
             tally[form.kind]++
             continue
           }
-          if (Object.hasOwn(exempt, env)) {
-            tally.exempt++
-            used.add(env)
-            continue
-          }
           tally.argv++
           out.push(
             x.st === 'single'
@@ -1128,9 +1139,6 @@ const ruleSecretNotOnCommandLine = (wf, out) => {
       }
     }
   }
-  for (const env of Object.keys(exempt))
-    if (!used.has(env))
-      out.push(`${wf.file}: 명령줄 면제 \`${env}\` 가 쓰이지 않는다 — 그 자리가 env 로 옮겨 갔다면 면제를 지울 것(낡은 면제는 다음 사본을 가린다)`)
   return tally
 }
 
@@ -1166,7 +1174,7 @@ let publishJobs = 0
 let usesRefs = 0
 let writeCheckouts = 0
 let prSecretJobs = 0
-const secretUses = { test: 0, helper: 0, exempt: 0, argv: 0 }
+const secretUses = { test: 0, helper: 0, argv: 0 }
 for (const wf of workflows) {
   jobCount += wf.jobs.length
   for (const [k, v] of Object.entries(ruleSecretNotOnCommandLine(wf, errors))) secretUses[k] += v
@@ -1223,7 +1231,7 @@ if (secretExpansions < MIN_SECRET_EXPANSIONS)
   )
 
 console.log(
-  `  워크플로 ${workflows.length}개 · 릴리스 ${releases.length}개 · 잡 ${jobCount}개 · 게시 잡 ${publishJobs}개 · 비로컬 uses ${usesRefs}개 · 릴리스 잡의 write 상승 ${writeGrants}건 · write+체크아웃 잡 ${writeCheckouts}개 · PR 시크릿 잡 ${prSecretJobs}개 · 시크릿 확장 ${secretExpansions}개(빈값 검사 ${secretUses.test} · 자격 증명 도우미 ${secretUses.helper} · 면제 ${secretUses.exempt} · 명령줄 ${secretUses.argv})`,
+  `  워크플로 ${workflows.length}개 · 릴리스 ${releases.length}개 · 잡 ${jobCount}개 · 게시 잡 ${publishJobs}개 · 비로컬 uses ${usesRefs}개 · 릴리스 잡의 write 상승 ${writeGrants}건 · write+체크아웃 잡 ${writeCheckouts}개 · PR 시크릿 잡 ${prSecretJobs}개 · 시크릿 확장 ${secretExpansions}개(빈값 검사 ${secretUses.test} · 자격 증명 도우미 ${secretUses.helper} · 명령줄 ${secretUses.argv})`,
 )
 if (errors.length) {
   for (const e of errors) console.log(`::error::${e}`)

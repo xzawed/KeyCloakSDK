@@ -74,9 +74,11 @@ df_registry() { case "$1" in
 # php는 "webhook"이 아니다 — Composer VCS 드라이버가 저장소 루트의 composer.json만 읽는데 이
 # 모노레포 루트엔 없어서 Packagist가 이 저장소를 추적할 수 없다. php-release.yml의 split 잡이
 # PHP_SPLIT_TOKEN으로 php/ 하위트리를 미러 저장소 xzawed/keycloak-sdk-php에 push한다.
+# rust · dotnet 도 OIDC(Trusted Publishing)다 — 저장 API 토큰은 물결 9 에서 둘 다 만료돼 403 으로 게시를 멈췄다
+# (release-secret-expiry-unwatched). 레지스트리 로그인 액션이 매 실행 짧은 토큰을 낸다(각 release 워크플로의 그 단계 주석).
 df_auth() { case "$1" in
-  go) echo "none" ;; php) echo "split-token" ;; rust|dotnet) echo "api-token" ;;
-  python|node|ruby) echo "OIDC" ;; java|kotlin) echo "maven-gpg" ;; esac; }
+  go) echo "none" ;; php) echo "split-token" ;;
+  python|node|ruby|rust|dotnet) echo "OIDC" ;; java|kotlin) echo "maven-gpg" ;; esac; }
 
 df_tag() { case "$1" in   # printf 포맷; %s=버전
   go) echo "go/v%s" ;; php) echo "php-v%s" ;; rust) echo "rust-v%s" ;;
@@ -86,7 +88,6 @@ df_tag() { case "$1" in   # printf 포맷; %s=버전
 df_secrets() { case "$1" in   # 공백구분 GitHub secret 이름; OIDC/none은 빈 문자열
   java) echo "MAVEN_GPG_PRIVATE_KEY MAVEN_GPG_PASSPHRASE CENTRAL_TOKEN_USER CENTRAL_TOKEN_PW" ;;
   kotlin) echo "MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_IN_MEMORY_KEY SIGNING_IN_MEMORY_KEY_PASSWORD" ;;
-  dotnet) echo "NUGET_API_KEY" ;; rust) echo "CARGO_REGISTRY_TOKEN" ;;
   php) echo "PHP_SPLIT_TOKEN" ;; *) echo "" ;; esac; }
 
 df_versionbump() { case "$1" in
@@ -236,4 +237,5 @@ df_is_prerelease() { ! printf '%s\n' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$';
 
 df_workflow_hint() { case "$1" in
   python) echo "python-release.yml" ;; node) echo "node-release.yml" ;; ruby) echo "ruby-release.yml" ;;
+  rust) echo "rust-release.yml" ;; dotnet) echo "dotnet-release.yml" ;;
   *) echo "" ;; esac; }

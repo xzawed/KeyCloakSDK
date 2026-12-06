@@ -131,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # `gh release create` — 이 잡만 쓰기가 필요하다
-      id-token: write # 출처 증명의 서명 — 내용·태그·패키지를 못 건드린다(release.yml 과 같은 이유)
+      id-token: write # NuGet Trusted Publishing(OIDC) · 출처 증명의 서명 — 내용·태그·패키지를 못 건드린다(release.yml 과 같은 이유)
       attestations: write # 출처 증명 발행 — 위와 같다
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -161,19 +161,40 @@ jobs:
         run: |
           unzip -q -o 'artifacts/*.nupkg' -d nupkg-content
           ls -l nupkg-content/lib/*/*.dll
-      # ⚠️ 시크릿 미설정은 "건너뛸 상황"이 아니라 실패다 — NUGET_API_KEY 없이 태그가 push되었다는 것은
-      # 사람이 사전등록 전에 태그를 밀었다는 뜻이고, 그때 잡이 green으로 끝나면 게시되지 않은 버전이
-      # 게시된 것처럼 보인다. 또한 `--skip-duplicate`는 이미 존재하는 버전에 대한 push를 성공으로
-      # 위장해 "태워버린 버전"을 숨기므로 쓰지 않는다(중복이면 실패해야 사람이 알아챈다).
-      - name: Publish to NuGet (human-gated; requires NUGET_API_KEY secret)
+      # NuGet Trusted Publishing — 저장 키 대신 OIDC 로 1 시간짜리 API 키를 받는다. 물결 9 에서 저장 키가 만료돼(403 「The specified
+      # API key has expired」) 게시가 멈췄다 — 이 키는 매 실행 새로 나오므로 만료될 것이 없다. 키는 액션이 `setSecret` 으로 가린 뒤 낸다.
+      # 정책(nuget.org → Trusted Publishing: 소유자 xzawed · xzawed/KeyCloakSDK · dotnet-release.yml · environment 비움)이 없거나
+      # 비활성이면 이 단계가 실패하고 아무것도 게시되지 않는다(fail-closed). `user` 는 nuget.org 프로필 이름이다(이메일이 아니다 —
+      # 패키지 소유자 목록에 공개된 값이라 시크릿이 아니다). ⚠️ 새 정책은 「7 일 임시 활성」일 수 있고 그 안에 게시가 없으면
+      # 비활성이 된다(learn.microsoft.com/nuget/nuget-org/trusted-publishing) — 물결 전에 nuget.org 의 정책 상태를 본다(DEPLOY §2-C).
+      - name: NuGet Trusted Publishing (OIDC → short-lived API key)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: xzawed
+      # `--skip-duplicate`는 이미 존재하는 버전에 대한 push를 성공으로 위장해 "태워버린 버전"을 숨기므로 쓰지 않는다(중복이면
+      # 실패해야 사람이 알아챈다). 키는 env 로만 넘긴다 — `--api-key` 로 실으면 argv 라 러너의 모든 프로세스가 읽는다(규칙 13).
+      # `-k` 가 없으면 nuget 이 `NUGET_API_KEY` 를 읽는다 — 그 판부터만이라 도움말로 먼저 확인한다(실측: SDK 10.0.404 의 nuget
+      # 7.9 는 env 의 키를 `X-NuGet-ApiKey` 로 보냈고 문구가 있다, 10.0.102 의 7.0.2 는 키 없이 보냈고 문구도 없다). 없으면 멈춘다.
+      - name: Publish to NuGet (human-gated; Trusted Publishing key)
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          DOTNET_CLI_UI_LANGUAGE: en
         run: |
           if [ -z "$NUGET_API_KEY" ]; then
-            echo "::error::NUGET_API_KEY 미설정 — 시크릿 사전등록 전에 dotnet-v 태그가 push되었다. 배포를 중단한다."
+            echo "::error::NuGet Trusted Publishing 이 빈 키를 냈다 — 배포를 중단한다."
             exit 1
           fi
-          dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
+          # 파이프 없이 셸 패턴으로 대조한다 — pipefail 아래 읽는 쪽이 먼저 끝나 쓰는 쪽이 SIGPIPE 로 죽는 길을 아예 없앤다(Grok 레그).
+          push_help="$(dotnet nuget push --help)"
+          case "$push_help" in
+            *'If not set, the NUGET_API_KEY environment variable is read'*) ;;
+            *)
+              echo "::error::이 SDK 의 dotnet nuget push 는 NUGET_API_KEY 를 env 에서 읽지 않는다($(dotnet --version)) — 키 없이 올리지 않는다."
+              exit 1
+              ;;
+          esac
+          dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json
       # ⚠️ `--prerelease`를 붙이지 않으면 GitHub은 RC를 저장소의 **Latest release**로 내건다
       # (php-v0.1.0-rc.1의 첫 실행에서 실제로 그랬다 — 파이프라인은 전부 green이었고 이것만 틀렸다).
       # 불리언은 `--prerelease=true|false`로 **명시**한다: 값이 비거나 오염되면 gh의 pflag가
