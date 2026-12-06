@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1040" viewBox="0 0 1280 1040" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Inside the SDK</title>
+  <desc id="arch-desc">Your service calls KeycloakClient, which creates the auth facade with the client and the admin facade on first use (Rust: up front). auth covers client credentials, authorization code with PKCE, refresh, introspect, logout, validate and validate id_token on top of OIDC endpoints, the SDK's own JWT validator and a JWKS cache. admin covers users, clients, realms, roles and groups plus a raw() escape hatch, fed by a token source. Config, errors and secret masking are shared. Errors from the wrapped libraries become SDK error types at the boundary, except via raw(). Below sit the wrapped OIDC/OAuth 2.0 client, JOSE library and Keycloak admin client (Ruby: Faraday), and under them the Keycloak server.</desc>
+  <defs>
+    <linearGradient id="a-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#121a33"/>
+    </linearGradient>
+    <radialGradient id="a-glow" cx="0.5" cy="0.32" r="0.6">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="a-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <marker id="a-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#7c8aa5"/>
+    </marker>
+    <marker id="a-arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#34d399"/>
+    </marker>
+    <marker id="a-arrow-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#38bdf8"/>
+    </marker>
+    <clipPath id="a-clip"><rect width="1280" height="1040" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#a-clip)">
+    <rect width="1280" height="1040" fill="url(#a-bg)"/>
+    <rect width="1280" height="1040" fill="url(#a-dots)"/>
+    <rect width="1280" height="1040" fill="url(#a-glow)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="1038" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <!-- header -->
+    <text x="64" y="78" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">Inside the SDK</text>
+    <text x="64" y="112" font-size="19" fill="#94a3b8">The same layers, with the same names, in every language</text>
+
+    <!-- your service -->
+    <rect x="490" y="140" width="300" height="52" rx="14" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+    <text x="640" y="173" font-size="20" font-weight="700" fill="#f1f5f9" text-anchor="middle">Your service</text>
+    <line x1="640" y1="192" x2="640" y2="244" stroke="#7c8aa5" stroke-width="2" marker-end="url(#a-arrow)"/>
+
+    <!-- SDK container -->
+    <rect x="64" y="216" width="1152" height="530" rx="22" fill="#ffffff" fill-opacity="0.025" stroke="#334155" stroke-width="1.5" stroke-dasharray="2 0"/>
+    <text x="92" y="252" font-size="16" font-weight="700" fill="#7c8aa5" letter-spacing="2.2">THE SDK</text>
+
+    <!-- KeycloakClient -->
+    <rect x="430" y="248" width="420" height="58" rx="14" fill="#172036" stroke="#64748b" stroke-width="1.5"/>
+    <text x="640" y="284" text-anchor="middle"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="21" font-weight="700" fill="#f8fafc">KeycloakClient</tspan><tspan font-size="17" fill="#94a3b8">  ·  the one entry point</tspan></text>
+
+    <path d="M560 306 C560 334, 352 330, 352 366" fill="none" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#a-arrow-b)"/>
+    <path d="M720 306 C720 334, 928 330, 928 366" fill="none" stroke="#34d399" stroke-width="2.2" stroke-dasharray="7 6" marker-end="url(#a-arrow-g)"/>
+
+    <!-- auth facade -->
+    <rect x="96" y="370" width="512" height="182" rx="18" fill="#0b2236" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.8"/>
+    <text x="124" y="408" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="24" font-weight="700" fill="#7dd3fc">auth</text>
+    <rect x="360" y="385" width="228" height="30" rx="15" fill="#38bdf8" fill-opacity="0.12"/>
+    <text x="474" y="405" font-size="16.5" fill="#bae6fd" text-anchor="middle">created with the client</text>
+    <g font-size="17" fill="#e0f2fe">
+      <rect x="124" y="426" width="172" height="32" rx="16" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="210" y="448" text-anchor="middle">client credentials</text>
+      <rect x="306" y="426" width="172" height="32" rx="16" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="392" y="448" text-anchor="middle">auth code + PKCE</text>
+      <rect x="124" y="468" width="104" height="32" rx="16" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="176" y="490" text-anchor="middle">refresh</text>
+      <rect x="238" y="468" width="116" height="32" rx="16" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="296" y="490" text-anchor="middle">introspect</text>
+      <rect x="364" y="468" width="96" height="32" rx="16" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="412" y="490" text-anchor="middle">logout</text>
+    </g>
+    <g font-size="17" fill="#ede9fe">
+      <rect x="124" y="510" width="110" height="32" rx="16" fill="#a78bfa" fill-opacity="0.14" stroke="#a78bfa" stroke-opacity="0.6"/>
+      <text x="179" y="532" text-anchor="middle">validate</text>
+      <rect x="244" y="510" width="176" height="32" rx="16" fill="#a78bfa" fill-opacity="0.14" stroke="#a78bfa" stroke-opacity="0.6"/>
+      <text x="332" y="532" text-anchor="middle">validate id_token</text>
+    </g>
+
+    <!-- admin facade -->
+    <rect x="672" y="370" width="512" height="182" rx="18" fill="#062a24" stroke="#34d399" stroke-opacity="0.75" stroke-width="1.8"/>
+    <text x="700" y="408" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="24" font-weight="700" fill="#6ee7b7">admin</text>
+    <rect x="836" y="385" width="324" height="30" rx="15" fill="#34d399" fill-opacity="0.12"/>
+    <text x="998" y="405" font-size="16.5" fill="#a7f3d0" text-anchor="middle">created on first use · Rust: up front</text>
+    <g font-size="17" fill="#d1fae5">
+      <rect x="700" y="426" width="78" height="32" rx="16" fill="#34d399" fill-opacity="0.10" stroke="#34d399" stroke-opacity="0.45"/>
+      <text x="739" y="448" text-anchor="middle">users</text>
+      <rect x="788" y="426" width="90" height="32" rx="16" fill="#34d399" fill-opacity="0.10" stroke="#34d399" stroke-opacity="0.45"/>
+      <text x="833" y="448" text-anchor="middle">clients</text>
+      <rect x="888" y="426" width="86" height="32" rx="16" fill="#34d399" fill-opacity="0.10" stroke="#34d399" stroke-opacity="0.45"/>
+      <text x="931" y="448" text-anchor="middle">realms</text>
+      <rect x="984" y="426" width="76" height="32" rx="16" fill="#34d399" fill-opacity="0.10" stroke="#34d399" stroke-opacity="0.45"/>
+      <text x="1022" y="448" text-anchor="middle">roles</text>
+      <rect x="1070" y="426" width="88" height="32" rx="16" fill="#34d399" fill-opacity="0.10" stroke="#34d399" stroke-opacity="0.45"/>
+      <text x="1114" y="448" text-anchor="middle">groups</text>
+    </g>
+    <text x="700" y="490" font-size="16.5" fill="#94a3b8">create · get · list · update · delete on each</text>
+    <rect x="700" y="510" width="400" height="32" rx="16" fill="none" stroke="#34d399" stroke-opacity="0.6" stroke-dasharray="5 4"/>
+    <text x="900" y="532" font-size="17" fill="#d1fae5" text-anchor="middle"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="700">raw()</tspan>  the wrapped client, for anything else</text>
+
+    <!-- core row -->
+    <g stroke="#7c8aa5" stroke-width="2">
+      <line x1="177" y1="552" x2="177" y2="574" marker-end="url(#a-arrow)"/>
+      <line x1="352" y1="552" x2="352" y2="574" marker-end="url(#a-arrow)"/>
+      <line x1="527" y1="552" x2="527" y2="574" marker-end="url(#a-arrow)"/>
+      <line x1="928" y1="552" x2="928" y2="574" marker-end="url(#a-arrow)"/>
+    </g>
+    <g>
+      <rect x="96" y="578" width="162" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <text x="177" y="607" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">OIDC endpoints</text>
+      <text x="177" y="636" font-size="16.5" fill="#a3b1c6" text-anchor="middle">built from config</text>
+      <rect x="271" y="578" width="162" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <text x="352" y="607" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">JWT validator</text>
+      <text x="352" y="636" font-size="16.5" fill="#a3b1c6" text-anchor="middle">SDK's own checks</text>
+      <rect x="446" y="578" width="162" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <text x="527" y="607" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">JWKS cache</text>
+      <text x="527" y="636" font-size="16.5" fill="#a3b1c6" text-anchor="middle">signing keys</text>
+      <rect x="672" y="578" width="512" height="80" rx="12" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <text x="928" y="604" font-size="18" font-weight="700" fill="#f1f5f9" text-anchor="middle">Token source</text>
+      <text x="928" y="625" font-size="16.5" fill="#a3b1c6" text-anchor="middle">a shared TokenProvider (cached, single-flight)</text>
+      <text x="928" y="648" font-size="16.5" fill="#a3b1c6" text-anchor="middle">or the admin facade's own token, by language</text>
+    </g>
+
+    <!-- shared band -->
+    <rect x="96" y="674" width="1088" height="40" rx="12" fill="#ffffff" fill-opacity="0.04" stroke="#334155" stroke-width="1.2"/>
+    <text x="640" y="700" font-size="17" fill="#cbd5e1" text-anchor="middle"><tspan font-weight="700" fill="#e2e8f0">config</tspan>   ·   <tspan font-weight="700" fill="#e2e8f0">errors</tspan> → SDK types   ·   <tspan font-weight="700" fill="#e2e8f0">secret masking</tspan>   —   shared by both sides</text>
+
+    <!-- boundary pill -->
+    <rect x="296" y="730" width="688" height="32" rx="16" fill="#1a2238" stroke="#64748b" stroke-width="1.2"/>
+    <text x="640" y="751" font-size="17" fill="#cbd5e1" text-anchor="middle">errors from below become SDK error types here — except via raw()</text>
+
+    <g stroke="#7c8aa5" stroke-width="2">
+      <line x1="352" y1="762" x2="352" y2="794" marker-end="url(#a-arrow)"/>
+      <line x1="928" y1="762" x2="928" y2="794" marker-end="url(#a-arrow)"/>
+    </g>
+
+    <!-- wrapped libraries -->
+    <rect x="64" y="798" width="1152" height="94" rx="20" fill="#ffffff" fill-opacity="0.025" stroke="#334155" stroke-width="1.5"/>
+    <text x="92" y="826" font-size="16" font-weight="700" fill="#7c8aa5" letter-spacing="2.2">WRAPPED LIBRARIES</text>
+    <g font-size="17" font-weight="600" fill="#e2e8f0" text-anchor="middle">
+      <rect x="96" y="838" width="248" height="42" rx="12" fill="#172036" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <text x="220" y="865">OIDC / OAuth 2.0 client</text>
+      <rect x="360" y="838" width="248" height="42" rx="12" fill="#172036" stroke="#a78bfa" stroke-opacity="0.45"/>
+      <text x="484" y="865">JOSE / JWT library</text>
+      <rect x="672" y="838" width="512" height="42" rx="12" fill="#172036" stroke="#34d399" stroke-opacity="0.45"/>
+      <text x="928" y="865">Keycloak admin client <tspan font-weight="400" fill="#94a3b8">(Ruby: Faraday)</tspan></text>
+    </g>
+
+    <g stroke="#f59e0b" stroke-width="2" stroke-opacity="0.85">
+      <line x1="352" y1="892" x2="352" y2="922" marker-end="url(#a-arrow)"/>
+      <line x1="928" y1="892" x2="928" y2="922" marker-end="url(#a-arrow)"/>
+    </g>
+
+    <!-- keycloak -->
+    <rect x="64" y="926" width="1152" height="86" rx="20" fill="#2a1c05" fill-opacity="0.85" stroke="#f59e0b" stroke-opacity="0.8" stroke-width="1.8"/>
+    <text x="92" y="954" font-size="16" font-weight="800" fill="#fbbf24" letter-spacing="2.2">KEYCLOAK SERVER</text>
+    <g font-size="17.5" font-weight="600" fill="#fde68a" text-anchor="middle">
+      <rect x="206" y="964" width="292" height="36" rx="18" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-opacity="0.55"/>
+      <text x="352" y="988">OIDC endpoints · JWKS</text>
+      <rect x="808" y="964" width="240" height="36" rx="18" fill="#f59e0b" fill-opacity="0.12" stroke="#f59e0b" stroke-opacity="0.55"/>
+      <text x="928" y="988">Admin REST API</text>
+    </g>
+  </g>
+</svg>
