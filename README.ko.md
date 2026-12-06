@@ -225,13 +225,13 @@ with KeycloakClient.create(config) as kc:
 
 <img src="docs/assets/readme/release-flow.svg" alt="빌드: 풀 리퀘스트, 단위 테스트·린트·커버리지 게이트를 도는 CI, 실제 Keycloak 통합 테스트, 리뷰와 병합. 릴리스: 사람이 승인하면 태그가 생기고, 버전 대조·실제 Keycloak E2E·설치 스모크가 통과해야 패키지가 레지스트리에 게시되며, 거기서 사용자가 업데이트합니다." width="100%">
 
-언어마다 CI 레인과 릴리스 워크플로가 따로 있습니다. 릴리스는 사람이 승인해야 시작되고, 게이트를 모두 통과해야 게시됩니다 — 전체 절차는 [DEPLOY.md](DEPLOY.md)에 있습니다.
+언어마다 CI 레인과 릴리스 워크플로가 따로 있고, 릴리스는 사람이 승인해야 시작되며 게이트를 모두 통과해야 게시됩니다([DEPLOY.md](DEPLOY.md)).
 
 ---
 
 ## 구조
 
-<img src="docs/assets/readme/architecture.svg" alt="계층: 내 서비스, KeycloakClient, 그 아래 auth 파사드(클라이언트와 함께 생성)와 admin 파사드(처음 쓸 때 생성, Rust는 즉시). 그 아래 OIDC 엔드포인트 · SDK의 JWT 검증기 · JWKS 캐시와 admin의 토큰 출처, 공유되는 설정 · 오류 · 마스킹, 감싼 OIDC 클라이언트 · JOSE 라이브러리 · admin 클라이언트(Ruby: Faraday), 그리고 Keycloak 서버." width="100%">
+<img src="docs/assets/readme/architecture.svg" alt="계층: 내 서비스, KeycloakClient, auth · admin 파사드, SDK의 OIDC 엔드포인트 · JWT 검증기 · JWKS 캐시 · admin 토큰 출처, 감싼 라이브러리, Keycloak 서버." width="100%">
 
 | 구성 요소 | 하는 일 |
 |---|---|

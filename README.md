@@ -230,13 +230,13 @@ The same three steps in the other eight languages, plus async variants, are in t
 
 <img src="docs/assets/readme/release-flow.svg" alt="Build: pull request, CI with unit tests, lint and coverage gates, integration tests against a real Keycloak, review and merge. Release: a person approves and the tag is cut; the version check, real-Keycloak end-to-end tests and an install smoke test must pass before the package is published to its registry, where you update." width="100%">
 
-Each language has its own CI lane and its own release workflow. A release starts only when a person approves it and publishes only after its gates pass — the full procedure is [DEPLOY.md](DEPLOY.md).
+Each language has its own CI lane and release workflow; a release starts only when a person approves it, and publishes only after its gates pass ([DEPLOY.md](DEPLOY.md)).
 
 ---
 
 ## Architecture
 
-<img src="docs/assets/readme/architecture.svg" alt="Layers: your service, KeycloakClient, then the auth facade (created with the client) and the admin facade (created on first use; Rust up front); under them OIDC endpoints, the SDK's JWT validator and a JWKS cache, and a token source for admin; config, errors and masking shared; the wrapped OIDC client, JOSE library and admin client (Ruby: Faraday); and the Keycloak server." width="100%">
+<img src="docs/assets/readme/architecture.svg" alt="Layers: your service; KeycloakClient; the auth and admin facades; the SDK's OIDC endpoints, JWT validator, JWKS cache and admin token source; the wrapped libraries; the Keycloak server." width="100%">
 
 | Piece | What it does |
 |---|---|
