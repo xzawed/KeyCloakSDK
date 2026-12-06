@@ -729,6 +729,84 @@ assert_contains "$out" "시크릿 확장 5개(빈값 검사 3 · 자격 증명 �
 sed -i 's| --api-key "\$NUGET_API_KEY"||' "$TMP/.github/workflows/dotnet-release.yml"
 assert_not_contains "$(cat "$TMP/.github/workflows/dotnet-release.yml")" '--api-key' "(변이가 착지했는지 먼저 본다)"
 r13 "그 파일에서 쓰이지 않는 면제를 낡은 것으로 본다" "명령줄 면제 \`NUGET_API_KEY\` 가 쓰이지 않는다"
+# Trusted Publishing — 레지스트리 로그인 액션(`NuGet/login` · `rust-lang/crates-io-auth-action`)이 내는 단계 출력은 저장
+# 시크릿과 같은 배포 자격 증명이다. 규칙 8 · 13 이 `secrets.*` 바인딩과 똑같이 본다(release-secret-expiry-unwatched —
+# dotnet · rust 가 만료되는 시크릿에서 옮겨 갔다). 자격 증명 액션이 아닌 단계의 출력(`steps.derive.outputs.version`)은 아니다.
+tp_rust() { # $1 = 게시 줄
+  cat > "$TMP/.github/workflows/rust-release.yml" <<EOF
+name: rust-release
+on:
+  push:
+    tags: ['rust-v*']
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Trusted Publishing(OIDC)
+    steps:
+      - id: derive
+        run: echo "version=1" >> "\$GITHUB_OUTPUT"
+      - name: crates.io Trusted Publishing
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@0000000000000000000000000000000000000000 # v1
+      - name: publish
+        env:
+          CARGO_REGISTRY_TOKEN: \${{ steps.crates-io-auth.outputs.token }}
+          VERSION: \${{ steps.derive.outputs.version }}
+        run: |
+          if [ -z "\$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::error::빈 토큰"
+            exit 1
+          fi
+          $1
+EOF
+}
+fresh; tp_rust 'cargo publish --locked --features "v$VERSION"'
+assert_ok node "$GUARD" "$TMP"
+out=$(node "$GUARD" "$TMP" 2>&1 || true)
+assert_contains "$out" "시크릿 확장 4개(빈값 검사 3 · 자격 증명 도우미 1 · 면제 0 · 명령줄 0)" "자격 증명 액션 출력의 빈값 검사를 세고, 다른 단계의 출력은 세지 않는다"
+fresh; tp_rust 'cargo publish --locked --token "$CARGO_REGISTRY_TOKEN"'
+r13 "자격 증명 액션 출력을 명령줄에 실으면 지목한다" "배포 시크릿 \`\$CARGO_REGISTRY_TOKEN\` 를 명령줄에 싣는다"
+fresh; tp_rust 'cargo publish --locked'
+sed -i 's|^          if \[ -z "\$CARGO_REGISTRY_TOKEN" \]; then$|          if false; then|' "$TMP/.github/workflows/rust-release.yml"
+assert_not_contains "$(cat "$TMP/.github/workflows/rust-release.yml")" '-z "$CARGO_REGISTRY_TOKEN"' "(변이가 착지했는지 먼저 본다)"
+r13 "자격 증명 액션 출력에도 빈값 검사를 요구한다" "steps.crates-io-auth.outputs.token"
+# 대조군 — 같은 게시 줄이라도 출력의 주인이 자격 증명 액션이 아니면 범위 밖이다(주인으로 가른다, 이름으로 가르지 않는다).
+fresh; tp_rust 'cargo publish --locked --token "$CARGO_REGISTRY_TOKEN"'
+sed -i 's|rust-lang/crates-io-auth-action@|actions/some-other-action@|' "$TMP/.github/workflows/rust-release.yml"
+assert_ok node "$GUARD" "$TMP"
+# NuGet — 면제(`--api-key` 말고는 받을 길이 없다)는 키의 출처가 OIDC 로 바뀌어도 그대로 쓰인다.
+fresh
+cat > "$TMP/.github/workflows/dotnet-release.yml" <<'EOF'
+name: dotnet-release
+on:
+  push:
+    tags: ['dotnet-v*']
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Trusted Publishing(OIDC)
+    steps:
+      - id: nuget-login
+        uses: NuGet/login@0000000000000000000000000000000000000000 # v1
+        with:
+          user: someone
+      - name: push
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::빈 키"
+            exit 1
+          fi
+          dotnet nuget push "a.nupkg" --api-key "$NUGET_API_KEY" --source https://example.invalid/v3/index.json
+EOF
+assert_ok node "$GUARD" "$TMP"
+out=$(node "$GUARD" "$TMP" 2>&1 || true)
+assert_contains "$out" "시크릿 확장 5개(빈값 검사 3 · 자격 증명 도우미 1 · 면제 1 · 명령줄 0)" "OIDC 로 받은 NuGet 키도 면제 자리에서 센다(- id: 첫 줄 꼴)"
 # 공허성 — 하한.
 fresh
 assert_ok node "$GUARD" "$TMP" --min-secret-expansions=3
