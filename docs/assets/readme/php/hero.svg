@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="ph-title ph-desc">
+  <title id="ph-title">Keycloak SDK for PHP</title>
+  <desc id="ph-desc">Keycloak SDK for PHP: tokens, sign-in, hardened validation and the Keycloak Admin REST API behind one facade. A code window shows the quick start: create the client from a KeycloakConfig, get a client-credentials token, validate it, and create a user through the admin API.</desc>
+  <defs>
+    <linearGradient id="ph-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="0.55" stop-color="#0f1830"/>
+      <stop offset="1" stop-color="#151c3a"/>
+    </linearGradient>
+    <radialGradient id="ph-glow-a" cx="0.82" cy="0.10" r="0.62">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ph-glow-b" cx="0.06" cy="0.96" r="0.55">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ph-glow-c" cx="0.62" cy="0.92" r="0.40">
+      <stop offset="0" stop-color="#10b981" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ph-title-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a5b4fc"/>
+      <stop offset="0.5" stop-color="#c4b5fd"/>
+      <stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="ph-win" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#131d33"/>
+      <stop offset="1" stop-color="#0c1424"/>
+    </linearGradient>
+    <linearGradient id="ph-bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2640"/>
+      <stop offset="1" stop-color="#162036"/>
+    </linearGradient>
+    <linearGradient id="ph-ok" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#064e3b"/>
+      <stop offset="1" stop-color="#065f46"/>
+    </linearGradient>
+    <pattern id="ph-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.10"/>
+    </pattern>
+    <filter id="ph-shadow" x="-10%" y="-10%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#000000" flood-opacity="0.5"/>
+    </filter>
+    <filter id="ph-soft" x="-20%" y="-40%" width="140%" height="190%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <clipPath id="ph-clip"><rect width="1280" height="560" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#ph-clip)">
+    <rect width="1280" height="560" fill="url(#ph-bg)"/>
+    <rect width="1280" height="560" fill="url(#ph-dots)"/>
+    <rect width="1280" height="560" fill="url(#ph-glow-a)"/>
+    <rect width="1280" height="560" fill="url(#ph-glow-b)"/>
+    <rect width="1280" height="560" fill="url(#ph-glow-c)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="558" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <!-- eyebrow -->
+    <rect x="72" y="62" width="404" height="34" rx="17" fill="#818cf8" fill-opacity="0.12" stroke="#818cf8" stroke-opacity="0.5"/>
+    <circle cx="92" cy="79" r="5" fill="#818cf8"/>
+    <text x="106" y="85" font-size="15" font-weight="600" fill="#c7d2fe" letter-spacing="1.6">PHP · OIDC · OAUTH 2.0 · ADMIN REST</text>
+
+    <!-- title -->
+    <text x="68" y="172" font-size="76" font-weight="800" fill="#f8fafc" letter-spacing="-2">Keycloak SDK</text>
+    <text x="68" y="252" font-size="76" font-weight="800" fill="url(#ph-title-grad)" letter-spacing="-2">for PHP</text>
+
+    <!-- tagline -->
+    <text font-size="23" fill="#cbd5e1">
+      <tspan x="72" y="310">Tokens, sign-in, hardened validation and the</tspan>
+      <tspan x="72" y="342">Admin REST API — behind one facade.</tspan>
+    </text>
+    <text x="72" y="392" font-size="17" fill="#94a3b8">Wraps the PHP ecosystem's Keycloak clients instead of replacing them.</text>
+
+    <!-- code window -->
+    <g filter="url(#ph-shadow)">
+      <rect x="644" y="58" width="572" height="352" rx="18" fill="url(#ph-win)" stroke="#2c3a5c" stroke-width="1.5"/>
+    </g>
+    <path d="M662 58 H1198 A18 18 0 0 1 1216 76 V100 H644 V76 A18 18 0 0 1 662 58 Z" fill="url(#ph-bar)"/>
+    <line x1="644" y1="100" x2="1216" y2="100" stroke="#2c3a5c" stroke-width="1.5"/>
+    <circle cx="672" cy="79" r="6.5" fill="#f87171"/>
+    <circle cx="694" cy="79" r="6.5" fill="#fbbf24"/>
+    <circle cx="716" cy="79" r="6.5" fill="#34d399"/>
+    <text x="930" y="85" font-size="14.5" fill="#94a3b8" text-anchor="middle">quickstart.php</text>
+
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#cbd5e1">
+      <text class="code" x="676" y="136"><tspan fill="#7dd3fc">$client</tspan> = <tspan fill="#fcd34d">KeycloakClient</tspan>::<tspan fill="#c4b5fd">create</tspan>(new <tspan fill="#fcd34d">KeycloakConfig</tspan>(</text>
+      <text class="code" x="704" y="162"><tspan fill="#f9a8d4">serverUrl:</tspan> <tspan fill="#86efac">'https://kc.example.com'</tspan>,</text>
+      <text class="code" x="704" y="188"><tspan fill="#f9a8d4">realm:</tspan> <tspan fill="#86efac">'myrealm'</tspan>,</text>
+      <text class="code" x="704" y="214"><tspan fill="#f9a8d4">clientId:</tspan> <tspan fill="#86efac">'my-app'</tspan>,</text>
+      <text class="code" x="704" y="240"><tspan fill="#f9a8d4">clientSecret:</tspan> <tspan fill="#86efac">'…'</tspan>,</text>
+      <text class="code" x="676" y="266">));</text>
+      <text class="code" x="676" y="306"><tspan fill="#7dd3fc">$token</tspan> = <tspan fill="#7dd3fc">$client</tspan>-><tspan fill="#c4b5fd">auth</tspan>()-><tspan fill="#c4b5fd">clientCredentialsToken</tspan>();</text>
+      <text class="code" x="676" y="332"><tspan fill="#7dd3fc">$validated</tspan> = <tspan fill="#7dd3fc">$client</tspan>-><tspan fill="#c4b5fd">auth</tspan>()-><tspan fill="#c4b5fd">validate</tspan>(<tspan fill="#7dd3fc">$token</tspan>->accessToken);</text>
+      <text class="code" x="676" y="372"><tspan fill="#7dd3fc">$users</tspan>-><tspan fill="#c4b5fd">create</tspan>(new <tspan fill="#fcd34d">User</tspan>(<tspan fill="#f9a8d4">username:</tspan> <tspan fill="#86efac">'alice'</tspan>, <tspan fill="#f9a8d4">enabled:</tspan> true));</text>
+    </g>
+
+    <!-- step markers beside the code -->
+    <g font-size="12" font-weight="800" text-anchor="middle" fill="#0a1020">
+      <circle cx="1236" cy="301" r="11" fill="#38bdf8"/><text x="1236" y="305.5">1</text>
+      <circle cx="1236" cy="327" r="11" fill="#a78bfa"/><text x="1236" y="331.5">2</text>
+      <circle cx="1236" cy="367" r="11" fill="#34d399"/><text x="1236" y="371.5">3</text>
+    </g>
+
+    <!-- result toast -->
+    <g filter="url(#ph-soft)">
+      <rect x="836" y="388" width="360" height="44" rx="22" fill="url(#ph-ok)" stroke="#34d399" stroke-opacity="0.7" stroke-width="1.5"/>
+    </g>
+    <circle cx="862" cy="410" r="11" fill="#34d399"/>
+    <path d="M856.5 410.5 L860.6 414.6 L868 406.6" fill="none" stroke="#052e1f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="882" y="415.5" font-size="15.5" font-weight="600" fill="#d1fae5">ValidatedToken · subject, issuer, audience</text>
+
+    <!-- feature chips -->
+    <g font-size="15" font-weight="600">
+      <rect x="72" y="468" width="228" height="40" rx="20" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <circle cx="94" cy="488" r="5" fill="#38bdf8"/>
+      <text x="108" y="493" fill="#bae6fd">Hardened JWT validation</text>
+
+      <rect x="314" y="468" width="200" height="40" rx="20" fill="#a78bfa" fill-opacity="0.10" stroke="#a78bfa" stroke-opacity="0.45"/>
+      <circle cx="336" cy="488" r="5" fill="#a78bfa"/>
+      <text x="350" y="493" fill="#ddd6fe">DoS-safe JWKS cache</text>
+
+      <rect x="528" y="468" width="214" height="40" rx="20" fill="#f472b6" fill-opacity="0.10" stroke="#f472b6" stroke-opacity="0.45"/>
+      <circle cx="550" cy="488" r="5" fill="#f472b6"/>
+      <text x="564" y="493" fill="#fbcfe8">PKCE + nonce sign-in</text>
+
+      <rect x="756" y="468" width="262" height="40" rx="20" fill="#34d399" fill-opacity="0.10" stroke="#34d399" stroke-opacity="0.45"/>
+      <circle cx="778" cy="488" r="5" fill="#34d399"/>
+      <text x="792" y="493" fill="#a7f3d0">Admin REST · five resources</text>
+
+      <rect x="1032" y="468" width="176" height="40" rx="20" fill="#fbbf24" fill-opacity="0.10" stroke="#fbbf24" stroke-opacity="0.45"/>
+      <circle cx="1054" cy="488" r="5" fill="#fbbf24"/>
+      <text x="1068" y="493" fill="#fde68a">Secrets masked</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1010" viewBox="0 0 1280 1010" role="img" aria-labelledby="pa-title pa-desc">
+  <title id="pa-title">How the pieces fit</title>
+  <desc id="pa-desc">Layers of the Keycloak SDK for PHP. Your PHP application calls KeycloakClient, built from a KeycloakConfig. It gives auth(), the AuthClient for client-credentials tokens, authorization requests, code exchange, refresh, introspection, logout and validation, and admin(), the AdminClient with users, clients, realms, roles and groups plus the raw() escape hatch. Inside the SDK sit OidcEndpoints, the JwksStore key cache and the JwtValidator, and the admin facade's own token. Underneath are the wrapped libraries league/oauth2-client with stevenmaguire/oauth2-keycloak, firebase/php-jwt and fschmtt/keycloak-rest-api-client-php, all over Guzzle, and at the bottom the Keycloak server.</desc>
+  <defs>
+    <linearGradient id="pa-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#121a33"/>
+    </linearGradient>
+    <radialGradient id="pa-glow" cx="0.5" cy="0.38" r="0.6">
+      <stop offset="0" stop-color="#6366f1" stop-opacity="0.13"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="pa-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <linearGradient id="pa-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0c2238"/>
+      <stop offset="1" stop-color="#0b1a2d"/>
+    </linearGradient>
+    <linearGradient id="pa-grn" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a2a24"/>
+      <stop offset="1" stop-color="#0a1f1c"/>
+    </linearGradient>
+    <linearGradient id="pa-kc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2a1c05"/>
+      <stop offset="1" stop-color="#33230a"/>
+    </linearGradient>
+    <filter id="pa-shadow" x="-5%" y="-10%" width="110%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.4"/>
+    </filter>
+    <marker id="pa-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#64748b"/></marker>
+    <marker id="pa-arrow-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#38bdf8"/></marker>
+    <marker id="pa-arrow-grn" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#34d399"/></marker>
+    <clipPath id="pa-clip"><rect width="1280" height="1010" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#pa-clip)">
+    <rect width="1280" height="1010" fill="url(#pa-bg)"/>
+    <rect width="1280" height="1010" fill="url(#pa-dots)"/>
+    <rect width="1280" height="1010" fill="url(#pa-glow)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="1008" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <text x="64" y="74" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">How the pieces fit</text>
+    <text x="64" y="106" font-size="18" fill="#94a3b8">Your code talks to one facade; underneath, the SDK wraps the PHP ecosystem's Keycloak libraries</text>
+
+    <!-- layer captions -->
+    <g font-size="12.5" font-weight="700" fill="#64748b" letter-spacing="1.8">
+      <text x="72" y="146">YOUR CODE</text>
+      <text x="72" y="244">ENTRY POINT</text>
+      <text x="72" y="370">FACADES</text>
+      <text x="72" y="632">INSIDE THE SDK</text>
+      <text x="72" y="760">WRAPPED LIBRARIES</text>
+      <text x="72" y="918">SERVER</text>
+    </g>
+
+    <!-- connectors -->
+    <g stroke="#64748b" stroke-width="2" fill="none">
+      <line x1="640" y1="216" x2="640" y2="248" marker-end="url(#pa-arrow)"/>
+    </g>
+    <path d="M520 318 V346 Q520 352 514 352 H352 Q346 352 346 358 V376" stroke="#38bdf8" stroke-width="2.2" fill="none" marker-end="url(#pa-arrow-sky)"/>
+    <path d="M760 318 V346 Q760 352 766 352 H928 Q934 352 934 358 V376" stroke="#34d399" stroke-width="2.2" fill="none" marker-end="url(#pa-arrow-grn)"/>
+    <g stroke="#475569" stroke-width="2" fill="none" stroke-dasharray="4 5">
+      <line x1="346" y1="598" x2="346" y2="636" marker-end="url(#pa-arrow)"/>
+      <line x1="934" y1="598" x2="934" y2="636" marker-end="url(#pa-arrow)"/>
+      <line x1="252" y1="726" x2="252" y2="764" marker-end="url(#pa-arrow)"/>
+      <line x1="534" y1="726" x2="534" y2="764" marker-end="url(#pa-arrow)"/>
+      <line x1="934" y1="726" x2="934" y2="764" marker-end="url(#pa-arrow)"/>
+      <line x1="640" y1="884" x2="640" y2="922" marker-end="url(#pa-arrow)"/>
+    </g>
+
+    <!-- your app -->
+    <rect x="72" y="156" width="1136" height="60" rx="14" fill="#1e293b" stroke="#64748b" stroke-width="1.5"/>
+    <text x="640" y="185" font-size="20" font-weight="700" fill="#f1f5f9" text-anchor="middle">Your PHP application</text>
+    <text x="640" y="206" font-size="14.5" fill="#94a3b8" text-anchor="middle">controllers · queue workers · CLI commands</text>
+
+    <!-- entry point -->
+    <g filter="url(#pa-shadow)">
+      <rect x="400" y="250" width="480" height="68" rx="16" fill="#172036" stroke="#a5b4fc" stroke-width="1.6"/>
+    </g>
+    <text x="640" y="281" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="21" font-weight="700" fill="#e0e7ff" text-anchor="middle">KeycloakClient</text>
+    <text x="640" y="305" font-size="14.5" fill="#a5b4fc" text-anchor="middle">built from a KeycloakConfig · auth() now, admin() on first use</text>
+
+    <!-- auth facade -->
+    <g filter="url(#pa-shadow)">
+      <rect x="72" y="378" width="548" height="220" rx="18" fill="url(#pa-sky)" stroke="#38bdf8" stroke-opacity="0.75" stroke-width="1.6"/>
+    </g>
+    <rect x="96" y="398" width="76" height="30" rx="15" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">
+      <text x="134" y="418" font-size="15" font-weight="700" fill="#7dd3fc" text-anchor="middle">auth()</text>
+      <text x="186" y="420" font-size="21" font-weight="700" fill="#f0f9ff">AuthClient</text>
+    </g>
+    <text x="98" y="452" font-size="15" fill="#7dd3fc">Tokens · sign-in · validation</text>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" fill="#e0f2fe">
+      <g fill="#38bdf8"><circle cx="103" cy="483" r="3"/><circle cx="103" cy="511" r="3"/><circle cx="103" cy="539" r="3"/><circle cx="103" cy="567" r="3"/><circle cx="365" cy="483" r="3"/><circle cx="365" cy="511" r="3"/><circle cx="365" cy="539" r="3"/><circle cx="365" cy="567" r="3"/></g>
+      <text x="115" y="488">clientCredentialsToken()</text>
+      <text x="115" y="516">createAuthorizationRequest()</text>
+      <text x="115" y="544">exchangeCode()</text>
+      <text x="115" y="572">refresh()</text>
+      <text x="377" y="488">validate()</text>
+      <text x="377" y="516">validateIdToken()</text>
+      <text x="377" y="544">introspect()</text>
+      <text x="377" y="572">logout() · logoutUrl()</text>
+    </g>
+
+    <!-- admin facade -->
+    <g filter="url(#pa-shadow)">
+      <rect x="660" y="378" width="548" height="220" rx="18" fill="url(#pa-grn)" stroke="#34d399" stroke-opacity="0.75" stroke-width="1.6"/>
+    </g>
+    <rect x="684" y="398" width="86" height="30" rx="15" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.6"/>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace">
+      <text x="727" y="418" font-size="15" font-weight="700" fill="#6ee7b7" text-anchor="middle">admin()</text>
+      <text x="784" y="420" font-size="21" font-weight="700" fill="#ecfdf5">AdminClient</text>
+    </g>
+    <text x="686" y="452" font-size="15" fill="#6ee7b7">Admin REST API · five resources</text>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#d1fae5" text-anchor="middle">
+      <g fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.5">
+        <rect x="686" y="470" width="86" height="34" rx="10"/>
+        <rect x="782" y="470" width="102" height="34" rx="10"/>
+        <rect x="894" y="470" width="94" height="34" rx="10"/>
+        <rect x="998" y="470" width="86" height="34" rx="10"/>
+        <rect x="1094" y="470" width="94" height="34" rx="10"/>
+      </g>
+      <text x="729" y="492">users()</text>
+      <text x="833" y="492">clients()</text>
+      <text x="941" y="492">realms()</text>
+      <text x="1041" y="492">roles()</text>
+      <text x="1141" y="492">groups()</text>
+    </g>
+    <text x="686" y="534" font-size="14.5" fill="#a7f3d0">create or import · get · list · update · delete — on each</text>
+    <rect x="686" y="552" width="78" height="30" rx="10" fill="#f59e0b" fill-opacity="0.10" stroke="#f59e0b" stroke-opacity="0.75" stroke-dasharray="5 4"/>
+    <text x="725" y="572" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" font-weight="700" fill="#fcd34d" text-anchor="middle">raw()</text>
+    <text x="778" y="572" font-size="14.5" fill="#fde68a">escape hatch — the wrapped admin client, for anything else</text>
+
+    <!-- inside the SDK -->
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-weight="700" font-size="15.5" text-anchor="middle">
+      <rect x="72" y="640" width="172" height="86" rx="14" fill="#111a2e" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <rect x="260" y="640" width="172" height="86" rx="14" fill="#111a2e" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <rect x="448" y="640" width="172" height="86" rx="14" fill="#111a2e" stroke="#38bdf8" stroke-opacity="0.45"/>
+      <rect x="660" y="640" width="548" height="86" rx="14" fill="#0f1d1c" stroke="#34d399" stroke-opacity="0.45"/>
+      <text x="158" y="676" fill="#e0f2fe">OidcEndpoints</text>
+      <text x="346" y="676" fill="#e0f2fe">JwksStore</text>
+      <text x="534" y="676" fill="#e0f2fe">JwtValidator</text>
+    </g>
+    <g font-size="13.5" fill="#94a3b8" text-anchor="middle">
+      <text x="158" y="702">endpoint URLs</text>
+      <text x="158" y="718">no network call</text>
+      <text x="346" y="702">DoS-safe</text>
+      <text x="346" y="718">signing-key cache</text>
+      <text x="534" y="702">hardened checks,</text>
+      <text x="534" y="718">not library defaults</text>
+    </g>
+    <text x="934" y="676" font-size="16.5" font-weight="700" fill="#ecfdf5" text-anchor="middle">The admin facade's own token</text>
+    <text x="934" y="702" font-size="14" fill="#a7f3d0" text-anchor="middle">a client-credentials grant with your secret, held by the admin library</text>
+    <text x="934" y="719" font-size="14" fill="#6ee7b7" text-anchor="middle">admin does not depend on auth()</text>
+
+    <!-- wrapped libraries -->
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" fill="#cbd5e1" text-anchor="middle">
+      <rect x="72" y="768" width="360" height="58" rx="12" fill="#151d30" stroke="#475569"/>
+      <rect x="448" y="768" width="172" height="58" rx="12" fill="#151d30" stroke="#475569"/>
+      <rect x="660" y="768" width="548" height="58" rx="12" fill="#151d30" stroke="#475569"/>
+      <text x="252" y="792">league/oauth2-client</text>
+      <text x="252" y="814">+ stevenmaguire/oauth2-keycloak</text>
+      <text x="534" y="803">firebase/php-jwt</text>
+      <text x="934" y="803">fschmtt/keycloak-rest-api-client-php</text>
+    </g>
+    <rect x="72" y="838" width="1136" height="46" rx="12" fill="#131b2d" stroke="#475569"/>
+    <text x="640" y="867" font-size="15" fill="#cbd5e1" text-anchor="middle"><tspan font-weight="700" fill="#f1f5f9">Guzzle</tspan> · PSR-18 HTTP — TLS verified · timeouts always set · redirects not followed</text>
+
+    <!-- keycloak -->
+    <g filter="url(#pa-shadow)">
+      <rect x="72" y="924" width="1136" height="62" rx="16" fill="url(#pa-kc)" stroke="#f59e0b" stroke-width="1.6"/>
+    </g>
+    <text x="640" y="952" font-size="20" font-weight="700" fill="#fde68a" text-anchor="middle">Keycloak</text>
+    <text x="640" y="974" font-size="14.5" fill="#fcd34d" text-anchor="middle">OIDC endpoints — token · authorization · JWKS · introspection · logout   ·   Admin REST API</text>
+  </g>
+</svg>
