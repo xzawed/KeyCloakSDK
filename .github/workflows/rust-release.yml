@@ -134,6 +134,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           cargo package --locked --no-verify
+          # 있되 빈 파일도 멈춘다 — `ls` 는 0 바이트에도 0 을 낸다(독립 레그 지목).
+          test -s "target/package/keycloak-sdk-${VERSION}.crate"
           ls -l "target/package/keycloak-sdk-${VERSION}.crate"
       # ⚠️ 시크릿 미설정은 "건너뛸 상황"이 아니라 실패다 — 시크릿 사전등록 전에 rust-v 태그가
       # 밀렸다는 뜻이다. 빈 토큰을 그대로 넘기면 `cargo publish`가 인증 오류로 죽기는 하지만
