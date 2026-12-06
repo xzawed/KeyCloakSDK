@@ -183,7 +183,7 @@ with KeycloakClient.create(config) as kc:
 ```
 
 > [!TIP]
-> 방금 받은 토큰이 2단계에서 거부된다면 audience 검사가 제 역할을 한 것입니다. *다른* audience로 발급된 토큰은 기대 audience를 설정하기 전까지 거부됩니다. SDK 설정이나 [3단계](#3-클라이언트-설정)의 audience 매퍼로 설정하세요.
+> 방금 받은 토큰이 2단계에서 거부된다면 audience 검사가 제 역할을 한 것입니다. *다른* audience로 발급된 토큰은 기대 audience를 설정하기 전까지 거부됩니다. SDK 설정이나 [3단계](#3-클라이언트-설정)의 audience 매퍼로 지정하세요.
 
 나머지 여덟 언어의 같은 흐름과 비동기 사용법은 [**시작 가이드**](docs/guides/getting-started.md)에, 언어별 실행 예제는 [지원 언어](#지원-언어) 표에 있습니다.
 
