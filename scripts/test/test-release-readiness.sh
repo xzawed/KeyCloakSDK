@@ -90,10 +90,12 @@ php_row="$(rr_row php)"
 assert_contains "$php_row" "secrets=set" "stub: php 시크릿 존재 상태 재현"
 assert_not_contains "$php_row" "✅ 저장소측 OK" "php는 시크릿만으로 저장소측 OK에 머물지 않음"
 assert_contains "$php_row" "미러" "php split-token → 판정이 미러를 언급한다"
-# api-token(rust/dotnet)도 다운그레이드된다 — 시크릿 **이름**만 확인했을 뿐 토큰 유효성·스코프·
-# 계정 상태는 값 없이 볼 수 없다. rust가 실제로 여기서 걸렸다(crates.io 이메일 미인증, 400).
-assert_contains "$(rr_row rust)" "ℹ️ 수동 확인" "api-token(rust)도 수동확인으로 다운그레이드"
-assert_contains "$(rr_row rust)" "이메일 인증" "api-token → 계정 이메일 인증을 명시"
+# rust · dotnet 은 Trusted Publishing(OIDC)으로 옮겼다 — 저장 시크릿이 없어도(secrets=na) 정책 등록은 조회 API 가 없으니
+# 초록이 아니라 수동 확인이다. dotnet 은 정책의 「7 일 임시 활성」까지 짚는다(learn.microsoft.com 의 trusted-publishing).
+assert_contains "$(rr_row rust)" "ℹ️ 수동 확인" "OIDC(rust)도 수동확인으로 다운그레이드"
+assert_contains "$(rr_row rust)" "Trusted Publisher" "OIDC(rust) → 정책 등록을 명시"
+assert_contains "$(rr_row dotnet)" "7일" "OIDC(dotnet) → NuGet 정책의 임시 활성 기한을 명시"
+assert_not_contains "$(rr_row rust)" "7일" "[대조] 임시 활성은 NuGet 만의 것이다"
 assert_contains "$(rr_row node)" "pending-publisher" "OIDC(node)는 pending-publisher 유지"
 assert_contains "$(rr_row java)" "Portal" "maven-gpg(java)는 Portal 수동 Publish를 명시"
 # ⚠️ 대조군 — 없으면 "전 언어 무조건 다운그레이드" 회귀를 못 잡는다. go는 계정도 시크릿도 없어

@@ -3,7 +3,7 @@ name: rust-release
 # crates.io는 GitHub 웹훅 자동게시가 없다 — `cargo publish`로 직접 업로드해야 한다.
 # ⚠️ 거버넌스: 실제 배포는 `rust-v*` 태그로만 실행된다 — 사람이 밀거나, 사람이 병합한 릴리스 PR 에서
 # dispatch-release.yml 이 민다(human-gated).
-# `CARGO_REGISTRY_TOKEN` 시크릿이 없으면 `cargo publish` 앞 스텝이 `::error::` 로 끝낸다(fail-closed).
+# 저장 시크릿은 없다 — crates.io Trusted Publishing(OIDC)이 매 실행 짧은 토큰을 낸다. 정책이 없으면 그 단계가 실패한다(fail-closed).
 on:
   push:
     tags: ['rust-v*']
@@ -103,7 +103,8 @@ jobs:
     needs: [version, integration, install-smoke] # 통합 E2E + 설치 스모크 통과 후에만 crates.io로 나간다
     runs-on: ubuntu-latest
     # 체크아웃 + crates.io 업로드 — GitHub Release를 만들지 않으므로 contents write는 불필요하다.
-    # `id-token`·`attestations` 는 출처 증명에만 쓴다(release.yml 과 같은 이유 — 내용·태그·패키지를 못 건드린다).
+    # `id-token` 은 crates.io Trusted Publishing(OIDC)과 출처 증명의 서명에, `attestations` 는 증명 발행에만 쓴다
+    # (release.yml 과 같은 이유 — 내용·태그·패키지를 못 건드린다).
     permissions:
       contents: read
       id-token: write
@@ -137,25 +138,24 @@ jobs:
           # 있되 빈 파일도 멈춘다 — `ls` 는 0 바이트에도 0 을 낸다(독립 레그 지목).
           test -s "target/package/keycloak-sdk-${VERSION}.crate"
           ls -l "target/package/keycloak-sdk-${VERSION}.crate"
-      # ⚠️ 시크릿 미설정은 "건너뛸 상황"이 아니라 실패다 — 시크릿 사전등록 전에 rust-v 태그가
-      # 밀렸다는 뜻이다. 빈 토큰을 그대로 넘기면 `cargo publish`가 인증 오류로 죽기는 하지만
-      # 그 메시지는 원인이 "미설정"임을 말해 주지 않는다. 나머지 넷(java·kotlin·dotnet·php)이
-      # 이미 이 가드를 갖고 있고 rust 만 빠져 있었다 — OIDC 레인 셋(node·python·ruby)과 go 는
-      # 볼 시크릿 자체가 없어 해당하지 않는다.
-      - name: Fail closed when CARGO_REGISTRY_TOKEN is unset
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: |
-          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::error::CARGO_REGISTRY_TOKEN 미설정 — 시크릿 사전등록 전에 rust-v 태그가 push되었다. 배포를 중단한다."
-            exit 1
-          fi
+      # crates.io Trusted Publishing — 저장 시크릿 대신 OIDC 로 짧은 게시 토큰을 받는다(잡이 끝나면 액션의 post 단계가 회수한다).
+      # 물결 9 에서 저장 토큰이 만료돼 게시가 403 으로 멈췄다 — 이 토큰은 매 실행 새로 나오므로 만료될 것이 없다.
+      # 정책(crates.io 의 keycloak-sdk → Trusted Publishing: xzawed/KeyCloakSDK · rust-release.yml · environment 비움)이 없거나
+      # 맞지 않으면 이 단계가 실패하고 아무것도 게시되지 않는다(fail-closed). 토큰은 액션이 `setSecret` 으로 가린 뒤 낸다.
+      - name: crates.io Trusted Publishing (OIDC → short-lived token)
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       # 토큰은 env 로만 넘긴다 — cargo 가 `CARGO_REGISTRY_TOKEN` 을 읽는다. `--token` 으로 다시 실으면 argv 라 러너의 모든
-      # 프로세스가 읽는다(check-ci-permissions 규칙 13).
+      # 프로세스가 읽는다(check-ci-permissions 규칙 13 — 자격 증명 액션의 출력도 시크릿처럼 본다). 빈값 검사는 규칙 8 이다.
       - name: cargo publish (crates.io)
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish --locked
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::error::crates.io Trusted Publishing 이 빈 토큰을 냈다 — 배포를 중단한다."
+            exit 1
+          fi
+          cargo publish --locked
       # 증명할 파일이 **게시한 그 바이트**인지 잰다 — crates.io 인덱스의 `cksum` 이 소비자가 받는 파일의 sha256 이다(cargo 가
       # 내려받을 때 대조한다. 실측(1.1.5): static.crates.io 의 파일 sha256 = 인덱스의 `cksum`). 같을 때만 아래가 증명한다.
       # `cargo publish` 는 인덱스에 보일 때까지 기다린 뒤 끝나지만(「Published … at registry」) CDN 이 늦을 수 있어 몇 번 다시 묻는다.

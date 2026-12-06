@@ -175,9 +175,11 @@ rr_row() { # <lang>
   # (이미 게시됨/태그존재 판정이 우선하면 그대로 둔다).
   if [ "$verdict" = "✅ 저장소측 OK" ]; then
     case "$(df_auth "$L")" in
-      # OIDC(python/node/ruby): secrets=na라도 pending-publisher 사전등록은 조회 API가 없고
-      # 미등록이면 배포가 실패한다.
-      OIDC) verdict="ℹ️ 수동 확인: pending-publisher" ;;
+      # OIDC(python/node/ruby/rust/dotnet): secrets=na라도 Trusted Publisher 정책(첫 게시 전에는 pending-publisher)은
+      # 조회 API가 없고 미등록이면 배포가 실패한다. NuGet 의 새 정책은 「7 일 임시 활성」일 수 있어 그 안에 게시가 없으면
+      # 비활성이 된다(learn.microsoft.com/nuget/nuget-org/trusted-publishing) — 상태는 nuget.org 정책 페이지에만 있다.
+      OIDC) verdict="ℹ️ 수동 확인: Trusted Publisher 정책(pending-publisher)"
+        if [ "$L" = dotnet ]; then verdict="$verdict · NuGet 정책이 「임시 활성」이면 7일 안에 게시가 없을 때 비활성"; fi ;;
         # split-token(php): PHP_SPLIT_TOKEN이 있어도 실제 게시 주체는 이 저장소가 아니라 미러
         # xzawed/keycloak-sdk-php다(DEPLOY.md §2-D). 그 미러와 Packagist는 **공개 엔드포인트라
         # 확인된다** — 위 rr_mirror_tag·rr_packagist_source 참조. 확인 불가일 때만 사람에게 넘긴다.
@@ -210,10 +212,6 @@ rr_row() { # <lang>
           else
             verdict="✅ 미러 v$_bv + Packagist 소스 확인됨${RR_VERSION:+ · v$RR_VERSION 태그는 아직 없다}"
           fi ;;
-      # api-token(rust/dotnet): 시크릿 **이름**이 있다는 것만 확인했다. 토큰이 유효한지, 스코프가
-      # 맞는지, 그 토큰이 속한 계정이 게시 가능한 상태인지는 값 없이 볼 수 없다.
-      # 실제로 rust가 여기서 걸렸다 — crates.io는 **이메일 인증**을 요구하고, 그건 계정 UI에만 있다.
-      api-token) verdict="ℹ️ 수동 확인: 레지스트리 계정(이메일 인증·토큰 유효·스코프)" ;;
       # maven-gpg(java/kotlin): 시크릿 4종이 다 있어도 네임스페이스 검증·GPG 공개키의 키서버 배포는
       # 조회 API가 없고, 게다가 워크플로는 Portal **스테이징까지만** 한다 — 공개는 사람이 누른다.
       maven-gpg) verdict="ℹ️ 수동 확인: 네임스페이스 검증·GPG 키서버 배포·Portal 수동 Publish" ;;

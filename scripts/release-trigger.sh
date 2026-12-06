@@ -56,16 +56,15 @@ printf '\n2) dry-run (배포 없이 로컬 산출물 검증)\n   %s\n' "$(df_dry
 # 이 인쇄를 읽는 사람은 비가역 직전이다. 가드: `scripts/test/test-release-trigger.sh`.
 printf '\n3) 사전 점검\n   ./scripts/release-readiness.sh --version %s %s   # 시크릿·레지스트리·태그 상태 확인\n' "$VER" "$LANG_"
 case "$AUTH" in
-  OIDC) printf '   ℹ️ OIDC: pending-publisher가 %s에 사전등록돼 있어야 함(owner=xzawed/repo=KeyCloakSDK/workflow=%s)\n' "$(df_registry "$LANG_")" "$(basename "$(df_workflow_hint "$LANG_")")" ;;
-  maven-gpg) printf '   ℹ️ Maven: 배포는 Central Portal 스테이징까지만 자동 — 이후 Portal 콘솔에서 사람이 수동 Publish(2단계)\n' ;;
-  api-token)
-    # rust·dotnet 둘 다 fail-closed다. dotnet은 예전에 시크릿 미설정 시 exit 0으로 조용히 스킵해
-    # green 실행에서 "게시되지 않은 버전이 게시된 것처럼" 보였으나, 지금은 ::error:: 후 exit 1이다.
-    printf '   ℹ️ api-token: %s 시크릿이 등록돼 있어야 함(미설정 시 하드 실패 — rust·dotnet 둘 다 fail-closed)\n' "$(df_secrets "$LANG_")"
+  OIDC)
+    printf '   ℹ️ OIDC: pending-publisher(첫 게시 뒤엔 Trusted Publisher 정책)가 %s에 등록돼 있어야 함(owner=xzawed/repo=KeyCloakSDK/workflow=%s)\n' "$(df_registry "$LANG_")" "$(basename "$(df_workflow_hint "$LANG_")")"
+    # rust·dotnet 은 저장 토큰이 만료돼 물결 9 를 403 으로 멈춘 뒤 Trusted Publishing 으로 옮겼다(release-secret-expiry-unwatched).
     if [ "$LANG_" = dotnet ]; then
+      printf '   ℹ️ dotnet: nuget.org 정책이 「임시 활성」이면 7일 안에 게시가 없을 때 비활성 — 정책 페이지에서 상태를 볼 것\n'
       printf '   ℹ️ dotnet: `dotnet nuget push`에서 --skip-duplicate가 제거됨 — 이미 존재하는 버전이면 성공으로 위장하지 않고 실패한다\n'
     fi
     ;;
+  maven-gpg) printf '   ℹ️ Maven: 배포는 Central Portal 스테이징까지만 자동 — 이후 Portal 콘솔에서 사람이 수동 Publish(2단계)\n' ;;
   split-token)
     # Packagist는 이 모노레포를 볼 수 없다 — Composer VCS 드라이버는 저장소 **루트**의 composer.json만
     # 읽는데 이 리포 루트엔 없다(php/composer.json 하나뿐). 그래서 php-release.yml의 split 잡이
