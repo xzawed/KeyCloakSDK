@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="680" viewBox="0 0 1280 680" role="img" aria-labelledby="pe-title pe-desc">
   <title id="pe-title">What the SDK throws</title>
-  <desc id="pe-desc">Exception hierarchy of the Keycloak SDK for PHP. RuntimeException, then KeycloakException in the namespace Xzawed\Keycloak\Exception, so one catch covers everything. Its subclasses: KeycloakConfigError for a bad configuration or redirect URI, caught before any request; KeycloakAuthError with oauthError, when Keycloak refused a token, introspection or logout request or the admin facade's own token; TokenValidationError when validate() or validateIdToken() rejected a token; KeycloakTransportError for a network, TLS, timeout or size-cap failure or a request the SDK refused to send; and KeycloakAdminError with getStatusCode() when an admin call failed, narrowed by KeycloakNotFoundError for 404, KeycloakConflictError for 409 and KeycloakForbiddenError for 403. A code example catches KeycloakNotFoundError and KeycloakAuthError around a delete. getPrevious() is a SanitizedCause that keeps the original class name, code, file and line but no secret.</desc>
+  <desc id="pe-desc">Exception hierarchy of the Keycloak SDK for PHP. RuntimeException, then KeycloakException in the namespace Xzawed\Keycloak\Exception, so one catch covers everything. Its subclasses: KeycloakConfigError for a bad configuration or redirect URI, caught before any request; KeycloakAuthError with oauthError, when Keycloak refused a token, introspection or logout request or the admin facade's own token; TokenValidationError when validate() or validateIdToken() rejected a token; KeycloakTransportError for a network, TLS, timeout or size-cap failure or a request the SDK refused to send; and KeycloakAdminError with getStatusCode() when an admin call failed, narrowed by KeycloakNotFoundError for 404, KeycloakConflictError for 409 and KeycloakForbiddenError for 403. A code example catches KeycloakNotFoundError and KeycloakAuthError around a delete. When a lower library failed, getPrevious() is a SanitizedCause that keeps the original class name, code, file and line but no secret.</desc>
   <defs>
     <linearGradient id="pe-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0a1020"/>
@@ -122,9 +122,9 @@
       <text class="code" x="86" y="516"><tspan fill="#c4b5fd">try</tspan> {</text>
       <text class="code" x="114" y="538"><tspan fill="#7dd3fc">$client</tspan>-><tspan fill="#c4b5fd">admin</tspan>()-><tspan fill="#c4b5fd">users</tspan>()-><tspan fill="#c4b5fd">delete</tspan>(<tspan fill="#7dd3fc">$userId</tspan>);</text>
       <text class="code" x="86" y="560">} <tspan fill="#c4b5fd">catch</tspan> (<tspan fill="#fcd34d">KeycloakNotFoundError</tspan>) {</text>
-      <text x="114" y="582" fill="#64748b">// already gone</text>
+      <text x="114" y="582" fill="#94a3b8">// already gone</text>
       <text class="code" x="86" y="604">} <tspan fill="#c4b5fd">catch</tspan> (<tspan fill="#fcd34d">KeycloakAuthError</tspan> <tspan fill="#7dd3fc">$e</tspan>) {</text>
-      <text x="114" y="626" fill="#64748b">// check the secret and the service-account roles</text>
+      <text x="114" y="626" fill="#94a3b8">// wrong client secret, or service account disabled</text>
     </g>
 
     <!-- sanitized cause -->
@@ -132,8 +132,8 @@
       <rect x="648" y="486" width="350" height="150" rx="16" fill="#141c33" stroke="#fbbf24" stroke-opacity="0.55" stroke-width="1.5"/>
     </g>
     <text x="670" y="518" font-size="12" font-weight="800" fill="#fbbf24" letter-spacing="1.4">NO SECRET IN THE CHAIN</text>
-    <text x="670" y="546" font-size="14.5" fill="#f1f5f9"><tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" fill="#fde68a">getPrevious()</tspan> is a</text>
-    <text x="670" y="568" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" fill="#fde68a">SanitizedCause</text>
+    <text x="670" y="546" font-size="14.5" fill="#f1f5f9">When a lower library failed,</text>
+    <text x="670" y="568" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="14.5" fill="#fde68a">getPrevious() is a SanitizedCause</text>
     <text font-size="13.5" fill="#cbd5e1"><tspan x="670" y="594">original class, code, file, line and a</tspan><tspan x="670" y="614">trace without arguments — no secrets.</tspan></text>
   </g>
 </svg>

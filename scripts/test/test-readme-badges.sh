@@ -229,6 +229,31 @@ done
 # 공허 하한 — 그림 속 code 조각 실측 18(hero 9 · request-flow 3 · login-flow 2 · errors 4, 2026-12-06).
 _enough=1; [ "$_php_codes" -ge 18 ] && _enough=0
 assert_eq "ok" "$(ok_if "$_enough" "$_php_codes")" "php README 그림에서 code 조각을 18개 미만 찾았다 — 추출이 깨졌나?"
+# (8e) 바깥 API 는 그림 밖 글에도 있어야 한다 — 그림이 안 보이는 곳(Packagist 정화 · 읽기 도구)에서 그림 속 이름은 없는 셈이다
+# (최종 리뷰 2026-12-06: logoutUrl 이 README 글에 한 번도 없었다). AuthClient 와 admin 리소스의 public 메서드(매직 제외)가
+# `<img` 줄 밖에 `이름(` 으로 한 번 이상 나와야 한다.
+php_api_methods() { # <src 파일…> → public 메서드 이름(매직 __* 제외), 한 줄에 하나
+  sed -nE 's/^[[:space:]]*public function ([A-Za-z_][A-Za-z0-9_]*)\(.*/\1/p' "$@" | grep -v '^__' | sort -u || true
+}
+_php_text="$(grep -v '<img ' "$PHP_README")"
+_php_api="$(php_api_methods "$ROOT/php/src/AuthClient.php" "$ROOT"/php/src/Admin/*Resource.php)"
+_php_api_n="$(printf '%s\n' "$_php_api" | grep -c . || true)"
+# 공허 하한 — 실측 17(AuthClient 9 + 리소스 고유 8, 2026-12-06).
+_enough=1; [ "$_php_api_n" -ge 17 ] && _enough=0
+assert_eq "ok" "$(ok_if "$_enough" "$_php_api_n")" "php/src 에서 public 메서드를 17개 미만 찾았다 — 추출이 깨졌나?"
+while IFS= read -r _m; do
+  [ -n "$_m" ] || continue
+  assert_eq "ok" "$(printf '%s\n' "$_php_text" | grep -qF "$_m(" && echo ok || echo MISSING)" \
+    "php/README.md 글(그림 밖)에 $_m() 이 없다 — 그림에만 있는 API 는 그림이 안 보이는 곳에서 사라진다"
+done <<EOF
+$_php_api
+EOF
+# (8f) 그림 이름은 **추가만** 한다 — Packagist 가 얼린 옛 판이 main 의 이 주소를 계속 읽는다. 이름을 바꾸며 README 를 같이
+# 고치면 8a · 8b 는 초록인 채 옛 페이지가 깨진다(변이 실측 2026-12-06 SILENT). 새 그림은 이 목록 끝에 더하고, 빼지 않는다.
+for _n in hero architecture request-flow login-flow security errors; do
+  assert_eq "ok" "$([ -f "$PHP_ASSETS/$_n.svg" ] && echo ok || echo GONE)" \
+    "docs/assets/readme/php/$_n.svg 가 없다 — 얼린 옛 Packagist 페이지의 그림이 깨진다(이름을 바꾸지 말 것)"
+done
 
 # ---- 대조군: 이 가드가 실제로 잡는가 ----
 # ⚠️ 없으면 "전부 통과"가 검사가 도는 증거인지 정규식이 항상 거짓인지 구분할 수 없다.

@@ -11,7 +11,7 @@
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue) ![PHP CI](https://github.com/xzawed/KeyCloakSDK/actions/workflows/php-ci.yml/badge.svg?branch=main)
 
-**[Install](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#install)** · **[Quick start](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#quick-start)** · **[Sign users in](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#sign-users-in)** · **[Admin API](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#admin-api)** · **[Security](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#security-defaults)** · **[Errors](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#errors)** · **[Upgrading](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#upgrading-from-100)**
+**[Install](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#install)** · **[Quick start](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#quick-start)** · **[Sign users in](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#sign-users-in)** · **[Auth API](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#auth-api)** · **[Admin API](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#admin-api)** · **[Security](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#security-defaults)** · **[Errors](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#errors)** · **[Upgrading](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#upgrading-from-100)**
 
 </div>
 
@@ -48,7 +48,7 @@ One `KeycloakException` hierarchy. Secrets and tokens are masked in strings, JSO
 </tr>
 </table>
 
-It is a client library: the Keycloak server is a separate product that your app talks to. It is part of a **nine-language polyglot SDK** (Java · Python · Node · Go · C# · PHP · Rust · Ruby · Kotlin) — one API shape, nine idioms: [github.com/xzawed/KeyCloakSDK](https://github.com/xzawed/KeyCloakSDK).
+It is a client library: the [Keycloak](https://www.keycloak.org/) server is a separate product that your app talks to. It is part of a **nine-language polyglot SDK** (Java · Python · Node · Go · C# · PHP · Rust · Ruby · Kotlin) — one API shape, nine idioms: [github.com/xzawed/KeyCloakSDK](https://github.com/xzawed/KeyCloakSDK).
 
 ## How it fits together
 
@@ -61,7 +61,7 @@ It is a client library: the Keycloak server is a separate product that your app 
 | `admin()` → `AdminClient` | Five resources over `fschmtt/keycloak-rest-api-client-php`. It owns its token — it does not depend on `auth()`, and you cannot inject a token source |
 | `admin()->raw()` | The underlying `Fschmtt\Keycloak\Keycloak` client, for anything the facade does not cover. Errors on that path are the library's own |
 | Value types | `final readonly class`: `TokenSet`, `ValidatedToken`, `IntrospectionResult`, `AuthorizationRequest` |
-| Representations | Admin calls take and return the library's `Fschmtt\Keycloak\Representation\*` types (`User`, `Client`, `Realm`, `Role`, `Group`) |
+| Representations | Admin calls take the library's `Fschmtt\Keycloak\Representation\*` types (`User`, `Client`, `Realm`, `Role`, `Group`); reads return them and lists return the library's collections |
 
 ## Requirements
 
@@ -74,7 +74,7 @@ It is a client library: the Keycloak server is a separate product that your app 
 > [!WARNING]
 > **Run a patched PHP.** Use a PHP build that carries the PHP2Shell fixes (CVE-2026-109618 / CVE-2026-109619) — **8.3.36, 8.4.27, 8.5.12** or later, or your distribution's patched package. The SDK cannot protect an unpatched interpreter, and Composer cannot enforce this for you: distributions backport the fix without changing the version PHP reports, so a version floor in `composer.json` would also reject patched servers.
 >
-> **Composer checks extensions when it installs, not at run time** (its default `platform-check` covers only the PHP version). Without `ext-curl`, a bare `composer require xzawed/keycloak-sdk` stays on `1.5.0`.
+> **Composer checks extensions when it installs, not at run time** (its default `platform-check` covers only the PHP version). Without `ext-curl`, a bare `composer require xzawed/keycloak-sdk` warns, installs `1.5.0` and still exits 0; a constraint that names `1.5.1` or later is refused, and so is `composer install` from a lock that holds one.
 
 ## Install
 
@@ -107,7 +107,7 @@ In the admin console, set up the client the SDK authenticates as:
 
 Three steps — **get a token → validate it → call the Admin API**:
 
-<img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/assets/readme/php/request-flow.svg" alt="Sequence between your PHP service, the SDK and Keycloak. 1, get a token: $client->auth()->clientCredentialsToken() sends a client-credentials token request and returns a TokenSet. 2, validate it: $client->auth()->validate($token->accessToken) fetches the signing keys only when needed, checks the token locally and returns a ValidatedToken or throws TokenValidationError. 3, call the Admin API: $users->create(...) sends an Admin REST call with the admin facade's own token." width="100%">
+<img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/assets/readme/php/request-flow.svg" alt="Sequence between your PHP service, the SDK and Keycloak. 1, get a token: $client->auth()->clientCredentialsToken() sends a client-credentials token request and returns a TokenSet. 2, validate it: $client->auth()->validate($token->accessToken) fetches the signing keys only when needed, checks the token locally and returns a ValidatedToken or throws TokenValidationError. 3, call the Admin API: $users->create(...) sends an Admin REST call with the admin facade's own token, which the admin library caches and refreshes, and returns nothing." width="100%">
 
 ```php
 <?php
@@ -154,20 +154,30 @@ The authorization-code flow with PKCE (S256) and a nonce. `createAuthorizationRe
 
 <img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/assets/readme/php/login-flow.svg" alt="Sign-in sequence between the browser, your PHP app, the SDK and Keycloak: createAuthorizationRequest($callback) returns the URL, state, PKCE code verifier and nonce, which your app stores in the session; the browser is redirected to Keycloak, the user logs in, and Keycloak redirects back with code and state; your app checks the state, then exchangeCode() swaps the code and verifier for tokens, validates the id_token and compares its nonce, and returns a TokenSet." width="100%">
 
-In a plain PHP app, after `session_start()`:
+In a plain PHP app, with `$client` built as in the quick start, the login and the callback are two routes. **The login route:**
 
 ```php
+session_start();
 $auth = $client->auth();
 $callback = 'https://app.example.com/callback'; // registered as a valid redirect URI in Keycloak
 
-// 1) Start the login: the SDK issues the state, a PKCE code verifier and a nonce.
+// The SDK issues the state, a PKCE code verifier and a nonce; keep them in the session.
 $req = $auth->createAuthorizationRequest($callback);
 $_SESSION['kc'] = ['state' => $req->state, 'verifier' => $req->codeVerifier, 'nonce' => $req->nonce];
 header('Location: ' . $req->url);
 exit;
+```
 
-// 2) On the callback: check the state yourself (the SDK is stateless), then exchange the code.
+**The callback route** — Keycloak redirects the browser here with `code` and `state`:
+
+```php
+session_start();
+$auth = $client->auth();
+$callback = 'https://app.example.com/callback'; // the same value the login route used
+
+// Check the state yourself (the SDK is stateless), and use it only once.
 $kc = $_SESSION['kc'] ?? null;
+unset($_SESSION['kc']);
 if ($kc === null || !hash_equals($kc['state'], (string) ($_GET['state'] ?? ''))) {
     throw new RuntimeException('OAuth state mismatch');
 }
@@ -182,9 +192,25 @@ $tokens = $auth->exchangeCode($code, $kc['verifier'], $kc['nonce'], $callback);
 | **Use the same redirect URI** in both calls | OAuth requires the token request's `redirect_uri` to match the one used for authorization. Without one in the call or in `KeycloakConfig`'s `redirectUri:`, `createAuthorizationRequest()` throws `KeycloakConfigError` |
 | **Validate an `id_token` you already hold** with `$auth->validateIdToken($idToken)` | It is the same check `exchangeCode()` runs, with this client's JWKS cache — it does not compare a nonce |
 
+## Auth API
+
+`$client->auth()` returns the `AuthClient`. Each method returns a value or throws a `KeycloakException` subclass:
+
+| Method | Returns | What it does |
+|---|---|---|
+| `clientCredentialsToken()` | `TokenSet` | A token for this client itself, for service-to-service calls (client-credentials grant) |
+| `createAuthorizationRequest($redirectUri = null)` | `AuthorizationRequest` | The login URL, plus the `state`, PKCE `codeVerifier` and `nonce` your app keeps in the session |
+| `exchangeCode($code, $codeVerifier, $expectedNonce = null, $redirectUri = null)` | `TokenSet` | Swaps the callback's code for tokens; given the nonce, it also checks the `id_token` |
+| `refresh($refreshToken)` | `TokenSet` | A new token set from a refresh token |
+| `validate($accessToken)` | `ValidatedToken` | The SDK's hardened local check of an access token — see [Security defaults](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#security-defaults) |
+| `validateIdToken($idToken)` | `ValidatedToken` | The same check for an `id_token`: `typ` `ID`, `aud` containing `clientId`, `azp` |
+| `introspect($token)` | `IntrospectionResult` | Asks Keycloak whether a token is still active (RFC 7662) |
+| `logoutUrl(TokenSet $tokens)` | `string` | Keycloak's end-session URL for these tokens, to send the browser to |
+| `logout($refreshToken)` | `void` | Ends the session at Keycloak from the server side; succeeds on HTTP 204 only |
+
 ## Admin API
 
-Five resources, five operations each. Methods take and return the library's representation types:
+Five resources, five operations each. Methods take the library's representation types (`Fschmtt\Keycloak\Representation\*`); `get` and `import` return one, the list methods return the library's collections (`Fschmtt\Keycloak\Collection\*`), and `create`, `update` and `delete` return `void`:
 
 | Resource | Create | Read | List | Update | Delete |
 |---|---|---|---|---|---|
@@ -208,16 +234,16 @@ Five resources, five operations each. Methods take and return the library's repr
 | `serverUrl` · `realm` · `clientId` | required | Where Keycloak is and which client the SDK is |
 | `clientSecret` | `null` | Needed for client credentials and for `admin()`. Masked in `__toString()`, `json_encode()` and dumps |
 | `scopes` | `['openid']` | The scopes of the authorization request |
-| `connectTimeout` · `readTimeout` | always set | Both are always applied; a value `<= 0` or not finite throws `KeycloakConfigError` |
+| `connectTimeout` · `readTimeout` | built in, in seconds | Both are always applied — there is no "no timeout"; a value `<= 0` or not finite throws `KeycloakConfigError` |
 | `redirectUri` | `null` | The callback `createAuthorizationRequest()` sends when given none. Checked when the config is built |
-| `signatureAlgorithms` | `['RS256']` | The JWT signature algorithms validation accepts — set `ES256` / `PS256` for such realms |
+| `signatureAlgorithms` | `['RS256']` | The JWT signature algorithms validation accepts — set `ES256` / `PS256` for such realms. An `HS*` algorithm is refused even when listed: the keys come from the JWKS, which holds public keys only |
 | `clockSkew` | `30` | Seconds of clock skew allowed on time claims; a negative value throws `KeycloakConfigError` |
 | `jwksMinRefetchSeconds` | `30` | Minimum seconds between JWKS refetches caused by an unknown key id |
 | `expectedAudience` | `null` (= `clientId`) | The value an access token's `aud` must contain. An `id_token` is always checked against `clientId` |
 
 ## Security defaults
 
-<img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/assets/readme/php/security.svg" alt="What validate() does to a token, in order: refuse an oversized token, refuse one without exactly two dots, gate the header algorithm against the pinned list, look the key up in the JWKS cache — keys expire, refetches are rate-limited and failures back off — verify the signature, then check the claims: exact iss, aud containment, exp required, bounded clock skew, typ Bearer or DPoP. Only then does it return a ValidatedToken. Alongside: secrets are masked, TLS verification and timeouts are always on, and redirects are not followed." width="100%">
+<img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/assets/readme/php/security.svg" alt="What validate() does to a token, in order: refuse an oversized token, refuse one without exactly two dots, gate the header algorithm against the pinned list, look the key up in the JWKS cache — keys expire, refetches are rate-limited and failures back off — verify the signature, then check the claims: exact iss, aud containment, exp required, bounded clock skew, typ Bearer or DPoP. Only then does it return a ValidatedToken. Alongside: secrets are masked, TLS verification and timeouts are always on, redirects are not followed, response bodies are size-capped, and an expired key set is never used." width="100%">
 
 | Default | In short |
 |---|---|
@@ -233,7 +259,7 @@ Five resources, five operations each. Methods take and return the library's repr
 <details>
 <summary><b>The details — what each default does, exactly</b></summary>
 
-- **Algorithm pinning** — the accepted JWT signature algorithms are pinned (`RS256` by default, configurable via `signatureAlgorithms:`); the header-supplied `alg`, including `none`, is never trusted. The SDK decodes the raw header segment itself to gate on `alg` *before* verification, because `firebase/php-jwt` fills its `&$headers` out-parameter only inside `decode`, which already takes the key.
+- **Algorithm pinning** — the accepted JWT signature algorithms are pinned (`RS256` by default, configurable via `signatureAlgorithms:`); the header-supplied `alg`, including `none`, is never trusted, and an `HS*` algorithm is refused even when listed (a JWKS holds public keys only, so an HMAC secret could only be public material). The SDK decodes the raw header segment itself to gate on `alg` *before* verification, because `firebase/php-jwt` fills its `&$headers` out-parameter only inside `decode`, which already takes the key.
 - **Hardened claims** — exact `iss` match, `aud` containment check, mandatory `exp` (a token without one is rejected), a bounded clock skew (`clockSkew:`, default 30s), and `validate()` refuses a token whose payload `typ` is not `Bearer` or `DPoP` (any case — Keycloak's own rule), such as an id, refresh, offline or logout token.
 - **id_token** — `auth()->validateIdToken($idToken)` checks an id_token you already hold, using this client's `clientId` and `validate()`'s JWKS cache (not a second `JwtValidator`). It is the check a nonce-checked `exchangeCode()` runs before comparing `nonce`: `aud` must contain `clientId` (not `expectedAudience`), payload `typ` must be exactly `ID`, and `azp` must be `clientId` when present and is required when `aud` has several values. It does not compare `nonce`. Failure is `TokenValidationError`; `exchangeCode()` wraps that in `KeycloakAuthError`.
 - **Bounded token input** — `validate()` and `validateIdToken()` reject a token longer than `JwtValidator::JWT_MAX_BYTES` with `TokenValidationError` before splitting or decoding it (and without a JWKS request), and a token without exactly two dots before splitting it. Verification has to decode the header and payload before it can check the signature, so without that bound an attacker-chosen token made the validator allocate up to about 167 bytes per input byte, and a 768 KiB token ended the request with a fatal out-of-memory error under PHP's default `memory_limit` — the kind of attacker-reachable fatal error that PHP2Shell (see [Requirements](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#requirements)) can turn into code execution on an unpatched runtime.
@@ -251,7 +277,7 @@ Five resources, five operations each. Methods take and return the library's repr
 
 Everything the SDK throws is a `KeycloakException` (namespace `Xzawed\Keycloak\Exception`), so one `catch` covers the lot — and the subclasses tell you what went wrong:
 
-<img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/assets/readme/php/errors.svg" alt="Exception hierarchy: RuntimeException, then KeycloakException, then KeycloakConfigError, KeycloakAuthError with oauthError, TokenValidationError, KeycloakTransportError and KeycloakAdminError with getStatusCode(); under KeycloakAdminError are KeycloakNotFoundError for 404, KeycloakConflictError for 409 and KeycloakForbiddenError for 403." width="100%">
+<img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/assets/readme/php/errors.svg" alt="Exception hierarchy: RuntimeException, then KeycloakException, then KeycloakConfigError, KeycloakAuthError with oauthError, TokenValidationError, KeycloakTransportError and KeycloakAdminError with getStatusCode(); under KeycloakAdminError are KeycloakNotFoundError for 404, KeycloakConflictError for 409 and KeycloakForbiddenError for 403. Beside it, a code example catches KeycloakNotFoundError and KeycloakAuthError around a delete, and a note says getPrevious() is a SanitizedCause when a lower library failed." width="100%">
 
 | Exception | Thrown when |
 |---|---|
@@ -267,11 +293,11 @@ try {
 } catch (KeycloakNotFoundError) {
     // already gone
 } catch (KeycloakAuthError $e) {
-    // the admin facade could not get its token — check the client secret and the service-account roles
+    // the admin facade could not get its token — wrong client secret, or the service account is disabled
 }
 ```
 
-`getPrevious()` on an SDK exception is a `SanitizedCause`: it keeps the original class name (`originalClass`), code, file, line and a trace without arguments, so a secret in a lower library's exception never reaches your logs. `admin()->raw()` is the escape hatch to the underlying typed client — failures there are the library's own.
+When a lower library's exception caused the failure, `getPrevious()` is a `SanitizedCause`: it keeps the original class name (`originalClass`), code, file, line and a trace without arguments, so a secret in that exception never reaches your logs. An SDK exception that wraps another SDK exception keeps it as is — a nonce-checked `exchangeCode()` wraps a bad `id_token`'s `TokenValidationError` — and `getPrevious()` is `null` when nothing failed underneath. Missing service-account roles do not show up here: the admin call itself answers `403`, which is `KeycloakForbiddenError`. `admin()->raw()` is the escape hatch to the underlying typed client — failures there are the library's own.
 
 ## Upgrading from `1.0.0`
 
@@ -293,7 +319,7 @@ try {
 - `exchangeCode()` with a nonce reports an invalid `id_token` as `KeycloakAuthError` (`authorization code exchange failed: invalid id_token: …`) whose `getPrevious()` is the `TokenValidationError` — as it did in `1.0.0`, and also for the over-long token that `1.5.0` refuses. The `1.5.0` release notes said `TokenValidationError`; that was wrong.
 - `admin()->raw()`: a failure before the server version is detected surfaces as the admin library's `VersionDetectionException` (`1.4.1`).
 - A failed admin token request — an HTTP error of any status, a `3xx` (redirects are not followed), or a 2xx that is not a usable token response (not JSON, invalid UTF-8, no string `access_token`, an access or refresh token that cannot be read as a JWT) — throws `KeycloakAuthError`, not `KeycloakAdminError` or one of its subclasses (`1.6.0`). The status stays in the message and a code-shaped OAuth `error` in `oauthError`. A token-endpoint `404` used to be `KeycloakNotFoundError`, so a `delete()` whose token request failed looked as if the resource was already gone, without any admin request; `403` and `409` had the same shape. A `302` that carried a token used to be accepted. Catch `KeycloakAuthError` around admin calls too.
-- An admin write (`create`, `import` or `update` on any of the five resources) whose representation cannot be encoded as JSON (invalid UTF-8, `NAN`, `INF`) throws `KeycloakTransportError` (`admin request failed: the request body could not be encoded as JSON`) without sending any request (`1.6.0`). It used to send the token and server-info requests first and then fail with a `KeycloakAdminError` without status (`admin request failed unexpectedly`). Code that caught this case as `KeycloakAdminError` only should catch `KeycloakTransportError` too.
+- An admin write (`create`, `import` or `update` on any of the five resources) whose representation cannot be encoded as JSON (invalid UTF-8, `NAN`, `INF`) throws `KeycloakTransportError` (`admin request failed: the request body could not be encoded as JSON`) without sending any request (`1.6.0`). It used to send the token and server-info requests first and then fail with a `KeycloakAdminError` without status (`admin request failed unexpectedly`). The check runs before the server version is known, so it also refuses an unencodable value in a field that version would have dropped. Code that caught this case as `KeycloakAdminError` only should catch `KeycloakTransportError` too.
 
 </details>
 
@@ -301,7 +327,7 @@ try {
 <summary><b>Exception messages and <code>oauthError</code></b></summary>
 
 - An auth error quotes only a code-shaped OAuth `error`, and `oauthError` holds only such a code (`1.2.0`). A code followed by one newline, such as `"invalid_client\n"`, no longer counts as one, so `oauthError` is `null` (`1.4.0`).
-- An admin error says `admin request failed: HTTP <status>` without the response body; a failed admin token request says `admin token request failed: HTTP <status> (<code>)`; and a failure nothing else classifies says `admin request failed unexpectedly` (`1.3.0`).
+- An admin error says `admin request failed: HTTP <status>` without the response body; a failed admin token request says `admin token request failed: HTTP <status>`, followed by ` (<code>)` when the body carries a code-shaped OAuth `error`; and a failure nothing else classifies says `admin request failed unexpectedly` (`1.3.0`).
 - A cause message that would quote a header value is replaced with `(message withheld: it quotes a header value)` (`1.4.0`).
 - JSON without `access_token` says `token response has no usable access_token` instead of `token request failed` (`1.5.2`).
 
@@ -312,14 +338,14 @@ try {
 
 - `KeycloakConfig`: a connect or read timeout that is `<= 0` or not finite, and a negative `clockSkew`, throw `KeycloakConfigError` (`1.1.0`). `0` used to mean no timeout at all.
 - `TokenSet::fromArray()` and `ClientCredentialsTokenProvider` refuse a token response whose `access_token` is empty or not a string with `KeycloakAuthError`, and `new TokenSet(accessToken: '')` throws (`1.1.0`). The provider already refused a missing one.
-- The admin lane refuses an access token that is not an RFC 6750 `b64token` — with `KeycloakAdminError` (no status) in `1.5.1` and `1.5.2`, with `KeycloakAuthError` from `1.6.0`. The standalone `ClientCredentialsTokenProvider` strips leading and trailing whitespace and otherwise throws `KeycloakAuthError` (`1.5.1`).
+- The admin lane refuses an access token that is not an RFC 6750 `b64token` — with `KeycloakAdminError` (no status) in `1.5.1` and `1.5.2`, with `KeycloakAuthError` from `1.6.0`. The standalone `ClientCredentialsTokenProvider` strips leading and trailing SP, HTAB, CR and LF (no other whitespace) and otherwise throws `KeycloakAuthError` (`1.5.1`).
 - `IntrospectionResult::fromArray()`, and so `introspect()`, refuse a response whose `active` is missing or not a JSON boolean with `KeycloakAuthError` (RFC 7662 §2.2, `1.6.0`). A missing `active` used to read as inactive, and anything else was cast — the string `"false"` and the number `1` read as **active**. Do not treat the exception as "allow".
 - `validate()` and `validateIdToken()` refuse a token longer than `JwtValidator::JWT_MAX_BYTES` (256,000 bytes) with `TokenValidationError`, before splitting or decoding it (`1.5.0`).
 - The nonce path of `exchangeCode()` checks the `id_token`'s `aud` against `clientId` rather than `expectedAudience` (`1.3.0`).
 - `validate()` accepts only a payload `typ` of `Bearer` or `DPoP`, ignoring ASCII case — Keycloak's own allow-list — and refuses a token whose `typ` is missing or names another Keycloak kind (`ID`, `Refresh`, `Offline`, `Logout`, `Serialized-ID`) with `TokenValidationError` (`1.6.0`). Code that checked an `id_token` with `validate()` now fails; use `validateIdToken()`. A test token built without `typ` fails too.
 - The `id_token` path (`exchangeCode()` with a nonce, `validateIdToken()`) accepts only a payload `typ` of exactly `ID`; `azp` is required when `aud` has several values and must be `clientId` when present (`1.6.0`).
 - The admin facade's `get`, `update` and `delete` refuse an id or name that is `.` or `..` with `KeycloakTransportError` (`admin request failed: a path segment cannot be "." or ".."`) before any request, and send every other value as one path segment with each byte outside RFC 3986 unreserved written as `%XX` (`1.6.0`). `..` used to be folded by the HTTP client — `users()->delete('..')` sent `DELETE /admin/realms/<realm>/`, which deletes the realm on Keycloak 26.6 — and `/`, `?` and `#` went out raw. The clients and realms `update` now sends only the PUT.
-- `createAuthorizationRequest()` — and `KeycloakConfig`'s `redirectUri:`, when the config is built — refuse a redirect URI that RFC 6749 §3.1.2 forbids (not absolute: `cb`, `/cb`, `//app/cb`, an empty string; or carrying a fragment, even an empty `#`) and one Keycloak's `URI.create` never accepts (whitespace, control characters, any of `` "<>\^`{|} ``, a broken `%`, invalid UTF-8, nothing after the scheme or after `//`, brackets outside an IPv6 host) with `KeycloakConfigError` (`1.6.0`). The value is never rewritten. A relative `redirect_uri` that Keycloak used to resolve against the root URL now fails in the SDK.
+- `createAuthorizationRequest()` — and `KeycloakConfig`'s `redirectUri:`, when the config is built — refuse a redirect URI that RFC 6749 §3.1.2 forbids (not absolute: `cb`, `/cb`, `//app/cb`, an empty string; or carrying a fragment, even an empty `#`) and one Keycloak's `URI.create` never accepts (whitespace, control characters, any of `` "<>\^`{|} ``, a broken `%`, invalid UTF-8, nothing after the scheme or after `//`, brackets outside the host, a bracketed host that is not an IPv6 address or whose port is above 2147483647, a zone id not written as `%25`) with `KeycloakConfigError` (`1.6.0`). The value is never rewritten. A relative `redirect_uri` that Keycloak used to resolve against the root URL now fails in the SDK.
 - `createAuthorizationRequest()` refuses when neither the call nor the config gives a redirect URI (`1.6.0`); an empty `redirect_uri=` used to go out.
 
 </details>
@@ -341,7 +367,7 @@ try {
 - A token, introspection, logout or admin-token response body over 1,048,576 bytes (`1.4.0`). Through `raw()` it is Guzzle's `RequestException`.
 - A JWKS, token, introspection or logout body that stalls before its end (`1.4.1`).
 
-Admin writes (`create`, `update`, `delete`, and `import` for clients and realms) no longer receive their 2xx body, so a write whose 2xx body is cut off now succeeds. An error body (3xx or above) is received only up to 1,048,576 bytes, and one that stalls after that is not waited for. A GET that used to read a 3xx body longer than that as success now throws `KeycloakAdminError` (no status) when the cut JSON cannot be parsed; through `raw()` it is the serializer's `NotEncodableValueException` (`1.5.0`).
+Admin writes (`create`, `update`, `delete`, and `import` for clients and realms) no longer receive their 2xx body, so a write whose 2xx body is cut off now succeeds. An error body (3xx or above) is received only up to 1,048,576 bytes, and one that stalls after that is not waited for. A GET that used to read a 3xx body longer than that as success now throws `KeycloakAdminError` (no status) when the cut JSON cannot be parsed; through `raw()` it is the serializer's `NotEncodableValueException` (`1.5.0`). From `1.6.0` the facade does not read a 3xx at all: any 3xx is `KeycloakAdminError` carrying that status.
 
 </details>
 
