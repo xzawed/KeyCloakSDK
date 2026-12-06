@@ -84,7 +84,7 @@
 </tr>
 </table>
 
-**무엇인가요?** 클라이언트 라이브러리입니다. Keycloak 서버는 별도 제품이며, [2단계](#2-keycloak-서버-실행하기)에서 테스트용 서버를 실행합니다. **누구를 위한 것인가요?** 여러 언어로 만든 서비스의 인증을 Keycloak으로 처리하는 팀입니다. *"9개 언어"는 **프로그래밍 언어**를 말하며, 다국어 번역과는 관계없습니다.*
+**무엇인가요?** 클라이언트 라이브러리입니다. Keycloak 서버는 별도 제품이며, [2단계](#2-keycloak-서버-실행하기)에서 임시 서버를 실행합니다. **누구를 위한 것인가요?** 여러 언어로 만든 서비스의 인증을 Keycloak으로 처리하는 팀입니다. *"9개 언어"는 **프로그래밍 언어**를 말하며, 다국어 번역과는 관계없습니다.*
 
 ## 지원 언어
 
@@ -142,13 +142,13 @@ pip install -e KeyCloakSDK/python
 ### 2. Keycloak 서버 실행하기
 
 ```bash
-# http://localhost:8080 에 뜨는 테스트용 Keycloak — 관리 콘솔 로그인 admin / admin
+# http://localhost:8080 에 뜨는 임시 Keycloak — 관리 콘솔 로그인 admin / admin
 docker run -p 8080:8080 \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
   quay.io/keycloak/keycloak:26.6 start-dev
 ```
 
-테스트용 컨테이너가 아니라 운영 서버가 필요하면 [Keycloak 서버 배포](docs/guides/deploying-keycloak-server.md)를 보세요.
+임시 컨테이너가 아니라 운영 서버가 필요하면 [Keycloak 서버 배포](docs/guides/deploying-keycloak-server.md)를 보세요.
 
 ### 3. 클라이언트 설정
 
@@ -207,7 +207,7 @@ with KeycloakClient.create(config) as kc:
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **먼저 [CHANGELOG](CHANGELOG.md)를 읽으세요.** 릴리스마다 어느 언어의 것인지, 무엇이 바뀌었는지 적혀 있습니다.
-- **공개 API를 깨는 변경은 major 버전에서만 합니다.** 언어별 CI가 공개 API를 **직전 게시본**과 비교해 이를 잡아냅니다. 이 비교는 API의 *형태*만 보고 Ruby·Node에서는 범위가 더 좁습니다([SECURITY.md](SECURITY.md)). minor 릴리스에서도 동작은 바뀔 수 있으니 쓰고 있는 버전 이후의 **Changed** 항목을 읽어 보세요.
+- **공개 API를 깨는 변경은 major 버전에서만 합니다.** 언어별 CI가 공개 API를 **직전 게시본**과 비교해 이를 잡아냅니다. 이 비교는 API의 *시그니처*만 보고 Ruby·Node에서는 범위가 더 좁습니다([SECURITY.md](SECURITY.md)). minor 릴리스에서도 동작은 바뀔 수 있으니 쓰고 있는 버전 이후의 **Changed** 항목을 읽어 보세요.
 - Composer · Cargo · Bundler는 매니페스트의 버전 제약을 따르므로 현재 major 안에서만 올라갑니다. 새 major로 옮기려면 제약을 직접 고쳐야 합니다.
 - **지원하는 것은 언어별 최신 버전뿐이며** 수정도 최신 버전에만 들어갑니다. [SECURITY.md](SECURITY.md)를 보세요.
 
@@ -221,7 +221,7 @@ with KeycloakClient.create(config) as kc:
 
 `validate`는 로컬에서 실행됩니다. Keycloak에는 서명 키를 받을 때만 가고, 받은 키 집합은 캐시해 두고 다시 씁니다.
 
-### 변경 사항이 배포되기까지
+### 변경 사항이 사용자에게 전달되기까지
 
 <img src="docs/assets/readme/release-flow.svg" alt="빌드: 풀 리퀘스트, 단위 테스트·린트·커버리지 기준을 확인하는 CI, 실제 Keycloak 통합 테스트, 리뷰와 병합. 릴리스: 사람이 승인하면 태그가 만들어지고, 태그에서 버전을 읽은 뒤 실제 Keycloak E2E 테스트와 설치 스모크 테스트를 통과해야 패키지가 레지스트리에 게시됩니다. 사용자는 거기서 업데이트합니다." width="100%">
 
@@ -298,7 +298,7 @@ KeyCloakSDK/
 | **실제 서버 테스트** | 모두 **실제 Keycloak 26.6 서버**로 검증합니다(Testcontainers, PHP·Ruby는 docker CLI 직접 호출) |
 | **커버리지 기준** | 로직 모듈은 라인 90% 이상이 필수이고, 여섯 언어는 브랜치 85% 이상도 요구합니다(Go·PHP·Rust는 라인만 측정) |
 
-아홉 언어 모두 정식 버전을 공개 레지스트리에 게시했습니다. 모두 사람이 직접 태그를 붙여 배포했고, 그 전에 릴리스 후보(RC)를 한 번씩 냈습니다(RC도 레지스트리에 남아 있습니다). 언어별 게시 버전과 감싼 라이브러리는 [호환성 표](docs/reference/compatibility.md#compatibility)에, 릴리스 절차는 [DEPLOY.md](DEPLOY.md)에 있습니다.
+아홉 언어 모두 정식 버전을 공개 레지스트리에 게시했습니다. 모두 사람의 승인을 거쳐 배포했고, 그 전에 릴리스 후보(RC)를 한 번씩 냈습니다(RC도 레지스트리에 남아 있습니다). 언어별 게시 버전과 감싼 라이브러리는 [호환성 표](docs/reference/compatibility.md#compatibility)에, 릴리스 절차는 [DEPLOY.md](DEPLOY.md)에 있습니다.
 
 ---
 

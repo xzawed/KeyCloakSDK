@@ -39,7 +39,7 @@
 
 <h1 align="center"><img src="docs/assets/readme/hero.svg" alt="Keycloak SDK — get a token, validate it, call the Admin API, in Java, Python, Node, Go, C# / .NET, PHP, Rust, Ruby and Kotlin" width="100%"></h1>
 
-**A [Keycloak](https://www.keycloak.org/) SDK that works the same way in nine languages.**<br>
+**One [Keycloak](https://www.keycloak.org/) SDK, the same in all nine languages.**<br>
 Get a token, validate it safely and call the Admin REST API — the same concepts, layers and flow in every language above.
 
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
@@ -54,7 +54,7 @@ Get a token, validate it safely and call the Admin REST API — the same concept
 </div>
 
 > [!NOTE]
-> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. Languages are not released together: a language gets a new version only when something you can notice changed in it, and a person approves every release. To upgrade, see [Updating](#updating).
+> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. Languages are not released together: a language gets a new version only when something its users can see changed in it, and a person approves every release. To upgrade, see [Updating](#updating).
 
 ## At a glance
 
@@ -63,7 +63,7 @@ Get a token, validate it safely and call the Admin REST API — the same concept
 <td width="50%" valign="top">
 
 **🧭 One shape, every language**<br>
-The same `auth` / `admin` facade, token and validation types and error hierarchy in all nine, so a Go service and a PHP service read the same way.
+The same `auth` / `admin` facade, token and validation types and error hierarchy in all nine, so you can review a Go service and a PHP service the same way.
 
 </td>
 <td width="50%" valign="top">
@@ -212,7 +212,7 @@ The same three steps in the other eight languages, plus async variants, are in t
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **Read the [CHANGELOG](CHANGELOG.md) first** — each release's entry names its language and lists what changed.
-- **A breaking change to the public API requires a major bump**, and each language's CI checks for one by diffing its API against its previously published artifact. That check compares only the API's *shape*, and less of it on Ruby and Node ([SECURITY.md](SECURITY.md)). Behaviour can still change in a minor release, so read the **Changed** entries since your version.
+- **A breaking change to the public API requires a major bump**, and each language's CI checks for one by diffing its API against its previously published artifact. That check compares only the API's *surface*, and less of it on Ruby and Node ([SECURITY.md](SECURITY.md)). Behaviour can still change in a minor release, so read the **Changed** entries since your version.
 - Composer, Cargo and Bundler follow the version constraint in your manifest, so they stay within your current major; moving to a new major is a deliberate edit.
 - **Only the newest release of each language is supported** and receives fixes — see [SECURITY.md](SECURITY.md).
 
@@ -291,7 +291,7 @@ KeyCloakSDK/
 | **roles** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **groups** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-The languages differ in call shape, not coverage: Rust's facade is flat (`admin.update_role(name, rep)`) while the others nest by resource (`admin.roles().update(…)`), and Rust, Go, Java and Kotlin need list pagination passed explicitly, with no defaults. The exact per-language table is the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
+The languages differ in call shape, not coverage: Rust's facade is flat (`admin.update_role(name, rep)`) while the others nest by resource (`admin.roles().update(…)`), and Rust, Go, Java and Kotlin take list pagination explicitly, with no defaults. The exact per-language table is the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
 
 ---
 
@@ -303,7 +303,7 @@ The languages differ in call shape, not coverage: Rust's facade is flat (`admin.
 | **Real-server tests** | each is verified against a **real Keycloak 26.6 server** (Testcontainers; PHP and Ruby shell out to the docker CLI) |
 | **Coverage gates** | logic modules are held to a line ≥ 90% gate; six languages also gate branch ≥ 85% (Go, PHP and Rust measure lines only) |
 
-All nine have shipped a stable release to a public registry. Each was tagged by a person and preceded by a release candidate that stays on its registry. The exact version each language shipped, with the libraries it wraps, is the [compatibility table](docs/reference/compatibility.md#compatibility); the release procedure is [DEPLOY.md](DEPLOY.md).
+All nine have shipped a stable release to a public registry. Each was approved by a person and preceded by a release candidate that stays on its registry. The exact version each language shipped, with the libraries it wraps, is the [compatibility table](docs/reference/compatibility.md#compatibility); the release procedure is [DEPLOY.md](DEPLOY.md).
 
 ---
 
