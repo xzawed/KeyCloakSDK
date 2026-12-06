@@ -226,9 +226,9 @@ for _s in "$PHP_ASSETS"/*.svg; do
   assert_eq "" "$(code_missing "$_s" "$PHP_README" php_lines)" "php/$(basename "$_s"): php/README.md 의 php 펜스에 없는 코드 조각이 있다"
   assert_eq "" "$(svg_versions "$_s")" "php/$(basename "$_s"): 이미지 글자에 버전 꼴 숫자가 있다"
 done
-# 공허 하한 — 그림 속 code 조각 수(실측은 그림을 그린 뒤 적는다).
-_enough=1; [ "$_php_codes" -ge 6 ] && _enough=0
-assert_eq "ok" "$(ok_if "$_enough" "$_php_codes")" "php README 그림에서 code 조각을 6개 미만 찾았다 — 추출이 깨졌나?"
+# 공허 하한 — 그림 속 code 조각 실측 18(hero 9 · request-flow 3 · login-flow 2 · errors 4, 2026-12-06).
+_enough=1; [ "$_php_codes" -ge 18 ] && _enough=0
+assert_eq "ok" "$(ok_if "$_enough" "$_php_codes")" "php README 그림에서 code 조각을 18개 미만 찾았다 — 추출이 깨졌나?"
 
 # ---- 대조군: 이 가드가 실제로 잡는가 ----
 # ⚠️ 없으면 "전부 통과"가 검사가 도는 증거인지 정규식이 항상 거짓인지 구분할 수 없다.
