@@ -148,9 +148,13 @@ py_lines() { # <파일> → 첫 python 펜스의 줄(뒤 주석 · 공백 접기
   awk '/^```python/ { f = 1; next } /^```/ { if (f) exit } f' "$1" \
     | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+/ /g; s/^ //; s/ $//' | grep . || true
 }
-code_missing() { # <svg> <README> → 펜스 어느 줄의 **끝**(줄 전체, 또는 공백 · `.` 뒤)도 아닌 code 조각, 한 줄에 하나
+php_lines() { # <파일> → **모든** php 펜스의 줄(뒤 `//` 주석 · 공백 접기), 빈 줄 제외 — 규칙 8 이 쓴다
+  awk '/^```php[[:space:]]*$/ { f = 1; next } /^```/ { f = 0; next } f' "$1" \
+    | sed -E 's/[[:space:]]+\/\/.*$//; s/[[:space:]]+/ /g; s/^ //; s/ $//' | grep . || true
+}
+code_missing() { # <svg> <README> [펜스 줄 함수 — 기본 py_lines] → 펜스 어느 줄의 **끝**(줄 전체, 또는 공백 · `.` 뒤)도 아닌 code 조각, 한 줄에 하나
   # 부분 문자열이면 통과시키지 않는다 — `validate(token)` · `search(first=0)` 처럼 잘린 호출이 그 판정에는 초록이다.
-  svg_texts "$1" code | FENCE="$(py_lines "$2")" awk '
+  svg_texts "$1" code | FENCE="$("${3:-py_lines}" "$2")" awk '
     BEGIN { n = split(ENVIRON["FENCE"], L, "\n") }
     { ok = 0
       for (i = 1; i <= n; i++) {
@@ -189,6 +193,42 @@ assert_eq "ok" "$(ok_if "$_enough" "$_codes")" "README 이미지에서 code 조�
 for _s in "$ASSETS"/*.svg; do
   assert_eq "" "$(svg_versions "$_s")" "$(basename "$_s"): 이미지 글자에 버전 꼴 숫자가 있다"
 done
+
+# ---- 규칙 8: php README 의 그림(docs/assets/readme/php/*.svg) ----
+# php/README.md 는 미러를 거쳐 Packagist 랜딩 페이지가 되고 거기서 버전마다 고정된다. 미러에는 docs/ 가 없어 상대 경로가 안 닿으므로
+# 그림은 raw.githubusercontent.com 의 main 절대 주소다 — 그래서 (8a) 그 주소가 트리의 파일인지, (8b) 그림 폴더에 README 가 안 쓰는
+# 그림이 없는지 본다. ⚠️ 그림을 옮기거나 이름을 바꾸지 않는다 — 고정된 옛 판의 페이지가 main 의 그 주소를 계속 읽는다.
+# (8c) 코드 조각은 README 의 php 펜스(전부)의 줄 끝이어야 하고, (8d) 버전 꼴 숫자는 두지 않는다 — 규칙 7 과 같은 이유다.
+# 규칙 7 의 루프는 `$ASSETS/*.svg`(하위 폴더 제외)라 이 그림들을 Python 펜스와 대조하지 않는다.
+img_paths() { # <README> → raw.githubusercontent.com/xzawed/KeyCloakSDK/main/<경로> 그림의 저장소 경로(src="…" · ](…)), 한 줄에 하나
+  grep -oE '(src="|\]\()https://raw\.githubusercontent\.com/xzawed/KeyCloakSDK/main/[^")[:space:]]+' "$1" 2>/dev/null \
+    | sed -E 's#^(src="|\]\()https://raw\.githubusercontent\.com/xzawed/KeyCloakSDK/main/##' || true
+}
+PHP_README="$ROOT/php/README.md"
+PHP_ASSETS="$ASSETS/php"
+_php_imgs="$(img_paths "$PHP_README")"
+_php_img_n="$(printf '%s\n' "$_php_imgs" | grep -c . || true)"
+# 공허 하한 — 그림 여섯(hero · architecture · request-flow · login-flow · security · errors, 2026-12-06).
+_enough=1; [ "$_php_img_n" -ge 6 ] && _enough=0
+assert_eq "ok" "$(ok_if "$_enough" "$_php_img_n")" "php/README.md 에서 raw 그림 주소를 6개 미만 찾았다 — 추출이 깨졌나, 그림이 빠졌나?"
+while IFS= read -r _p; do
+  [ -n "$_p" ] || continue
+  assert_eq "ok" "$([ -f "$ROOT/$_p" ] && echo ok || echo MISSING)" "php/README.md 의 그림 주소 $_p 가 트리에 없다 — main 에서 깨진 그림이 된다"
+done <<EOF
+$_php_imgs
+EOF
+_php_codes=0
+for _s in "$PHP_ASSETS"/*.svg; do
+  [ -f "$_s" ] || continue
+  _r="docs/assets/readme/php/$(basename "$_s")"
+  assert_eq "ok" "$(printf '%s\n' "$_php_imgs" | grep -qxF "$_r" && echo ok || echo ORPHAN)" "$_r 을 php/README.md 가 쓰지 않는다 — 고아 그림"
+  _php_codes=$((_php_codes + $(svg_texts "$_s" code | grep -c . || true)))
+  assert_eq "" "$(code_missing "$_s" "$PHP_README" php_lines)" "php/$(basename "$_s"): php/README.md 의 php 펜스에 없는 코드 조각이 있다"
+  assert_eq "" "$(svg_versions "$_s")" "php/$(basename "$_s"): 이미지 글자에 버전 꼴 숫자가 있다"
+done
+# 공허 하한 — 그림 속 code 조각 수(실측은 그림을 그린 뒤 적는다).
+_enough=1; [ "$_php_codes" -ge 6 ] && _enough=0
+assert_eq "ok" "$(ok_if "$_enough" "$_php_codes")" "php README 그림에서 code 조각을 6개 미만 찾았다 — 추출이 깨졌나?"
 
 # ---- 대조군: 이 가드가 실제로 잡는가 ----
 # ⚠️ 없으면 "전부 통과"가 검사가 도는 증거인지 정규식이 항상 거짓인지 구분할 수 없다.
@@ -240,5 +280,17 @@ printf '%s\n' '<rect stroke-width="1.5"/><text>Keycloak 26.6 · v1.3.0</text>' '
   '<text>OAuth 2.0.1</text>' > "$_rb_fx/v1.svg"
 assert_eq "26.6 1.3.0 26.4 2.0.1" "$(svg_versions "$_rb_fx/v1.svg" | tr '\n' ' ' | sed 's/ $//')" \
   "[대조군] svg_versions 가 글자의 버전 꼴(태그로 쪼갠 것 · 규격 이름 뒤에 붙은 것 포함)을 못 집거나, 속성값을 집는다"
+# 규칙 8 의 판정기 — img_paths 는 이 저장소 main 의 raw 주소만(src · 마크다운 둘 다), php_lines 는 php 펜스 **전부**만.
+printf '%s\n' '<h1><img src="https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/a.svg" alt="x"></h1>' \
+  '![b](https://raw.githubusercontent.com/xzawed/KeyCloakSDK/main/docs/b.svg)' '<img src="https://example.com/c.svg">' \
+  '<img src="https://raw.githubusercontent.com/other/repo/main/d.svg">' > "$_rb_fx/img.md"
+assert_eq "docs/a.svg docs/b.svg" "$(img_paths "$_rb_fx/img.md" | tr '\n' ' ' | sed 's/ $//')" \
+  "[대조군] img_paths 가 이 저장소의 raw 그림 주소를 못 집거나, 다른 호스트 · 저장소의 주소를 집는다"
+printf '%s\n' '```php' '$x = $kc->a(); // c' '```' '```bash' 'composer x' '```' '```php' '  $y->b(1);' '```' > "$_rb_fx/p.md"
+assert_eq '$x = $kc->a(); | $y->b(1);' "$(php_lines "$_rb_fx/p.md" | awk 'NR > 1 { printf " | " } { printf "%s", $0 }')" \
+  "[대조군] php_lines 가 둘째 php 펜스를 못 읽거나, bash 펜스를 읽거나, 뒤 // 주석을 못 뗀다"
+printf '%s\n' '<text class="code">$kc->a();</text>' '<text class="code">$kc->z();</text>' > "$_rb_fx/pc.svg"
+assert_eq '$kc->z();' "$(code_missing "$_rb_fx/pc.svg" "$_rb_fx/p.md" php_lines)" \
+  "[대조군] code_missing … php_lines 가 php 펜스에 없는 조각을 못 집거나, 있는 조각(-> 포함)을 집는다"
 
 assert_report
