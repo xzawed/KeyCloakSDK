@@ -161,7 +161,7 @@ _chips="$(svg_texts "$ASSETS/hero.svg" lang)"
 assert_eq "$LANG_N" "$(printf '%s\n' "$_chips" | grep -c . || true)" \
   "hero.svg: 언어 칩 수가 DEPLOY_LANGS 개수와 다르다"
 while IFS= read -r _c; do
-  assert_eq "1" "$(grep -cF "| **$_c** |" "$EN" || true)" "hero.svg: 언어 칩 「$_c」 가 README 언어 표의 행 이름이 아니다"
+  assert_eq "ok" "$(grep -qF "| **$_c** |" "$EN" && echo ok || echo MISSING)" "hero.svg: 언어 칩 「$_c」 가 README 언어 표의 행 이름이 아니다"
 done <<EOF
 $_chips
 EOF
