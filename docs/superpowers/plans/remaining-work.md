@@ -1,12 +1,11 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=128261 max-raw-bytes=136895 -->
+<!-- doc-budget: max-bytes=128362 max-raw-bytes=136895 -->
+<!-- max-bytes 128261 → 128362 · max-raw-bytes 136895 그대로: 물결 9 후속 마감 — 넷 닫음(#1347 – #1350) · four-lanes 의 거짓 구절(「다음 릴리스에서 처음 돈다」)을 물결 9 attest 단계 결과로 교환. 옛 예산 이력 둘(묶음 n · o)은 git log 로. -->
 <!-- max-bytes 127992 → 128261 · max-raw-bytes 136810 → 136895: 물결 9 마감 — 지금 상태 · 새 항목 넷 · 거짓이 된 문장 셋을 지웠다. 옛 예산 이력 둘(126343 → 126448 · 128598 → 128332)은 git log 로. -->
 <!-- max-bytes 127823 → 127992 · max-raw-bytes 136854 → 136810: 묶음 v 마감 — admin-2xx-media-type-divergent · admin-empty-2xx-body-divergent · go-admin-not-json-quotes-byte 닫힘(#1318 – #1321 · #1322) · 새 항목 하나(admin-json-null-2xx-divergent — 하니스 q2). 옛 예산 이력 둘(#1159 – #1162 · #1153 – #1154 묶음 마감)은 git log 로. -->
 <!-- max-bytes 127529 → 127823 · max-raw-bytes 136765 → 136854: 묶음 u 마감 — rust-content-type-obs-text-refused · jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string 닫힘(#1312 – #1316) · 새 항목 셋(admin-2xx-media-type-divergent · admin-empty-2xx-body-divergent · go-admin-not-json-quotes-byte — 하니스 wip/u-after). 옛 예산 이력 둘(묶음 s · q)은 git log 로. -->
 <!-- max-bytes 127280 → 127529 · max-raw-bytes 136586 → 136765: 묶음 t 마감 — content-type-duplicate-divergent · body-nul-tests-unpinned · ruby-admin-rest-charset 닫힘(#1306 – #1310) · 새 항목 셋(jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string · rust-content-type-obs-text-refused). 옛 예산 이력 둘(#1257 · #1256)은 git log 로. -->
 <!-- max-bytes 126641 → 126884: 묶음 p 마감 — T 닫힘 · J 유예(다음 메이저, 사람 판정) · introspection 항목을 잰 값으로. 옛 예산 이력 셋(#1252 · #1247 · 묶음 마감)은 git log 로. -->
-<!-- max-bytes 126448 → 126641 · max-raw-bytes 137677 → 137604: 묶음 o 마감 — token-error-content-type-divergent 아홉 레인 닫힘 · jwks-fetch-failure-surface-divergent 둘 닫힘 · 새 항목 하나, 둘은 J 에 접었다. 옛 예산 이력 둘(#1088 · #1096)은 git log 로. -->
-<!-- max-bytes 126071 → 126343 · max-raw-bytes 137989 → 137657: 묶음 n 마감 — 닫힘 둘 · 기각 하나 · 새 항목 넷 · 진입점의 거짓 한 구절(「Dependabot PR 스캔 안 함(`rejected.md`)」 — 그 행은 #1259 에 나갔다)을 지웠다. 옛 예산 이력 셋(#1034 · #1055 · logout)은 git log 로. -->
 
 <!-- max-bytes 128332 → 127877 · max-raw-bytes 138946 → 138766: 묶음 마감 — 닫힘 넷(#1177 · #1178 · #1180 · #1181) · 진행 하나(#1179) · 새 항목 셋. 긴 닫힌 줄 여섯을 06cb32e9 포인터로(되살릴 조건 · 재판정 명령은 남김). -->
 <!-- max-bytes 129703 → 129245 · max-raw-bytes 140593 → 140387: 묶음 마감 — 넷 닫음(#1133–#1136) · 새 항목 둘. 닫힌 줄은 한 줄로 줄였고
@@ -81,7 +80,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ### 다음 세션 진입점 (2026-12-06 · 묶음 w 반영)
 
-**지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). `GHSA-5g6f-5hm5-2p6p` 초안 — 게시는 사람. 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다.
+**지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). `GHSA-5g6f-5hm5-2p6p` 초안 — 게시는 사람. 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
 
 열린 항목 수는 위 「규모」의 명령으로 센다. 게시 번호는 루트 `CLAUDE.md` 현재 상태 표가 소유한다. 릴리스 물결의 경위는 `CHANGELOG.md` 와 `git log --oneline d7439f5..HEAD` 가 소유한다.
 
@@ -492,7 +491,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 107건 (열림 30)
+## D. 원장 밖 — 107건 (열림 26)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -546,10 +545,10 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `post-publish-version-verify` **[M/M · 닫힘 2026-09-24]** `registry-truth-check` 와 한 도구로 닫았다 — `node scripts/check-registry-truth.mjs --lang=<lang>` 이 LIVE/PENDING 을 답한다(DEPLOY §4 step 8)
 - [x] `ci-lane-trigger-branch-filter` **[L/S · 닫힘 2026-11-04 · 중복이었다]** `push-trigger-branches-asymmetry` 와 같은 것(지목줄도 같다) · 서사: `git show 2f9466a7:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `orphan-active-workflows` **[L/S · 닫힘 2026-10-28]** 파일 없는 둘을 껐다 — `repo-config.mjs check` 가 워크플로 상태를 대조한다
-- [ ] `release-secret-expiry-unwatched` **[M/S · 신규 2026-12-06]** NuGet · crates.io 토큰 만료로 물결 9 게시 403 · 길: Trusted Publishing
-- [ ] `rust-attest-crate-path` **[M/S · 신규 2026-12-06]** rustc 1.100 `cargo publish` 뒤 `target/package/*.crate` 가 없다 — 1.2.0 attest 없음
-- [ ] `rust-lock-yanked-pin-project-lite` **[L/S · 신규 2026-12-06]** `rust/Cargo.lock` 의 `pin-project-lite 0.2.17` 이 yank
-- [ ] `dependabot-alerts-ruled-not-dismissed` **[L/S · 신규 2026-12-06]** `security-audit` 빨강 — rsa #64 · #66(`rust-ci.yml` 이 판정) · minimatch #65(node dev)
+- [x] `release-secret-expiry-unwatched` **[M/S · 신규·닫힘 2026-12-06 #1350]** dotnet · rust 는 Trusted Publishing · 옛 시크릿 삭제는 사람 몫(`DEPLOY.md` §2-C)
+- [x] `rust-attest-crate-path` **[M/S · 신규·닫힘 2026-12-06 #1349]** 게시 전 `cargo package` · 뒤에 `cksum` 대조 — 1.2.0 은 증명 없음
+- [x] `rust-lock-yanked-pin-project-lite` **[L/S · 신규·닫힘 2026-12-06 #1347]** 두 락 0.2.19 · `cargo audit --deny yanked`(rust-ci · security-audit)
+- [x] `dependabot-alerts-ruled-not-dismissed` **[L/S · 신규·닫힘 2026-12-06 #1348]** #65 고침 · rsa 둘은 `rust-ci.yml` 판정 사유로 dismiss
 - [ ] `repo-settings-ssot-gap` **[L/S]** 브랜치 자동삭제 등 저장소 설정이 SSOT 밖 — 원격이 깨끗한 이유가 어디에도 안 적혀 있다 · `.github/security-config.json:2`
 - [x] `integration-coverage-drift-is-warning-only` **[M/S · 닫힘 2026-11-17 #1123]** 레인 아홉이 리포트의 종료코드를 그대로 받는다(DRIFT 도 빨강) · 배선 `test-integration-coverage-gate.sh` · 재판정: 레인당 최근 실행의 미실행 집합이 같은 코드에서 흔들리지 않는다(135 실행)
 - [x] `php-dist-archive-ships-dev-files` **[L/S · 신규 2026-12-04 · 닫힘 2026-12-06 #1324]** `export-ignore` + php-ci `dist-archive` 잡이 최상위 넷을 대조한다
@@ -616,7 +615,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
   - ⏸ **열어 두는 절반 — dependabot 의 `docker` 생태계.** 이 저장소는 전부 `directory:` 단수를 쓰고 Dockerfile 이 20개 디렉터리에 흩어져 있다. 추가하면 **주간 봇 PR 양**이 바뀌고, 이 리포는 이미 dependabot 잡이 빨개지는 소음을 겪었다(ruby `parallel` 사례). **봇 설정은 사람 판단이 붙는 자리**라 측정만 남기고 연다.
 - [x] `release-artifact-verification-undocumented` **[M/M · 닫힘 2026-11-15 #1095]** 아홉 레지스트리의 검증 명령을 최신 게시본으로 재어 적었다 · `docs/guides/verifying-releases.md`
 - [x] `release-provenance-four-lanes` **[M/M · 신규 2026-11-15 · 닫힘 2026-11-16 #1105]** 네 레인이 게시한 바이트를 증명한다 · `scripts/test/test-release-attestation.sh` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
-- [ ] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 신규 2026-11-16]** 네 레인의 증명 단계는 다음 릴리스에서 처음 돈다 — 그 게시 바이트에 `gh attestation verify` 를 돌리기 전까지 검증 안내는 「증명 없음」 그대로이고 주간 `--attest` 도 JVM 만 · `docs/guides/verifying-releases.md:25`
+- [ ] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 신규 2026-11-16]** 물결 9 에서 dotnet · php · ruby 가 처음 증명했다(rust 는 실패 — #1349) — 그 게시 바이트에 `gh attestation verify` 를 돌리기 전까지 검증 안내는 「증명 없음」 그대로이고 주간 `--attest` 도 JVM 만 · `docs/guides/verifying-releases.md:25`
 - [ ] `dependency-license-claims-unverified` **[L/M]** CLAUDE.md가 아홉 스택 전부의 라이선스 호환을 단언하는데 CI에 라이선스 검사가 0건 · `CLAUDE.md:150`
 - [ ] `repo-topics-omit-four-languages` **[L/S]** 저장소 topics가 아홉 언어 중 다섯만 담고 20개 한도를 소진했다 — 그리고 topics는 SSOT 밖이다 · `.github/security-config.json:2`
 - [x] `java-short-code-verifier-leaks-iae` **[M/S · 신규·닫힘 2026-09-25 #585]** JVM 짝의 로컬 거부를 전부 SDK 타입으로(변이 22/22) · `AuthClientInputBoundaryTest.java` · 서사: `git show c3ceebba:docs/superpowers/plans/remaining-work.md` 의 이 항목
