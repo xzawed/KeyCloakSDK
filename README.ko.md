@@ -207,7 +207,7 @@ with KeycloakClient.create(config) as kc:
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **먼저 [CHANGELOG](CHANGELOG.md)를 읽으세요** — 릴리스마다 어느 언어의 것인지와 무엇이 바뀌었는지가 적혀 있습니다.
-- **공개 API를 깨려면 major가 필요하고**, 언어별 CI가 공개 API를 **직전 게시본**과 대조해 그것을 강제합니다. 그 게이트는 API의 *표면*만 보므로 minor 릴리스에서도 동작은 바뀔 수 있습니다 — 그럴 때는 릴리스 노트가 알려 줍니다.
+- **공개 API를 깨려면 major가 필요하고**, 언어별 CI가 공개 API를 **직전 게시본**과 대조해 그것을 강제합니다. 그 게이트는 API의 *표면*만 보므로 minor 릴리스에서도 동작은 바뀔 수 있습니다 — 쓰고 있는 버전 이후의 **Changed** 항목을 읽으세요.
 - Composer · Cargo · Bundler는 매니페스트의 버전 제약을 따르므로 지금의 major 안에서만 올라갑니다. 새 major로 가는 것은 의도적인 수정입니다.
 - **지원되는 것은 언어별 최신 릴리스뿐이며** 수정도 거기에만 들어갑니다 — [SECURITY.md](SECURITY.md)를 보세요.
 

@@ -212,7 +212,7 @@ The same three steps in the other eight languages, plus async variants, are in t
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **Read the [CHANGELOG](CHANGELOG.md) first** — each release's entry names its language and lists what changed.
-- **A breaking change to the public API requires a major bump**, and each language's CI enforces that by diffing its API against its previously published artifact. That gate sees the API *surface*, so behaviour can still change in a minor release — the release notes say when.
+- **A breaking change to the public API requires a major bump**, and each language's CI enforces that by diffing its API against its previously published artifact. That gate sees the API *surface*, so behaviour can still change in a minor release — read the **Changed** entries since your version.
 - Composer, Cargo and Bundler follow the version constraint in your manifest, so they stay within your current major; moving to a new major is a deliberate edit.
 - **Only the newest release of each language is supported** and receives fixes — see [SECURITY.md](SECURITY.md).
 
