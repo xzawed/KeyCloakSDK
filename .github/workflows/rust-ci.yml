@@ -129,7 +129,10 @@ jobs:
       # 공격자가 고른 공개키 아래의 정상 서명이 무효로 보이는 것이다. 출하 코드는 JWKS 공개키로 EdDSA 를 **검증**만 한다
       # → 최악도 거부 쪽이다. ⚠️ 이 무시는 ID 단위라 5.x 가 5.1.0 아래로 돌아가도 가린다. ⚠️ 되살릴 조건(무시를 지운다):
       # `cargo tree -i curve25519-dalek@4.1.3` 이 비게 될 때(jsonwebtoken 12 로 옮김) — 그 PR 에서 지운다.
-      - run: cargo audit --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
+      # `--deny yanked` — 락의 yank 된 판은 기본으로 「allowed warning」이라 초록이었다(pin-project-lite 0.2.17 이 그렇게 남아
+      # rust 1.2.0 게시 로그의 경고로만 드러났다). 대안 판이 없는 yank 면 이 잡이 빨갛게 남는다 — 그때도 끄지 말고 판정을 적는다.
+      # security-audit.yml 의 두 rust 잡도 같은 플래그를 단다.
+      - run: cargo audit --deny yanked --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
 
   semver:
     name: cargo-semver-checks (공개 API 파괴적 변경)
