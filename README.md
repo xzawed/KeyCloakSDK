@@ -49,36 +49,69 @@ Issue a token, validate it safely and drive the Admin REST API — same concepts
 ![Keycloak](https://img.shields.io/badge/Keycloak-26.6-informational)
 ![Guards](https://github.com/xzawed/KeyCloakSDK/actions/workflows/repo-hygiene.yml/badge.svg?branch=main)
 
-**[Quick start](#quick-start)** · **[Install](#1-install)** · **[Languages](#languages)** · **[How it fits](#how-it-fits-together)** · **[Docs](#docs)** · English · [한국어](README.ko.md)
+**[Install](#install)** · **[Quick start](#quick-start)** · **[Updating](#updating)** · **[How it works](#how-it-works)** · **[Architecture](#architecture)** · **[Docs](#docs)** · English · [한국어](README.ko.md)
 
 </div>
 
-**What it is:** a client library. The Keycloak server is a separate product — [step 2](#2-run-a-keycloak-server) starts a throwaway one. *"Nine languages" here means **programming languages**, not natural-language localization (i18n).*
-
-**Who it's for:** teams running Keycloak behind services written in more than one language, who would rather not re-learn a client — and re-decide JWT validation — in every stack.
-
 > [!NOTE]
-> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. **They do not move as a fleet**: a language gets a new number only when something consumer-visible changed in it, and every release is human-gated. What `1.0` guarantees is under [Status](#status).
+> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. **They do not move as a fleet**: a language gets a new number only when something consumer-visible changed in it, and every release is human-gated. How to move up is under [Updating](#updating).
+
+## At a glance
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🧭 One shape, every language**<br>
+The same `auth` / `admin` facade, token and validation types and error hierarchy in all nine — the Go service and the PHP service review the same way.
+
+</td>
+<td width="50%" valign="top">
+
+**🛡️ Safe by default**<br>
+Token validation runs through the SDK's own hardened checks rather than each library's defaults; secrets are masked and TLS verification is on. Details: [SECURITY.md](SECURITY.md).
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**🧰 Nothing taken away**<br>
+It **wraps the best client in each ecosystem** instead of replacing it, and a `raw` escape hatch hands that client back whenever the facade doesn't cover what you need.
+
+</td>
+<td width="50%" valign="top">
+
+**🧪 Tested against a real server**<br>
+Every language runs its integration tests against a real Keycloak 26.6 server, and every release runs them again before it publishes.
+
+</td>
+</tr>
+</table>
+
+**What it is:** a client library — the Keycloak server is a separate product, and [step 2](#2-run-a-keycloak-server) starts a throwaway one. **Who it's for:** teams running Keycloak behind services written in more than one language. *"Nine languages" means **programming languages**, not natural-language localization.*
+
+## Languages
+
+| Language | Runtime · idiom | Package *(all on public registries)* | Docs |
+|---|---|---|---|
+| **Java** | JDK 17+ (since `1.0.1`) · blocking | `io.github.xzawed:keycloak-sdk` (Maven Central) | [README](java/README.md) · [example](java/keycloak-sdk-examples/src/main/java/io/github/xzawed/keycloak/examples/QuickStart.java) |
+| **Python** | 3.10+ · sync + async (`aio`) | `keycloak-sdk` (PyPI) | [README](python/README.md) · [example](python/examples/quickstart.py) · [async](python/examples/async_quickstart.py) |
+| **Node** | 22+ · ESM · async-only | `@xzawed/keycloak-sdk` (npm) | [README](node/README.md) · [example](node/examples/quickstart.ts) |
+| **Go** | 1.26+ · sync + `context.Context` | `github.com/xzawed/KeyCloakSDK/go` | [README](go/README.md) · [example](go/example_test.go) |
+| **C# / .NET** | 8+ · async-first | `Xzawed.Keycloak.Sdk` (NuGet) | [README](dotnet/README.md) · [example](docs/guides/getting-started.md#c--net) |
+| **PHP** | 8.3+ · `final readonly class` | `xzawed/keycloak-sdk` (Packagist) | [README](php/README.md) · [example](php/examples/quickstart.php) |
+| **Rust** | 1.88+ (edition 2024) · async (tokio) | `keycloak-sdk` (crates.io) | [README](rust/README.md) · [example](rust/examples/quickstart.rs) |
+| **Ruby** | 3.2+ · sync-only | `keycloak-sdk` (RubyGems) | [README](ruby/README.md) · [example](ruby/examples/quickstart.rb) |
+| **Kotlin** | 2.2+ / JDK 17+ (since `1.0.1`) · coroutines | `io.github.xzawed:keycloak-sdk-kotlin` (Maven Central) | [README](kotlin/README.md) · [example](kotlin/examples/quickstart.kt) |
 
 ---
 
-## Why not just use `python-keycloak` / `gocloak` / the official client?
+## Install
 
-You still do — this SDK **wraps the best client in each ecosystem** instead of replacing it, and adds the three things those clients leave to you:
+Three things: the package, a Keycloak server to talk to, and a client in that server for the SDK to authenticate as.
 
-| | The wrapped client on its own | With this SDK on top |
-|---|---|---|
-| 🔐 **JWT validation** | Permissive defaults, or only building blocks | **Hardened by default in all nine** — algorithm pinning, exact `iss`, `aud` checking, mandatory `exp`, bounded clock skew, rate-limited JWKS refetch |
-| 🧭 **Mental model** | A different API shape in every ecosystem | **One model across the fleet** — the same `auth` / `admin` facade, token and validation types and error hierarchy, so the Go service and the PHP service review the same way |
-| 🧰 **Reach** | Everything the client exposes | **Nothing taken away** — a `raw` escape hatch returns the wrapped client whenever the facade doesn't cover what you need |
-
----
-
-## Quick start
-
-Four steps from nothing to the three calls: install the package, start a throwaway Keycloak, give the SDK a client, then call it.
-
-### 1. Install
+### 1. Add the package
 
 ```bash
 pip install keycloak-sdk                              # Python
@@ -113,8 +146,6 @@ pip install -e KeyCloakSDK/python
 
 ### 2. Run a Keycloak server
 
-You need a Keycloak **server** to talk to — this is a client library, and the server is a separate product:
-
 ```bash
 # a throwaway Keycloak on http://localhost:8080 — admin console login admin / admin
 docker run -p 8080:8080 \
@@ -134,7 +165,9 @@ In the admin console, set up the client the SDK will authenticate as:
 | On the client's **Service account roles** tab, the `realm-management` roles `manage-users` and `view-users` | The toggle grants a token, not permission — without these roles every Admin call is `403` |
 | An **Audience** protocol mapper on the client — *or* the expected audience configured in the SDK | `validate()` requires the token's `aud` to contain the audience you expect (your client id by default), and a stock realm does not put the client id into a client-credentials token |
 
-### 4. Make the three calls
+---
+
+## Quick start
 
 Every language follows the same three steps — **get a token → validate it → call the Admin API**. In Python:
 
@@ -157,83 +190,53 @@ with KeycloakClient.create(config) as kc:
 > [!TIP]
 > If step 2 rejects a token you just received, it is the audience check doing its job: a token minted for a *different* audience is rejected until that expected audience is configured — in the SDK, or via the audience mapper from [step 3](#3-configure-a-client).
 
-**What happens under the hood** (method names in Python spelling):
+The same three steps in the other eight languages, plus async variants, are in the **[getting-started guide](docs/guides/getting-started.md)**; each language's runnable example is linked in the [Languages](#languages) table.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant App as Your service
-    participant SDK as KeycloakClient
-    participant KC as Keycloak
-    rect rgba(56,189,248,0.10)
-        App->>SDK: auth.client_credentials_token()
-        SDK->>KC: token request (client credentials)
-        KC-->>SDK: access token
-        SDK-->>App: TokenSet
-    end
-    rect rgba(167,139,250,0.10)
-        App->>SDK: auth.validate(access_token)
-        opt key set not cached yet (refetch is rate-limited)
-            SDK->>KC: fetch JWKS
-        end
-        Note over SDK: algorithm pin · exact iss · aud contains · exp required · bounded clock skew
-        SDK-->>App: ValidatedToken, or an error
-    end
-    rect rgba(52,211,153,0.10)
-        App->>SDK: admin.users.search(first=0, max=10)
-        SDK->>KC: Admin REST call (service-account token)
-        KC-->>SDK: users
-        SDK-->>App: users
-    end
-```
-
-The same three steps in the other eight languages, plus async variants, are in the **[getting-started guide](docs/guides/getting-started.md)**; each language's runnable example is linked in the table below.
-
-**Signing users in instead?** The authorization-code flow with PKCE is one of the [eight auth operations](#auth--the-same-eight-operations-in-all-nine) every language has; the getting-started guide shows its calls for [Node](docs/guides/getting-started.md#nodejs--typescript), [PHP](docs/guides/getting-started.md#php) and [Ruby](docs/guides/getting-started.md#ruby). For the others, see your language's package README in the [Languages](#languages) table.
+**Signing users in instead?** The authorization-code flow with PKCE is one of the [eight auth operations](#auth--the-same-eight-operations-in-all-nine) every language has; the getting-started guide shows its calls for [Node](docs/guides/getting-started.md#nodejs--typescript), [PHP](docs/guides/getting-started.md#php) and [Ruby](docs/guides/getting-started.md#ruby). For the others, see your language's package README.
 
 ---
 
-## Languages
+## Updating
 
-| Language | Runtime · idiom | Package *(all on public registries)* | Docs |
-|---|---|---|---|
-| **Java** | JDK 17+ (since `1.0.1`) · blocking | `io.github.xzawed:keycloak-sdk` (Maven Central) | [README](java/README.md) · [example](java/keycloak-sdk-examples/src/main/java/io/github/xzawed/keycloak/examples/QuickStart.java) |
-| **Python** | 3.10+ · sync + async (`aio`) | `keycloak-sdk` (PyPI) | [README](python/README.md) · [example](python/examples/quickstart.py) · [async](python/examples/async_quickstart.py) |
-| **Node** | 22+ · ESM · async-only | `@xzawed/keycloak-sdk` (npm) | [README](node/README.md) · [example](node/examples/quickstart.ts) |
-| **Go** | 1.26+ · sync + `context.Context` | `github.com/xzawed/KeyCloakSDK/go` | [README](go/README.md) · [example](go/example_test.go) |
-| **C# / .NET** | 8+ · async-first | `Xzawed.Keycloak.Sdk` (NuGet) | [README](dotnet/README.md) · [example](docs/guides/getting-started.md#c--net) |
-| **PHP** | 8.3+ · `final readonly class` | `xzawed/keycloak-sdk` (Packagist) | [README](php/README.md) · [example](php/examples/quickstart.php) |
-| **Rust** | 1.88+ (edition 2024) · async (tokio) | `keycloak-sdk` (crates.io) | [README](rust/README.md) · [example](rust/examples/quickstart.rs) |
-| **Ruby** | 3.2+ · sync-only | `keycloak-sdk` (RubyGems) | [README](ruby/README.md) · [example](ruby/examples/quickstart.rb) |
-| **Kotlin** | 2.2+ / JDK 17+ (since `1.0.1`) · coroutines | `io.github.xzawed:keycloak-sdk-kotlin` (Maven Central) | [README](kotlin/README.md) · [example](kotlin/examples/quickstart.kt) |
+<img src="docs/assets/readme/updating.svg" alt="Updating: MAJOR is a breaking public-API change, which CI checks against the last release; MINOR and PATCH keep the API compatible. Read the CHANGELOG, move to the newest release, run your tests. Only the newest release of each language gets fixes." width="100%">
+
+| Language | Move to the newest release |
+|---|---|
+| **Java** · **Kotlin** | raise the version in `pom.xml` / `build.gradle.kts` to the newest on Maven Central |
+| **Python** | `pip install --upgrade keycloak-sdk` |
+| **Node** | `npm install @xzawed/keycloak-sdk@latest` |
+| **Go** | `go get github.com/xzawed/KeyCloakSDK/go@latest` |
+| **C# / .NET** | `dotnet add package Xzawed.Keycloak.Sdk` — run again, it moves the reference to the newest |
+| **PHP** | `composer update xzawed/keycloak-sdk` |
+| **Rust** | `cargo update -p keycloak-sdk` |
+| **Ruby** | `bundle update keycloak-sdk` |
+
+- **Read the [CHANGELOG](CHANGELOG.md) first** — each release's entry names its language and lists what changed.
+- **A breaking change to the public API requires a major bump**, and each language's CI enforces that by diffing its API against its previously published artifact. That gate sees the API *surface*, so behaviour can still change in a minor release — the release notes say when.
+- Composer, Cargo and Bundler follow the version constraint in your manifest, so they stay within your current major; moving to a new major is a deliberate edit.
+- **Only the newest release of each language is supported** and receives fixes — see [SECURITY.md](SECURITY.md).
 
 ---
 
-## How it fits together
+## How it works
 
-```mermaid
-flowchart TB
-    app["Your service"]
-    subgraph sdk["Keycloak SDK"]
-        client["KeycloakClient"]
-        auth["auth<br/>token flows · validate<br/>hardened JWT checks<br/>+ JWKS cache"]
-        admin["admin<br/>users · clients · realms<br/>roles · groups<br/>token: TokenProvider or<br/>admin-owned — see table"]
-    end
-    subgraph wrapped["wrapped libraries"]
-        oidc["OIDC / OAuth2 library"]
-        lib["admin client<br/>(Ruby: Faraday)"]
-    end
-    kc[("Keycloak server")]
-    app --> client
-    client -->|"built immediately"| auth
-    client -.->|"built on first use<br/>(Rust: immediately)"| admin
-    auth -->|"JWKS"| kc
-    auth --> oidc
-    oidc -->|"token flows"| kc
-    admin -->|"calls it · raw()<br/>hands it to you"| lib
-    lib -->|"Admin REST"| kc
-    admin -->|"client credentials"| kc
-```
+### One call, end to end
+
+<img src="docs/assets/readme/request-flow.svg" alt="Sequence between your service, the SDK and Keycloak: auth.client_credentials_token() returns a TokenSet; auth.validate(token.access_token) fetches signing keys when needed, checks the token locally and returns a ValidatedToken or an error; admin.users.search(first=0, max=10) makes an Admin REST call with a service-account token and returns users." width="100%">
+
+`validate` runs locally: it goes to Keycloak only for signing keys, and keeps the key set cached between calls.
+
+### How a change reaches you
+
+<img src="docs/assets/readme/release-flow.svg" alt="Build: pull request, CI with unit tests, lint and coverage gates, integration tests against a real Keycloak, review and merge. Release: a person approves and the tag is cut; the version check, real-Keycloak end-to-end tests and an install smoke test must pass before the package is published to its registry, where you update." width="100%">
+
+Each language has its own CI lane and its own release workflow. A release starts only when a person approves it and publishes only after its gates pass — the full procedure is [DEPLOY.md](DEPLOY.md).
+
+---
+
+## Architecture
+
+<img src="docs/assets/readme/architecture.svg" alt="Layers: your service, KeycloakClient, then the auth facade (created with the client) and the admin facade (created on first use; Rust up front); under them OIDC endpoints, the SDK's JWT validator and a JWKS cache, and a token source for admin; config, errors and masking shared; the wrapped OIDC client, JOSE library and admin client (Ruby: Faraday); and the Keycloak server." width="100%">
 
 | Piece | What it does |
 |---|---|
@@ -244,31 +247,22 @@ flowchart TB
 | `raw` | Returns the wrapped client for anything the facade doesn't cover — errors on that path are the lower library's own |
 | Errors | Lower-library errors are converted to SDK types at the boundary: Go and Rust return error values; the other seven raise a `Keycloak*` hierarchy |
 
----
-
-## Hardened by default
-
-All nine ship **the same claim-check rules** — not the underlying library defaults:
-
-| Check | What every SDK enforces |
-|---|---|
-| Algorithm | pinned (`none` is rejected); the accepted signature algorithms are configurable |
-| `iss` | exact match |
-| `aud` | must contain the expected audience — your client id by default |
-| `exp` | mandatory |
-| Clock skew | bounded |
-| Token type | `validate` accepts access-token `typ` `Bearer` or `DPoP`; id_token checks require `typ` `ID` and `azp` |
-| JWKS | a key set lives 300 seconds and refetch is rate-limited on all nine; refetch **only on an unresolved key id** on eight (.NET: below) |
-| Secrets and tokens | masked in logs and serialization |
-| TLS | verification on by default |
-
-**.NET's JWKS refetch:** `Microsoft.IdentityModel`'s `ConfigurationManager` also refetches on a bad signature, so on .NET the rate-limit is the amplification cap ([dotnet/README.md](dotnet/README.md)).
-
 Lower-library types stay behind the facade except in four places: admin representations and `raw()` with its errors ([Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix)), and in Rust the `reqwest::Client` the low-level constructors take and the `Jwk` that `JwksStore::get_key()` returns (both re-exported from `keycloak_sdk`).
 
+### Repository layout
+
+```text
+KeyCloakSDK/
+├── java/ python/ node/ go/ dotnet/      one directory per language,
+├── php/ rust/ ruby/ kotlin/             each with its own build, CI lane and release
+├── harness/                             cross-language test harness
+├── docs/                                guides · reference · roadmap · governance
+└── scripts/                             repository guards and tooling
+```
+
 ---
 
-## What's identical, and what isn't
+## Feature coverage
 
 ### Auth — the same eight operations in all nine
 
@@ -278,11 +272,14 @@ Lower-library types stay behind the facade except in four places: admin represen
 | **Value types** | `TokenSet` / `ValidatedToken` / `IntrospectionResult` | a few fields differ — `expires_in` is not on Java/Python/Kotlin |
 | **Missing `expiresAt`** | read as *expired*, not as fresh — an unknown expiry means the server omitted `expires_in`, so the safe reading is "re-issue" | — |
 
-**Nonce / `id_token` replay protection is in all nine:**
+<details>
+<summary><b>Signing users in: nonce and <code>id_token</code> handling</b></summary>
 
 - All nine issue a nonce on the authorization request; `exchange*` validates the `id_token` against it when the caller passes that nonce back.<br>The parameter is optional on all nine: omit it and eight skip id_token validation, while Node fails the exchange if the id_token carries a nonce — openid-client refuses an unexpected one.
 - With the nonce passed back, `exchange*` checks the `id_token`'s signature, exact `iss`, client-id `aud`, `exp`, `typ` exactly `ID` and `azp`, and the nonce itself.
 - Without the nonce compare, call `validateIdToken` (Go `ValidateIDToken`, .NET `ValidateIdTokenAsync`, Python · Rust · Ruby `validate_id_token`) — not `validate`, which accepts only access-token `typ` `Bearer` or `DPoP`.
+
+</details>
 
 ### Admin — five resources × five operations, 25/25 everywhere
 
@@ -294,14 +291,7 @@ Lower-library types stay behind the facade except in four places: admin represen
 | **roles** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **groups** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-Every language exposes all 25, plus a `raw` escape hatch for anything past that. What still differs is shape, not coverage:
-
-| Differs in | How |
-|---|---|
-| Facade shape | Rust's facade is flat (`admin.update_role(name, rep)`); the rest nest (`admin.roles().update(…)`) |
-| List pagination | explicit — the caller must pass it, with no defaults — in **four**: Rust, Go, Java and Kotlin |
-
-The exact per-language table, return types and known rough edges are in the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
+What still differs is shape, not coverage: Rust's facade is flat (`admin.update_role(name, rep)`) while the rest nest (`admin.roles().update(…)`), and four — Rust, Go, Java and Kotlin — take list pagination explicitly, with no defaults. The exact per-language table is the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
 
 ---
 
@@ -312,10 +302,8 @@ The exact per-language table, return types and known rough edges are in the [Adm
 | **Scope** | All nine SDKs are feature-complete and merged to `main` |
 | **Real-server tests** | each is verified against a **real Keycloak 26.6 server** (Testcontainers; PHP and Ruby shell out to the docker CLI) |
 | **Coverage gates** | logic modules are held to a line ≥ 90% gate; six languages also gate branch ≥ 85% (Go, PHP and Rust measure lines only) |
-| **Security** | security cores were reviewed adversarially; configurable JWT signature algorithms and dependency CVE audits apply across all nine |
-| **What `1.0` means** | a breaking change to the public API requires a **major** bump, and each language's CI enforces that by diffing its API against its previously published artifact |
 
-All nine have shipped a stable release to a public registry, each behind a human tag gate, and each preceded by a release candidate that stays on its registry. Commands are under [Install](#1-install); the exact version each language shipped, with the libraries it wraps, is the [compatibility table](docs/reference/compatibility.md#compatibility). See [DEPLOY.md](DEPLOY.md) for the release procedure, and [SECURITY.md](SECURITY.md) for the security policy and what `1.0` means here.
+All nine have shipped a stable release to a public registry, each behind a human tag gate, and each preceded by a release candidate that stays on its registry. The exact version each language shipped, with the libraries it wraps, is the [compatibility table](docs/reference/compatibility.md#compatibility); the release procedure is [DEPLOY.md](DEPLOY.md).
 
 ---
 
@@ -327,8 +315,8 @@ All nine have shipped a stable release to a public registry, each behind a human
 | 📐 **[Admin capability](docs/reference/admin-capability.md)** | what each language's admin facade covers, and what to call when a method is absent |
 | 🧩 **[Compatibility](docs/reference/compatibility.md)** | the Keycloak server range and wrapped libraries each published version shipped against |
 | 🖥️ **[Deploying a Keycloak server](docs/guides/deploying-keycloak-server.md)** | the server your SDK connects to (single VM + Docker Compose) |
-| 🔍 **[Verifying a release](docs/guides/verifying-releases.md)** | per-registry commands to check what you installed — signatures, provenance, rebuilds — and what they do not prove |
-| 🔒 **[Security policy](SECURITY.md)** | reporting, hardening scope, supported versions |
+| 🔍 **[Verifying a release](docs/guides/verifying-releases.md)** | per-registry commands to check what you installed, and what they do not prove |
+| 🔒 **[Security policy](SECURITY.md)** | reporting, supported versions, what `1.0` means here |
 | 🗺️ **[Language roadmap](docs/roadmap/language-support.md)** | what exists today and what may come next |
 | 📦 **[Deploy](DEPLOY.md)** | the human-gated release procedure for all nine |
 

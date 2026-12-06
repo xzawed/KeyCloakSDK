@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="upd-title upd-desc">
+  <title id="upd-title">Updating</title>
+  <desc id="upd-desc">Versions are MAJOR.MINOR.PATCH. A breaking change to the public API needs a new MAJOR, and CI compares every build's public API with the last published release; MINOR and PATCH keep the public API compatible. Behaviour can still change without an API change, so read the release notes. To update: read your language's entries in the CHANGELOG, move to the newest release, then run your tests. Only the newest release of each language receives fixes.</desc>
+  <defs>
+    <linearGradient id="u-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#121a33"/>
+    </linearGradient>
+    <pattern id="u-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <marker id="u-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#7c8aa5"/></marker>
+    <clipPath id="u-clip"><rect width="1280" height="560" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#u-clip)">
+    <rect width="1280" height="560" fill="url(#u-bg)"/>
+    <rect width="1280" height="560" fill="url(#u-dots)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="558" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <text x="64" y="78" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">Updating</text>
+    <text x="64" y="112" font-size="19" fill="#94a3b8">Semantic versioning per language — and a short routine for moving up</text>
+
+    <!-- left: version anatomy -->
+    <rect x="64" y="144" width="560" height="380" rx="20" fill="#ffffff" fill-opacity="0.025" stroke="#334155" stroke-width="1.5"/>
+    <text x="92" y="180" font-size="16" font-weight="700" fill="#7c8aa5" letter-spacing="2.2">WHAT A VERSION TELLS YOU</text>
+    <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="38" font-weight="800" text-anchor="middle">
+      <text x="196" y="246" fill="#fb7185">MAJOR</text>
+      <text x="284" y="246" fill="#475569">.</text>
+      <text x="372" y="246" fill="#38bdf8">MINOR</text>
+      <text x="460" y="246" fill="#475569">.</text>
+      <text x="544" y="246" fill="#34d399">PATCH</text>
+    </g>
+    <g stroke-width="4" stroke-linecap="round">
+      <line x1="140" y1="262" x2="252" y2="262" stroke="#fb7185"/>
+      <line x1="316" y1="262" x2="428" y2="262" stroke="#38bdf8"/>
+      <line x1="490" y1="262" x2="598" y2="262" stroke="#34d399"/>
+    </g>
+    <g font-size="17">
+      <rect x="92" y="286" width="504" height="70" rx="14" fill="#fb7185" fill-opacity="0.08" stroke="#fb7185" stroke-opacity="0.5"/>
+      <text x="112" y="314" font-weight="700" fill="#fecdd3">MAJOR — a breaking public-API change</text>
+      <text x="112" y="340" font-size="15.5" fill="#fda4af">CI compares every build's API with the last release</text>
+      <rect x="92" y="366" width="504" height="70" rx="14" fill="#38bdf8" fill-opacity="0.08" stroke="#38bdf8" stroke-opacity="0.5"/>
+      <text x="112" y="394" font-weight="700" fill="#bae6fd">MINOR · PATCH — the public API stays compatible</text>
+      <text x="112" y="420" font-size="15.5" fill="#7dd3fc">new features · fixes</text>
+      <text x="92" y="476" font-size="16" fill="#cbd5e1">Behaviour can still change without an API change —</text>
+      <text x="92" y="500" font-size="16" fill="#cbd5e1">the release notes say when it does.</text>
+    </g>
+
+    <!-- right: routine -->
+    <rect x="656" y="144" width="560" height="380" rx="20" fill="#ffffff" fill-opacity="0.025" stroke="#334155" stroke-width="1.5"/>
+    <text x="684" y="180" font-size="16" font-weight="700" fill="#7c8aa5" letter-spacing="2.2">HOW TO MOVE UP</text>
+    <g>
+      <circle cx="712" cy="232" r="20" fill="#a78bfa"/>
+      <text x="712" y="239" font-size="18" font-weight="800" fill="#0a1020" text-anchor="middle">1</text>
+      <text x="748" y="228" font-size="19" font-weight="700" fill="#f1f5f9">Read the CHANGELOG</text>
+      <text x="748" y="252" font-size="16" fill="#94a3b8">your language's entries since your version</text>
+      <line x1="712" y1="254" x2="712" y2="292" stroke="#475569" stroke-width="2" stroke-dasharray="3 5"/>
+
+      <circle cx="712" cy="314" r="20" fill="#38bdf8"/>
+      <text x="712" y="321" font-size="18" font-weight="800" fill="#0a1020" text-anchor="middle">2</text>
+      <text x="748" y="310" font-size="19" font-weight="700" fill="#f1f5f9">Move to the newest release</text>
+      <text x="748" y="334" font-size="16" fill="#94a3b8">one command per language — table below</text>
+      <line x1="712" y1="336" x2="712" y2="374" stroke="#475569" stroke-width="2" stroke-dasharray="3 5"/>
+
+      <circle cx="712" cy="396" r="20" fill="#34d399"/>
+      <text x="712" y="403" font-size="18" font-weight="800" fill="#0a1020" text-anchor="middle">3</text>
+      <text x="748" y="392" font-size="19" font-weight="700" fill="#f1f5f9">Run your tests</text>
+      <text x="748" y="416" font-size="16" fill="#94a3b8">against the Keycloak you deploy</text>
+    </g>
+    <rect x="684" y="456" width="504" height="44" rx="22" fill="#f59e0b" fill-opacity="0.10" stroke="#f59e0b" stroke-opacity="0.55"/>
+    <text x="936" y="484" font-size="16.5" fill="#fde68a" text-anchor="middle">Only the newest release of each language gets fixes</text>
+  </g>
+</svg>

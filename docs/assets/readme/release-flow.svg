@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="rel-title rel-desc">
+  <title id="rel-title">How a change reaches you</title>
+  <desc id="rel-desc">Build: a pull request runs CI (unit tests, lint, coverage gates) and integration tests against a real Keycloak server, then is reviewed and merged to main. Release: a human approves the release and the tag is cut; the release workflow checks the tag against the manifest, runs the real-Keycloak end-to-end tests and installs the built package as a smoke test, and only then publishes it to the language's public registry, where you update. Each language releases on its own.</desc>
+  <defs>
+    <linearGradient id="r-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#121a33"/>
+    </linearGradient>
+    <pattern id="r-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.08"/>
+    </pattern>
+    <marker id="r-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#7c8aa5"/></marker>
+    <marker id="r-pink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="#f472b6"/></marker>
+    <clipPath id="r-clip"><rect width="1280" height="640" rx="28"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#r-clip)">
+    <rect width="1280" height="640" fill="url(#r-bg)"/>
+    <rect width="1280" height="640" fill="url(#r-dots)"/>
+  </g>
+  <rect x="1" y="1" width="1278" height="638" rx="27" fill="none" stroke="#2a3654" stroke-width="2"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+    <text x="64" y="78" font-size="32" font-weight="800" fill="#f8fafc" letter-spacing="-0.5">How a change reaches you</text>
+    <text x="64" y="112" font-size="19" fill="#94a3b8">Every language releases on its own — through the same gates</text>
+
+    <!-- BUILD row -->
+    <text x="64" y="166" font-size="16" font-weight="700" fill="#7c8aa5" letter-spacing="2.2">BUILD</text>
+    <g>
+      <rect x="64" y="182" width="260" height="120" rx="16" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <circle cx="100" cy="220" r="17" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8"/>
+      <path d="M93 214 v12 M93 214 a3 3 0 1 0 0.01 0 M107 226 a3 3 0 1 0 0.01 0 M93 226 a3 3 0 1 0 0.01 0 M107 223 v-5 a4 4 0 0 0 -4 -4 h-4" fill="none" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round"/>
+      <text x="128" y="227" font-size="20" font-weight="700" fill="#f1f5f9">Pull request</text>
+      <text x="84" y="266" font-size="16" fill="#94a3b8">a change to one language,</text>
+      <text x="84" y="288" font-size="16" fill="#94a3b8">in its own directory</text>
+
+      <line x1="328" y1="242" x2="356" y2="242" stroke="#7c8aa5" stroke-width="2" marker-end="url(#r-arrow)"/>
+
+      <rect x="360" y="182" width="260" height="120" rx="16" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <circle cx="396" cy="220" r="17" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8"/>
+      <path d="M388 220 l5 5 l10 -10" fill="none" stroke="#7dd3fc" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="424" y="227" font-size="20" font-weight="700" fill="#f1f5f9">CI</text>
+      <text x="380" y="266" font-size="16" fill="#94a3b8">unit tests · lint</text>
+      <text x="380" y="288" font-size="16" fill="#94a3b8">coverage gates</text>
+
+      <line x1="624" y1="242" x2="652" y2="242" stroke="#7c8aa5" stroke-width="2" marker-end="url(#r-arrow)"/>
+
+      <rect x="656" y="182" width="260" height="120" rx="16" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <circle cx="692" cy="220" r="17" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b"/>
+      <rect x="684" y="212" width="16" height="16" rx="3" fill="none" stroke="#fcd34d" stroke-width="2"/>
+      <text x="720" y="227" font-size="20" font-weight="700" fill="#f1f5f9">Real Keycloak</text>
+      <text x="676" y="266" font-size="16" fill="#94a3b8">integration tests against</text>
+      <text x="676" y="288" font-size="16" fill="#94a3b8">a live server in a container</text>
+
+      <line x1="920" y1="242" x2="948" y2="242" stroke="#7c8aa5" stroke-width="2" marker-end="url(#r-arrow)"/>
+
+      <rect x="952" y="182" width="264" height="120" rx="16" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <circle cx="988" cy="220" r="17" fill="#a78bfa" fill-opacity="0.16" stroke="#a78bfa"/>
+      <path d="M981 213 v14 M995 227 v-6 a6 6 0 0 0 -6 -6 h-6" fill="none" stroke="#c4b5fd" stroke-width="2" stroke-linecap="round"/>
+      <text x="1016" y="227" font-size="20" font-weight="700" fill="#f1f5f9">Merged</text>
+      <text x="972" y="266" font-size="16" fill="#94a3b8">reviewed, then merged</text>
+      <text x="972" y="288" font-size="16" fill="#94a3b8">into main</text>
+    </g>
+
+    <!-- connector BUILD -> RELEASE -->
+    <path d="M1084 302 V338 H190 V372" fill="none" stroke="#7c8aa5" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#r-arrow)"/>
+    <rect x="566" y="324" width="148" height="28" rx="14" fill="#0f172a" stroke="#334155"/>
+    <text x="640" y="343" font-size="15" fill="#94a3b8" text-anchor="middle">when it's time</text>
+
+    <!-- RELEASE row -->
+    <text x="64" y="362" font-size="16" font-weight="700" fill="#f9a8d4" letter-spacing="2.2" fill-opacity="0.9">RELEASE</text>
+    <g>
+      <rect x="64" y="376" width="252" height="132" rx="16" fill="#2a0f22" stroke="#f472b6" stroke-opacity="0.6" stroke-width="1.5"/>
+      <circle cx="100" cy="414" r="17" fill="#f472b6" fill-opacity="0.16" stroke="#f472b6"/>
+      <circle cx="100" cy="409" r="4.5" fill="none" stroke="#fbcfe8" stroke-width="2"/>
+      <path d="M91 422 a9 7 0 0 1 18 0" fill="none" stroke="#fbcfe8" stroke-width="2"/>
+      <text x="128" y="421" font-size="20" font-weight="700" fill="#fdf2f8">Human approval</text>
+      <text x="84" y="460" font-size="16" fill="#f9a8d4" fill-opacity="0.85">a person approves the</text>
+      <text x="84" y="482" font-size="16" fill="#f9a8d4" fill-opacity="0.85">release; the tag is cut</text>
+
+      <line x1="320" y1="442" x2="348" y2="442" stroke="#f472b6" stroke-width="2" marker-end="url(#r-pink)"/>
+
+      <rect x="352" y="376" width="560" height="132" rx="16" fill="#111a2e" stroke="#2f3d5c" stroke-width="1.5"/>
+      <text x="376" y="414" font-size="20" font-weight="700" fill="#f1f5f9">Release gates</text>
+      <text x="520" y="414" font-size="16" fill="#94a3b8">— all must pass before anything ships</text>
+      <g font-size="16.5" fill="#e2e8f0" text-anchor="middle">
+        <rect x="376" y="436" width="160" height="50" rx="12" fill="#ffffff" fill-opacity="0.04" stroke="#475569"/>
+        <text x="456" y="459">version check</text>
+        <text x="456" y="478" font-size="14" fill="#94a3b8">tag = manifest</text>
+        <rect x="548" y="436" width="172" height="50" rx="12" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-opacity="0.6"/>
+        <text x="634" y="459">end-to-end tests</text>
+        <text x="634" y="478" font-size="14" fill="#fcd34d">real Keycloak</text>
+        <rect x="732" y="436" width="160" height="50" rx="12" fill="#ffffff" fill-opacity="0.04" stroke="#475569"/>
+        <text x="812" y="459">install smoke</text>
+        <text x="812" y="478" font-size="14" fill="#94a3b8">the built package</text>
+      </g>
+
+      <line x1="916" y1="442" x2="944" y2="442" stroke="#7c8aa5" stroke-width="2" marker-end="url(#r-arrow)"/>
+
+      <rect x="948" y="376" width="268" height="132" rx="16" fill="#062a24" stroke="#34d399" stroke-opacity="0.7" stroke-width="1.5"/>
+      <circle cx="984" cy="414" r="17" fill="#34d399" fill-opacity="0.16" stroke="#34d399"/>
+      <path d="M976 409 l8 -5 l8 5 v9 l-8 5 l-8 -5 Z M976 409 l8 5 l8 -5 M984 414 v9" fill="none" stroke="#6ee7b7" stroke-width="1.8" stroke-linejoin="round"/>
+      <text x="1012" y="421" font-size="20" font-weight="700" fill="#ecfdf5">Published</text>
+      <text x="968" y="460" font-size="16" fill="#a7f3d0">on the language's public</text>
+      <text x="968" y="482" font-size="16" fill="#a7f3d0">registry</text>
+    </g>
+
+    <!-- you -->
+    <path d="M1082 508 V546" fill="none" stroke="#34d399" stroke-width="2" marker-end="url(#r-arrow)"/>
+    <rect x="884" y="550" width="332" height="56" rx="28" fill="#34d399" fill-opacity="0.14" stroke="#34d399" stroke-width="1.6"/>
+    <text x="1050" y="585" font-size="19" font-weight="700" fill="#d1fae5" text-anchor="middle">You update — see “Updating”</text>
+    <text x="64" y="585" font-size="16" fill="#64748b">Numbers differ per language: each one moves only when something you can see changed in it.</text>
+  </g>
+</svg>
