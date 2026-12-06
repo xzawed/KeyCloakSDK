@@ -135,6 +135,50 @@ for f in "$EN" "$KO"; do
     "$b: license 배지가 LICENSE(Apache-2.0)와 일치"
 done
 
+# ---- 규칙 7: README 이미지(docs/assets/readme/*.svg)의 글자 ----
+# 이미지 속 글자는 다른 어떤 가드도 읽지 않아, 사실이 바뀌어도 조용히 남는다. 그래서 이미지에는 번호를 넣지 않고(7c),
+# 넣은 사실은 원천과 대조한다 — 히어로 언어 칩 수는 DEPLOY_LANGS(7a), 코드 조각은 README 의 Python 퀵스타트 펜스(7b).
+# 판정기는 한 줄에 하나인 `<text class="…">` 를 읽는다(이미지를 그렇게 쓴다 — 그 전제가 깨지면 7b 의 하한이 운다).
+ASSETS="$ROOT/docs/assets/readme"
+svg_texts() { # <파일> <class> → 그 class 인 <text> 의 글자(태그 제거 · &#160; → 공백 · 공백 접기), 한 줄에 하나
+  grep -oE "<text[^>]* class=\"$2\"[^>]*>.*</text>" "$1" 2>/dev/null \
+    | sed -E 's/<[^>]*>//g; s/&#160;/ /g; s/[[:space:]]+/ /g; s/^ //; s/ $//' || true
+}
+py_fence() { # <파일> → 첫 python 펜스를 한 줄로(공백 접기)
+  awk '/^```python/ { f = 1; next } /^```/ { if (f) exit } f' "$1" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g'
+}
+code_missing() { # <svg> <README> → README python 펜스에 없는 code 조각, 한 줄에 하나
+  _cm_f="$(py_fence "$2")"
+  svg_texts "$1" code | while IFS= read -r _cm_l; do
+    case "$_cm_f" in *"$_cm_l"*) : ;; *) printf '%s\n' "$_cm_l" ;; esac
+  done
+}
+svg_versions() { # <파일> → 글자 속 버전 꼴 토큰. 「OAuth 2.0」 은 규격 이름이라 뺀다. 속성값은 태그째 지운다
+  sed -E 's/<[^>]*>/ /g; s/[Oo][Aa][Uu][Tt][Hh] 2\.0//g' "$1" | grep -oE '[0-9]+(\.[0-9]+)+' || true
+}
+# 7a — 언어가 늘거나 줄면 히어로의 칩도 바뀌어야 한다. 칩 이름은 README 언어 표의 행 이름이다.
+_chips="$(svg_texts "$ASSETS/hero.svg" lang)"
+assert_eq "$LANG_N" "$(printf '%s\n' "$_chips" | grep -c . || true)" \
+  "hero.svg: 언어 칩 수가 DEPLOY_LANGS 개수와 다르다"
+while IFS= read -r _c; do
+  assert_eq "1" "$(grep -cF "| **$_c** |" "$EN" || true)" "hero.svg: 언어 칩 「$_c」 가 README 언어 표의 행 이름이 아니다"
+done <<EOF
+$_chips
+EOF
+# 7b — 이미지의 코드 조각은 README 가 실제로 보여 주는 코드여야 한다.
+_codes=0
+for _s in "$ASSETS"/*.svg; do
+  _codes=$((_codes + $(svg_texts "$_s" code | grep -c . || true)))
+  assert_eq "" "$(code_missing "$_s" "$EN")" "$(basename "$_s"): README Python 퀵스타트 펜스에 없는 코드 조각이 있다"
+done
+# 공허 하한 — 코퍼스 실측 6(hero 3 · request-flow 3, 2026-12-06).
+_enough=1; [ "$_codes" -ge 6 ] && _enough=0
+assert_eq "ok" "$(ok_if "$_enough" "$_codes")" "README 이미지에서 code 조각을 6개 미만 찾았다 — 추출이 깨졌나?"
+# 7c — 버전 번호는 이미지에 두지 않는다(번호의 원천은 deploy-facts.sh 이고, 이미지는 그 대조 밖이다).
+for _s in "$ASSETS"/*.svg; do
+  assert_eq "" "$(svg_versions "$_s")" "$(basename "$_s"): 이미지 글자에 버전 꼴 숫자가 있다"
+done
+
 # ---- 대조군: 이 가드가 실제로 잡는가 ----
 # ⚠️ 없으면 "전부 통과"가 검사가 도는 증거인지 정규식이 항상 거짓인지 구분할 수 없다.
 # ⚠️ 대조군은 **위 판정기 그대로**(REGISTRY_RE · registry_count · is_stable · min_mm · status_of)를 부른다 — 정규식이나
@@ -164,5 +208,19 @@ assert_eq "0.9" "$(min_mm 2.0.0 1.5.0 0.9.1)" "[대조군] min_mm 이 major 를 
 # status 배지 추출이 배지의 값을 읽는가(기대값을 돌려주는 추출은 늘 맞는다).
 printf '%s\n' '![Status](https://img.shields.io/badge/status-1.2-brightgreen)' > "$_rb_fx/status.md"
 assert_eq "1.2" "$(status_of "$_rb_fx/status.md")" "[대조군] status_of 가 배지의 major.minor 를 읽지 못한다"
+# 규칙 7 의 판정기 — 위 함수 그대로 결함 표본에 먹인다.
+printf '%s\n' '<text class="code" x="1"><tspan>token&#160;&#160;= kc.</tspan><tspan>x()</tspan></text>' \
+  '<text class="lang" x="2">Go</text>' > "$_rb_fx/a.svg"
+assert_eq "token = kc.x()" "$(svg_texts "$_rb_fx/a.svg" code)" "[대조군] svg_texts 가 tspan · &#160; 를 풀지 못한다"
+assert_eq "Go" "$(svg_texts "$_rb_fx/a.svg" lang)" "[대조군] svg_texts 가 class 로 가르지 못한다"
+printf '%s\n' '```python' 'with kc:' '    x  = kc.y()   # c' '```' > "$_rb_fx/r.md"
+printf '%s\n' '<text class="code">x&#160;&#160;= kc.y()</text>' '<text class="code">x = kc.z()</text>' > "$_rb_fx/c.svg"
+assert_eq "x = kc.z()" "$(code_missing "$_rb_fx/c.svg" "$_rb_fx/r.md")" \
+  "[대조군] code_missing 이 펜스에 없는 조각을 못 집거나, 있는 조각을 집는다"
+printf '%s\n' '<text>OIDC · OAuth 2.0 · OAUTH 2.0</text>' > "$_rb_fx/v0.svg"
+assert_eq "" "$(svg_versions "$_rb_fx/v0.svg")" "[대조군] svg_versions 가 규격 이름(OAuth 2.0)을 버전으로 센다 — 오탐"
+printf '%s\n' '<rect stroke-width="1.5"/><text>Keycloak 26.6 · v1.3.0</text>' > "$_rb_fx/v1.svg"
+assert_eq "26.6 1.3.0" "$(svg_versions "$_rb_fx/v1.svg" | tr '\n' ' ' | sed 's/ $//')" \
+  "[대조군] svg_versions 가 글자의 버전 꼴을 못 집거나, 속성값을 집는다"
 
 assert_report
