@@ -240,7 +240,7 @@ with KeycloakClient.create(config) as kc:
 | `admin` | 감싼 admin 클라이언트 위에 리소스 5종을 제공합니다(Ruby는 Faraday로 Admin REST API를 직접 호출). `auth`에 의존하지 않습니다 |
 | `admin`의 토큰 공급 | Node · Rust · Ruby · .NET · Go: `TokenProvider`(캐시 · single-flight)로만 토큰을 받습니다. Java · Kotlin · PHP · Python: admin 파사드가 토큰을 직접 관리해서 토큰 공급원을 주입할 수 없습니다 |
 | `raw` | 파사드에 없는 기능을 위해 감싼 클라이언트를 그대로 돌려줍니다. 이 경로의 오류는 하위 라이브러리의 오류입니다 |
-| 오류 | 하위 라이브러리 오류는 경계에서 SDK 타입으로 바뀝니다. Go·Rust는 error 값을 반환하고, 나머지 일곱 언어는 `Keycloak*` 예외를 던집니다 |
+| 오류 | 하위 라이브러리 오류는 경계에서 SDK 타입으로 바뀝니다. Go·Rust는 error 값을 반환하고, 나머지 일곱 언어는 `Keycloak*` 계열 예외를 던집니다 |
 
 하위 라이브러리 타입은 파사드 뒤에 감추며, 예외는 네 가지입니다: admin representation 타입, `raw()`와 그 오류([Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix)), Rust 저수준 생성자가 받는 `reqwest::Client`, `JwksStore::get_key()`가 반환하는 `Jwk`(이 둘은 `keycloak_sdk`에서 다시 내보냅니다).
 
