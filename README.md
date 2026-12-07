@@ -188,7 +188,7 @@ with KeycloakClient.create(config) as kc:
 ```
 
 > [!TIP]
-> If step 2 rejects a token you just received, the audience check is doing its job: the token's `aud` does not contain the audience the SDK expects. Configure that audience in the SDK, or add the audience mapper from [step 3](#3-configure-a-client).
+> If step 2 rejects a token you just received, the audience check is doing its job: the token's `aud` lacks the audience the SDK expects. Set the SDK's expected audience to one the token carries, or add the audience mapper from [step 3](#3-configure-a-client).
 
 The same three steps in the other eight languages, plus async variants, are in the **[getting-started guide](docs/guides/getting-started.md)**; each language's runnable example is linked in the [Languages](#languages) table.
 
@@ -206,13 +206,13 @@ The same three steps in the other eight languages, plus async variants, are in t
 | **Python** | `pip install --upgrade keycloak-sdk` |
 | **Node** | `npm install @xzawed/keycloak-sdk@latest` |
 | **Go** | `go get github.com/xzawed/KeyCloakSDK/go@latest` |
-| **C# / .NET** | `dotnet add package Xzawed.Keycloak.Sdk` — rerun it to move the reference to the newest |
+| **C# / .NET** | `dotnet add package Xzawed.Keycloak.Sdk` — rerun it to update the reference |
 | **PHP** | `composer update xzawed/keycloak-sdk` |
 | **Rust** | `cargo update -p keycloak-sdk` |
 | **Ruby** | `bundle update keycloak-sdk` |
 
 - **Read the [CHANGELOG](CHANGELOG.md) first** — each release's entry names its language and lists what changed.
-- **A breaking change to the public API requires a new major version**, and each language's CI checks for one by diffing its API against its previously published artifact. That check compares only the API's *surface*, and covers less of it on Ruby and Node ([SECURITY.md](SECURITY.md)). Behaviour can still change in a minor release, so read the **Changed** entries since your version.
+- **A breaking change to the public API requires a new major version**, and each language's CI enforces this by diffing its API against its previously published artifact. That check compares only the API's *surface*, and covers less of it on Ruby and Node ([SECURITY.md](SECURITY.md)). Behaviour can still change in a minor release, so read the **Changed** entries since your version.
 - Composer, Cargo and Bundler follow the version constraint in your manifest, so they stay within your current major version; to move to a new one, edit that constraint.
 - **Only the newest release of each language is supported** and receives fixes — see [SECURITY.md](SECURITY.md).
 
@@ -242,12 +242,12 @@ Each language has its own CI and release workflow. A release starts only when a 
 |---|---|
 | `KeycloakClient` | The entry point. Builds `auth` immediately and `admin` lazily on first use (Rust builds both up front); closing it releases only what was actually built |
 | `auth` | Wraps each ecosystem's OIDC/OAuth2 library for the token flows, and runs `validate` through the SDK's own hardened JWT checks and DoS-safe JWKS cache — not the library's defaults |
-| `admin` | Covers five resources through the wrapped admin client (Ruby calls the Admin REST API directly with Faraday). Does not depend on `auth` |
+| `admin` | Covers five resources through the wrapped admin client (Ruby calls the Admin REST API directly with Faraday). Independent of `auth` |
 | Token source for `admin` | Node · Rust · Ruby · .NET · Go: `admin` gets its token only through a `TokenProvider` (cache · single-flight). Java · Kotlin · PHP · Python: the admin facade owns its token, so you cannot inject a token source |
 | `raw` | Returns the wrapped client for anything the facade doesn't cover — its errors are not converted to SDK types |
-| Errors | Wrapped-library errors are converted to SDK types at the boundary: Go and Rust return error values; the other seven throw `Keycloak*` exceptions |
+| Errors | Wrapped-library errors are converted to SDK types at the boundary: Go and Rust return error values; the other seven raise exceptions from a `Keycloak*` hierarchy |
 
-Wrapped-library types stay behind the facade, with four exceptions: admin representation types, `raw()` and its errors ([Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix)), and, in Rust, the `reqwest::Client` that the low-level constructors take and the `Jwk` that `JwksStore::get_key()` returns (both re-exported from `keycloak_sdk`).
+Wrapped-library types stay behind the facade, with four exceptions: admin representation types, `raw()` with its errors ([Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix)), and two in Rust: the `reqwest::Client` that the low-level constructors take and the `Jwk` that `JwksStore::get_key()` returns (both re-exported from `keycloak_sdk`).
 
 ### Repository layout
 
@@ -276,7 +276,7 @@ KeyCloakSDK/
 <summary><b>Signing users in: nonce and <code>id_token</code> handling</b></summary>
 
 - All nine issue a nonce on the authorization request, and passing it back to `exchange*` is optional in all nine.<br>If you omit it, eight skip id_token validation, while Node fails the exchange when the id_token carries a nonce, because openid-client rejects a nonce it did not expect.
-- When you pass the nonce back, `exchange*` checks the `id_token`'s signature, an exact `iss`, `aud` against the client id, `exp`, `typ` equal to `ID`, `azp`, and the nonce itself.
+- When you pass the nonce back, `exchange*` checks the `id_token`'s signature, exact `iss`, `aud` against the client id, `exp`, `typ` equal to `ID`, `azp`, and the nonce itself.
 - To validate an id_token without the nonce check, call `validateIdToken` (Go `ValidateIDToken`, .NET `ValidateIdTokenAsync`, Python · Rust · Ruby `validate_id_token`) — not `validate`, which accepts only access tokens (`typ` `Bearer` or `DPoP`).
 
 </details>
@@ -291,7 +291,7 @@ KeyCloakSDK/
 | **roles** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **groups** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-The languages differ in call shape, not coverage: Rust's facade is flat (`admin.update_role(name, rep)`) while the others nest by resource (`admin.roles().update(…)`), and Rust, Go, Java and Kotlin require explicit pagination on list calls. For the exact per-language table, see the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
+The languages differ in call shape, not coverage: Rust's facade is flat (`admin.update_role(name, rep)`) while the others nest by resource (`admin.roles().update(…)`), and Rust, Go, Java and Kotlin require explicit pagination on list calls. The exact per-language table is the [Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix).
 
 ---
 
@@ -303,7 +303,7 @@ The languages differ in call shape, not coverage: Rust's facade is flat (`admin.
 | **Real-server tests** | each is verified against a **real Keycloak 26.6 server** (Testcontainers; PHP and Ruby call the docker CLI directly) |
 | **Coverage gates** | logic modules need ≥ 90% line coverage; six languages also need ≥ 85% branch coverage (Go, PHP and Rust measure lines only) |
 
-All nine have shipped a stable release to a public registry. Each was approved by a person and preceded by a release candidate, which is still on its registry. For the exact version each language shipped and the libraries it wraps, see the [compatibility table](docs/reference/compatibility.md#compatibility); for the release procedure, see [DEPLOY.md](DEPLOY.md).
+All nine have shipped a stable release to a public registry. Each was approved by a person and preceded by a release candidate, which stays on its registry. The [compatibility table](docs/reference/compatibility.md#compatibility) lists the exact version each language shipped and the libraries it wraps; [DEPLOY.md](DEPLOY.md) has the release procedure.
 
 ---
 
