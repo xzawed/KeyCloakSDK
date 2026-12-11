@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Security
+---
+Java·Kotlin 설정의 realm 이 정확히 "." 이나 ".." 이면 설정 단계(Java `build()` · Kotlin 생성자)에서 KeycloakConfigException 으로 거부합니다. 동작 변경: 전에는 이 값이 검증 없이 관리 경로(`/admin/realms/../…`)와 토큰 엔드포인트로 그대로 나갔습니다. `%2e%2e` · `a/b` · `...` 등 그 밖의 값은 그대로 받습니다.

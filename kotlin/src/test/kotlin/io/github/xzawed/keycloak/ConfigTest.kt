@@ -304,4 +304,23 @@ internal class ConfigTest {
             }
         assertEquals("jwksMinRefetch is too large", e.message)
     }
+
+    @Test
+    fun `configRealmDotSegment dot and dotdot are rejected at construction`() {
+        for (bad in listOf(".", "..")) {
+            val e =
+                assertFailsWith<KeycloakConfigException> {
+                    KeycloakConfig(serverUrl = "http://x", realm = bad, clientId = "c")
+                }
+            assertTrue(e.message!!.contains("cannot be \".\" or \"..\""), e.message)
+            assertTrue(e.message!!.contains("realm"), e.message)
+        }
+    }
+
+    @Test
+    fun `configRealmDotSegment other values stay accepted`() {
+        for (ok in listOf("%2e%2e", "a/b", "...", "myrealm", "a b")) {
+            assertEquals(ok, KeycloakConfig(serverUrl = "http://x", realm = ok, clientId = "c").realm)
+        }
+    }
 }
