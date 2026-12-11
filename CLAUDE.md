@@ -202,7 +202,7 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | Keycloak admin-client | `org.keycloak:keycloak-admin-client` | 26.0.13 |
-| OAuth2/OIDC SDK | `com.nimbusds:oauth2-oidc-sdk` | 11.39 |
+| OAuth2/OIDC SDK | `com.nimbusds:oauth2-oidc-sdk` | 11.39.1 |
 | JOSE/JWT | `com.nimbusds:nimbus-jose-jwt` | 10.11 |
 | 통합 테스트 | `com.github.dasniko:testcontainers-keycloak` | 4.4.1 |
 | Testcontainers | `org.testcontainers:testcontainers` (+ `-junit-jupiter`) | 2.0.5 |
@@ -343,7 +343,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | Admin(재사용, api) | `org.keycloak:keycloak-admin-client` | 26.0.13 |
-| 인증(재사용) | `com.nimbusds:oauth2-oidc-sdk` | 11.39 |
+| 인증(재사용) | `com.nimbusds:oauth2-oidc-sdk` | 11.39.1 |
 | JWT(재사용, 강화 검증) | `com.nimbusds:nimbus-jose-jwt` | 10.11 |
 | 코루틴(신규, 공개 suspend 노출 → api) | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.11.0 |
 | 통합 테스트 | `com.github.dasniko:testcontainers-keycloak` | 4.4.1 |
