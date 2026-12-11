@@ -45,7 +45,7 @@ jobs:
           # 그러면 `vacuous-run` 으로 실패한다(조용한 초록이 되지 않는다).
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: 게시본 대조
@@ -65,7 +65,7 @@ jobs:
           # 전부 UNTAGGED 로 읽혀 거짓 빨강이 난다.
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: 레지스트리 대조
