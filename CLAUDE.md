@@ -274,11 +274,11 @@ dev(테스트 csproj — **앵커 있음**):
 <!-- doc-guard: kind=dep source=dotnet/tests/Xzawed.Keycloak.Sdk.Tests/Xzawed.Keycloak.Sdk.Tests.csproj min=6 -->
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
-| 테스트 호스트 | `Microsoft.NET.Test.Sdk` | 18.12.0 |
+| 테스트 호스트 | `Microsoft.NET.Test.Sdk` | 18.13.0 |
 | 단위 테스트 | `xunit` | 2.9.3 |
-| 테스트 어댑터 | `xunit.runner.visualstudio` | 4.0.1 |
+| 테스트 어댑터 | `xunit.runner.visualstudio` | 4.0.2 |
 | 커버리지 수집 | `coverlet.collector` | 10.1.1 |
-| HTTP 목 | `WireMock.Net` | 2.35.0 |
+| HTTP 목 | `WireMock.Net` | 2.36.0 |
 | 통합 테스트 | `Testcontainers.Keycloak` | 4.17.0 |
 
 전부 Apache-2.0/MIT(호환).
