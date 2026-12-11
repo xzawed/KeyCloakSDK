@@ -1,0 +1,4 @@
+langs: go
+section: Security
+---
+Go: 설정의 Realm 이 정확히 "." 이나 ".." 이면 이제 요청 전에 설정 단계(*ConfigError)에서 거부합니다. 전에는 그대로 경로에 실려 나갔습니다(%2e%2e·a/b·... 는 그대로 허용).
