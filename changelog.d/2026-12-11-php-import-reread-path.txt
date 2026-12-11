@@ -1,0 +1,4 @@
+langs: php
+section: Security
+---
+PHP: clients()->import · realms()->import 의 되읽기가 본문의 id · realm 이름을 한 경로 조각으로 인코딩해 보내고, 정확히 "." 이나 ".." 면 POST 보다 먼저 거부합니다(전에는 `..` 가 GET /admin/ 으로 접히고 / ? # 는 그대로 나갔습니다).
