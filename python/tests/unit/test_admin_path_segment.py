@@ -235,17 +235,54 @@ async def test_any_other_value_is_sent_as_exactly_one_encoded_segment(
     assert got == want, f"{lane} {method} — 다른 칸이 보낸 것(날 요청 대상): {wrong}"
 
 
-#: 봉인 표 밖의 값 → 조각. 수정 전 sync 가 보내던 글 그대로다(실측 main 2c48156a — aio 는 서로게이트
-#: · NUL 에 「Can't connect to server」였다): 짝 없는 서로게이트는 `surrogatepass` 의 세 바이트,
-#: 문자열이 아닌 값은 python-keycloak 의 `str.format` 과 같이 `format()` 한 글
-#: (`_internal/admin_path.py`). 어느 것도 SDK 밖 예외(`UnicodeEncodeError` · `TypeError`)를
-#: 내지 않는다.
+#: 봉인 표 밖의 값 → 조각. 수정 전 sync 가 보내던 글 그대로다(실측 main 2c48156a — aio 는 NUL 에
+#: 「Can't connect to server」였다): 문자열이 아닌 값은 python-keycloak 의 `str.format` 과 같이
+#: `format()` 한 글(`_internal/admin_path.py`). 어느 것도 SDK 밖 예외(`UnicodeEncodeError` ·
+#: `TypeError`)를 내지 않는다. 짝 있는 서로게이트(U+1F600) · U+FFFD · U+FFFE 는 합법인 UTF-8 이다.
 OUTSIDE: dict[object, str] = {
-    chr(0xD800): "%ED%A0%80",
     "a" + chr(0) + "b": "a%00b",
+    chr(0x1F600): "%F0%9F%98%80",
+    chr(0xFFFD): "%EF%BF%BD",
+    chr(0xFFFE): "%EF%BF%BE",
     uuid.UUID(int=1): "00000000-0000-0000-0000-000000000001",
     7: "7",
 }
+
+UNENCODABLE = "admin request failed: a path segment has no valid UTF-8 encoding"
+#: UTF-8 이 없는 값 — 짝 없는 높은 · 낮은 서로게이트, 짝이 뒤집힌 쌍, 글 끝의 높은 서로게이트.
+#: (수정 전: `surrogatepass` 로 `%ED%A0%80` · `%ED%B3%BF` 가 나갔다.)
+UNENCODABLE_VALUES = (
+    chr(0xD800),
+    chr(0xDC00),
+    chr(0xDCFF),
+    chr(0xDFFF),
+    "a" + chr(0xD83D) + "b",
+    chr(0xDE00) + chr(0xD83D),
+    "x" + chr(0xD83D),
+)
+
+
+def _unencodable_problems(err: BaseException | None, sent: _Sent) -> list[str]:
+    problems = []
+    if sent:
+        problems.append(f"admin 요청이 나갔다 {sent}")
+    if type(err) is not KeycloakTransportError or str(err) != UNENCODABLE:
+        problems.append(f"오류 {err!r}")
+    if err is not None:
+        problems += [f"사슬에 {e!r}" for e in _chain(err)]
+        problems += [f"traceback 이 {f} 를 지난다" for f in _inner_frames(err)]
+    return problems
+
+
+@pytest.mark.parametrize("method", sorted(METHODS))
+@pytest.mark.parametrize("lane", LANES)
+async def test_an_unencodable_admin_path_segment_is_refused_before_any_admin_request(
+    lane: str, method: str
+) -> None:
+    act = METHODS[method][2]
+    outcomes = await _outcomes(lane, UNENCODABLE_VALUES, lambda c, v: act(c.admin, v))
+    got = {v: _unencodable_problems(err, sent) for v, (err, sent) in outcomes.items()}
+    assert got == {v: [] for v in UNENCODABLE_VALUES}, f"{lane} {method}"
 
 
 @pytest.mark.parametrize("method", ["users.delete", "realms.update"])

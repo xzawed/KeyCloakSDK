@@ -14,10 +14,10 @@ python-keycloak 7.1.1 은 값을 url 패턴에 `str.format` 으로 그대로 넣
 않고 보낸다(실측 — `tests/unit/test_admin_path_segment.py` 의 raw 칸: `%2F` 는 그대로, `%25` 는
 다시 인코딩되지 않는다). 빈 문자열은 빈 조각 그대로다(컬렉션 경로 — 이 규칙 밖).
 
-⚠️ 짝 없는 서로게이트(U+D800 따위)는 UTF-8 이 없다 — `surrogatepass` 로 그 세 바이트를 쓴다
-(`%ED%A0%80`). 수정 전 sync 가 보내던 그대로고(aio 는 「Can't connect to server」였다), SDK 밖
-예외(`UnicodeEncodeError`)가 새지 않는다. 문자열이 아닌 값(`uuid.UUID` · 정수)은 python-keycloak
-의 `str.format` 과 같이 `format()` 한 글로 판정 · 인코딩한다 — 수정 전에도 그 글이 나갔다.
+⚠️ 짝 없는 서로게이트(U+D800 ~ U+DFFF)는 UTF-8 이 없다 — 요청 전에 `KeycloakTransportError(
+UNENCODABLE)` 다(값 인용 · 원인 없음). 전에는 `surrogatepass` 로 `%ED%A0%80` 을 써서 보냈다.
+문자열이 아닌 값(`uuid.UUID` · 정수)은 python-keycloak 의 `str.format` 과 같이 `format()` 한 글로
+판정 · 인코딩한다 — 수정 전에도 그 글이 나갔다.
 """
 
 from __future__ import annotations
@@ -28,6 +28,8 @@ from ..exceptions import KeycloakTransportError
 
 #: `.` · `..` 의 거부 문구 — 아홉 레인이 같다.
 DOT_SEGMENT = 'admin request failed: a path segment cannot be "." or ".."'
+#: UTF-8 이 없는 값(짝 없는 서로게이트)의 거부 문구 — 아홉 레인이 같다.
+UNENCODABLE = "admin request failed: a path segment has no valid UTF-8 encoding"
 
 
 def path_segment(value: str) -> str:
@@ -38,4 +40,10 @@ def path_segment(value: str) -> str:
     text = f"{value}"
     if text in {".", ".."}:
         raise KeycloakTransportError(DOT_SEGMENT)
-    return quote(text, safe="", errors="surrogatepass")
+    try:
+        data: bytes | None = text.encode("utf-8")
+    except UnicodeEncodeError:
+        data = None
+    if data is None:  # raised outside the `except`: no `__context__` chain either
+        raise KeycloakTransportError(UNENCODABLE)
+    return quote(data, safe="")
