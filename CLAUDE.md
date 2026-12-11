@@ -1,5 +1,7 @@
 # CLAUDE.md
-<!-- doc-budget: max-bytes=25135 max-lines=308 -->
+<!-- doc-budget: max-bytes=25270 max-lines=308 -->
+<!-- 25135 → 25270 (2026-12-11, +135B). 규약 (1) — 교환이다. 지운 거짓: 「핀 다섯 종류」 — ignore 가 셋 늘어 일곱이 됐다(스캐너 지원 상한 ·
+     타깃 TFM 허용 판). +135B 는 새 두 종류의 이름과 좌표이고 kind=ignores(min=12)가 양방향으로 대조한다. 판정 방법은 그대로(dependabot.yml 주석이 소유). -->
 <!-- 25114 → 25135 (2026-11-29, +21B). 규약 (1) — 교환이다. 지운 거짓: 「항목은 짧게」 — 미출시 노트는 이제 `changelog.d/` 조각 한 줄이고 8d 가 그 상한을 소유한다. -->
 <!-- 25101 → 25114 (2026-11-14, +13B). 규약 (1) — 교환이다. 지운 거짓: 「CI 매트릭스 하한(`parallel`)」 열거 — simplecov 가
      같은 이유로 ignore 에 들어가 그 열거가 불완전해졌다. +13B 는 `simplecov` 한 낱말이고 kind=ignores 가 양방향으로 대조한다. -->
@@ -193,8 +195,8 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
      min 6 → 8 (2026-10-23): commons-codec 두 항목(maven /java · gradle /kotlin) — 다섯째 종류 「상위가
      선언한 판」. 사람 판정이다(#805·#806 의 1.15 → 1.23.0 기각 — 값이 RESTEasy 의 선언을 뜻한다).
      ⚠️ 이 주석은 앵커 **앞**에 둔다 — 검사는 앵커 바로 다음 줄을 문단으로 읽는다. -->
-<!-- doc-guard: kind=ignores source=.github/dependabot.yml min=9 -->
-- ⚠️ **dependabot이 올려서는 안 되는 핀 다섯 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
+<!-- doc-guard: kind=ignores source=.github/dependabot.yml min=12 -->
+- ⚠️ **dependabot이 올려서는 안 되는 핀 일곱 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`)·스캐너 지원 상한(`org.jetbrains.kotlin.jvm`·`kotlin-test-junit5`)·타깃 TFM 이 허용하는 판(`Microsoft.Extensions.DependencyInjection.Abstractions`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
 
 ## 확정 의존성 (BOM으로 고정)
 
@@ -292,7 +294,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 인증(OAuth2) | `league/oauth2-client` | `^2.8` |
 | 인증(OAuth2, Keycloak 프로바이더) | `stevenmaguire/oauth2-keycloak` | `^6.1` |
 | JWT(강화 검증) | `firebase/php-jwt` | `^7.1` |
-| HTTP(PSR-18) | `guzzlehttp/guzzle` | `^7.15.2` |
+| HTTP(PSR-18) | `guzzlehttp/guzzle` | `^7.17.4` |
 | HTTP(PSR-17) | `guzzlehttp/psr7` | `^2.12.3` |
 
 | 의존성 | 좌표 | 버전 |
