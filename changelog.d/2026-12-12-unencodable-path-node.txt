@@ -1,0 +1,4 @@
+langs: node
+section: Security
+---
+Node: admin 파사드가 UTF-8 로 인코딩할 수 없는 경로 값(짝 없는 서로게이트)을 요청 전에 전송 오류(KeycloakTransportError)로 거부합니다. 문구는 "admin request failed: a path segment has no valid UTF-8 encoding" 로 통일하고 원인(URIError)은 더 이상 붙이지 않습니다(전에는 문구가 "holds an unpaired surrogate" 이고 URIError 가 원인이었습니다).

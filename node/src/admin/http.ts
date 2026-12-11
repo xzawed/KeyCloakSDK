@@ -9,9 +9,9 @@ import { jsonMedia, readCapped, TOKEN_RESPONSE_MAX_BYTES } from '../token-respon
  */
 export const UNENCODABLE_BODY =
   'admin request failed: the request body could not be encoded as JSON'
-/** A path argument `encodeURIComponent` refuses (an unpaired surrogate). */
+/** A path argument with no valid UTF-8 encoding (an unpaired surrogate — `encodeURIComponent` refuses it). */
 export const UNENCODABLE_SEGMENT =
-  'admin request failed: a path segment holds an unpaired surrogate'
+  'admin request failed: a path segment has no valid UTF-8 encoding'
 /**
  * A path argument that is exactly `.` or `..` — a URL resolves it as a dot segment, so it would address the
  * collection or the realm itself (`DELETE /admin/realms/<realm>/` deletes the realm on Keycloak 26.6).
@@ -33,8 +33,8 @@ export interface AdminHttp {
  * One path segment — the same as url-template 3.1.1's simple expansion (`{id}`): everything outside the
  * unreserved characters (A–Z a–z 0–9 `-` `.` `_` `~`) is percent-encoded (including the `!'()*` that
  * `encodeURIComponent` leaves). An empty string and a JS caller's `null`/`undefined` are an empty segment.
- * ⚠️ An unpaired surrogate is a {@link KeycloakTransportError} ({@link UNENCODABLE_SEGMENT}, the `URIError` as its
- * cause) before any request — admin-client throws the `URIError` raw, which left the SDK's error hierarchy (§4).
+ * ⚠️ An unpaired surrogate is a {@link KeycloakTransportError} ({@link UNENCODABLE_SEGMENT}, no cause — the
+ * value is not quoted) before any request — admin-client throws the `URIError` raw, which left the SDK's error hierarchy (§4).
  * ⚠️ Exactly `.` or `..` is a {@link KeycloakTransportError} ({@link DOT_SEGMENT}, no cause) before any request —
  * both are unreserved, so encoding leaves them as they are and the URL would resolve them as dot segments.
  */
@@ -46,8 +46,8 @@ export function segment(value: string): string {
   let encoded: string
   try {
     encoded = encodeURIComponent(text)
-  } catch (e) {
-    throw new KeycloakTransportError(UNENCODABLE_SEGMENT, { cause: e })
+  } catch {
+    throw new KeycloakTransportError(UNENCODABLE_SEGMENT)
   }
   return encoded.replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
 }

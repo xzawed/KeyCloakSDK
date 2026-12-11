@@ -135,6 +135,56 @@ describe('admin 파사드 경로 조각', () => {
     }
   }
 
+  // 짝 없는 서로게이트(UTF-8 로 인코딩할 수 없는 값) — 코드 포인트에서 만든다(소스에 이스케이프를 적지 않는다).
+  const HIGH = String.fromCharCode(0xd800)
+  const LOW = String.fromCharCode(0xdc00)
+  const UNENCODABLE: ReadonlyArray<readonly [string, string]> = [
+    ['lone high', HIGH],
+    ['lone low', LOW],
+    ['high in text', `u${HIGH}x`],
+    ['reversed pair', LOW + HIGH],
+    ['high then ascii', `${HIGH}a`],
+  ]
+  const UNENCODABLE_MESSAGE = 'admin request failed: a path segment has no valid UTF-8 encoding'
+  /** 보내야 하는 값 — 짝이 맞는 서로게이트 · U+FFFD · U+FFFE · NUL. */
+  const SENDABLE: ReadonlyArray<readonly [string, string]> = [
+    ['valid pair', `${String.fromCodePoint(0x1f600)}`],
+    ['U+FFFD', String.fromCodePoint(0xfffd)],
+    ['U+FFFE', String.fromCodePoint(0xfffe)],
+    ['NUL', String.fromCodePoint(0)],
+  ]
+  const SENDABLE_ENCODED = ['%F0%9F%98%80', '%EF%BF%BD', '%EF%BF%BE', '%00']
+
+  describe('adminPathSegment unencodable', () => {
+    for (const [label, verb, prefix, call] of METHODS) {
+      for (const [name, value] of UNENCODABLE) {
+        it(`${label} (${name}) 는 보내기 전에 거부된다 — 원인 없는 KeycloakTransportError`, async () => {
+          const got = await outcome(() => call(admin, value))
+          expect({ result: got.result, cause: got.cause, admin: got.admin }).toEqual({
+            result: `KeycloakTransportError: ${UNENCODABLE_MESSAGE}`,
+            cause: undefined,
+            admin: [],
+          })
+          expect(got.tokens).toBe(0)
+        })
+      }
+      SENDABLE.forEach(([name, value], i) => {
+        it(`${label} (${name}) 는 그대로 한 조각으로 간다`, async () => {
+          const got = await outcome(() => call(admin, value))
+          expect({ result: got.result, admin: got.admin }).toEqual({
+            result: 'ok',
+            admin: [`${verb} ${prefix}${SENDABLE_ENCODED[i]}`],
+          })
+        })
+      })
+    }
+
+    it('표는 열다섯 메서드 × 거부 다섯 · 보냄 넷이다', () => {
+      expect(UNENCODABLE).toHaveLength(5)
+      expect(SENDABLE).toHaveLength(4)
+    })
+  })
+
   it('표는 열다섯 메서드 × 거부 둘 · 인코딩 일곱이다', () => {
     expect(new Set(METHODS.map(([label]) => label)).size).toBe(15)
     expect(ENCODED).toHaveLength(7)

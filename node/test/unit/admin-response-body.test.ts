@@ -1039,7 +1039,7 @@ const wire = (r: Seen): string => `${r.method} ${r.target}\n${r.head.join('\n')}
  */
 function sdkConversionOf(theirs: string): string | undefined {
   if (theirs === 'URIError: URI malformed | cause -')
-    return 'KeycloakTransportError: admin request failed: a path segment holds an unpaired surrogate | cause URIError: URI malformed'
+    return 'KeycloakTransportError: admin request failed: a path segment has no valid UTF-8 encoding | cause -'
   const m =
     /^Error: ((?:location header is not found in request|resourceId is not found in Location header from request): .*) \| cause -$/.exec(
       theirs,

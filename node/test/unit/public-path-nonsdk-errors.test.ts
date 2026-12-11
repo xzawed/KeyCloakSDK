@@ -296,9 +296,9 @@ describe('admin 경로 인자 — 짝 없는 서로게이트', () => {
         const e = await failure(call(admin))
         expect(e).toBeInstanceOf(KeycloakTransportError)
         expect((e as Error).message).toBe(
-          'admin request failed: a path segment holds an unpaired surrogate',
+          'admin request failed: a path segment has no valid UTF-8 encoding',
         )
-        expect(((e as Error).cause as Error).name).toBe('URIError')
+        expect((e as Error).cause).toBeUndefined()
         expect(tokens.n - before).toBe(0)
         expect(srv.seen).toEqual([])
       } finally {
