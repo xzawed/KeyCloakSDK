@@ -1,0 +1,4 @@
+langs: ruby
+section: Security
+---
+Ruby: admin 파사드의 get · update · delete 가 UTF-8 로 유효하지 않은 바이트(0xFF · 잘린 · overlong · 서로게이트 바이트 ED A0 80)를 가진 id · 이름을 요청 전에 TransportError 로 거부합니다(전에는 `%FF` · `%ED%A0%80` 로 바이트 그대로 나갔습니다).
