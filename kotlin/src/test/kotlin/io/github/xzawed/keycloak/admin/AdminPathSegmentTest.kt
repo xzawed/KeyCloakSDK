@@ -21,6 +21,7 @@ import kotlin.test.assertEquals
 
 private const val APS_REALM = "r"
 private const val APS_DOT_SEGMENT = "admin request failed: a path segment cannot be \".\" or \"..\""
+private const val APS_UNENCODABLE = "admin request failed: a path segment has no valid UTF-8 encoding"
 private val APS_TOKEN = """{"access_token":"good","token_type":"Bearer","expires_in":300}""".toByteArray()
 private val APS_EMPTY_OBJECT = "{}".toByteArray()
 
@@ -190,6 +191,60 @@ internal class AdminPathSegmentTest {
         for ((value, expected) in multiByte) {
             val got = adminPathSegment(value)
             if (got != expected) wrong += "${value.codePointAt(0)} → $got (expected $expected)"
+        }
+        assertEquals(listOf(), wrong, wrong.joinToString("\n"))
+    }
+
+    // 인코딩할 수 없는 값(짝 없는 서로게이트) — 전송 예외(정확한 문구 · 원인 없음), admin 요청 0. 값은 코드 포인트로 만든다.
+    private fun unencodableValues(): List<String> =
+        listOf(
+            0xD800.toChar().toString(),
+            0xDFFF.toChar().toString(),
+            "a" + 0xDC00.toChar() + "b",
+            "a" + 0xDBFF.toChar(),
+            0xDC00.toChar().toString() + 0xD800.toChar(),
+        )
+
+    private fun codes(value: String): List<String> = value.map { "U+%04X".format(it.code) }
+
+    @Test
+    fun `an unencodable segment is refused before any admin request`(): Unit =
+        runBlocking {
+            val wrong = mutableListOf<String>()
+            admin().use { admin ->
+                for (m in methods) {
+                    for (value in unencodableValues()) {
+                        adminRequests.clear()
+                        val thrown = attempt(m, admin, value)
+                        if (thrown !is KeycloakTransportException ||
+                            thrown.message != APS_UNENCODABLE ||
+                            thrown.cause != null ||
+                            adminRequests.isNotEmpty()
+                        ) {
+                            wrong += "${m.name}(${codes(value)}) → ${describe(thrown)} · admin requests $adminRequests"
+                        }
+                    }
+                }
+            }
+            assertEquals(listOf(), wrong, wrong.joinToString("\n"))
+        }
+
+    // 통제 — 유효한 값은 예전과 바이트가 같다(짝 있는 서로게이트 · U+FFFD · U+FFFE · NUL · 빈 문자열).
+    @Test
+    fun `an unencodable segment control keeps valid values byte identical`() {
+        val cases =
+            mapOf(
+                String(Character.toChars(0x1F600)) to "%F0%9F%98%80",
+                "a" + String(Character.toChars(0x1F600)) + "b" to "a%F0%9F%98%80b",
+                0xFFFD.toChar().toString() to "%EF%BF%BD",
+                0xFFFE.toChar().toString() to "%EF%BF%BE",
+                0.toChar().toString() to "%00",
+                "" to "",
+            )
+        val wrong = mutableListOf<String>()
+        for ((value, expected) in cases) {
+            val got = adminPathSegment(value)
+            if (got != expected) wrong += "${codes(value)} → $got (expected $expected)"
         }
         assertEquals(listOf(), wrong, wrong.joinToString("\n"))
     }

@@ -2,13 +2,17 @@ package io.github.xzawed.keycloak
 
 import org.keycloak.admin.client.Keycloak
 import java.net.URI
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 // adminPath.kt — 호출자 값을 URL 경로 조각 하나로 바꾸는 자리(묶음 w, Java `AdminPath` 동형). 값을 경로에 넣는 파사드 메서드 열다섯
 // (get · update · delete × users · clients · groups · roles(이름) · realms(realm 이름))이 모두 이것을 지난다 — admin 패키지는 통째로
-// Kover 게이트 밖이라 여기 산다(encodableBody.kt 와 같은 까닭). 두 가지를 함께 한다:
+// Kover 게이트 밖이라 여기 산다(encodableBody.kt 와 같은 까닭). 세 가지를 함께 한다:
 //  · 값 `.` · `..`(정확히 그 문자열)는 admin 요청 전에 KeycloakTransportException(원인 없음 — 값을 인용하지 않는다)이다. 다른 레인에서는
 //    HTTP 클라이언트가 점 조각을 풀어 `users.delete("..")` 가 `DELETE /admin/realms/<realm>/` 이 되었고 실 Keycloak 26.6 이 그 realm 을
 //    지웠다.
+//  · UTF-8 로 인코딩할 수 없는 값(짝 없는 서로게이트)도 admin 요청 전에 같은 예외(원인 없음)이다.
 //  · 그 밖의 값은 정확히 **한** 조각이다 — UTF-8 바이트 중 RFC 3986 unreserved(`A-Z a-z 0-9 - . _ ~`) 밖은 전부 대문자 `%XX`.
 //
 // ⚠️ 인코딩한 조각을 admin-client 의 `@PathParam` 에 넘기면 안 된다 — RESTEasy 6.2 의 클라이언트 프록시는 그 값을 다시 인코딩해 `%` 가
@@ -25,10 +29,25 @@ private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv
 
 private const val HEX = "0123456789ABCDEF"
 
-/** [value] 를 경로 조각 하나로 — `.` · `..` 는 [KeycloakTransportException]. 요청은 아무것도 나가지 않는다. */
+private const val UNENCODABLE_SEGMENT = "admin request failed: a path segment has no valid UTF-8 encoding"
+
+/**
+ * [value] 를 경로 조각 하나로 — `.` · `..` 와 UTF-8 로 인코딩할 수 없는 값(짝 없는 서로게이트)은 [KeycloakTransportException]. 요청은
+ * 아무것도 나가지 않는다. (`toByteArray` 는 짝 없는 서로게이트를 `?` 로 바꿔 `%3F` 로 나갔다.)
+ */
 internal fun adminPathSegment(value: String): String {
     if (value == "." || value == "..") throw KeycloakTransportException(DOT_SEGMENT)
-    val bytes = value.toByteArray(Charsets.UTF_8)
+    val bytes =
+        try {
+            Charsets.UTF_8
+                .newEncoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .encode(CharBuffer.wrap(value))
+                .let { buf -> ByteArray(buf.remaining()).also { buf.get(it) } }
+        } catch (_: CharacterCodingException) {
+            throw KeycloakTransportException(UNENCODABLE_SEGMENT)
+        }
     val out = StringBuilder(bytes.size * 3)
     for (b in bytes) {
         val c = b.toInt() and 0xFF
