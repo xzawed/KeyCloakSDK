@@ -221,4 +221,18 @@ class KeycloakConfigTest {
   private static KeycloakConfig.Builder base() {
     return KeycloakConfig.builder().serverUrl("https://kc.example.com").realm("r").clientId("app");
   }
+  // 설정된 realm 이 "." · ".." 이면 요청 경로(/admin/realms/{realm}, /realms/{realm}/…)가 접힌다 — 설정 단계에서 거부한다.
+  @Test void configRealmDotSegment_isRejectedAtBuildTime() {
+    for (String bad : new String[] {".", ".."}) {
+      KeycloakConfig.Builder b = KeycloakConfig.builder().serverUrl("https://kc.example.com").realm(bad).clientId("app");
+      KeycloakConfigException e = assertThrows(KeycloakConfigException.class, b::build);
+      assertTrue(e.getMessage().contains("cannot be \".\" or \"..\""), e.getMessage());
+      assertTrue(e.getMessage().contains("realm"), e.getMessage());
+    }
+  }
+  @Test void configRealmDotSegment_otherValuesStayAccepted() {
+    for (String ok : new String[] {"%2e%2e", "a/b", "...", "myrealm", "a b"}) {
+      assertEquals(ok, KeycloakConfig.builder().serverUrl("https://kc.example.com").realm(ok).clientId("app").build().getRealm());
+    }
+  }
 }
