@@ -1,13 +1,22 @@
 package keycloak
 
-import "context"
+import (
+	"context"
+	"unicode/utf8"
+)
 
 // dotSegment is the message of a facade call refused for its path value — the same words in the nine SDKs.
 const dotSegment = `admin request failed: a path segment cannot be "." or ".."`
 
+// unencodableSegment is the message of a facade call refused because the value is not well-formed UTF-8 (0xFF, a truncated
+// or overlong sequence, WTF-8 surrogate bytes ED A0..BF xx) — it has no encoding to write as %XX, and sent as is it would
+// put bytes on the wire no UTF-8 reader accepts.
+const unencodableSegment = `admin request failed: a path segment has no valid UTF-8 encoding`
+
 // pathSegment turns a caller value (an id, a role name, a realm name) into the one path segment the facade sends: "." and
 // ".." are refused with *TransportError and no cause (sent, they are dot segments — an HTTP client that resolves them
 // folds the request onto the realm path, and Keycloak 26.6 answers `DELETE /admin/realms/<realm>/` by deleting the realm);
+// a value that is not valid UTF-8 is refused the same way (*TransportError, no cause, the value never quoted);
 // any other value is its bytes with every byte outside RFC 3986 unreserved (A-Z a-z 0-9 - . _ ~) written as uppercase %XX.
 //
 // gocloak builds the URL by concatenation and resty and net/http send the encoded segment unchanged (url.Parse keeps it in
@@ -17,6 +26,9 @@ const dotSegment = `admin request failed: a path segment cannot be "." or ".."`
 func pathSegment(value string) (string, error) {
 	if value == "." || value == ".." {
 		return "", &TransportError{Msg: dotSegment}
+	}
+	if !utf8.ValidString(value) {
+		return "", &TransportError{Msg: unencodableSegment}
 	}
 	const hex = "0123456789ABCDEF"
 	out := make([]byte, 0, len(value))

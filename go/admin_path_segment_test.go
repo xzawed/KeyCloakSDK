@@ -172,6 +172,64 @@ func TestAdminPathSegmentSendsTheValueAsExactlyOneEncodedSegment(t *testing.T) {
 	}
 }
 
+// (c) — UTF-8 로 인코딩할 수 없는 값(올바른 UTF-8 이 아닌 바이트열: 0xFF · 잘린 열 · WTF-8 대리쌍 ED A0..BF xx)은 어떤 admin 요청도
+// 내기 전에 공통 문구의 *TransportError(원인 없음, 값 인용 없음)다. 값은 바이트로 만든다 — rune 대리쌍의 문자열 변환은 파사드에
+// 닿기 전에 U+FFFD 가 된다.
+const wantUnencodableSegment = `admin request failed: a path segment has no valid UTF-8 encoding`
+
+var unencodableSegmentValues = map[string]string{
+	"0xFF":           string([]byte{'a', 0xFF, 'b'}),
+	"WTF-8 high":     string([]byte{'a', 0xED, 0xA0, 0x80, 'b'}),
+	"WTF-8 low":      string([]byte{'a', 0xED, 0xBF, 0xBF, 'b'}),
+	"truncated":      string([]byte{'a', 0xE2, 0x82}),
+	"overlong slash": string([]byte{0xC0, 0xAF}),
+}
+
+func TestAdminPathSegmentUnencodableValueIsRefusedBeforeAnyRequest(t *testing.T) {
+	for _, m := range pathMethods {
+		for name, v := range unencodableSegmentValues {
+			t.Run(m.name+"/"+name, func(t *testing.T) {
+				p := newPathProbe(t)
+				err := m.call(context.Background(), p.a, v)
+				var te *TransportError
+				if !errors.As(err, &te) || te.Msg != wantUnencodableSegment || te.Cause != nil {
+					t.Fatalf("want *TransportError %q without a cause, got %T: %v — the server saw %q", wantUnencodableSegment, err, err, p.requests())
+				}
+				if got, want := err.Error(), "keycloak: transport: "+wantUnencodableSegment; got != want {
+					t.Fatalf("Error() = %q, want %q", got, want)
+				}
+				if seen := p.requests(); len(seen) != 0 {
+					t.Fatalf("no admin request may leave — the server saw %q", seen)
+				}
+			})
+		}
+	}
+}
+
+// 통제 — 인코딩할 수 있는 값은 옛 코드와 새 코드 모두에서 같은 요청이다.
+func TestAdminPathSegmentUnencodableControlsStillSendTheirBytes(t *testing.T) {
+	cells := map[string]string{
+		string(rune(0x1F600)): "%F0%9F%98%80",
+		"é":                   "%C3%A9",
+		string(rune(0xFFFD)):  "%EF%BF%BD",
+		string(rune(0xFFFE)):  "%EF%BF%BE",
+		"a\x00b":              "a%00b",
+		"...":                 "...",
+	}
+	for _, m := range pathMethods {
+		for v, seg := range cells {
+			t.Run(m.name+"/"+seg, func(t *testing.T) {
+				p := newPathProbe(t)
+				err := m.call(context.Background(), p.a, v)
+				want := m.verb + " " + m.prefix + seg
+				if seen := p.requests(); err != nil || len(seen) != 1 || seen[0] != want {
+					t.Fatalf("want exactly %q and no error, got %q (err %v)", want, seen, err)
+				}
+			})
+		}
+	}
+}
+
 // ASCII 바이트 0x00–0x7F 하나하나를 메서드 열다섯 모두로 — unreserved 면 그대로, 아니면 대문자 %XX. 핀 칸 일곱이 안 고르는
 // 예약 바이트(`:` `@` `&` `=` `+` `$` `,` …)까지 덮는다 — url.PathEscape 는 그 일부를 그대로 둔다.
 func TestAdminPathSegmentEncodesEveryASCIIByteOutsideUnreserved(t *testing.T) {

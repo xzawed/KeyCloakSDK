@@ -166,7 +166,9 @@ func TestAdminWriteRefusesANonFiniteNumberBeforeAnyRequest(t *testing.T) {
 }
 
 // (T) — 올바른 UTF-8 이 아닌 문자열. 쓰기 메서드 열 모두, 자리를 바꿔 가며: 값 · 맵 키 · 맵 값 · 인터페이스 안 · 중첩
-// 구조체 · 경로 인자가 본문에 주입되는 id(Users · Clients · Groups 의 Update 는 `X.ID = &id` 를 본문에 싣는다).
+// 구조체. (경로 인자가 본문에 주입되는 id — Users · Clients · Groups 의 Update 는 `X.ID = &id` 를 본문에 싣는다 — 가 올바른
+// UTF-8 이 아닌 경우는 경로 조각 검사가 먼저 거부한다: 문구는 "a path segment has no valid UTF-8 encoding" 이고
+// admin_path_segment_test.go 의 Unencodable 시험이 덮는다.)
 // "\xed\xa0\x80" 은 U+D800 의 UTF-8 꼴이다 — Go 문자열에는 홀로 선 서로게이트가 없고, 그 꼴은 잘못된 UTF-8 이라
 // encoding/json 이 U+FFFD 셋으로 바꾼다(실측). 그래서 JVM · node · python 의 「홀로 선 서로게이트는 받는다」 대조군은
 // Go 에 해당하지 않는다.
@@ -174,17 +176,14 @@ func TestAdminWriteRefusesTextThatIsNotUTF8BeforeAnyRequest(t *testing.T) {
 	for _, w := range []adminWrite{
 		{"Users.Create/value", usersCreate(gocloak.User{Username: gocloak.StringP("a\xffb")})},
 		{"Users.Update/map-key", usersUpdate("uid", gocloak.User{Attributes: &map[string][]string{"k\xc3": {"v"}}})},
-		{"Users.Update/injected-id", usersUpdate("u\xff", gocloak.User{})},
 		{"Clients.Create/surrogate-utf8", clientsCreate(gocloak.Client{ClientID: gocloak.StringP("c\xed\xa0\x80")})},
 		{"Clients.Update/in-interface", clientsUpdate("cid", gocloak.Client{Access: &map[string]interface{}{"k": []interface{}{"\x80"}}})},
-		{"Clients.Update/injected-id", clientsUpdate("c\xfe", gocloak.Client{})},
 		{"Realms.Create/value", realmsCreate(gocloak.RealmRepresentation{Realm: gocloak.StringP("r\xff")})},
 		{"Realms.Update/in-interface", realmsUpdate("r", gocloak.RealmRepresentation{Components: map[string]interface{}{"k\xff": 1}})},
 		{"Roles.Create/value", rolesCreate(gocloak.Role{Name: gocloak.StringP("role\xff")})},
 		{"Roles.Update/map-value", rolesUpdate("role", gocloak.Role{Attributes: &map[string][]string{"k": {"\xfe"}}})},
 		{"Groups.Create/value", groupsCreate(gocloak.Group{Name: gocloak.StringP("g\xff")})},
 		{"Groups.Update/nested", groupsUpdate("gid", gocloak.Group{SubGroups: &[]gocloak.Group{{Name: gocloak.StringP("\xff")}}})},
-		{"Groups.Update/injected-id", groupsUpdate("g\xff", gocloak.Group{})},
 	} {
 		t.Run(w.name, func(t *testing.T) {
 			p := newWriteProbe(t)

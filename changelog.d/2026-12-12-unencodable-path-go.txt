@@ -1,0 +1,4 @@
+langs: go
+section: Security
+---
+Go: admin 파사드의 경로 값이 올바른 UTF-8 이 아니면(0xFF · 잘린 열 · WTF-8 대리쌍 바이트) 요청 전에 전송 오류(`*TransportError`)로 거부합니다(전에는 `%FF` · `%ED%A0%80` 처럼 바이트가 그대로 나갔습니다).
