@@ -35,7 +35,7 @@
          dependency from 10.x to 11.0.0, which has no net8.0 group and warns "doesn't support net8.0" on every net8.0
          build of this library. 10.x ships net8.0 tasks and depends on System.IO.Hashing 10.x, which has a net8.0 group.
          Reopen when an 11.x nuspec's System.IO.Hashing has a net8.0 group again, or when net8.0 is dropped as a target. -->
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.404" PrivateAssets="All" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.405" PrivateAssets="All" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Xzawed.Keycloak.Sdk.Tests" />
