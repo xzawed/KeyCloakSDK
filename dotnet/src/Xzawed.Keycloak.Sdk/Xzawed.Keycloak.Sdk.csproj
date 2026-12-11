@@ -20,6 +20,10 @@
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.25.0" />
     <PackageReference Include="Keycloak.AuthServices.Sdk" Version="2.7.0" />
+    <!-- Floor for a transitive (Microsoft.IdentityModel.Tokens 8.25.0 -> Microsoft.Bcl.Cryptography 10.0.2): GHSA-jhxf-6qff-p2jg
+         (high) affects >= 10.0.0, <= 10.0.15 and NU1903 is an error under TreatWarningsAsErrors. 10.0.16 has a net8.0 group.
+         Drop this line once Microsoft.IdentityModel.Tokens itself depends on >= 10.0.16. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <!-- AddKeycloak DI extension needs IServiceCollection/AddSingleton (DI.Abstractions), NOT IHttpClientFactory.
          9.0.8 satisfies Keycloak.AuthServices.Sdk 2.7.0's transitive floor (>= 9.0.8); 9.0.x still supports net8.0.
          Majors above 9.x stay closed while net8.0 is a target (keep-net8): 10.x does carry a net8.0 group but gives a
