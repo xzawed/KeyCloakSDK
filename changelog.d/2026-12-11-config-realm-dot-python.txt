@@ -1,0 +1,4 @@
+langs: python
+section: Security
+---
+Python 의 설정 realm 이 정확히 "." 이나 ".." 이면 이제 요청 전에 설정 단계(KeycloakConfig 생성)에서 KeycloakConfigError 로 거부합니다. 전에는 날것으로 보내져 관리자 경로가 다른 realm 으로 접혔습니다. "%2e%2e"·"a/b"·"..." 같은 값은 그대로 받습니다.
