@@ -1,0 +1,4 @@
+langs: dotnet
+section: Security
+---
+.NET 설정의 Realm 이 정확히 "." 이나 ".." 이면 KeycloakConfig.Normalized() 가 요청 전에 KeycloakConfigException 으로 거부합니다. 전에는 그대로 통과해 점 조각이 경로에서 realm 을 접어 없앴습니다(/admin/users/u1 · /admin/clients). "%2e%2e"·"a/b"·"..." 등 그 밖의 값은 그대로입니다.

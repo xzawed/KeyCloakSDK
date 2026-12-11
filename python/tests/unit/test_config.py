@@ -95,3 +95,14 @@ def test_repr_masks_secret():
         server_url="https://kc", realm="r", client_id="app", client_secret="supersecret"
     )
     assert "supersecret" not in repr(c)
+
+
+@pytest.mark.parametrize("realm", [".", ".."])
+def test_config_realm_dot_segment_rejected(realm):
+    with pytest.raises(KeycloakConfigError, match=r'cannot be "\." or "\.\."'):
+        KeycloakConfig(server_url="https://kc", realm=realm, client_id="app")
+
+
+@pytest.mark.parametrize("realm", ["%2e%2e", "a/b", "...", "myrealm", "a b"])
+def test_config_realm_dot_segment_lookalikes_accepted(realm):
+    assert KeycloakConfig(server_url="https://kc", realm=realm, client_id="app").realm == realm

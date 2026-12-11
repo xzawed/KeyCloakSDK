@@ -35,6 +35,8 @@ public class KeycloakConfig(
     init {
         if (this.serverUrl.isBlank()) throw KeycloakConfigException("Missing required config: serverUrl")
         if (realm.isBlank()) throw KeycloakConfigException("Missing required config: realm")
+        // ⚠️ 정확히 "." · ".." 는 /admin/realms/{realm} · /realms/{realm}/… 경로를 접는다(admin 인자 쪽 규칙과 동형).
+        if (realm == "." || realm == "..") throw KeycloakConfigException("realm cannot be \".\" or \"..\"")
         if (clientId.isBlank()) throw KeycloakConfigException("Missing required config: clientId")
         if (signatureAlgorithms.isEmpty()) throw KeycloakConfigException("signatureAlgorithms must be non-empty")
         // ⚠️ 상대 serverUrl 은 첫 호출에서 Nimbus SerializeException, 공백이 섞인 값은 URISyntaxException

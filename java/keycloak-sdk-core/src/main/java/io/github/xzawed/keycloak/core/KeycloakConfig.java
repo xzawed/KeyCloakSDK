@@ -77,6 +77,9 @@ public final class KeycloakConfig {
 
     public KeycloakConfig build() {
       require(serverUrl, "serverUrl"); require(realm, "realm"); require(clientId, "clientId");
+      // ⚠️ realm 이 정확히 "." · ".." 이면 /admin/realms/{realm} · /realms/{realm}/… 경로가 접힌다(admin 인자 쪽 규칙과 동형).
+      if (realm.equals(".") || realm.equals(".."))
+        throw new KeycloakConfigException("realm cannot be \".\" or \"..\"", null);
       requireNoNulls(scopes, "scopes"); requireNoNulls(signatureAlgorithms, "signatureAlgorithms");
       if (signatureAlgorithms.isEmpty())
         throw new KeycloakConfigException("signatureAlgorithms must be non-empty", null);

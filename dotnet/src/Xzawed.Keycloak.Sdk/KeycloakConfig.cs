@@ -36,6 +36,9 @@ public sealed record KeycloakConfig
     {
         Require(ServerUrl, nameof(ServerUrl));
         Require(Realm, nameof(Realm));
+        // 점 조각은 경로 조립 시 realm 을 접어 없앤다(/admin/users/u1). 정확히 "." / ".." 만 거부 — 서수 비교.
+        if (Realm is "." or "..")
+            throw new KeycloakConfigException($"{nameof(Realm)} cannot be \".\" or \"..\"");
         Require(ClientId, nameof(ClientId));
         if (SignatureAlgorithms.Count == 0)
             throw new KeycloakConfigException("SignatureAlgorithms must be non-empty");

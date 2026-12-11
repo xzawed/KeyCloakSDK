@@ -143,3 +143,23 @@ func TestHTTPClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("the 302 must be surfaced to the caller, got %d", resp.StatusCode)
 	}
 }
+
+func TestConfigRealmDotSegment(t *testing.T) {
+	for _, realm := range []string{".", ".."} {
+		c := Config{ServerURL: "https://kc", Realm: realm, ClientID: "c"}
+		var ce *ConfigError
+		err := c.validate()
+		if !errors.As(err, &ce) {
+			t.Fatalf("realm %q: expected *ConfigError, got %v", realm, err)
+		}
+		if !strings.Contains(err.Error(), `cannot be "." or ".."`) {
+			t.Fatalf("realm %q: message lacks fragment: %v", realm, err)
+		}
+	}
+	for _, realm := range []string{"%2e%2e", "a/b", "...", "myrealm"} {
+		c := Config{ServerURL: "https://kc", Realm: realm, ClientID: "c"}
+		if err := c.validate(); err != nil {
+			t.Fatalf("realm %q must stay accepted: %v", realm, err)
+		}
+	}
+}

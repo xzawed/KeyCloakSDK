@@ -61,6 +61,11 @@ func (c Config) validate() error {
 			return &ConfigError{Msg: "missing required config: " + f.name}
 		}
 	}
+	// A realm of exactly "." or ".." is a dot path segment: it would fold the
+	// admin/token URL path onto another resource.
+	if c.Realm == "." || c.Realm == ".." {
+		return &ConfigError{Msg: `invalid config: Realm cannot be "." or ".."`}
+	}
 	// Negative timeouts/skew are silently accepted by withDefaults (it only replaces
 	// zero), yielding a client that never dials — reject them up front.
 	for _, f := range []struct {
