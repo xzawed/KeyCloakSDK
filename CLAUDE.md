@@ -202,7 +202,7 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | Keycloak admin-client | `org.keycloak:keycloak-admin-client` | 26.0.13 |
-| OAuth2/OIDC SDK | `com.nimbusds:oauth2-oidc-sdk` | 11.39 |
+| OAuth2/OIDC SDK | `com.nimbusds:oauth2-oidc-sdk` | 11.39.1 |
 | JOSE/JWT | `com.nimbusds:nimbus-jose-jwt` | 10.11 |
 | 통합 테스트 | `com.github.dasniko:testcontainers-keycloak` | 4.4.1 |
 | Testcontainers | `org.testcontainers:testcontainers` (+ `-junit-jupiter`) | 2.0.5 |
@@ -260,7 +260,7 @@ dev(`devDependencies` — **앵커 있음**):
 
 **C#/.NET 확정 의존성(csproj, major 핀)**:
 
-<!-- doc-guard: kind=dep source=dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj min=5 undocumented=1 -->
+<!-- doc-guard: kind=dep source=dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj min=5 undocumented=2 -->
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | 인증(OIDC/OAuth2) | `Duende.IdentityModel` | 8.1.0 |
@@ -285,7 +285,7 @@ dev(테스트 csproj — **앵커 있음**):
 
 **PHP 확정 의존성(composer.json, 정확 핀/범위 지정)**:
 
-<!-- doc-guard: kind=dep source=php/composer.json min=6 undocumented=11 -->
+<!-- doc-guard: kind=dep source=php/composer.json min=6 undocumented=10 -->
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | Admin | `fschmtt/keycloak-rest-api-client-php` | **0.44.0** |
@@ -298,7 +298,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | 단위 테스트 | `phpunit/phpunit` · `phpstan/phpstan`(+ strict-rules·phpunit 확장) · `friendsofphp/php-cs-fixer` | — |
-| 통합 테스트 | (docker CLI 셸아웃 — `testcontainers/testcontainers` 는 dev 의존이나 Windows native PHP 미지원으로 실사용 안 함) | — |
+| 통합 테스트 | (docker CLI 셸아웃 — Windows native PHP 미지원이라 `testcontainers` 는 dev 의존에서도 뺐다) | — |
 
 전부 MIT/BSD-3(Apache-2.0 호환).
 
@@ -343,7 +343,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | Admin(재사용, api) | `org.keycloak:keycloak-admin-client` | 26.0.13 |
-| 인증(재사용) | `com.nimbusds:oauth2-oidc-sdk` | 11.39 |
+| 인증(재사용) | `com.nimbusds:oauth2-oidc-sdk` | 11.39.1 |
 | JWT(재사용, 강화 검증) | `com.nimbusds:nimbus-jose-jwt` | 10.11 |
 | 코루틴(신규, 공개 suspend 노출 → api) | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.11.0 |
 | 통합 테스트 | `com.github.dasniko:testcontainers-keycloak` | 4.4.1 |
