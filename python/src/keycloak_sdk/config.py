@@ -35,6 +35,9 @@ class KeycloakConfig:
             v = getattr(self, name)
             if not v or not str(v).strip():
                 raise KeycloakConfigError(f"Missing required config: {name}")
+        # realm 은 관리자 경로 조각이다 — 정확히 "." / ".." 는 URL 정규화에서 다른 경로로 접힌다.
+        if self.realm in (".", ".."):
+            raise KeycloakConfigError('realm cannot be "." or ".."')
         if not self.signature_algorithms:
             # 빈 집합은 joserfc가 권장 기본(HS256 포함)으로 폴백해 알고리즘 혼동 방어를 무력화한다.
             raise KeycloakConfigError("signature_algorithms must be non-empty")
