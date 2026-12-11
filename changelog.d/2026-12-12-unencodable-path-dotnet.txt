@@ -1,0 +1,4 @@
+langs: dotnet
+section: Security
+---
+.NET: admin 경로 값이 유효한 UTF-8 인코딩을 갖지 못하면(짝 없는 서로게이트) 요청 전에 전송 오류로 거부합니다(전에는 U+FFFD 로 바뀌어 `%EF%BF%BD` 로 나가, U+D800 과 U+DC00 이 같은 요청이 됐습니다).
