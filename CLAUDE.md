@@ -260,7 +260,7 @@ dev(`devDependencies` — **앵커 있음**):
 
 **C#/.NET 확정 의존성(csproj, major 핀)**:
 
-<!-- doc-guard: kind=dep source=dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj min=5 undocumented=1 -->
+<!-- doc-guard: kind=dep source=dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj min=5 undocumented=2 -->
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | 인증(OIDC/OAuth2) | `Duende.IdentityModel` | 8.1.0 |
