@@ -39,7 +39,8 @@ final class PathSegment
         if ($value === '.' || $value === '..') {
             throw new KeycloakTransportError(self::MESSAGE);
         }
-        if (!mb_check_encoding($value, 'UTF-8')) {
+        // preg_match, not mb_check_encoding: ext-mbstring is not a required extension, PCRE is always there.
+        if (preg_match('//u', $value) !== 1) {
             throw new KeycloakTransportError(self::UNENCODABLE_MESSAGE);
         }
 
