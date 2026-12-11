@@ -77,6 +77,15 @@ updates:
       # 주석: Gradle 빌드는 높은 판을 고르지만 게시 POM 을 읽는 Maven 소비자는 nearest-wins 다). 두 레인이 함께
       # 움직이고, 이동 조건과 선언 판 읽는 명령도 그 항목이 소유한다.
       - dependency-name: 'commons-codec:commons-codec'
+      # Kotlin 2.5 이상은 CodeQL(`Analyze (java-kotlin)`)이 분석하지 못한다 — 로그: 「Kotlin version 2.5.0 is too
+      # recent. CodeQL currently supports versions below 2.4.30」(#1374). 이 체크는 required 가 아니라 병합은
+      # 되지만, 병합하면 Kotlin 보안 스캔이 조용히 빠진다. 두 좌표가 함께 움직인다(KGP 플러그인 · kotlin-test-junit5).
+      # 해제 조건: CodeQL 이 2.5 를 지원한다(위 로그 문구의 상한이 오른다). 해제할 때 #1374 가 푸시해 둔 수정
+      # (kgp 밴드 `kgp=2.5.0 gradle=8.14-9.8.1` · kotlin.md · unit-unreached.json)을 함께 되살린다.
+      - dependency-name: 'org.jetbrains.kotlin.jvm'
+        versions: ['>=2.5.0']
+      - dependency-name: 'org.jetbrains.kotlin:kotlin-test-junit5'
+        versions: ['>=2.5.0']
 
   - package-ecosystem: pip # Python
     directory: /python
@@ -122,6 +131,12 @@ updates:
     schedule: { interval: weekly }
     groups:
       dotnet-minor-patch: { update-types: [minor, patch] }
+    ignore:
+      # DI.Abstractions 메이저는 net8.0 타깃인 동안 닫는다 — 11.0.x nuspec 에 net8.0 그룹이 없다(그룹: net10.0·
+      # net11.0·net462·netstandard2.0/2.1; csproj 의 keep-net8 주석 · PR #57 · #1366 close). 같은 PR 이 다시
+      # 오지 않게 한다. 해제 조건: net8.0 을 타깃에서 뺀다. 재측정: 해당 버전 nuspec 의 dependencies 그룹.
+      - dependency-name: 'Microsoft.Extensions.DependencyInjection.Abstractions'
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: composer # PHP
     directory: /php
