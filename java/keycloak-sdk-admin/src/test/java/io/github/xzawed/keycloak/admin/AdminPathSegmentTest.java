@@ -38,6 +38,7 @@ import org.keycloak.representations.idm.UserRepresentation;
  */
 class AdminPathSegmentTest {
   private static final String DOT_SEGMENT = "admin request failed: a path segment cannot be \".\" or \"..\"";
+  private static final String UNENCODABLE = "admin request failed: a path segment has no valid UTF-8 encoding";
   private static final String REALM = "r";
   private static final byte[] TOKEN =
       "{\"access_token\":\"good\",\"token_type\":\"Bearer\",\"expires_in\":300}".getBytes(UTF_8);
@@ -156,6 +157,52 @@ class AdminPathSegmentTest {
         }
       }
     }
+    assertEquals(List.of(), wrong, () -> String.join("\n", wrong));
+  }
+
+  /** 짝 없는 서로게이트 — 값은 코드 포인트(char)로 만든다. */
+  private static List<String> unencodableValues() {
+    String hi = String.valueOf((char) 0xD800);
+    String lo = String.valueOf((char) 0xDFFF);
+    return List.of(hi, lo, "a" + (char) 0xDC00 + "b", "a" + (char) 0xDBFF, (char) 0xDC00 + hi);
+  }
+
+  /** 인코딩할 수 없는 값 — 전송 예외(정확한 문구 · 원인 없음)이고 admin 요청이 0 이다. */
+  @Test
+  void anUnencodableSegment_isRefusedBeforeAnyAdminRequest() {
+    List<String> wrong = new ArrayList<>();
+    try (AdminClient admin = admin()) {
+      for (Method m : METHODS) {
+        for (String value : unencodableValues()) {
+          adminRequests.clear();
+          Throwable thrown = attempt(m, admin, value);
+          if (!(thrown instanceof KeycloakTransportException) || !UNENCODABLE.equals(thrown.getMessage())
+              || thrown.getCause() != null || !adminRequests.isEmpty()) {
+            wrong.add(m.name() + "(" + value.chars().mapToObj(c -> String.format("U+%04X", c)).toList() + ") → "
+                + describe(thrown) + " · admin requests " + adminRequests);
+          }
+        }
+      }
+    }
+    assertEquals(List.of(), wrong, () -> String.join("\n", wrong));
+  }
+
+  /** 통제 — 유효한 값은 예전과 바이트가 같다(짝 있는 서로게이트 · U+FFFD · U+FFFE · NUL · 빈 문자열). */
+  @Test
+  void anUnencodableSegmentControl_keepsValidValuesByteIdentical() {
+    String pair = new String(Character.toChars(0x1F600));
+    Map<String, String> cases = new LinkedHashMap<>();
+    cases.put(pair, "%F0%9F%98%80");
+    cases.put("a" + pair + "b", "a%F0%9F%98%80b");
+    cases.put(String.valueOf((char) 0xFFFD), "%EF%BF%BD");
+    cases.put(String.valueOf((char) 0xFFFE), "%EF%BF%BE");
+    cases.put(String.valueOf((char) 0), "%00");
+    cases.put("", "");
+    List<String> wrong = new ArrayList<>();
+    cases.forEach((value, expected) -> {
+      String got = AdminPath.segment(value);
+      if (!expected.equals(got)) wrong.add(value.length() + " chars → " + got + " (expected " + expected + ")");
+    });
     assertEquals(List.of(), wrong, () -> String.join("\n", wrong));
   }
 

@@ -2,17 +2,22 @@ package io.github.xzawed.keycloak.admin;
 
 import io.github.xzawed.keycloak.core.exception.KeycloakTransportException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Function;
 import org.keycloak.admin.client.Keycloak;
 
 /**
  * 호출자 값을 URL 경로 조각 하나로 바꾸는 자리 — 값을 경로에 넣는 파사드 메서드 열다섯(get · update · delete × users · clients · groups ·
- * roles(이름) · realms(realm 이름))이 모두 이것을 지난다(묶음 w, 아홉 언어 공통 계약). 두 가지를 함께 한다:
+ * roles(이름) · realms(realm 이름))이 모두 이것을 지난다(묶음 w, 아홉 언어 공통 계약). 세 가지를 함께 한다:
  * <ol>
  *   <li>값 {@code .} · {@code ..}(정확히 그 문자열)는 admin 요청 전에 {@link KeycloakTransportException}({@link #DOT_SEGMENT}, 원인
  *       없음 — 값을 인용하지 않는다)이다. 다른 레인에서는 HTTP 클라이언트가 점 조각을 풀어 {@code users.delete("..")} 가
  *       {@code DELETE /admin/realms/<realm>/} 이 되었고 실 Keycloak 26.6 이 그 realm 을 지웠다.</li>
+ *   <li>UTF-8 로 인코딩할 수 없는 값(짝 없는 서로게이트)도 admin 요청 전에 같은 예외({@link #UNENCODABLE_SEGMENT}, 원인 없음)이다.</li>
  *   <li>그 밖의 값은 정확히 <b>한</b> 조각이다 — UTF-8 바이트 중 RFC 3986 unreserved({@code A-Z a-z 0-9 - . _ ~}) 밖은 전부 대문자
  *       {@code %XX}.</li>
  * </ol>
@@ -27,6 +32,7 @@ import org.keycloak.admin.client.Keycloak;
  */
 final class AdminPath {
   static final String DOT_SEGMENT = "admin request failed: a path segment cannot be \".\" or \"..\"";
+  static final String UNENCODABLE_SEGMENT = "admin request failed: a path segment has no valid UTF-8 encoding";
 
   /** RFC 3986 unreserved — 그대로 나가는 바이트는 이것뿐이다. */
   private static final String UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
@@ -35,12 +41,26 @@ final class AdminPath {
 
   private AdminPath() {}
 
-  /** {@code value} 를 경로 조각 하나로 — {@code .} · {@code ..} 는 {@link KeycloakTransportException}. 요청은 아무것도 나가지 않는다. */
+  /**
+   * {@code value} 를 경로 조각 하나로 — {@code .} · {@code ..} 와 UTF-8 로 인코딩할 수 없는 값(짝 없는 서로게이트)은
+   * {@link KeycloakTransportException}. 요청은 아무것도 나가지 않는다. ({@code getBytes} 는 짝 없는 서로게이트를 {@code ?} 로 바꿔
+   * {@code %3F} 로 나갔다.)
+   */
   static String segment(String value) {
     if (".".equals(value) || "..".equals(value)) {
       throw new KeycloakTransportException(DOT_SEGMENT, null);
     }
-    byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+    byte[] bytes;
+    try {
+      ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()
+          .onMalformedInput(CodingErrorAction.REPORT)
+          .onUnmappableCharacter(CodingErrorAction.REPORT)
+          .encode(CharBuffer.wrap(value));
+      bytes = new byte[encoded.remaining()];
+      encoded.get(bytes);
+    } catch (CharacterCodingException e) {
+      throw new KeycloakTransportException(UNENCODABLE_SEGMENT, null);
+    }
     StringBuilder out = new StringBuilder(bytes.length * 3);
     for (byte b : bytes) {
       int c = b & 0xFF;

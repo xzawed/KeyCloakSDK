@@ -1,0 +1,4 @@
+langs: java
+section: Security
+---
+Java: admin 경로 조각에 UTF-8 로 인코딩할 수 없는 값(짝 없는 서로게이트)을 주면 요청 전에 전송 예외로 거부한다 — 예전에는 `?` 로 바뀌어 `%3F` 로 나갔다.
