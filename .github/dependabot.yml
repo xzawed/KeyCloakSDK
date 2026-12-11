@@ -82,7 +82,9 @@ updates:
       # 되지만, 병합하면 Kotlin 보안 스캔이 조용히 빠진다. 두 좌표가 함께 움직인다(KGP 플러그인 · kotlin-test-junit5).
       # 해제 조건: CodeQL 이 2.5 를 지원한다(위 로그 문구의 상한이 오른다). 해제할 때 #1374 가 푸시해 둔 수정
       # (kgp 밴드 `kgp=2.5.0 gradle=8.14-9.8.1` · kotlin.md · unit-unreached.json)을 함께 되살린다.
-      - dependency-name: 'org.jetbrains.kotlin.jvm'
+      # ⚠️ 플러그인의 좌표는 `kotlin("jvm")` 이 아니라 마커 아티팩트다 — 이름을 `org.jetbrains.kotlin.jvm` 으로
+      # 적으면 일치하지 않아 #1377 로 다시 올라왔다(작업 로그 GET …/org.jetbrains.kotlin.jvm.gradle.plugin/maven-metadata.xml).
+      - dependency-name: 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin'
         versions: ['>=2.5.0']
       - dependency-name: 'org.jetbrains.kotlin:kotlin-test-junit5'
         versions: ['>=2.5.0']
@@ -136,6 +138,11 @@ updates:
       # net11.0·net462·netstandard2.0/2.1; csproj 의 keep-net8 주석 · PR #57 · #1366 close). 같은 PR 이 다시
       # 오지 않게 한다. 해제 조건: net8.0 을 타깃에서 뺀다. 재측정: 해당 버전 nuspec 의 dependencies 그룹.
       - dependency-name: 'Microsoft.Extensions.DependencyInjection.Abstractions'
+        update-types: ['version-update:semver-major']
+      # Microsoft.Bcl.Cryptography 는 NU1903(GHSA-jhxf-6qff-p2jg) 때문에 10.0.16 하한으로 직접 선언한 전이 의존성이다
+      # (csproj 주석). 11.x nuspec 도 net8.0 그룹이 없고(net462·netstandard2.0/2.1·net10.0·net11.0, #1376 실측)
+      # 상위 Microsoft.IdentityModel 이 10.x 를 요구하는 동안 메이저를 따라가지 않는다. 해제 조건: net8.0 타깃 제거.
+      - dependency-name: 'Microsoft.Bcl.Cryptography'
         update-types: ['version-update:semver-major']
 
   - package-ecosystem: composer # PHP
