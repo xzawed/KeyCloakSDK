@@ -11,6 +11,9 @@ require_relative "../support/body_server"
 #      or ".."', 원인 없음. 고치기 전에는 Faraday 가 경로를 base_url 에 대해 풀어(URI 병합의 점 조각 제거)
 #      `users.delete("..")` 가 `DELETE /admin/realms/<realm>/` 로 나갔고, Keycloak 26.6 은 그것에 204 로 답하며 realm 을 지웠다.
 #  (b) 그 밖의 값은 한 조각이다 — UTF-8 바이트 중 unreserved(A-Z a-z 0-9 - . _ ~) 밖은 전부 대문자 %XX.
+#  (c) 바이트가 잘 짜인 UTF-8 이 아닌 값(0xFF · 잘린 · overlong · 서로게이트 바이트 ED A0..BF xx — BINARY · UTF-8 태그 모두)은
+#      요청 전에 거부한다 — TransportError, 문구 'admin request failed: a path segment has no valid UTF-8 encoding', 원인 없음.
+#      전에는 바이트 그대로(`%FF` · `%ED%A0%80`) 나갔다.
 # 서버가 받은 **날** 요청 대상(요청 줄 그대로 — BodyServer)을 비교한다. WebMock 은 URI 를 정규화해 비교하므로 바로 이 결함을 숨긴다.
 module AdminPathSegmentSpec
   REALM = "r"
@@ -25,8 +28,31 @@ module AdminPathSegmentSpec
     ".%2E" => ".%252E",
     "%2E%2E" => "%252E%252E",
     ";" => "%3B",
-    "..." => "..."
+    "..." => "...",
+    [0x1F600].pack("U") => "%F0%9F%98%80", # a valid surrogate pair in UTF-16 terms
+    [0xFFFD].pack("U") => "%EF%BF%BD",
+    [0xFFFE].pack("U") => "%EF%BF%BE",
+    [0].pack("U") => "%00"
   }.freeze
+
+  UNENCODABLE_MESSAGE = "admin request failed: a path segment has no valid UTF-8 encoding"
+
+  # 바이트가 잘 짜인 UTF-8 이 아닌 값 — 두 태그(BINARY · UTF-8) 모두에서 거부한다. 바이트로 만들어 소스의 이스케이프 해석을 피한다.
+  UNENCODABLE_BYTES = {
+    "0xFF" => [0xFF],
+    "truncated C3" => [0x61, 0xC3],
+    "overlong C0 80" => [0xC0, 0x80],
+    "overlong E0 80 80" => [0xE0, 0x80, 0x80],
+    "surrogate high ED A0 80" => [0xED, 0xA0, 0x80],
+    "surrogate low ED B3 BF" => [0xED, 0xB3, 0xBF],
+    "above U+10FFFF F4 90 80 80" => [0xF4, 0x90, 0x80, 0x80]
+  }.freeze
+
+  UNENCODABLE = UNENCODABLE_BYTES.flat_map do |label, bytes|
+    raw = bytes.pack("C*")
+    [["#{label} (BINARY)", raw.dup.force_encoding(Encoding::BINARY)],
+     ["#{label} (UTF-8)", raw.dup.force_encoding(Encoding::UTF_8)]]
+  end.freeze
 
   # 메서드 → [동사, 조각 앞의 경로, 부르는 법(update 는 가장 작은 표현)].
   METHODS = {
@@ -110,6 +136,15 @@ RSpec.describe KeycloakSdk::Admin::AdminClient, "#users / #clients / #groups / #
       end
     end
 
+    AdminPathSegmentSpec::UNENCODABLE.each do |label, value|
+      it "#{name} refuses an unencodable value (#{label}) before any admin request" do
+        result, cause, sent = AdminPathSegmentSpec.outcome(->(a) { call.call(a, value) })
+        expect([result, cause, sent]).to eq(
+          [[KeycloakSdk::TransportError, AdminPathSegmentSpec::UNENCODABLE_MESSAGE], nil, []]
+        )
+      end
+    end
+
     AdminPathSegmentSpec::ENCODED.each do |value, segment|
       it "#{name}(#{value.inspect}) goes as the one segment #{segment}" do
         result, _cause, sent = AdminPathSegmentSpec.outcome(->(a) { call.call(a, value) })
@@ -118,7 +153,8 @@ RSpec.describe KeycloakSdk::Admin::AdminClient, "#users / #clients / #groups / #
     end
   end
 
-  it "covers fifteen methods with two refused and seven encoded values" do
-    expect([AdminPathSegmentSpec::METHODS.size, AdminPathSegmentSpec::ENCODED.size]).to eq([15, 7])
+  it "covers fifteen methods with two refused, eleven encoded and fourteen unencodable values" do
+    expect([AdminPathSegmentSpec::METHODS.size, AdminPathSegmentSpec::ENCODED.size,
+            AdminPathSegmentSpec::UNENCODABLE.size]).to eq([15, 11, 14])
   end
 end
