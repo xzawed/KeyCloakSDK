@@ -12,6 +12,8 @@
 //     겨눈 실행(보안 업데이트 등)도 그 디렉터리로 접혀, 다음 정기 실행이 성공하면 풀린다(접지 않으면 그 제목은
 //     다시 오지 않아 영구 빨강이 되고, 영구 빨강은 곧 무시당한다).
 //   - 대상마다 **마지막으로 끝난 실행**만 본다. failure · startup_failure · timed_out 이면 빨강.
+//   - 예외: `dependabot.yml` 에 없는 디렉터리의 단건 실행은 판정에서 뺀다 — 뒤따를 정기 실행이 없어 영구 빨강이 된다
+//     (실측 2026-12-06 `cargo in /harness/apps/rust for rsa`). 정기형 제목(「for」 없음)은 설정 밖이어도 본다.
 //   - 창은 14 일 — 그보다 오래된 대상(디렉터리를 옮겨 은퇴한 표기 등)은 보지 않는다.
 //   - 8 일 동안 실행이 하나도 없으면 빨강 — Dependabot 이 꺼진 것은 「실패 없음」이 아니다(주간 + 여유).
 //   - `.github/dependabot.yml` 의 `directory:` 마다 8 일 안에 실행이 있어야 한다 — 전역 침묵만 보면 다른 대상이 도는
@@ -43,6 +45,12 @@ export function dirOf(title) {
   return m ? normDir(m[1]) : null
 }
 
+// 제목의 디렉터리 전부 — 「<생태계> in <디렉터리>, <디렉터리> for <의존성> - Update #N」.
+export function titleDirs(title) {
+  const m = / in (.+?)(?: for | - Update #|\s*$)/.exec(String(title ?? ''))
+  return m ? m[1].split(',').map((d) => normDir(d.trim())).filter(Boolean) : []
+}
+
 // dependabot.yml 의 `directory:` 값들(주석 · 따옴표를 벗긴다).
 export function configuredDirs(yamlText) {
   return [...String(yamlText).matchAll(/^\s*directory:\s*['"]?([^'"#\s]+)/gm)].map((m) => normDir(m[1]))
@@ -63,6 +71,9 @@ export function updatesVerdict(runs, now = Date.now(), dirs = null) {
     if (!Number.isFinite(t)) continue // 시각을 못 읽는 실행은 「돌았다」로도 세지 않는다
     newest = Math.max(newest, t)
     if (r?.status !== 'completed' || t < since) continue
+    // 설정에 없는 디렉터리의 단건(「for <의존성>」) 실행은 뒤따를 정기 실행이 없어 실패가 영구 빨강이 된다 — 건너뛴다.
+    // 여러 디렉터리 제목은 하나라도 설정돼 있으면 본다(첫째만 보면 뒤 디렉터리의 실패가 가려진다 — Grok 레그).
+    if (Array.isArray(dirs) && / for /.test(String(r?.displayTitle)) && !titleDirs(r?.displayTitle).some((d) => dirs.includes(d))) continue
     const key = targetOf(r?.displayTitle)
     const prev = latest.get(key)
     if (!prev || t > prev.t) latest.set(key, { t, run: r })

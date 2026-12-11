@@ -100,6 +100,18 @@ assert_not_contains "$(dirs_verdict "$TWO" '["/node","/ruby"]')" '/node' '도는
 assert_contains "$(dirs_verdict "$TWO" '["/node"]')" '(초록)' '설정에 없는 대상의 침묵은 보지 않는다'
 DOT="[$(run 'github_actions in /. - Update #3' success 2026-11-13T00:00:00Z),$(run 'nuget in /dotnet/src/A, /dotnet/tests/B - Update #4' success 2026-11-13T00:00:00Z),$(run 'nuget in /dotnet - Update #5' success 2026-11-12T00:00:00Z)]"
 assert_contains "$(dirs_verdict "$DOT" '["/","/dotnet"]')" '(초록)' '제목의 `/.` 는 설정의 `/` 이고, 여러 디렉터리 제목이 섞여도 /dotnet 을 찾는다'
+# ── 7c. 설정에 없는 디렉터리의 단건(보안) 실행 실패는 판정에 들지 않는다 ──────────────────────────
+# 실측 2026-12-06: `cargo in /harness/apps/rust for rsa` 보안 업데이트가 경로 의존성을 못 풀어 실패했고, 그 디렉터리는
+# dependabot.yml 에 없어 뒤따를 정기 실행이 없다 — 14 일 창이 지날 때까지 영구 빨강이었다. 설정된 디렉터리의 단건
+# 실패와, 설정에 없는 디렉터리라도 정기형 제목(「for」 없음)의 실패는 그대로 빨강이다.
+UNCFG="[$(run 'npm_and_yarn in /node - Update #1' success 2026-11-13T01:00:00Z),$(run 'cargo in /harness/apps/rust for rsa - Update #2' failure 2026-11-12T00:00:00Z)]"
+assert_contains "$(dirs_verdict "$UNCFG" '["/node"]')" '(초록)' '설정에 없는 디렉터리의 단건 실패는 빨강이 아니다'
+assert_contains "$(dirs_verdict "$UNCFG" '["/node","/harness/apps/rust"]')" 'cargo in /harness/apps/rust — 마지막 실행이 failure' '설정된 디렉터리의 단건 실패는 빨강이다'
+UNCFG2="[$(run 'npm_and_yarn in /node - Update #1' success 2026-11-13T01:00:00Z),$(run 'cargo in /harness/apps/rust - Update #2' failure 2026-11-12T00:00:00Z)]"
+assert_contains "$(dirs_verdict "$UNCFG2" '["/node"]')" 'cargo in /harness/apps/rust — 마지막 실행이 failure' '설정에 없는 디렉터리라도 정기형(for 없음) 제목의 실패는 빨강이다'
+assert_contains "$(verdict "$UNCFG")" 'cargo in /harness/apps/rust — 마지막 실행이 failure' 'dirs 를 안 주면 종전 판정 그대로(빨강)'
+UNCFG3="[$(run 'nuget in /dotnet/x, /dotnet - Update #1' success 2026-11-13T01:00:00Z),$(run 'nuget in /unconfigured, /dotnet for foo - Update #2' failure 2026-11-12T00:00:00Z)]"
+assert_contains "$(dirs_verdict "$UNCFG3" '["/dotnet"]')" 'nuget in /unconfigured, /dotnet — 마지막 실행이 failure' '여러 디렉터리 단건 제목은 하나라도 설정돼 있으면 본다(첫째만 보면 가려진다)'
 # 실물 설정을 파생해 본다 — 0 개면 이 대조가 공허해진다(파서가 빗나갔다).
 _cfg_n="$(cd "$DIR/.." && node -e '
   import("./check-dependabot-updates.mjs").then(({ configuredDirs }) => {
