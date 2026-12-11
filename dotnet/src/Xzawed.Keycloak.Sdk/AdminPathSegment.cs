@@ -4,7 +4,8 @@ namespace Xzawed.Keycloak;
 
 /// <summary>Turns a caller value the admin facade puts into the path — an id, a role name, a realm name — into the one path
 /// segment it sends (the same rule in all nine SDKs): <c>"."</c> and <c>".."</c> are refused with
-/// <see cref="KeycloakTransportException"/> and no cause, before any admin request; any other value is its UTF-8 bytes with
+/// <see cref="KeycloakTransportException"/> and no cause, before any admin request, and so is a value with no valid UTF-8
+/// encoding (an unpaired surrogate; <see cref="UnencodableSegment"/>); any other value is its UTF-8 bytes with
 /// every byte outside RFC 3986 unreserved (<c>A-Z a-z 0-9 - . _ ~</c>) written as uppercase <c>%XX</c>.</summary>
 /// <remarks>
 /// <para>Interpolated as it came, a value was whatever <see cref="Uri"/> made of it: a dot segment resolved onto the realm path
@@ -20,16 +21,31 @@ internal static class AdminPathSegment
     /// <summary>The message of a call refused for its path value. It quotes no part of the value.</summary>
     internal const string DotSegment = "admin request failed: a path segment cannot be \".\" or \"..\"";
 
+    /// <summary>The message of a call refused because the value has no valid UTF-8 encoding — a string holding an unpaired
+    /// surrogate (<c>Encoding.UTF8</c> would have sent it as <c>%EF%BF%BD</c>, one request for U+D800 and U+DC00 alike).
+    /// It quotes no part of the value.</summary>
+    internal const string UnencodableSegment = "admin request failed: a path segment has no valid UTF-8 encoding";
+
+    private static readonly UTF8Encoding Strict = new(false, throwOnInvalidBytes: true);
+
     private const string Hex = "0123456789ABCDEF";
 
-    /// <summary>The segment for <paramref name="value"/>; throws <see cref="KeycloakTransportException"/> for a dot segment.
-    /// Null is <c>""</c>, as it was where the facade interpolated the value (users · clients · groups, realm get) — the rule
+    /// <summary>The segment for <paramref name="value"/>; throws <see cref="KeycloakTransportException"/> for a dot segment
+    /// or a value with no valid UTF-8 encoding. Null is <c>""</c>, as it was where the facade interpolated the value (users · clients · groups, realm get) — the rule
     /// leaves null and empty as they were (<c>AdminPathSegmentTests</c>, null cells measured on main).</summary>
     internal static string Encode(string? value)
     {
         if (value is "." or "..")
             throw new KeycloakTransportException(DotSegment);
-        var bytes = Encoding.UTF8.GetBytes(value ?? "");
+        byte[] bytes;
+        try
+        {
+            bytes = Strict.GetBytes(value ?? "");
+        }
+        catch (EncoderFallbackException)
+        {
+            throw new KeycloakTransportException(UnencodableSegment);
+        }
         var segment = new StringBuilder(bytes.Length);
         foreach (var b in bytes)
         {

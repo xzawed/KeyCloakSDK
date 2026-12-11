@@ -54,7 +54,27 @@ public sealed class AdminPathSegmentTests
         ("%2E%2E", "%252E%252E"),
         (";", "%3B"),
         ("...", "..."),
+        // Controls of the unencodable rule: a valid pair, U+FFFD itself and U+FFFE are encodable and go out as before.
+        (char.ConvertFromUtf32(0x1F600), "%F0%9F%98%80"),
+        (char.ConvertFromUtf32(0xFFFD), "%EF%BF%BD"),
+        (char.ConvertFromUtf32(0xFFFE), "%EF%BF%BE"),
     };
+
+    private const string UnencodableSegment = "admin request failed: a path segment has no valid UTF-8 encoding";
+
+    /// <summary>Values with no valid UTF-8 encoding: a string holding an unpaired surrogate. Built from code units, by label
+    /// (a lone surrogate does not survive xunit's theory-data serialization).</summary>
+    private static readonly Dictionary<string, string> Unencodable = new()
+    {
+        ["lone-high"] = ((char)0xD800).ToString(),
+        ["lone-low"] = ((char)0xDC00).ToString(),
+        ["high-in-text"] = "a" + (char)0xD83D + "b",
+        ["low-then-high"] = new string(new[] { (char)0xDE00, (char)0xD83D }),
+        ["high-at-end"] = "ab" + (char)0xDBFF,
+    };
+
+    public static IEnumerable<object[]> UnencodableCells =>
+        Methods.Keys.SelectMany(m => Unencodable.Keys.Select(k => new object[] { m, k }));
 
     public static IEnumerable<object[]> MethodNames => Methods.Keys.Select(m => new object[] { m });
 
@@ -90,6 +110,21 @@ public sealed class AdminPathSegmentTests
         var sent = AdminRequests(idp);
         Assert.True(ex is KeycloakTransportException { Message: DotSegment, InnerException: null } && sent.Length == 0,
             $"[{method}(\"{value}\")] want KeycloakTransportException \"{DotSegment}\" without a cause and no admin request — got "
+            + $"{ex?.GetType().FullName ?? "no exception"} \"{ex?.Message}\" (cause {ex?.InnerException?.GetType().Name ?? "none"}), sent [{string.Join(", ", sent)}]");
+    }
+
+    [Theory]
+    [MemberData(nameof(UnencodableCells))]
+    public async Task An_unencodable_value_is_refused_before_any_admin_request(string method, string label)
+    {
+        using var idp = Idp();
+        await using var admin = await AdminResponseBodyTests.AdminAsync(idp);
+
+        var ex = await Record.ExceptionAsync(() => Methods[method].Run(admin, Unencodable[label]));
+
+        var sent = AdminRequests(idp);
+        Assert.True(ex is KeycloakTransportException { Message: UnencodableSegment, InnerException: null } && sent.Length == 0,
+            $"[{method}({label})] want KeycloakTransportException \"{UnencodableSegment}\" without a cause and no admin request — got "
             + $"{ex?.GetType().FullName ?? "no exception"} \"{ex?.Message}\" (cause {ex?.InnerException?.GetType().Name ?? "none"}), sent [{string.Join(", ", sent)}]");
     }
 
