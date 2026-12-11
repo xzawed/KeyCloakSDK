@@ -285,7 +285,7 @@ dev(테스트 csproj — **앵커 있음**):
 
 **PHP 확정 의존성(composer.json, 정확 핀/범위 지정)**:
 
-<!-- doc-guard: kind=dep source=php/composer.json min=6 undocumented=11 -->
+<!-- doc-guard: kind=dep source=php/composer.json min=6 undocumented=10 -->
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | Admin | `fschmtt/keycloak-rest-api-client-php` | **0.44.0** |
@@ -298,7 +298,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | 단위 테스트 | `phpunit/phpunit` · `phpstan/phpstan`(+ strict-rules·phpunit 확장) · `friendsofphp/php-cs-fixer` | — |
-| 통합 테스트 | (docker CLI 셸아웃 — `testcontainers/testcontainers` 는 dev 의존이나 Windows native PHP 미지원으로 실사용 안 함) | — |
+| 통합 테스트 | (docker CLI 셸아웃 — Windows native PHP 미지원이라 `testcontainers` 는 dev 의존에서도 뺐다) | — |
 
 전부 MIT/BSD-3(Apache-2.0 호환).
 
