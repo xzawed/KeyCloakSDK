@@ -2,7 +2,7 @@
   "kotlin": {
     "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClient.Companion.buildTimeoutClient": {
       "lines": 0,
-      "branches": 5,
+      "branches": 4,
       "why": "unreachable: 사용자 TLS 갈래(trustStore · keyStore · 신뢰 관리자 끄기 · SNI → customTls) — 파사드는 그 설정을 RESTEasy 빌더에 주지 않아 공개 API 로 못 닿는다(#1125)"
     },
     "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClientKt.deadlinedPool": {
