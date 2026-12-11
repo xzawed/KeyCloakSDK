@@ -45,6 +45,12 @@ export function dirOf(title) {
   return m ? normDir(m[1]) : null
 }
 
+// 제목의 디렉터리 전부 — 「<생태계> in <디렉터리>, <디렉터리> for <의존성> - Update #N」.
+export function titleDirs(title) {
+  const m = / in (.+?)(?: for | - Update #|\s*$)/.exec(String(title ?? ''))
+  return m ? m[1].split(',').map((d) => normDir(d.trim())).filter(Boolean) : []
+}
+
 // dependabot.yml 의 `directory:` 값들(주석 · 따옴표를 벗긴다).
 export function configuredDirs(yamlText) {
   return [...String(yamlText).matchAll(/^\s*directory:\s*['"]?([^'"#\s]+)/gm)].map((m) => normDir(m[1]))
@@ -66,7 +72,8 @@ export function updatesVerdict(runs, now = Date.now(), dirs = null) {
     newest = Math.max(newest, t)
     if (r?.status !== 'completed' || t < since) continue
     // 설정에 없는 디렉터리의 단건(「for <의존성>」) 실행은 뒤따를 정기 실행이 없어 실패가 영구 빨강이 된다 — 건너뛴다.
-    if (Array.isArray(dirs) && / for /.test(String(r?.displayTitle)) && !dirs.includes(dirOf(r?.displayTitle))) continue
+    // 여러 디렉터리 제목은 하나라도 설정돼 있으면 본다(첫째만 보면 뒤 디렉터리의 실패가 가려진다 — Grok 레그).
+    if (Array.isArray(dirs) && / for /.test(String(r?.displayTitle)) && !titleDirs(r?.displayTitle).some((d) => dirs.includes(d))) continue
     const key = targetOf(r?.displayTitle)
     const prev = latest.get(key)
     if (!prev || t > prev.t) latest.set(key, { t, run: r })

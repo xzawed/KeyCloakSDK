@@ -110,6 +110,8 @@ assert_contains "$(dirs_verdict "$UNCFG" '["/node","/harness/apps/rust"]')" 'car
 UNCFG2="[$(run 'npm_and_yarn in /node - Update #1' success 2026-11-13T01:00:00Z),$(run 'cargo in /harness/apps/rust - Update #2' failure 2026-11-12T00:00:00Z)]"
 assert_contains "$(dirs_verdict "$UNCFG2" '["/node"]')" 'cargo in /harness/apps/rust — 마지막 실행이 failure' '설정에 없는 디렉터리라도 정기형(for 없음) 제목의 실패는 빨강이다'
 assert_contains "$(verdict "$UNCFG")" 'cargo in /harness/apps/rust — 마지막 실행이 failure' 'dirs 를 안 주면 종전 판정 그대로(빨강)'
+UNCFG3="[$(run 'nuget in /dotnet/x, /dotnet - Update #1' success 2026-11-13T01:00:00Z),$(run 'nuget in /unconfigured, /dotnet for foo - Update #2' failure 2026-11-12T00:00:00Z)]"
+assert_contains "$(dirs_verdict "$UNCFG3" '["/dotnet"]')" 'nuget in /unconfigured, /dotnet — 마지막 실행이 failure' '여러 디렉터리 단건 제목은 하나라도 설정돼 있으면 본다(첫째만 보면 가려진다)'
 # 실물 설정을 파생해 본다 — 0 개면 이 대조가 공허해진다(파서가 빗나갔다).
 _cfg_n="$(cd "$DIR/.." && node -e '
   import("./check-dependabot-updates.mjs").then(({ configuredDirs }) => {
