@@ -192,7 +192,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      `/` · `..` 로 읽는다. %XX 는 대문자 16진, 거부 문구는 아홉이 같다: `admin request failed: a path segment cannot be "." or ".."`
      (시험이 고정한다). get 의 `null` 은 배열도 객체도 아니다. -->
 
-⚠️ **A configured realm of exactly `.` · `..` is refused at config (all nine); else issuer = `{serverUrl}/realms/` + its UTF-8 bytes, `A-Z a-z 0-9 - . _ ~ '` kept, others uppercase `%XX` (Keycloak's `iss`); OIDC URLs derive from it.** Tests: `config.?realm.?dot.?segment` · `realm.?issuer.?segment`.
+⚠️ **A configured realm exactly `.`/`..` fails config; else issuer = `{serverUrl}/realms/` + UTF-8, `A-Za-z0-9-._~'` kept, rest uppercase `%XX` (Keycloak's `iss`); OIDC URLs and admin grant/paths use it.** Tests: `config.?realm.?dot.?segment` · `realm.?issuer.?segment` · `admin.?self.?grant.?realm`.
 <!-- 왜(묶음 z1 #1407 – #1414): Keycloak 26.6 은 공백 · % · ' · < > ^ ` { | } · 제어문자 · 비ASCII 가 든 realm 이름을 받고, 그 iss ·
      discovery issuer 는 위 형태다(docker 실측 — `'` 만 날것). 날것 realm 으로 issuer 를 만든 여덟 언어가 그런 realm 의 토큰을 전부 issuer
      불일치로 거부했다(.NET 은 discovery issuer 로 통과). admin 경로 조각(위 줄)은 `'` 도 %27 로 내고 그대로 둔다 — Keycloak 은 둘 다
