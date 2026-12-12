@@ -228,7 +228,7 @@ public sealed class AdminRestCharsetTests
     // A facade read uses a 2xx application/json body only when its top-level JSON value has the read's shape: a listing's
     // is an array, a get's an object — Keycloak 26.6 answers all ten reads that way. Any other value, null included, is the
     // not json control's error on the same read: same class, same status, same message, and nothing on the chain holds the
-    // body. The elements of a list are not this rule's, so no cell here puts a non-object in one.
+    // body. A listing's elements are judged by the element cells below, so no cell here puts a non-object in one.
 
     private const string ShapeMarker = "w-marker";
 

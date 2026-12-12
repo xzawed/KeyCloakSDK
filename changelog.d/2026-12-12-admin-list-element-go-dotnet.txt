@@ -1,0 +1,4 @@
+langs: go dotnet
+section: Fixed
+---
+Go · .NET admin 파사드 목록 읽기(users · clients · realms · roles · groups)는 2xx JSON 배열의 원소가 하나라도 객체가 아니면(`null` · 숫자 · 문자열 · bool · 배열) not json 오류와 같은 오류로 거부합니다. 전에는 `null` 원소가 목록 안의 nil/null 로 돌아왔고, Go 는 나머지를 encoding/json 의 문구로 거부했습니다. 원소 안의 값 · get · `raw()` · 오류 본문은 그대로입니다.
