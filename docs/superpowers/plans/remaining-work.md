@@ -80,7 +80,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ### 다음 세션 진입점 (2026-12-12 · 묶음 z1 반영)
 
-**지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). `GHSA-5g6f-5hm5-2p6p` 초안 — 게시는 사람. 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
+**지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
 
 열린 항목 수는 위 「규모」의 명령으로 센다. 게시 번호는 루트 `CLAUDE.md` 현재 상태 표가 소유한다. 릴리스 물결의 경위는 `CHANGELOG.md` 와 `git log --oneline d7439f5..HEAD` 가 소유한다.
 
@@ -496,7 +496,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 107건 (열림 26)
+## D. 원장 밖 — 107건 (열림 25)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -598,7 +598,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `stale-release-comments` **[H/S · 닫힘 2026-09-09 #447]** 릴리스 경로의 주석 **여섯**이 낡았다 · `.github/workflows/install-smoke.yml:57`
 - [x] `post-1-0-registry-missing` **[M/S]** 1.0 이후 잔여작업 등록부가 저장소 어디에도 없다 — 안 닫힌 항목은 복원 불가능하다 · `docs/README.md:49`
 - [x] `public-registry-install-smoke` **[M/L · 닫힘 2026-11-15 #1103]** 주간 — 아홉 언어의 최신 게시판을 공개 레지스트리에서 설치해 README 예제를 실서버에 대고 · `.github/workflows/public-install.yml`
-- [ ] `advisory-path-never-run` **[M/M]** 보안 권고·회수 경로가 문서에만 있고 한 번도 실행된 적 없다 · `SECURITY.md:141`
+- [x] `advisory-path-never-run` **[M/M · 닫힘 2026-12-12 물결 9 + GHSA-5g6f-5hm5-2p6p]** 보안 권고 경로가 실행된 적 없다 · `SECURITY.md`
 - [ ] `divergence-rehearsal-artifact` **[M/M]** 함대가 갈리는 릴리스에서 새로 써야 하는 분기 문장 8건에 초안이 없다 · `scripts/test/test-publication-claims.sh:704`
 - [ ] `keycloak-server-tag-ssot` **[M/L]** Keycloak 서버 태그가 18개 파일에 복제된 채 떠 있고, 호환성 표의 「actual 26.6.4」는 재현 불가한 스냅샷 · `docs/reference/compatibility.md:20`
 - [x] `harness-consume-pin-unsupported` **[L/S · 닫힘 2026-11-15 #1101]** H6 과 같은 수정 — 감사가 지원 판의 트리를 잰다 · `harness/install/consume/kotlin-app/build.gradle.kts`
