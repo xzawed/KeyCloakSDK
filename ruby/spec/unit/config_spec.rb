@@ -123,4 +123,21 @@ RSpec.describe KeycloakSdk::Config do
       expect(config.server_url).to eq(url)
     end
   end
+
+  # realm 은 경로 조각이다 — 정확히 "." · ".." 는 그대로 경로에 실려 나갔다(실측: realm ".." 의 client_credentials 가
+  # `POST /realms/../protocol/openid-connect/token`). 생김새만 닮은 값은 그대로 받는다.
+  describe "config realm dot segment" do
+    [".", ".."].each do |realm|
+      it "refuses #{realm.inspect} at construction" do
+        expect { valid(realm: realm) }
+          .to raise_error(KeycloakSdk::ConfigError) { |e| expect(e.message).to eq('realm cannot be "." or ".."') }
+      end
+    end
+
+    ["%2e%2e", "a/b", "...", "myrealm"].each do |realm|
+      it "accepts #{realm.inspect}" do
+        expect(valid(realm: realm).realm).to eq(realm)
+      end
+    end
+  end
 end

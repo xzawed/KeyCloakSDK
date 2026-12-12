@@ -41,6 +41,11 @@ module KeycloakSdk
       # InvalidURIError#message echoes the input verbatim, so only the reason is kept.
       require_absolute_http_url!(@server_url)
       @realm = normalize_required("realm", realm)
+      # The realm is a path segment — exactly "." or ".." went out raw (realm ".." → `POST /realms/../protocol/…`)
+      # and a normalizing hop folds it onto another path. Refused here with the java · kotlin · go · python · php ·
+      # .NET message.
+      raise ConfigError, 'realm cannot be "." or ".."' if [".", ".."].include?(@realm)
+
       @client_id = normalize_required("client_id", client_id)
       @client_secret = client_secret
       @scopes = Array(scopes).freeze
