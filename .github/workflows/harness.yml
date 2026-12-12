@@ -78,7 +78,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || needs.changes.outputs.heavy == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # 야간 실측(2026-12-07 – 12-12 예약 실행 6 회): 48 · 55 분은 통과, 넷은 60 분 상한에서 마지막 kotlin 스위트 도중
+    # 취소됐다(앱 단계 13 – 29 분 + 스위트 33 – 46 분 — 취소된 날은 kotlin ≈ 5 분을 더한 추정, rust 스위트 혼자 12 – 21 분).
+    # 취소된 밤은 판정이 없다 — 스코어카드가 안 나온다. install-all 과 같은 90 분.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
