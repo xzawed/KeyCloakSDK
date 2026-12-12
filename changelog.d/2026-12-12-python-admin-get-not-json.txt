@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python admin 파사드 get(users · clients · realms · roles · groups, sync · aio)은 2xx 본문이 쓸 수 없거나 최상위가 JSON 객체가 아니면 다른 `not json` 거부와 같은 원인 없는 KeycloakTransportError("… unusable response (TypeError)") 하나로 거부합니다. 전에는 groups.get 이 `null` · `[]` 에 `(AttributeError)`, `not json` 에 `(JSONDecodeError)` 로 다른 문구였습니다.

@@ -31,9 +31,10 @@ requests 가 `r.content` 로, aio 는 httpx `send` 가 `aread()` 로 본문 전�
   오류 응답을 쓰지 못하고 깨지면 경계가 그 상태로 판정한다.
 - 파사드 호출이 받은 2xx 의 JSON 은 미디어 타입이 `application/json` 일 때만, 선언된 charset 과
   무관하게 엄격한 UTF-8 로만 읽는다(`_utf8_json` — 등록부 ruby-admin-rest-charset 의 python 짝).
-  파사드 **목록** 읽기(`Answer.listing`)는 그 JSON 의 최상위가 배열이고 원소가 모두 JSON 객체일
-  때만 쓴다 — 아니면(쓸 수 없는 본문까지) `UnusableList` 다(등록부
-  admin-list-element-shape-divergent).
+  파사드 **목록** 읽기(`Answer.shape` 가 `"list"`)는 그 JSON 의 최상위가 배열이고 원소가 모두
+  JSON 객체일 때만, **get**(`"object"`)은 그 호출의 첫 2xx 의 최상위가 JSON 객체일 때만 쓴다 —
+  같은 호출의 뒤 2xx(`get_group` 이 읽는 하위 그룹 페이지)는 목록이다. 아니면(쓸 수 없는 본문까지)
+  `UnusableBody` 다(등록부 admin-list-element-shape-divergent · python-admin-get-not-json-wording).
 
 요청의 `Accept-Encoding` 은 `token_cap` 처럼 `gzip, deflate` 로 둔다 — 여기서 상한 안에
 풀 수 있는 것만 청한다. ⚠️ `stream=True` 로 온 요청(호출자가 스스로 읽는다)은 손대지
@@ -52,7 +53,7 @@ import contextlib
 import json
 from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import requests
@@ -100,16 +101,22 @@ class RedirectionStatus(Exception):
         self.body = body
 
 
-class UnusableList(Exception):
-    """파사드 목록 읽기가 받은 2xx 를 쓸 수 없다는 신호(`RedirectionStatus` 처럼 오류가 아니다) —
-    경계(`admin/_translate.call`)가 하나의 `KeycloakTransportError(UNUSABLE_LIST)` 로 새로
-    만든다(원인 · 문맥 없이). 본문을 싣지 않는다.
+#: 파사드 읽기가 쓰는 2xx JSON 의 최상위 모양 — 목록 읽기는 객체의 배열, get 은 객체.
+Shape = Literal["list", "object"]
+
+
+class UnusableBody(Exception):
+    """파사드 읽기(목록 · get)가 받은 2xx 를 쓸 수 없다는 신호(`RedirectionStatus` 처럼 오류가
+    아니다) — 경계(`admin/_translate.call`)가 하나의 `KeycloakTransportError(UNUSABLE_BODY)` 로
+    새로 만든다(원인 · 문맥 없이). 본문을 싣지 않는다.
 
     ⚠️ `ValueError` 가 아니다 — python-keycloak 의 `raise_error_from_response` 는
     `response.json()` 의 `ValueError` 를 잡아 본문 바이트를 결과로 돌려줬고, `get_realm_roles` 의
     `__fetch_all` 은 그것을 목록으로 늘려(`results.extend`) `not json` 을 정수 목록으로
     돌려줬다(실측 main 66ff862a — 최상위 `null` · `{}` 는 `[]`, 문자열은 글자 목록). 이 신호는
-    python-keycloak 을 그대로 지나 판정을 그 내부 구현에 기대지 않는다."""
+    python-keycloak 을 그대로 지나 판정을 그 내부 구현에 기대지 않는다 — get 의 문구가 메서드마다
+    python-keycloak 이 깨진 자리를 따라 갈렸다(`get_group` 만 `(AttributeError)` ·
+    `(JSONDecodeError)`, 실측 main 9ae5b6e6)."""
 
 
 class Answer:
@@ -124,16 +131,17 @@ class Answer:
     번 더 보낸다)가 그 응답을 봐야 한다. 그래서 마지막 것만 둔다: 재시도가 받은 응답이 앞의 401 을
     덮는다(재시도의 2xx 를 못 쓴 실패를 앞의 401 로 보고하지 않는다). 성공 본문은 담지 않는다."""
 
-    __slots__ = ("body", "created", "listing", "status")
+    __slots__ = ("body", "created", "shape", "status")
 
-    def __init__(self, *, listing: bool = False) -> None:
+    def __init__(self, *, shape: Shape | None = None) -> None:
         self.status: int | None = None
         self.body = b""
         #: 마지막 2xx 의 (`Location` — 없으면 None, 그 요청의 URL). create 가 id 를 여기서 읽는다
         #: (`admin/_translate.create_call` — python-keycloak 이 읽은 값이 아니다).
         self.created: tuple[str | None, str] | None = None
-        #: 파사드 목록 읽기의 호출인가 — 그 2xx 는 JSON 객체의 배열일 때만 쓴다(`_utf8_json`).
-        self.listing = listing
+        #: 파사드 읽기의 호출이면 그 2xx 가 가져야 할 최상위 모양 — 아니면 쓰지 않는다
+        #: (`_utf8_json`). get 의 `"object"` 는 첫 2xx 뒤 `"list"` 가 된다(`_not_a_result`).
+        self.shape = shape
 
 
 @contextlib.contextmanager
@@ -188,14 +196,19 @@ def _not_a_result(response: requests.Response | httpx.Response) -> None:
     if status < 300:
         answer.created = (response.headers.get("location"), str(response.url))
         response.json = _utf8_json(  # type: ignore[method-assign]
-            response.content, response.headers.get("content-type"), listing=answer.listing
+            response.content, response.headers.get("content-type"), shape=answer.shape
         )
+        if answer.shape == "object":
+            # get 의 객체는 그 호출의 **첫** 2xx 뿐이다 — 뒤의 2xx 는 python-keycloak 이 같은 호출
+            # 안에서 더 읽는 목록이다(`get_group` → `get_group_children` 의 `__fetch_all` 페이지들).
+            # 2xx 만 센다: 재시도가 대신하는 401 은 객체 읽기를 쓰지 않는다.
+            answer.shape = "list"
         if status == 204 and not _NO_BODY.get():
             response.status_code = 200
 
 
 def _utf8_json(
-    content: bytes, content_type: str | None, *, listing: bool = False
+    content: bytes, content_type: str | None, *, shape: Shape | None = None
 ) -> Callable[..., Any]:
     """파사드 2xx 의 `response.json` 자리에 둘 것 — 미디어 타입이 `application/json` 일 때만 본문을
     엄격한 UTF-8 로 풀어 JSON 으로 읽는다. 선언된 charset 도, 바이트에서 짐작한 인코딩도 쓰지
@@ -221,11 +234,13 @@ def _utf8_json(
     `json.loads(bytes)` — BOM 없는 UTF-16 · 앞머리 BOM 을 읽었다). 실측 main f8b514c6,
     `tests/unit/test_admin_rest_charset.py`.
 
-    목록 읽기(`listing`)는 그 위에 모양을 본다 — 쓸 수 없는 본문(위의 실패 ·
-    `RecursionError`)이거나 최상위가 배열이 아니거나 원소 하나라도 JSON 객체(dict)가 아니면
-    `UnusableList` 다. 예전에는 원소를 보지 않아 `[null]` · `[1]` · `["…"]` · `[true]` · `[[]]` 를
-    users.search · roles.list · realms.list 가 돌려줬고, groups.list · find_by_client_id 는
-    python-keycloak 의 `AttributeError` 로 다른 문구였다(실측 main 66ff862a, sync · aio 같다)."""
+    파사드 읽기(`shape`)는 그 위에 모양을 본다 — 쓸 수 없는 본문(위의 실패 · `RecursionError`)이거나
+    최상위가 그 모양이 아니면(목록: 배열이 아니거나 원소 하나라도 JSON 객체(dict)가 아니다 · get:
+    객체가 아니다) `UnusableBody` 다. 예전에는 원소를 보지 않아 `[null]` · `[1]` · `["…"]` ·
+    `[true]` · `[[]]` 를 users.search · roles.list · realms.list 가 돌려줬고, groups.list ·
+    find_by_client_id 는 python-keycloak 의 `AttributeError` 로 다른 문구였다(실측 main 66ff862a,
+    sync · aio 같다). get 은 모양을 보지 않아 groups.get 이 객체가 아닌 최상위에 `(AttributeError)`,
+    `not json` 에 `(JSONDecodeError)` 였다(실측 main 9ae5b6e6)."""
 
     json_media = is_json_media_type(content_type)
 
@@ -241,17 +256,24 @@ def _utf8_json(
             raise json.JSONDecodeError("admin response body is not UTF-8", "", 0)
         return json.loads(text, **kwargs)
 
-    def listed(**kwargs: Any) -> Any:
+    def shaped(**kwargs: Any) -> Any:
         try:
             value = strict(**kwargs)
         except (ValueError, RecursionError):
-            value = None  # 쓸 수 없는 본문 — `null` 처럼 배열이 아니다
+            value = None  # 쓸 수 없는 본문 — `null` 처럼 어느 모양도 아니다
         # ⚠️ 신호는 `except` 밖에서 낸다 — 디코더 오류(`JSONDecodeError.doc`)가 본문 전체를 쥔다.
-        if not (isinstance(value, list) and all(isinstance(item, dict) for item in value)):
-            raise UnusableList
+        if not _has_shape(value, shape):
+            raise UnusableBody
         return value
 
-    return listed if listing else strict
+    return strict if shape is None else shaped
+
+
+def _has_shape(value: object, shape: Shape | None) -> bool:
+    """`value`(읽은 JSON)의 최상위가 `shape` 인가 — 목록은 JSON 객체만 담은 배열, get 은 객체."""
+    if shape == "object":
+        return isinstance(value, dict)
+    return isinstance(value, list) and all(isinstance(item, dict) for item in value)
 
 
 def _ended(status: int, length: str | None) -> bool:

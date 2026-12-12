@@ -14,7 +14,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, acreate_call, alist_call, awrite_call
+from ._translate import acreate_call, aget_call, alist_call, awrite_call
 
 
 class AsyncClientsResource:
@@ -35,7 +35,7 @@ class AsyncClientsResource:
         """Looks up a client by its internal UUID (`id`). If it does not exist,
         `KeycloakNotFoundError` propagates (None is not returned)."""
         segment = path_segment(id)
-        return await acall(self._admin.a_get_client(segment))
+        return await aget_call(self._admin.a_get_client(segment))
 
     async def find_by_client_id(self, client_id: str) -> str | None:
         """Looks up the internal UUID by the OAuth2 `clientId` string. `None` if there is none."""

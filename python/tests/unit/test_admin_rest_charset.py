@@ -39,6 +39,14 @@ by users.search · roles.list · realms.list and refused by groups.list · find_
 `(AttributeError)`; roles.list also returned `[]` for `null` · `{}`, the characters of a string, and
 the bytes of `not json` as integers — a regression of the top-level rule; the other four refused
 those with `(TypeError)` and a `LowerLibraryError` cause.
+
+The gets (registry `python-admin-get-not-json-wording`, batch y4): `users.get` · `clients.get` ·
+`realms.get` · `roles.get` · `groups.get` use a 2xx body only when it is usable UTF-8 JSON text
+whose top level is a JSON object — else the same one error as the list reads, with no cause and no
+context. Measured on main 9ae5b6e6 (sync and aio alike, 200 `application/json`): for `null` ·
+`[]` · `[{}]` · `"x"` · `1` · `true` groups.get said `(AttributeError)` and for `{`
+`(JSONDecodeError)`; the other four said `(TypeError)` for all seven — every get with a
+`LowerLibraryError` cause.
 """
 
 from __future__ import annotations
@@ -49,7 +57,7 @@ import threading
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -92,7 +100,8 @@ SURFACES: dict[str, tuple[Callable[[Any], Any], str, object, str]] = {
         lambda c: c.admin.groups.get("g1"),
         '{"id":"g1","name":"' + E_ACUTE + '"}',
         {"id": "g1", "name": E_ACUTE},
-        "Keycloak admin API returned an unusable response (JSONDecodeError)",
+        # `(JSONDecodeError)` on main 9ae5b6e6 — every other facade read said `(TypeError)` (y4)
+        "Keycloak admin API returned an unusable response (TypeError)",
     ),
 }
 
@@ -179,10 +188,18 @@ NO_CONTENT: dict[str, str | None] = {
 }
 
 
+#: `first` (the page offset python-keycloak asks the children collection for) → (Content-Type, body)
+Children = Callable[[int], tuple[str | None, bytes]]
+
+
 @contextlib.contextmanager
-def _idp(content_type: str | None, body: bytes, status: int = 200) -> Iterator[str]:
+def _idp(
+    content_type: str | None, body: bytes, status: int = 200, children: Children | None = None
+) -> Iterator[str]:
     """The token endpoint grants; every admin GET answers `status` with this Content-Type (None: no
-    Content-Type line) and body (a 204 carries neither body nor Content-Length)."""
+    Content-Type line) and body (a 204 carries neither body nor Content-Length) — except, when
+    `children` is given, a GET of a group's `/children`, which answers 200 with what `children`
+    gives for the request's `first`."""
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -207,7 +224,12 @@ def _idp(content_type: str | None, body: bytes, status: int = 200) -> Iterator[s
             self._answer(JSON, _TOKEN)
 
         def do_GET(self) -> None:
-            assert urlsplit(self.path).path.startswith("/admin/")
+            target = urlsplit(self.path)
+            assert target.path.startswith("/admin/")
+            if children is not None and target.path.endswith("/children"):
+                first = int(parse_qs(target.query).get("first", ["0"])[0])
+                self._answer(*children(first))
+                return
             self._answer(content_type, body, status)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -227,10 +249,15 @@ async def _run(
 
 
 async def _run_act(
-    lane: str, act: Callable[[Any], Any], content_type: str | None, body: bytes, status: int = 200
+    lane: str,
+    act: Callable[[Any], Any],
+    content_type: str | None,
+    body: bytes,
+    status: int = 200,
+    children: Children | None = None,
 ) -> tuple[Any, Any]:
     """(result, error) — `act` on a new client against the fake IdP."""
-    with _idp(content_type, body, status) as url:
+    with _idp(content_type, body, status, children) as url:
         cfg = KeycloakConfig(server_url=url, realm="r", client_id="c", client_secret="s")
         if lane == "sync":
             with KeycloakClient.create(cfg) as kc:
@@ -398,7 +425,8 @@ LIST_USED: dict[str, list[Any]] = {
 
 
 def _unusable_list(err: BaseException | None, result: object) -> None:
-    """The one error, no cause, no context — nothing reachable holds the body."""
+    """The one error of a facade read (list or get), no cause, no context — nothing reachable holds
+    the body."""
     assert err is not None, f"used: {result!r}"
     assert (type(err), str(err)) == (KeycloakTransportError, UNUSABLE_LIST), repr(err)
     assert err.__cause__ is None, repr(err.__cause__)
@@ -451,3 +479,116 @@ async def test_admin_rest_charset_list_of_objects_is_used(lane: str, read: str, 
     result, err = await _run_act(lane, act, JSON, json.dumps(items).encode())
     assert err is None, repr(err)
     assert result == returned(items)
+
+
+# --- the gets: the top level is an object (registry python-admin-get-not-json-wording) ----------
+
+#: get → its call. Each reads one JSON object and returns it.
+GETS: dict[str, Callable[[Any], Any]] = {
+    "users.get": lambda c: c.admin.users.get("u1"),
+    "clients.get": lambda c: c.admin.clients.get("c1"),
+    "realms.get": lambda c: c.admin.realms.get("r1"),
+    "roles.get": lambda c: c.admin.roles.get("n1"),
+    "groups.get": lambda c: c.admin.groups.get("g1"),
+}
+
+#: cell → an `application/json` 200 body that is no usable JSON object — the gets' one error
+GET_REFUSED: dict[str, bytes] = {
+    "null": b"null",
+    "an empty array": b"[]",
+    "an array of an object": b'[{"id":"' + W_MARKER.encode() + b'"}]',
+    "a string": b'"' + W_MARKER.encode() + b'"',
+    "a number": b"1",
+    "true": b"true",
+    "an object opening, then no JSON": b"{",
+    "a truncated object": b'{"id":"' + W_MARKER.encode() + b'"',
+}
+
+#: cell → the used `application/json` 200 body's object
+GET_USED: dict[str, dict[str, Any]] = {
+    "{}": {},
+    "{id: w-marker}": {"id": W_MARKER},
+}
+
+
+@pytest.mark.parametrize("cell", list(GET_REFUSED))
+@pytest.mark.parametrize("get", list(GETS))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_get_top_level_not_an_object_is_unusable(
+    lane: str, get: str, cell: str
+) -> None:
+    """groups.get said `(AttributeError)` for `null` · `[]` and `(JSONDecodeError)` for `{` (main
+    9ae5b6e6) — now the one error every other facade read gives a body `not json`."""
+    result, err = await _run_act(lane, GETS[get], JSON, GET_REFUSED[cell])
+    _unusable_list(err, result)
+
+
+@pytest.mark.parametrize("cell", list(GET_USED))
+@pytest.mark.parametrize("get", list(GETS))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_get_object_is_used(lane: str, get: str, cell: str) -> None:
+    value = GET_USED[cell]
+    result, err = await _run_act(lane, GETS[get], JSON, json.dumps(value).encode())
+    assert err is None, repr(err)
+    assert result == value
+
+
+# groups.get on a group with `subGroupCount` reads its children in the same call — python-keycloak
+# `get_group` → `get_group_children` → `__fetch_all`: `GET …/groups/g1/children?max=100&first=0`,
+# then the next page while a page is full. Only the call's first 2xx is the object; every later 2xx
+# is a list read (array of JSON objects). Batch y4's first cut judged them all as the object and
+# refused every group with children (PM review of 4aed4832).
+
+#: the group the subgroup cells' group GET answers
+GROUP = {"id": "g1", "name": "g", "subGroupCount": 1}
+#: a full first page of children (python-keycloak's `PAGE_SIZE`) — it asks for the next page
+FULL_PAGE = [{"id": f"c{i}", "name": W_MARKER} for i in range(100)]
+
+
+def _pages(first_page: bytes, next_page: bytes = b"[]") -> Children:
+    """The children collection — `first_page` at `first=0`, `next_page` after it."""
+    return lambda first: (JSON, first_page if first == 0 else next_page)
+
+
+#: cell → (children, the `subGroups` groups.get fills from them)
+SUBGROUPS_USED: dict[str, tuple[Children, list[Any]]] = {
+    "one child": (_pages(b'[{"id":"c1","name":"child"}]'), [{"id": "c1", "name": "child"}]),
+    "no child": (_pages(b"[]"), []),
+    "a full page, then one more": (
+        _pages(json.dumps(FULL_PAGE).encode(), b'[{"id":"c100"}]'),
+        [*FULL_PAGE, {"id": "c100"}],
+    ),
+}
+
+#: cell → children that are no array of JSON objects
+SUBGROUPS_REFUSED: dict[str, Children] = {
+    "[null]": _pages(b"[null]"),
+    "[1]": _pages(b"[1]"),
+    "an empty object": _pages(b"{}"),
+    "an object holding the marker": _pages(b'{"id":"' + W_MARKER.encode() + b'"}'),
+    "not json": _pages(b"{"),
+    "a full page, then [null]": _pages(json.dumps(FULL_PAGE).encode(), b"[null]"),
+}
+
+
+@pytest.mark.parametrize("cell", list(SUBGROUPS_USED))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_get_group_children_are_a_list_read(lane: str, cell: str) -> None:
+    """The group with `subGroups` filled, as main 9ae5b6e6 returned it."""
+    children, subgroups = SUBGROUPS_USED[cell]
+    result, err = await _run_act(
+        lane, GETS["groups.get"], JSON, json.dumps(GROUP).encode(), children=children
+    )
+    assert err is None, repr(err)
+    assert result == {**GROUP, "subGroups": subgroups}
+
+
+@pytest.mark.parametrize("cell", list(SUBGROUPS_REFUSED))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_get_group_children_not_objects_is_unusable(
+    lane: str, cell: str
+) -> None:
+    result, err = await _run_act(
+        lane, GETS["groups.get"], JSON, json.dumps(GROUP).encode(), children=SUBGROUPS_REFUSED[cell]
+    )
+    _unusable_list(err, result)
