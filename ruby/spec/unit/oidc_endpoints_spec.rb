@@ -14,16 +14,16 @@ RSpec.describe KeycloakSdk::OidcEndpoints do
     expect(ep.jwks).to eq("https://kc.example.com/realms/demo/protocol/openid-connect/certs")
   end
 
-  # 엔드포인트만 경로 세그먼트로 인코딩하고 issuer는 iss 비교용으로 raw realm을 유지한다.
+  # issuer 와 엔드포인트가 같은 조각을 쓴다 — Keycloak 이 iss 에 쓰는 형태(spec/unit/realm_issuer_segment_spec.rb).
   {
     "my realm" => "my%20realm",
     "réalm" => "r%C3%A9alm",
     "A-b_c.d~e9!" => "A-b_c.d~e9%21"
   }.each do |realm, encoded|
-    it "percent-encodes realm #{realm.inspect} in endpoints and keeps the issuer raw" do
+    it "percent-encodes realm #{realm.inspect} in the issuer and endpoints" do
       endpoints = described_class.new("https://kc.example.com", realm)
       oidc = "https://kc.example.com/realms/#{encoded}/protocol/openid-connect"
-      expect(endpoints.issuer).to eq("https://kc.example.com/realms/#{realm}")
+      expect(endpoints.issuer).to eq("https://kc.example.com/realms/#{encoded}")
       expect(endpoints.authorization).to eq("#{oidc}/auth")
       expect(endpoints.token).to eq("#{oidc}/token")
       expect(endpoints.introspection).to eq("#{oidc}/token/introspect")
