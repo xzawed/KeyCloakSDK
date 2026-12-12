@@ -182,7 +182,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## Admin success body
 
-⚠️ **A facade read uses a 2xx body only as `application/json` (as below) UTF-8 JSON text at any `charset` — not empty, no leading EF BB BF or 0x00, valid UTF-8 in unbound members too, top level array (list) or object (get) — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
+⚠️ **A facade read uses a 2xx body only as `application/json` (as below) UTF-8 JSON text at any `charset` — not empty, no leading EF BB BF or 0x00, valid UTF-8 in unbound members too, top level array of objects (list) or object (get) — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
 
 ## Admin path
 
