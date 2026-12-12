@@ -57,7 +57,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `407`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `408`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -79,7 +79,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-12 · 묶음 y3 반영)
+### 다음 세션 진입점 (2026-12-12 · 묶음 y4 반영)
 
 **지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). `GHSA-5g6f-5hm5-2p6p` 초안 — 게시는 사람. 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
 
@@ -87,7 +87,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `admin-config-realm-residuals`(node · rust · ruby 와이어부터 잰다) → `python-admin-get-not-json-wording`. `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `config-realm-token-path-raw`(나머지 여섯의 토큰 URL 부터 잰다 — 함정 (jj)) → `python-user-profile-metadata-bool`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -226,11 +226,11 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 235건 (열림 36)
+## C. 품질 부채 — 236건 (열림 35)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
-### 9언어 소스 — 148
+### 9언어 소스 — 149
 
 - [x] `authz-redirect-uri-not-per-call` **[M/M · 닫힘 2026-09-12 · 사람 판정 (a)]** §4 「표기가 아니라 능력의 차이이니 API 를 맞춘다」 · 서사: `git show 8d7316c:docs/superpowers/plans/remaining-work.md` 522행
 
@@ -377,11 +377,12 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `admin-empty-2xx-body-divergent` **[L/S · 닫힘 2026-12-05 #1318 – #1321 · #1322]** 204 도 — go 의 h2 204 본문 · python `{}` · JVM null
 - [x] `go-admin-not-json-quotes-byte` **[L/S · 닫힘 2026-12-05 #1319]** 거부 칸 전부 고정 문구
 - [x] `admin-json-null-2xx-divergent` **[M/S · 닫힘 2026-12-06 #1325 – #1327]** 최상위 모양으로 판정한다 — 목록은 배열, get 은 객체(`null` 은 둘 다 아니다)
-- [x] `admin-list-element-shape-divergent` **[L/S · 닫힘 2026-12-12 #1397 – #1400]** 목록 원소도 JSON 객체 · python roles.list 의 not json 누출 포함
-- [ ] `python-admin-get-not-json-wording` **[L/S · 신규 2026-12-12]** python `groups.get` 최상위 null · `[]` 는 `(AttributeError)`, not json 은 `(JSONDecodeError)`
-- [x] `admin-path-value-outside-argument` **[L/M · 닫힘 2026-12-11 #1380 – #1384 · 설정 realm]** 여섯 언어가 설정 단계에서 `.` · `..` 거부 · `subGroupCount` 는 SDK 밖 · 남은 건 아래 둘
-- [x] `php-import-reread-body-id-unchecked` **[L/M · 닫힘 2026-12-11 #1387]** 되읽기는 본문 id 를 한 조각 인코딩 · `.` · `..` 는 POST 전 거부 · 본문에 id 없음은 별건(옛 동작 유지)
-- [ ] `admin-config-realm-residuals` **[L/S · 신규 2026-12-11]** node · rust · ruby 설정 realm 은 코드 읽기뿐(와이어 미측정) · `a/b` 는 java · kotlin 만 한 조각 `a%2Fb`
+- [x] `admin-list-element-shape-divergent` **[L/S · 닫힘 2026-12-12 #1397 – #1400]** 목록 원소도 JSON 객체
+- [x] `python-admin-get-not-json-wording` **[L/S · 닫힘 2026-12-12 #1405]** get 은 첫 2xx 만 객체 — `get_group` 의 하위 그룹 페이지는 목록
+- [x] `admin-path-value-outside-argument` **[L/M · 닫힘 2026-12-11 #1380 – #1384 · 설정 realm]** `subGroupCount` 는 SDK 밖
+- [x] `php-import-reread-body-id-unchecked` **[L/M · 닫힘 2026-12-11 #1387]** 본문에 id 없음은 별건(옛 동작 유지)
+- [x] `admin-config-realm-residuals` **[L/S · 닫힘 2026-12-12 #1403 · #1404]** 아홉 다 `.` · `..` 거부 · node · rust · ruby admin 도 `a%2Fb` · 남은 건 아래
+- [ ] `config-realm-token-path-raw` **[L/S · 신규 2026-12-12]** 토큰 URL 의 설정 realm — node · rust 는 날것(`a/b` 두 조각 · `%2e%2e` 는 `/protocol/…` 로 접힘), ruby 는 인코딩, 여섯 미측정
 - [x] `admin-path-unencodable-value-divergent` **[L/S · 닫힘 2026-12-12 #1389 – #1395]** 여덟 언어가 UTF-8 불가 경로 값을 전송 전 거부(rust 는 표현 불가)
 - [ ] `kotlin-delegate-ctor-path-unencoded` **[L/M · 신규 2026-12-06 · 다음 kotlin 메이저]** 게시된 위임 생성자는 `;` 따위를 날것으로 보낸다(점 조각은 거부)
 - [ ] `python-user-profile-metadata-bool` **[L/S · 신규 2026-12-06]** `userProfileMetadata` 가 sync `False` · aio `false`

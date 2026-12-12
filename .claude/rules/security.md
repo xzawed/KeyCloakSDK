@@ -192,7 +192,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      `/` · `..` 로 읽는다. %XX 는 대문자 16진, 거부 문구는 아홉이 같다: `admin request failed: a path segment cannot be "." or ".."`
      (시험이 고정한다). get 의 `null` 은 배열도 객체도 아니다. -->
 
-⚠️ **A configured realm of exactly `.` · `..` is refused at config time (java · kotlin · go · python · php · .NET; node · rust · ruby unmeasured); `%2e%2e` · `a/b` stay accepted.** Tests: `config.?realm.?dot.?segment`.
+⚠️ **A configured realm of exactly `.` · `..` is refused at config time (all nine); `%2e%2e` · `a/b` stay accepted.** Tests: `config.?realm.?dot.?segment`.
 
 
 ## OAuth error code
