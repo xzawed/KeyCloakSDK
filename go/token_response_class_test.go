@@ -258,14 +258,15 @@ func TestGrantFailingBeforeAnyRequestStaysAuth(t *testing.T) {
 	}
 }
 
-// TestUnbuildableRequestIsTransportOnEveryLane — Config 가 받는 realm 이라도 요청 URL 로 만들 수 없으면(「%zz」) 그 실패는
+// TestUnbuildableRequestIsTransportOnEveryLane — Config 가 받는 값이라도 요청 URL 로 만들 수 없으면(「%zz」) 그 실패는
 // 모든 레인에서 *TransportError 다. 그랜트는 x/oauth2 의 http.NewRequest 가 전송층 전에 실패해 「보냄」이 없는데, 그것을
 // 빈 refresh token 과 같이 *AuthError 로 두면 같은 Config 에서 Introspect·Admin 과 갈린다(#952 셋째 레그가 찾았다).
+// 「%zz」는 ServerURL 의 경로에 둔다 — realm 은 이제 issuerSegment 가 「%25zz」로 인코딩해 만들 수 있는 URL 이 된다.
 func TestUnbuildableRequestIsTransportOnEveryLane(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1) }))
 	defer srv.Close()
-	cfg := Config{ServerURL: srv.URL, Realm: "%zz", ClientID: "c", ClientSecret: "s"}
+	cfg := Config{ServerURL: srv.URL + "/%zz", Realm: "r", ClientID: "c", ClientSecret: "s"}
 	c, err := New(cfg)
 	if err != nil {
 		t.Skipf("Config 가 이 realm 을 거부한다(그러면 이 시험의 전제가 사라진다): %v", err)
