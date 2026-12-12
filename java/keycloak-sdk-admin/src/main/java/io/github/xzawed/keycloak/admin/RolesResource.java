@@ -40,7 +40,7 @@ public final class RolesResource {
   }
 
   public List<RoleRepresentation> list() {
-    return AdminExceptions.read(delegate::list);
+    return AdminExceptions.readList(delegate::list);
   }
 
   /**

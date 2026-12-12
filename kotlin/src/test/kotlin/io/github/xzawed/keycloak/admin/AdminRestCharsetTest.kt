@@ -71,6 +71,13 @@ class AdminRestCharsetTest {
         fun expected(value: String): String = "$id=$value"
     }
 
+    /** A facade list read — its name, the simple name of the representation its elements are, and the call. */
+    private class ListRead(
+        val name: String,
+        val type: String,
+        val call: suspend (AdminClient) -> List<Any?>,
+    )
+
     /** A cell: the Content-Type (null: none) and the body bytes for a surface. */
     private class Cell(
         val id: String,
@@ -245,6 +252,44 @@ class AdminRestCharsetTest {
             }
             report("media type · empty body", table, wrong)
         }
+
+    /**
+     * Registry `admin-list-element-shape-divergent` — a list read uses its top-level array only when every element is a JSON object
+     * (not null, not an array). An element of any other shape is exactly the `not json` control's error on the same read; `[]`,
+     * `[{}]` and an object holding only a member the type does not bind are used. Measured on main 66ff862a (this test, before
+     * the fix) — see the commit that adds it.
+     */
+    @Test
+    fun adminRestCharset_listReadElements_mustBeObjects_onEveryListRead(): Unit =
+        runBlocking {
+            val table = mutableListOf<String>()
+            val wrong = mutableListOf<String>()
+            for (r in LIST_READS) {
+                val control = attemptList(r, utf8("not json"))
+                val controlBad = if (control is Throwable) quotesTheBody(control) else "the not json control must fail — used: $control"
+                record(table, wrong, "${r.name} · not json control", controlBad)
+                for ((cell, body) in ELEMENT_REFUSED) {
+                    record(table, wrong, "${r.name} · $cell", likeTheControl(control, attemptList(r, utf8(body))))
+                }
+                for ((cell, body, rendering) in ELEMENT_USED) {
+                    record(table, wrong, "${r.name} · $cell", used(attemptList(r, utf8(body)), rendering.replace("T", r.type)))
+                }
+            }
+            report("list element shape", table, wrong)
+        }
+
+    /** One facade list read against [body] (200 `application/json`) — its elements' class names, or what it threw. */
+    private suspend fun attemptList(
+        r: ListRead,
+        body: ByteArray,
+    ): Any {
+        reply = Reply(JSON, null, body)
+        return try {
+            admin().use { a -> r.call(a).map { e -> e?.javaClass?.simpleName ?: "null" }.toString() }
+        } catch (e: Exception) {
+            e
+        }
+    }
 
     /** Batch v — `application/json` in any ASCII case, OWS before the `;` included, is used. */
     @Test
@@ -454,8 +499,42 @@ class AdminRestCharsetTest {
         /** RESTEasy's message when no reader takes `text/plain` — what `raw()` gives on main. */
         const val NO_TEXT_PLAIN_READER = "RESTEASY003145: Unable to find a MessageBodyReader of content-type text/plain"
 
+        /** The value the list-element cells carry (registry admin-list-element-shape-divergent) — a refusal must not quote it. */
+        const val W_MARKER = "w-marker"
+
         /** What a refusal must not quote — fragments of every body below (keys, values, the `not json` text). */
-        val BODY_FRAGMENTS = listOf("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã", MARKER)
+        val BODY_FRAGMENTS = listOf("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã", MARKER, W_MARKER)
+
+        /** The facade list reads — the get reads are outside the element rule. */
+        val LIST_READS =
+            listOf(
+                ListRead("users.search", "UserRepresentation") { a -> a.users().search("alice", 0, 10) },
+                ListRead("clients.findByClientId", "ClientRepresentation") { a -> a.clients().findByClientId("c1") },
+                ListRead("groups.list", "GroupRepresentation") { a -> a.groups().list(0, 10) },
+                ListRead("roles.list", "RoleRepresentation") { a -> a.roles().list() },
+                ListRead("realms.list", "RealmRepresentation") { a -> a.realms().list() },
+            )
+
+        /** A top-level array with an element that is not a JSON object — cell to body. */
+        val ELEMENT_REFUSED =
+            listOf(
+                "[null]" to "[null]",
+                "[1]" to "[1]",
+                "[\"$W_MARKER\"]" to "[\"$W_MARKER\"]",
+                "[true]" to "[true]",
+                "[[]]" to "[[]]",
+                "[[{}]] (an array holding one object)" to "[[{}]]",
+                "[\"\"] (an empty string)" to "[\"\"]",
+                "an object then null" to "[{},null]",
+            )
+
+        /** A top-level array whose elements are all objects — cell, body, rendering with T for the read's type. */
+        val ELEMENT_USED =
+            listOf(
+                Triple("[]", "[]", "[]"),
+                Triple("[{}]", "[{}]", "[T]"),
+                Triple("[{\"$W_MARKER\":1}]", "[{\"$W_MARKER\":1}]", "[T]"),
+            )
 
         val SURFACES =
             listOf(

@@ -55,7 +55,7 @@ public class ClientsResource internal constructor(
         return adminRead { client(segment, id).toRepresentation() }
     }
 
-    public suspend fun findByClientId(clientId: String): List<ClientRepresentation> = adminRead { delegate.findByClientId(clientId) }
+    public suspend fun findByClientId(clientId: String): List<ClientRepresentation> = adminReadList { delegate.findByClientId(clientId) }
 
     public suspend fun update(
         id: String,

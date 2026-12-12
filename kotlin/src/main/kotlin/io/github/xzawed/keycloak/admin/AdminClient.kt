@@ -591,6 +591,21 @@ internal suspend fun <T : Any> adminRead(block: () -> T?): T =
         block() ?: throw ResponseProcessingException(null, NotUtf8JsonBody())
     }
 
+/**
+ * 파사드 **목록 읽기** — [adminRead] 에 더해 원소마다 JSON 객체여야 한다(등록부 admin-list-element-shape-divergent, Java
+ * `AdminExceptions.readList` 동형). Jackson 은 원소 `null` 을 null 로 읽어 그대로 목록에 담는다 — Java 의 `List` 는 원소의 null 을
+ * 막지 않아 수정 전(main 66ff862a)에는 `[null]` · `[{},null]` 이 null 을 품은 `List<…Representation>` 으로 돌아왔다(실측
+ * `AdminRestCharsetTest`). 그 null 은 [adminRead] 의 null 과 같은 거부다. 객체도 null 도 아닌 원소(수 · 문자열 · 불리언 · 배열 — `""`
+ * · `[{}]` 도)는 표현에 생성자가 없어 결합이 이미 본문을 못 읽은 실패로 끝내므로(같은 시험이 고정한다) 여기서는 null 만 보면 된다.
+ */
+internal suspend fun <T : Any> adminReadList(block: () -> List<T?>?): List<T> =
+    adminRead {
+        val list = block()
+        if (list != null && list.any { it == null }) throw ResponseProcessingException(null, NotUtf8JsonBody())
+        @Suppress("UNCHECKED_CAST") // 위에서 null 원소를 거부했다
+        list as List<T>?
+    }
+
 // 지금 스레드에서 도는 파사드 호출 하나가 받은 3xx 자원 응답 — 엔진이 알리고([noteRedirect]) [refusingRedirects] 가 판정한다. 파사드 호출
 // 밖(raw())에서는 null 이다.
 private val REDIRECTED = ThreadLocal<Array<Response?>>()

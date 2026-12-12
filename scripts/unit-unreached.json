@@ -15,21 +15,6 @@
       "branches": 1,
       "why": "defensive: t.response?.status ?: 0 의 null 쪽 — 응답 없는 WebApplicationException 은 없다(#1125)"
     },
-    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Clients.kt:ClientsResource.findByClientId": {
-      "lines": 1,
-      "branches": 0,
-      "why": "integration: adminCall 블록의 위임 호출 — 단위 시험(AdminRedirectStatusTest)은 3xx 로만 불러 그 호출이 던지고, JaCoCo 는 던진 호출의 줄을 안 돈 줄로 센다(프로브는 호출 뒤다). 성공한 호출은 FullFlowIT 가 돈다"
-    },
-    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Groups.kt:GroupsResource.list": {
-      "lines": 1,
-      "branches": 0,
-      "why": "integration: adminCall 블록의 위임 호출 — 단위 시험(AdminRedirectStatusTest)은 3xx 로만 불러 그 호출이 던지고, JaCoCo 는 던진 호출의 줄을 안 돈 줄로 센다(프로브는 호출 뒤다). 성공한 호출은 FullFlowIT 가 돈다"
-    },
-    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Roles.kt:RolesResource.list": {
-      "lines": 1,
-      "branches": 0,
-      "why": "integration: adminCall 블록의 위임 호출 — 단위 시험(AdminRedirectStatusTest)은 3xx 로만 불러 그 호출이 던지고, JaCoCo 는 던진 호출의 줄을 안 돈 줄로 센다(프로브는 호출 뒤다). 성공한 호출은 FullFlowIT 가 돈다"
-    },
     "kotlin/src/main/kotlin/io/github/xzawed/keycloak/auth.kt:AuthClient.logout": {
       "lines": 2,
       "branches": 0,

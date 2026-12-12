@@ -44,7 +44,7 @@ public final class RealmsResource {
    * All realms the caller can see. A service account usually sees only its own realm — do not assume all realms.
    */
   public List<RealmRepresentation> list() {
-    return AdminExceptions.read(delegate::findAll);
+    return AdminExceptions.readList(delegate::findAll);
   }
 
   /**

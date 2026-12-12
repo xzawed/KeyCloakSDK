@@ -74,9 +74,11 @@ class AdminRestCharsetTest {
   private static final byte[] BAD = bytes(0xC3, 0x28);
   /** The value the media-type and empty-body cells carry (batch v) — a refusal must not quote it. */
   private static final String MARKER = "v-marker";
+  /** The value the list-element cells carry (registry admin-list-element-shape-divergent) — a refusal must not quote it. */
+  private static final String W_MARKER = "w-marker";
   /** What a refusal must not quote — fragments of every body below (keys, values, the {@code not json} text). */
   private static final List<String> BODY_FRAGMENTS =
-      List.of("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã", MARKER);
+      List.of("username", "alice", "u1", "g1", "not json", "'not'", E_ACUTE, "Ã", MARKER, W_MARKER);
 
   /** A facade read: the JSON text around the one string value it returns, the call, and how its result renders. */
   private record Surface(String name, String open, String close, Function<AdminClient, Object> call,
@@ -365,6 +367,68 @@ class AdminRestCharsetTest {
           likeTheControl(control, attempt(s, new Reply(JSON_NULL.type(), null, JSON_NULL.body().apply(s)))));
     }
     report("media type · empty body", table, wrong);
+  }
+
+  /**
+   * Registry {@code admin-list-element-shape-divergent} — a list read uses its top-level array only when every element is a JSON
+   * object (not null, not an array). An element of any other shape is exactly the {@code not json} control's error on the same
+   * read; {@code []}, {@code [{}]} and an object holding only a member the type does not bind are used. Measured on main
+   * 66ff862a (this test, before the fix) — see the commit that adds it.
+   */
+  @Test void adminRestCharset_listReadElements_mustBeObjects_onEveryListRead() {
+    List<String> table = new ArrayList<>();
+    List<String> wrong = new ArrayList<>();
+    for (ListRead r : LIST_READS) {
+      Object control = attemptList(r, utf8("not json"));
+      record(table, wrong, r.name() + " · not json control",
+          control instanceof Throwable t ? quotesTheBody(t) : "the not json control must fail — used: " + control);
+      for (String[] e : ELEMENT_REFUSED) {
+        record(table, wrong, r.name() + " · " + e[0], likeTheControl(control, attemptList(r, utf8(e[1]))));
+      }
+      for (String[] e : ELEMENT_USED) {
+        record(table, wrong, r.name() + " · " + e[0], used(attemptList(r, utf8(e[1])), e[2].replace("T", r.type())));
+      }
+    }
+    report("list element shape", table, wrong);
+  }
+
+  /** A facade list read — its name, the call, and the simple name of the representation its elements are. */
+  private record ListRead(String name, Function<AdminClient, List<?>> call, String type) {}
+
+  private static final List<ListRead> LIST_READS = List.of(
+      new ListRead("users.search", a -> a.users().search("alice", 0, 10), "UserRepresentation"),
+      new ListRead("clients.findByClientId", a -> a.clients().findByClientId("c1"), "ClientRepresentation"),
+      new ListRead("groups.list", a -> a.groups().list(0, 10), "GroupRepresentation"),
+      new ListRead("roles.list", a -> a.roles().list(), "RoleRepresentation"),
+      new ListRead("realms.list", a -> a.realms().list(), "RealmRepresentation"));
+
+  /** A top-level array with one element that is not a JSON object — {cell, body}. */
+  private static final List<String[]> ELEMENT_REFUSED = List.of(
+      new String[] {"[null]", "[null]"},
+      new String[] {"[1]", "[1]"},
+      new String[] {"[\"" + W_MARKER + "\"]", "[\"" + W_MARKER + "\"]"},
+      new String[] {"[true]", "[true]"},
+      new String[] {"[[]]", "[[]]"},
+      new String[] {"[[{}]] (an array holding one object)", "[[{}]]"},
+      new String[] {"[\"\"] (an empty string)", "[\"\"]"},
+      new String[] {"an object then null", "[{},null]"});
+
+  /** A top-level array whose elements are all objects — {cell, body, rendering with T for the read's type}. */
+  private static final List<String[]> ELEMENT_USED = List.of(
+      new String[] {"[]", "[]", "[]"},
+      new String[] {"[{}]", "[{}]", "[T]"},
+      new String[] {"[{\"" + W_MARKER + "\":1}]", "[{\"" + W_MARKER + "\":1}]", "[T]"});
+
+  /** One facade list read against {@code body} (200 {@code application/json}) — its elements' class names, or what it threw. */
+  private Object attemptList(ListRead r, byte[] body) {
+    reply = new Reply(JSON, null, body);
+    try (AdminClient admin = admin()) {
+      List<String> out = new ArrayList<>();
+      for (Object e : r.call().apply(admin)) out.add(e == null ? "null" : e.getClass().getSimpleName());
+      return out.toString();
+    } catch (RuntimeException e) {
+      return e;
+    }
   }
 
   /** Batch v — {@code application/json} in any ASCII case, OWS before the {@code ;} included, is used. */

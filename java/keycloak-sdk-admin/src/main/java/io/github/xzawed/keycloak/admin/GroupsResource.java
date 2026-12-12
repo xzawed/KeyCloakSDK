@@ -54,7 +54,7 @@ public final class GroupsResource {
   }
 
   public List<GroupRepresentation> list(int first, int max) {
-    return AdminExceptions.read(() -> delegate.groups(first, max));
+    return AdminExceptions.readList(() -> delegate.groups(first, max));
   }
 
   /**

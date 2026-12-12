@@ -53,7 +53,7 @@ public final class ClientsResource {
   }
 
   public List<ClientRepresentation> findByClientId(String clientId) {
-    return AdminExceptions.read(() -> delegate.findByClientId(clientId));
+    return AdminExceptions.readList(() -> delegate.findByClientId(clientId));
   }
 
   public void update(String id, ClientRepresentation representation) {
