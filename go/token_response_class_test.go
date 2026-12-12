@@ -269,7 +269,7 @@ func TestUnbuildableRequestIsTransportOnEveryLane(t *testing.T) {
 	cfg := Config{ServerURL: srv.URL + "/%zz", Realm: "r", ClientID: "c", ClientSecret: "s"}
 	c, err := New(cfg)
 	if err != nil {
-		t.Skipf("Config 가 이 realm 을 거부한다(그러면 이 시험의 전제가 사라진다): %v", err)
+		t.Skipf("Config 가 이 ServerURL 을 거부한다(그러면 이 시험의 전제가 사라진다): %v", err)
 	}
 	defer func() { _ = c.Close() }()
 	ctx := context.Background()
