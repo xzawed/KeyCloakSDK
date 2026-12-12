@@ -35,6 +35,9 @@ REFUSING = (*LANES, "logout")
 _WHAT = {"introspect": "introspection response", "logout": "logout response"}
 _INVALID_GRANT = b'{"error":"invalid_grant"}'
 _BOUNDED_PEAK = 4 * 1024 * 1024
+#: 작은 본문의 할당은 이만큼 재고 가장 작은 값으로 판정한다 — tracemalloc 은 그 구간에 프로세스의
+#: 모든 스레드가 한 할당을 센다(가짜 IdP 도 스레드다). 호출마다 상한 크기를 잡는 SDK 는 매번 넘는다.
+MEASURED_CALLS = 3
 
 pytestmark = pytest.mark.usefixtures("fast_tls")
 
@@ -321,17 +324,20 @@ async def test_judging_a_small_body_allocates_nothing_near_the_cap(
     token = "H" * 2000
     token_idp.head = _head(lane, token)
 
+    peaks: list[int] = []
     async with _client(token_idp) as kc:
         await _call(lane, kc, token)  # 연결·지연 생성을 먼저 데운다
-        if lane == "admin":
-            kc.admin.raw.connection.token = None  # 잰 호출도 그랜트를 보낸다
-        tracemalloc.start()
-        try:
-            result = await _call(lane, kc, token)
-            _, peak = tracemalloc.get_traced_memory()
-        finally:
-            tracemalloc.stop()
+        for _ in range(MEASURED_CALLS):
+            if lane == "admin":
+                kc.admin.raw.connection.token = None  # 잰 호출도 그랜트를 보낸다
+            tracemalloc.start()
+            try:
+                result = await _call(lane, kc, token)
+                peaks.append(tracemalloc.get_traced_memory()[1])
+            finally:
+                tracemalloc.stop()
+            _assert_accepted(lane, token_idp, result, token)
 
-    _assert_accepted(lane, token_idp, result, token)
-    assert len(token_idp.hits) == (4 if lane == "admin" else 2)  # 잰 호출이 그 응답을 받았다
-    assert peak < 128 * 1024, f"peak {peak} bytes for a {len(token_idp.head)}-byte body"
+    # 잰 호출마다 그 응답을 받았다(admin 은 호출마다 그랜트 + 목록)
+    assert len(token_idp.hits) == (2 if lane == "admin" else 1) * (1 + MEASURED_CALLS)
+    assert min(peaks) < 128 * 1024, f"peaks {peaks} bytes for a {len(token_idp.head)}-byte body"
