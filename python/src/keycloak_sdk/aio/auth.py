@@ -39,6 +39,7 @@ from .._internal.lower import (
     oversized_id_token,
     summarize,
 )
+from .._internal.realm_segment import realm_segment
 from .._internal.redirect_uri import checked_redirect_uri
 from .._internal.redirects import harden_openid
 from .._internal.retries import forbid_retries
@@ -83,7 +84,9 @@ class AsyncAuthClient:
             if openid is not None
             else KeycloakOpenID(
                 server_url=config.server_url,
-                realm_name=config.realm,
+                # The issuer's path segment, not the raw name — sync mirror
+                # (`_internal/realm_segment.py`).
+                realm_name=realm_segment(config.realm),
                 client_id=config.client_id,
                 client_secret_key=config.client_secret,
                 verify=True,
