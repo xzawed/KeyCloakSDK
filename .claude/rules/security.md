@@ -10,7 +10,8 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=9560 -->
+<!-- doc-budget: max-bytes=9700 -->
+<!-- 9560 → 9700 (2026-12-12 · 묶음 y2 #1389–#1395): 래칫 조건 (1) — Admin path 줄에 UTF-8 거부를 넣었다; 시험 `admin.?path.?segment`(unencodable)가 잰다(수정 전 RED 언어별 30–210). 거부 문구: `admin request failed: a path segment has no valid UTF-8 encoding`. -->
 <!-- 9500 → 9560 (2026-12-11 · 묶음 y #1387): 래칫 조건 (1) — Admin path 줄에 php import 되읽기를 넣었다; 시험 `admin.?path.?segment` 가 잰다(수정 전 RED 10/16). -->
 <!-- 9267 → 9500 (2026-12-11 · 묶음 x #1380 – #1384): 래칫 조건 (1) — 새 「설정 realm」 줄은 여섯 언어 시험이 잰다(이름이
      `config.?realm.?dot.?segment` 에 맞는 것: java · kotlin #1380 · go #1381 · python #1382 · php #1383 · .NET #1384). 수정 전 RED:
@@ -185,7 +186,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## Admin path
 
-⚠️ **A facade get · update · delete sends an id/name as one segment, UTF-8 bytes outside `A-Z a-z 0-9 - . _ ~` as `%XX` (raw target), and refuses exactly `.` · `..` pre-send with its transport error; php `import` re-reads by its body id the same way.** Tests: `admin.?path.?segment`.
+⚠️ **A facade get · update · delete sends an id/name as one segment, UTF-8 bytes outside `A-Z a-z 0-9 - . _ ~` as `%XX` (raw target), and refuses exactly `.` · `..` and a value with no valid UTF-8 encoding pre-send with its transport error (Rust cannot hold one); php `import` re-reads by its body id the same way.** Tests: `admin.?path.?segment`.
 <!-- 왜: HTTP 클라이언트가 점 조각을 풀어 users.delete("..") 가 DELETE /admin/realms/<realm>/ 이 됐고, Keycloak 26.6 은 그 요청에
      204 로 realm 을 지운다(docker 실측, 묶음 w). 「풀면 값이 돌아온다」 판정은 `\` · `.%2E` 를 놓친다 — WHATWG 파서와 curl 이 그것을
      `/` · `..` 로 읽는다. %XX 는 대문자 16진, 거부 문구는 아홉이 같다: `admin request failed: a path segment cannot be "." or ".."`
