@@ -59,7 +59,7 @@ public class GroupsResource internal constructor(
     public suspend fun list(
         first: Int,
         max: Int,
-    ): List<GroupRepresentation> = adminRead { delegate.groups(first, max) }
+    ): List<GroupRepresentation> = adminReadList { delegate.groups(first, max) }
 
     /**
      * Updates the group, addressed by id. Giving a new name in representation.name makes it a rename.

@@ -56,7 +56,7 @@ public final class UsersResource {
   }
 
   public List<UserRepresentation> search(String username, int first, int max) {
-    return AdminExceptions.read(() -> delegate.search(username, first, max));
+    return AdminExceptions.readList(() -> delegate.search(username, first, max));
   }
 
   public void update(String id, UserRepresentation representation) {

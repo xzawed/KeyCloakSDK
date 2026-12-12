@@ -63,7 +63,7 @@ public class UsersResource internal constructor(
         username: String,
         first: Int,
         max: Int,
-    ): List<UserRepresentation> = adminRead { delegate.search(username, first, max) }
+    ): List<UserRepresentation> = adminReadList { delegate.search(username, first, max) }
 
     public suspend fun update(
         id: String,

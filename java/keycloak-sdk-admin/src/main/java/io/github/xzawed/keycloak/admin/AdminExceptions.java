@@ -7,6 +7,7 @@ import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.client.ResponseProcessingException;
 import jakarta.ws.rs.core.Response;
 import java.net.URI;
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
@@ -63,9 +64,33 @@ final class AdminExceptions {
   static <T> T read(Supplier<T> action) {
     return call(() -> {
       T value = action.get();
-      if (value == null) throw new ResponseProcessingException(null, new AdminJsonBody.NotUtf8Json());
+      if (value == null) throw notJson();
       return value;
     });
+  }
+
+  /**
+   * 파사드 <b>목록 읽기</b> — {@link #read} 에 더해 원소마다 JSON 객체여야 한다(등록부 admin-list-element-shape-divergent). Jackson 은
+   * 원소 {@code null} 을 null 로 읽어 그대로 목록에 담는다 — 수정 전(main 66ff862a)에는 {@code [null]} · {@code [{},null]} 이 null 을
+   * 품은 목록으로 돌아왔다(실측 {@code AdminRestCharsetTest}). 그 null 은 {@link #read} 의 null 과 같은 거부다. 객체도 null 도 아닌
+   * 원소(수 · 문자열 · 불리언 · 배열 — {@code ""} · {@code [{}]} 도)는 표현에 생성자가 없어 결합이 이미 본문을 못 읽은 실패로 끝내므로
+   * (같은 시험이 고정한다) 여기서는 null 만 보면 된다.
+   */
+  static <T> List<T> readList(Supplier<List<T>> action) {
+    return read(() -> {
+      List<T> list = action.get();
+      if (list != null) {
+        for (T element : list) {
+          if (element == null) throw notJson();
+        }
+      }
+      return list;
+    });
+  }
+
+  /** 결합이 본문을 못 읽었을 때와 같은 거부 — {@link #call} 이 「admin transport failure」 로 바꾼다. */
+  private static ResponseProcessingException notJson() {
+    return new ResponseProcessingException(null, new AdminJsonBody.NotUtf8Json());
   }
 
   /**

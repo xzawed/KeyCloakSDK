@@ -35,7 +35,7 @@ public class RolesResource internal constructor(
         return adminRead { role(segment, name).toRepresentation() }
     }
 
-    public suspend fun list(): List<RoleRepresentation> = adminRead { delegate.list() }
+    public suspend fun list(): List<RoleRepresentation> = adminReadList { delegate.list() }
 
     /**
      * Updates the role, addressed by its current name. Giving a new name in representation.name makes it a rename.
