@@ -1,0 +1,4 @@
+langs: go
+section: Fixed
+---
+Go: admin 이 스스로 받는 토큰의 URL 과 설정한 realm 의 admin 경로가 auth 와 같은 realm 인코딩을 씁니다. 전에는 `%2e%2e` 같은 realm 이름을 날것으로 보내 기본 admin 의 토큰 요청이 400(`*AuthError`)으로, `NewAdminClient` 의 admin 요청이 400 `missingNormalization`(`*AdminError`)으로 실패해 admin 을 쓸 수 없었습니다.

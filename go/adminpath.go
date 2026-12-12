@@ -43,6 +43,14 @@ func pathSegment(value string) (string, error) {
 	return string(out), nil
 }
 
+// realmPath is the configured realm as the path segment every realm-scoped facade call (users · clients · roles · groups)
+// sends: issuerSegment, the encoding the auth lane's URLs and the admin self-grant use (`%2e%2e` → `%252e%252e`,
+// `my realm` → `my%20realm`). gocloak concatenates it unescaped and url.Parse keeps it in RawPath, so it is sent once, as
+// is — measured by admin_self_grant_realm_test.go on the raw request target. The raw name sent `/admin/realms/%2e%2e/…`,
+// which Keycloak 26.6 answers 400 missingNormalization. Not pathSegment: a realm name the caller passes to the realms
+// facade keeps that rule; this one is the issuer's.
+func (a *AdminClient) realmPath() string { return issuerSegment(a.realm) }
+
 // segmentToken is token for a facade call that puts value into the path: the segment, refused before the token is asked
 // for, then the bearer.
 func (a *AdminClient) segmentToken(ctx context.Context, value string) (seg, tok string, err error) {
