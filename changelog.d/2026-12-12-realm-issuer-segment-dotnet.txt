@@ -1,0 +1,4 @@
+langs: dotnet
+section: Fixed
+---
+.NET: realm 이름에 공백 · % · 비ASCII 따위가 있으면 issuer 와 OIDC 엔드포인트(`OidcEndpoints.For` 의 값 · 디스커버리 주소 포함)가 Keycloak 이 쓰는 형태(UTF-8 퍼센트 인코딩, `'` 는 그대로)가 됩니다. 전에는 날것 realm 으로 issuer 를 만들어 비교 issuer 가 Keycloak 의 `iss` 와 달랐고(디스커버리 문서의 issuer 를 IdentityModel 이 함께 받아 통과했을 뿐, 날것 realm 을 단 `iss` 도 받아들였습니다), realm `%2e%2e` 의 token 요청은 `/protocol/openid-connect/token` 으로 접혀 나갔습니다. 미리 인코딩한 값(`my%20realm`)은 이제 한 번 더 인코딩됩니다 — realm 이름을 그대로 설정하세요.
