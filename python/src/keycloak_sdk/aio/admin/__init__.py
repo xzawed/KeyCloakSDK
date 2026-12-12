@@ -16,6 +16,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_guard import arm_admin, unarmed_connection
 from ..._internal.frames import scrub_frames
+from ..._internal.realm_segment import realm_segment
 from ...config import KeycloakConfig
 from ...exceptions import KeycloakConfigError
 from .clients import AsyncClientsResource
@@ -53,7 +54,7 @@ class AsyncAdminClient:
                 )
             admin = KeycloakAdmin(
                 server_url=self._config.server_url,
-                realm_name=self._config.realm,
+                realm_name=realm_segment(self._config.realm),  # sync 미러와 같다 — issuer 조각
                 client_id=self._config.client_id,
                 client_secret_key=self._config.client_secret,
                 grant_type="client_credentials",

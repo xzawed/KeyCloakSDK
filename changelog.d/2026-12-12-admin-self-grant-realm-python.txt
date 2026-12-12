@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python: admin 이 스스로 받는 토큰의 URL 과 설정한 realm 의 admin 경로가 auth 와 같은 realm 인코딩을 씁니다. 그래서 `admin.raw.connection.realm_name` 은 이제 그 조각입니다 — 인코딩이 필요한 realm(공백 · 비ASCII · `%` 따위)에서는 그 값을 이름으로 쓰는 python-keycloak 메서드(`get_default_realm_role_id` 의 `default-roles-<realm>` 비교 등)가 조각을 봅니다. 전에는 `%2e%2e` 같은 realm 이름을 날것으로 보내 자체 그랜트가 sync `/realms/../…` · aio `/realms/%2e%2e/…` 로 나가 400 으로 실패해 admin 을 쓸 수 없었습니다.
