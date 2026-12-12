@@ -228,7 +228,7 @@ public sealed class AdminRestCharsetTests
     // A facade read uses a 2xx application/json body only when its top-level JSON value has the read's shape: a listing's
     // is an array, a get's an object — Keycloak 26.6 answers all ten reads that way. Any other value, null included, is the
     // not json control's error on the same read: same class, same status, same message, and nothing on the chain holds the
-    // body. The elements of a list are not this rule's, so no cell here puts a non-object in one.
+    // body. A listing's elements are judged by the element cells below, so no cell here puts a non-object in one.
 
     private const string ShapeMarker = "w-marker";
 
@@ -283,6 +283,58 @@ public sealed class AdminRestCharsetTests
     [Theory]
     [MemberData(nameof(ShapeUsedRows))]
     public async Task Admin_rest_charset_a_top_level_value_of_the_reads_shape_is_used(string read, string body, string[] want)
+    {
+        Assert.Equal(want, await ShapeReadAsync(read, body));
+    }
+
+    // A listing uses a 2xx application/json array only when every element is a JSON object — Keycloak 26.6 answers all five
+    // listings with representations. An element that is null, a number, a string, a boolean or an array is the not json
+    // control's error on the same read: same class, same status, same message, and nothing on the chain holds the body.
+    // Objects nested inside an element are not judged.
+
+    private static readonly string[] ElementRefused =
+    {
+        "[null]", "[1]", "[\"" + ShapeMarker + "\"]", "[true]", "[[]]",
+        "[{\"id\":\"a\"},null]", " [ {\"id\":\"a\"} , \"" + ShapeMarker + "\" ] ",
+    };
+
+    public static IEnumerable<object[]> ElementRefusedRows() =>
+        from read in ShapeReads where read.List from body in ElementRefused select new object[] { read.Name, body };
+
+    public static IEnumerable<object[]> ElementUsedRows() =>
+        from read in ShapeReads
+        where read.List
+        from cell in new[]
+        {
+            ("[{}]", new[] { "" }),
+            ("[{\"id\":\"" + ShapeMarker + "\"}]", new[] { ShapeMarker }),
+            (" [ {\"id\":\"a\"} , {\"id\":\"b\"} ] ", new[] { "a", "b" }),
+            ("[{\"id\":\"a,[1]\\\"]\",\"x\":[1,null,[],\"]\"]}]", new[] { "a,[1]\"]" }), // nested values are not judged
+        }
+        select new object[] { read.Name, cell.Item1, cell.Item2 };
+
+    [Theory]
+    [MemberData(nameof(ElementRefusedRows))]
+    public async Task Admin_rest_charset_a_list_element_not_an_object_is_the_not_json_error(string read, string body)
+    {
+        var control = await Record.ExceptionAsync(() => ShapeReadAsync(read, "not json"));
+        string[]? got = null;
+        var ex = await Record.ExceptionAsync(async () => got = await ShapeReadAsync(read, body));
+
+        Assert.True(ex?.GetType() == control?.GetType() && ex?.Message == control?.Message
+                && (ex as KeycloakAdminException)?.StatusCode == (control as KeycloakAdminException)?.StatusCode,
+            $"got {Describe(ex, got)}, want the not json control's {Describe(control, null)}");
+        AssertTheNotJsonError(control, ex, got is null ? null : string.Join(",", got));
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            Assert.DoesNotContain(ShapeMarker, e.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(ShapeMarker, e.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ElementUsedRows))]
+    public async Task Admin_rest_charset_a_list_of_objects_is_used(string read, string body, string[] want)
     {
         Assert.Equal(want, await ShapeReadAsync(read, body));
     }

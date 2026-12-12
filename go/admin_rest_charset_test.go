@@ -424,8 +424,8 @@ func adminMediaClient(t *testing.T, header []string, body []byte) *AdminClient {
 // A facade read uses a 2xx application/json body only when its top-level JSON value has the read's
 // shape: a listing's is an array, a get's an object — Keycloak 26.6 answers all ten reads that way.
 // Any other value, null included, is the not json control's error on the same read (same class,
-// same message), and no message in the chain holds the body. The elements of a list are not this
-// rule's, so no cell here puts a non-object in one.
+// same message), and no message in the chain holds the body. A listing's elements are judged by
+// TestAdminRestCharsetElementRefused below, so no cell here puts a non-object in one.
 
 const adminShapeMarker = "w-marker"
 
@@ -527,6 +527,90 @@ func TestAdminRestCharsetShapeUsed(t *testing.T) {
 					t.Fatalf("got (%q, %v), want %q", got, err, cell.want)
 				}
 			})
+		}
+	}
+}
+
+// A listing uses a 2xx application/json array only when every element is a JSON object — Keycloak 26.6
+// answers all five listings with representations. An element that is null, a number, a string, a
+// boolean or an array is the not json control's error on the same read (same class, same message),
+// and no message in the chain holds the body. Objects nested inside an element are not judged.
+
+// adminElementRefused is every listing body a cell sends with an element that is not an object.
+var adminElementRefused = []string{
+	`[null]`, `[1]`, `["` + adminShapeMarker + `"]`, `[true]`, `[[]]`,
+	`[{"id":"a"},null]`, ` [ {"id":"a"} , "` + adminShapeMarker + `" ] `,
+}
+
+func TestAdminRestCharsetElementRefused(t *testing.T) {
+	for _, read := range adminShapeReads {
+		if !read.list {
+			continue
+		}
+		_, control := read.ids(adminMediaClient(t, []string{adminCharsetJSON}, adminMediaNotJSON("")))
+		for _, body := range adminElementRefused {
+			t.Run(read.name+"/"+body, func(t *testing.T) {
+				if control == nil {
+					t.Fatal("the not json control was used")
+				}
+				got, err := read.ids(adminMediaClient(t, []string{adminCharsetJSON}, []byte(body)))
+				if err == nil {
+					t.Fatalf("got %q and no error, want the not json control's %T %q", got, control, control.Error())
+				}
+				if reflect.TypeOf(err) != reflect.TypeOf(control) || err.Error() != control.Error() {
+					t.Fatalf("got %T %q, want the not json control's %T %q", err, err.Error(), control, control.Error())
+				}
+				for _, e := range adminMediaChain(err) {
+					if strings.Contains(e.Error(), adminShapeMarker) {
+						t.Fatalf("a message in the chain holds the body: %q", e.Error())
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestAdminRestCharsetElementUsed(t *testing.T) {
+	for _, read := range adminShapeReads {
+		if !read.list {
+			continue
+		}
+		for _, cell := range []struct {
+			body string
+			want []string
+		}{
+			{`[{}]`, []string{""}},
+			{`[{"id":"` + adminShapeMarker + `"}]`, []string{adminShapeMarker}},
+			{` [ {"id":"a"} , {"id":"b"} ] `, []string{"a", "b"}},
+			{`[{"id":"a,[1]\"]","x":[1,null,[],"]"]}]`, []string{`a,[1]"]`}}, // nested values are not judged
+		} {
+			t.Run(read.name+"/"+cell.body, func(t *testing.T) {
+				got, err := read.ids(adminMediaClient(t, []string{adminCharsetJSON}, []byte(cell.body)))
+				if err != nil || !reflect.DeepEqual(got, cell.want) {
+					t.Fatalf("got (%q, %v), want %q", got, err, cell.want)
+				}
+			})
+		}
+	}
+}
+
+// onlyObjects reads strings, escapes and nesting so that only the top-level array's own elements are
+// judged.
+func TestAdminRestCharsetElementScanner(t *testing.T) {
+	for body, want := range map[string]bool{
+		`[]`:                               true,
+		" [ \t\r\n] ":                      true,
+		`[{},{}]`:                          true,
+		`[{"a":[1,null,"]"],"b":{"c":2}}]`: true,
+		`[{"id":"a\\"},{"id":"\",1"}]`:     true,
+		`[{"id":"a\\"},1]`:                 false,
+		`[{"id":"a\""},null]`:              false,
+		`[{"a":[]},[]]`:                    false,
+		`[{}, "x"]`:                        false,
+		`[-1]`:                             false,
+	} {
+		if got := onlyObjects([]byte(body)); got != want {
+			t.Errorf("onlyObjects(%s) = %v, want %v", body, got, want)
 		}
 	}
 }

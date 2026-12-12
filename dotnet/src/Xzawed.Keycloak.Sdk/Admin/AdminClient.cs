@@ -91,8 +91,8 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>A typed read. <paramref name="shape"/> is the first token its 2xx body's top-level value must be —
-    /// <see cref="JsonTokenType.StartArray"/> for a listing, <see cref="JsonTokenType.StartObject"/> for a get
-    /// (<see cref="AdminResponseBody.SettleAsync"/>).</summary>
+    /// <see cref="JsonTokenType.StartArray"/> for a listing, whose every element must then be an object,
+    /// <see cref="JsonTokenType.StartObject"/> for a get (<see cref="AdminResponseBody.SettleAsync"/>).</summary>
     internal async Task<T> CallTypedAsync<T>(JsonTokenType shape, Func<IKeycloakClient, Task<T>> fn)
     {
         AdminResponseBody.MarkFacadeRead(shape);

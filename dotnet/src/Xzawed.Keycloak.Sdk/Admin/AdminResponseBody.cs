@@ -67,15 +67,17 @@ internal static class AdminResponseBody
 
     /// <summary>The response with as much of its body as the SDK reads: an error body cut at the cap, a marked write's 2xx body
     /// none, a facade read's 2xx body only when its media type is <c>application/json</c>, it is UTF-8 JSON text and its
-    /// top-level value is the read's <paramref name="facadeRead"/> shape, any other body untouched — and a JSON body read as
-    /// UTF-8 whatever <c>charset</c> it names (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
+    /// top-level value is the read's <paramref name="facadeRead"/> shape (a listing's elements objects), any other body
+    /// untouched — and a JSON body read as UTF-8 whatever <c>charset</c> it names
+    /// (<see cref="ResponseCharset.ReadJsonAsUtf8"/>).</summary>
     /// <remarks>The media type is <see cref="TokenResponseVerdict.JsonMedia"/>'s — every <c>Content-Type</c> line joined,
     /// a comma anywhere not JSON, no header not JSON — judged before the body is read; a refused label is the not-JSON
     /// error, as an undecodable body is. The body check sees the whole body because <c>HttpClient</c> buffers a 2xx anyway
     /// (<c>ResponseContentRead</c>): one transient copy, no cap. A leading EF BB BF, a 0x00, or bytes that are not UTF-8 —
     /// including inside a member the target type does not bind — fails the read. System.Text.Json would otherwise skip that
-    /// member. So does a top-level value of another shape, <c>null</c> included (<see cref="JsonTopLevel"/>). An empty or
-    /// whitespace-only body is left to the deserializer, which refuses it with that same error.</remarks>
+    /// member. So does a top-level value of another shape, <c>null</c> included, and a listing element that is not an object
+    /// (<see cref="JsonTopLevel"/>). An empty or whitespace-only body is left to the deserializer, which refuses it with that
+    /// same error.</remarks>
     internal static async Task<HttpResponseMessage> SettleAsync(HttpResponseMessage response, bool unread, JsonTokenType facadeRead, CancellationToken ct)
     {
         if ((int)response.StatusCode >= 300)
