@@ -13,22 +13,22 @@ public sealed class GroupsResource
     /// request URL (the last path segment, in the groups collection). Throws <see cref="KeycloakAdminException"/> (500)
     /// when it names none.</summary>
     public Task<string> CreateAsync(GroupRepresentation group, CancellationToken ct = default)
-        => _a.CreateReturningIdAsync(c => c.CreateGroupWithResponseAsync(_a.Realm, group, ct), ct);
+        => _a.CreateReturningIdAsync(c => c.CreateGroupWithResponseAsync(_a.RealmSegment, group, ct), ct);
 
     /// <summary>The id is one path segment; <c>"."</c> and <c>".."</c> are refused (<see cref="AdminPathSegment"/>) — as in
     /// every method below that takes one.</summary>
     public Task<GroupRepresentation> GetAsync(string id, CancellationToken ct = default)
-        => _a.CallTypedAsync(JsonTokenType.StartObject, c => c.GetGroupAsync(_a.Realm, AdminPathSegment.Encode(id), ct));
+        => _a.CallTypedAsync(JsonTokenType.StartObject, c => c.GetGroupAsync(_a.RealmSegment, AdminPathSegment.Encode(id), ct));
 
     public Task<IReadOnlyList<GroupRepresentation>> ListAsync(int first = 0, int max = 100, CancellationToken ct = default)
         => _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
-            (IReadOnlyList<GroupRepresentation>)(await c.GetGroupsAsync(_a.Realm,
+            (IReadOnlyList<GroupRepresentation>)(await c.GetGroupsAsync(_a.RealmSegment,
                 new GetGroupsRequestParameters { First = first, Max = max }, ct)).ToList());
 
     /// <summary>Update a group. Uses the typed client, which does cover this one.</summary>
     public Task UpdateAsync(string id, GroupRepresentation group, CancellationToken ct = default)
-        => _a.WriteTypedAsync(c => c.UpdateGroupAsync(_a.Realm, AdminPathSegment.Encode(id), group, ct));
+        => _a.WriteTypedAsync(c => c.UpdateGroupAsync(_a.RealmSegment, AdminPathSegment.Encode(id), group, ct));
 
     public Task DeleteAsync(string id, CancellationToken ct = default)
-        => _a.WriteTypedAsync(c => c.DeleteGroupAsync(_a.Realm, AdminPathSegment.Encode(id), ct));
+        => _a.WriteTypedAsync(c => c.DeleteGroupAsync(_a.RealmSegment, AdminPathSegment.Encode(id), ct));
 }
