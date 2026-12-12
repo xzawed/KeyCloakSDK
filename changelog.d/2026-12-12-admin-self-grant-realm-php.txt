@@ -1,0 +1,4 @@
+langs: php
+section: Fixed
+---
+PHP: admin 이 스스로 받는 토큰의 URL 과 설정한 realm 의 admin 경로가 auth 와 같은 realm 인코딩을 씁니다. 전에는 `%2e%2e` 같은 realm 이름을 날것으로 보내 Guzzle 이 부여 URL 을 `/protocol/openid-connect/token` 으로 접었고(404, `KeycloakAuthError`) admin 을 쓸 수 없었습니다.
