@@ -10,7 +10,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, alist_call, awrite_call
+from ._translate import aget_call, alist_call, awrite_call
 
 
 class AsyncRolesResource:
@@ -29,7 +29,7 @@ class AsyncRolesResource:
         """Looks up a role by name. If it does not exist, `KeycloakNotFoundError` propagates
         (None is not returned)."""
         segment = path_segment(name)
-        return await acall(self._admin.a_get_realm_role(segment))
+        return await aget_call(self._admin.a_get_realm_role(segment))
 
     async def list(self) -> list[dict[str, Any]]:
         return await alist_call(self._admin.a_get_realm_roles())

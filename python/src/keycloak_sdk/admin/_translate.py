@@ -18,7 +18,7 @@ from urllib.parse import urljoin, urlsplit
 
 from keycloak.exceptions import KeycloakError
 
-from .._internal.admin_body import Answer, RedirectionStatus, UnusableList, facade, no_body
+from .._internal.admin_body import Answer, RedirectionStatus, UnusableBody, facade, no_body
 from .._internal.admin_grant import grant_code, is_grant_failure
 from .._internal.lower import grant_failure, is_lower_failure, refused_body, summarize
 from ..exceptions import (
@@ -33,9 +33,10 @@ from ..exceptions import (
 
 T = TypeVar("T")
 
-#: 파사드 목록 읽기가 그 2xx 를 쓸 수 없을 때의 하나뿐인 문구(`list_call`) — users.search ·
-#: groups.list 가 본문 `not json` 에 이미 내던 그것이다(실측 main 66ff862a).
-UNUSABLE_LIST = "Keycloak admin API returned an unusable response (TypeError)"
+#: 파사드 읽기(목록 · get)가 그 2xx 를 쓸 수 없을 때의 하나뿐인 문구(`list_call` · `get_call`) —
+#: users.search · groups.list · users.get 이 본문 `not json` 에 이미 내던 그것이다(실측 main
+#: 66ff862a · 9ae5b6e6 — groups.get 만 `(JSONDecodeError)` · `(AttributeError)` 였다).
+UNUSABLE_BODY = "Keycloak admin API returned an unusable response (TypeError)"
 
 #: 보낼 representation 을 JSON 으로 쓸 수 없을 때의 문구 — node 의
 #: `UNENCODABLE_BODY`(`node/src/admin/http.ts`)와 같다.
@@ -266,9 +267,16 @@ def _last_segments(path: str) -> tuple[str | None, str]:
 def list_call(fn: Callable[[], T]) -> T:
     """파사드 목록 읽기 — `call` 과 같되 그 호출이 받은 2xx 는 JSON 객체의 배열일 때만 쓴다
     (`_internal/admin_body._utf8_json`). 쓸 수 없는 본문 · 배열이 아닌 최상위 · 객체가 아닌
-    원소는 모두 `KeycloakTransportError(UNUSABLE_LIST)` 하나다 — 원인도 문맥도 달지 않는다
+    원소는 모두 `KeycloakTransportError(UNUSABLE_BODY)` 하나다 — 원인도 문맥도 달지 않는다
     (`call`)."""
-    return call(fn, Answer(listing=True))
+    return call(fn, Answer(shape="list"))
+
+
+def get_call(fn: Callable[[], T]) -> T:
+    """파사드 get — `list_call` 과 같되 첫 2xx 는 최상위가 JSON 객체일 때만 쓴다(같은 호출의 뒤
+    2xx — `get_group` 의 하위 그룹 페이지 — 는 목록 읽기다). 쓸 수 없는 본문 · 그 모양이 아닌
+    최상위는 모두 `KeycloakTransportError(UNUSABLE_BODY)` 하나다(원인 · 문맥 없이)."""
+    return call(fn, Answer(shape="object"))
 
 
 def call(fn: Callable[[], T], answer: Answer | None = None) -> T:
@@ -280,8 +288,8 @@ def call(fn: Callable[[], T], answer: Answer | None = None) -> T:
     `refused_guard`). 원본은 `except` **밖에서** 다시 던져 `__context__` 로도 닿지 않게 한다.
     파사드 호출임을 표시해(`facade`) 그 요청의 3xx 를 결과로 넘기지 않고, 받은 마지막 응답을
     `answer` 에 둔다(`admin_failure` 가 읽는다 — 넘겨받았으면 그것에 둔다: `create_call` 이 그
-    2xx 를 읽는다). 목록 읽기의 거부 신호(`UnusableList` — `list_call`)는 원인 없이
-    `UNUSABLE_LIST` 다.
+    2xx 를 읽는다). 파사드 읽기의 거부 신호(`UnusableBody` — `list_call` · `get_call`)는 원인
+    없이 `UNUSABLE_BODY` 다.
     """
     error: KeycloakAuthError | KeycloakConfigError | KeycloakAdminError | KeycloakTransportError
     cause: BaseException | None
@@ -293,8 +301,8 @@ def call(fn: Callable[[], T], answer: Answer | None = None) -> T:
         error, cause = refused_grant(e), None
     except KeycloakConfigError as e:
         error, cause = refused_guard(e), None
-    except UnusableList:
-        error, cause = KeycloakTransportError(UNUSABLE_LIST), None
+    except UnusableBody:
+        error, cause = KeycloakTransportError(UNUSABLE_BODY), None
     except Exception as e:
         if not is_lower_failure(e):
             raise
