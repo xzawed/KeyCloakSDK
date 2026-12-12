@@ -232,7 +232,15 @@ impl AuthClient {
             RedirectUrl::new(config.redirect_uri.clone().unwrap_or_else(|| base.clone()))
                 .map_err(|e| KeycloakError::Config(format!("redirect uri: {e}")))?;
         // `create_authorization_request()` 가 이 값을 싣는다 — 호출당 판과 같은 R2 · R3 · R4.
-        check_redirect_uri(&redirect)?;
+        // redirect_uri 를 설정하지 않았으면 그 자리는 issuer 다 — 거부는 설정한 적 없는 redirect_uri 가 아니라 issuer 를
+        // 가리킨다(realm 은 인코딩된 조각이라 남는 원인은 server_url 이다).
+        check_redirect_uri(&redirect).map_err(|e| match (&config.redirect_uri, e) {
+            (None, KeycloakError::Config(m)) => KeycloakError::Config(format!(
+                "issuer url: {}",
+                m.strip_prefix("invalid redirect_uri: ").unwrap_or(&m)
+            )),
+            (_, e) => e,
+        })?;
         let oidc = core
             .set_auth_uri(
                 AuthUrl::new(endpoints.authorization())
@@ -1108,6 +1116,54 @@ mod tests {
         assert_eq!(sent, ["http://[::1]:8080/realms/it-realm"], "{}", req.url);
     }
 
+    /// realm `my realm` 은 생성된다 — redirect_uri 를 설정하지 않으면 그 자리는 issuer 이고, issuer 는 Keycloak 의 형태
+    /// (`my%20realm`)다. 고치기 전에는 날것 issuer(`…/realms/my realm`)가 R3 에 걸려, 설정한 적 없는 redirect_uri 의
+    /// 문구(`invalid redirect_uri: not a valid URI (RFC 3986 §2)`)로 `KeycloakClient::new` 가 실패했다.
+    #[tokio::test]
+    async fn realm_issuer_segment_client_constructs_for_a_realm_with_a_space() {
+        let config = KeycloakConfig::new("http://kc:8080", "my realm", "it-client").unwrap();
+        let client = match crate::client::KeycloakClient::new(config) {
+            Ok(c) => c,
+            Err(e) => panic!("realm \"my realm\" must construct, got {e:?}"),
+        };
+        let req = client.auth().create_authorization_request();
+        assert!(
+            req.url
+                .starts_with("http://kc:8080/realms/my%20realm/protocol/openid-connect/auth?"),
+            "{}",
+            req.url
+        );
+        let url = url::Url::parse(&req.url).expect("authorization URL");
+        let sent: Vec<String> = url
+            .query_pairs()
+            .filter(|(k, _)| k == "redirect_uri")
+            .map(|(_, v)| v.into_owned())
+            .collect();
+        assert_eq!(sent, ["http://kc:8080/realms/my%20realm"], "{}", req.url);
+    }
+
+    /// redirect_uri 를 설정하지 않았는데 기본값(issuer)이 R2 · R3 에 걸리면 — 남는 원인은 server_url 뿐이다 — 오류는 그
+    /// 필드를 가리킨다(`issuer url: …`). 설정한 redirect_uri 의 거부 문구는 그대로다.
+    #[tokio::test]
+    async fn realm_issuer_segment_default_redirect_error_names_the_issuer() {
+        let config = KeycloakConfig::new("http://kc:8080/a b", "it-realm", "it-client").unwrap();
+        match crate::client::KeycloakClient::new(config) {
+            Err(KeycloakError::Config(m)) => {
+                assert_eq!(m, "issuer url: not a valid URI (RFC 3986 §2)")
+            }
+            Err(e) => panic!("expected Config, got {e:?}"),
+            Ok(_) => panic!("a server_url the issuer cannot carry was accepted"),
+        }
+        let config = KeycloakConfig::new("http://kc:8080/a b", "it-realm", "it-client")
+            .unwrap()
+            .with_redirect_uri("https://app/c b");
+        match crate::client::KeycloakClient::new(config) {
+            Err(KeycloakError::Config(m)) => assert_eq!(m, REDIRECT_R3),
+            Err(e) => panic!("expected Config, got {e:?}"),
+            Ok(_) => panic!("an unusable config redirect_uri was accepted"),
+        }
+    }
+
     /// 생성 때 config 의 redirect_uri 도 같은 R2 · R3 를 지난다 — 그 값이 `create_authorization_request()` 가 싣는다.
     #[tokio::test]
     async fn construction_refuses_a_config_redirect_uri_with_a_fragment_or_invalid_chars() {
@@ -1144,8 +1200,8 @@ mod tests {
         assert_eq!(sent, vec!["HTTP://LOCALHOST/cb".to_string()], "{}", req.url);
     }
 
-    /// 생성 때 issuer(`{server_url}/realms/{realm}`)가 URL 로 풀리지 않으면 `Config`(`issuer url: …`)다 — `KeycloakConfig::new`
-    /// 는 빈 server_url 만 거부하고 엔드포인트는 문자열을 잇기만 해서(oidc.rs) 여기가 첫 판정이다. 스킴 없는 값 · 범위 밖 포트.
+    /// 생성 때 issuer(`{server_url}/realms/{realm 조각}`)가 URL 로 풀리지 않으면 `Config`(`issuer url: …`)다 — `KeycloakConfig::new`
+    /// 는 빈 server_url 만 거부하고 엔드포인트는 server_url 을 그대로 잇기만 해서(oidc.rs) 여기가 첫 판정이다. 스킴 없는 값 · 범위 밖 포트.
     #[tokio::test]
     async fn construction_refuses_a_server_url_that_does_not_parse() {
         for server_url in ["kc.example.com", "http://kc:99999"] {
