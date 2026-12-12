@@ -169,6 +169,27 @@ module AdminRestCharsetSpec
   end
 end
 
+# Batch y3 (registry admin-list-element-shape-divergent): a list read's array must hold only JSON objects — any other
+# element (`null` included) fails like a `not json` body. Compared with the control the same way as batch w.
+module AdminRestCharsetElementSpec
+  MARKER = AdminRestCharsetSpec::W_MARKER
+  REFUSED = {
+    "a null element" => "[null]",
+    "a number element" => "[1]",
+    "a string element" => %(["#{MARKER}"]),
+    "a true element" => "[true]",
+    "an empty-array element" => "[[]]",
+    "an array element holding an object" => "[[{}]]",
+    "a null after an object" => %([{"id":"#{MARKER}"},null]),
+    "a number after objects" => %([{},{"#{MARKER}":1},1])
+  }.freeze
+  USED = {
+    "an empty-object element" => "[{}]",
+    "an object element holding the marker" => %([{"#{MARKER}":1}]),
+    "two objects" => %([{},{"#{MARKER}":1}])
+  }.freeze
+end
+
 RSpec.describe KeycloakSdk::Admin::AdminClient do
   let(:spec) { AdminRestCharsetSpec }
 
@@ -232,6 +253,26 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
     (list ? AdminRestCharsetSpec::LIST_USED : AdminRestCharsetSpec::GET_USED).each do |cell, body|
       it "admin_rest_charset: #{name} uses a top-level #{cell}" do
         expect(spec.outcome(path, call, "application/json", body.b)).to eq([:ok, JSON.parse(body)])
+      end
+    end
+
+    # Batch y3 — every element of a list read's array must be a JSON object.
+    next unless list
+
+    AdminRestCharsetElementSpec::REFUSED.each do |cell, body|
+      it "admin_rest_charset: #{name} refuses a list with #{cell}, as it refuses a body that is not JSON" do
+        not_json = spec.outcome(path, call, "application/json", "not json")
+        expect(not_json.first).to be < KeycloakSdk::Error
+        expect(spec.outcome(path, call, "application/json", body.b)).to eq(not_json)
+        error, = spec.attempt(path, call, "application/json", body.b)
+        expect(spec.chain_messages(error).grep(/w-marker/)).to eq([])
+      end
+    end
+
+    AdminRestCharsetElementSpec::USED.each do |cell, body|
+      it "admin_rest_charset: #{name} uses a list of #{cell}, element by element" do
+        result = spec.outcome(path, call, "application/json", body.b)
+        expect(result).to eq([:ok, JSON.parse(body)])
       end
     end
   end

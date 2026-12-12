@@ -403,3 +403,41 @@ describe("admin REST charset — a facade read uses a 2xx body only when its top
     })
   }
 })
+
+/** List bodies with an element that is not a JSON object — a list read refuses each (batch y3). */
+const LIST_ELEMENT_REFUSED: Readonly<Record<string, string>> = {
+  'a null element': '[null]',
+  'a number element': '[1]',
+  'a string element': `["${W_MARKER}"]`,
+  'a true element': '[true]',
+  'an empty-array element': '[[]]',
+  'an array element holding an object': '[[{}]]',
+  'a null after an object': `[{"id":"${W_MARKER}"},null]`,
+  'a number after objects': `[{},{"${W_MARKER}":1},1]`,
+}
+
+/** List bodies whose elements are all JSON objects — a list read uses them. */
+const LIST_ELEMENT_USED: Readonly<Record<string, string>> = {
+  'an empty-object element': '[{}]',
+  'an object element holding the marker': `[{"${W_MARKER}":1}]`,
+  'two objects': `[{},{"${W_MARKER}":1}]`,
+}
+
+describe('admin REST charset — a facade list read uses a 2xx array only when every element is a JSON object (batch y3)', () => {
+  for (const [name, r] of Object.entries(READS)) {
+    if (!r.list) continue
+    describe(name, () => {
+      for (const [cell, body] of Object.entries(LIST_ELEMENT_REFUSED)) {
+        it(`element refused: ${cell}`, async () => {
+          await expectTheNotJsonError(r, JSON_TYPE, Buffer.from(body))
+        })
+      }
+      for (const [cell, body] of Object.entries(LIST_ELEMENT_USED)) {
+        it(`element used: ${cell}`, async () => {
+          const got = await outcome(r, JSON_TYPE, Buffer.from(body))
+          expect(got).toEqual({ requests: 1, value: JSON.parse(body) })
+        })
+      }
+    })
+  }
+})
