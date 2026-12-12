@@ -21,6 +21,13 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     private readonly IKeycloakClient _typed;     // typed as interface => default interface methods callable
     public string Realm { get; }
 
+    /// <summary>The configured realm as every admin path on it carries it — the auth lane's issuer segment
+    /// (<see cref="OidcEndpoints.IssuerSegment"/>), so both lanes name one realm. Sent raw, a name like <c>%2e%2e</c> was
+    /// decoded and folded as a dot segment by the client (Keycloak 26.6: <c>GET /admin/users</c> → 405). Neither the typed
+    /// client nor <see cref="Uri"/> escapes it again: <c>my realm</c> goes out as <c>my%20realm</c>
+    /// (<c>AdminSelfGrantRealmTests</c>).</summary>
+    internal string RealmSegment { get; }
+
     public UsersResource Users { get; }
     public ClientsResource Clients { get; }
     public RealmsResource Realms { get; }
@@ -32,6 +39,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         _http = http;
         _typed = new KcAdminClient(http);        // Keycloak.AuthServices concrete, held as IKeycloakClient
         Realm = realm;
+        RealmSegment = OidcEndpoints.IssuerSegment(realm);
         Users = new UsersResource(this);
         Clients = new ClientsResource(this);
         Realms = new RealmsResource(this);

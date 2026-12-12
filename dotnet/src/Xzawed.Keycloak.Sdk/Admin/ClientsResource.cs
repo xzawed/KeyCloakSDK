@@ -14,28 +14,28 @@ public sealed class ClientsResource
     /// resolved against the request URL (the last path segment, in the clients collection). Throws
     /// <see cref="KeycloakAdminException"/> (500) when it names none.</summary>
     public Task<string> CreateAsync(ClientRepresentation client, CancellationToken ct = default)
-        => _a.CreateRawReturningIdAsync($"admin/realms/{_a.Realm}/clients", client, ct);
+        => _a.CreateRawReturningIdAsync($"admin/realms/{_a.RealmSegment}/clients", client, ct);
 
     /// <summary>The id is one path segment; <c>"."</c> and <c>".."</c> are refused (<see cref="AdminPathSegment"/>) — as in
     /// every method below that takes one.</summary>
     public async Task<ClientRepresentation> GetAsync(string id, CancellationToken ct = default)
         => await _a.GetJsonAsync<ClientRepresentation>(JsonTokenType.StartObject,
-            $"admin/realms/{_a.Realm}/clients/{AdminPathSegment.Encode(id)}", ct).ConfigureAwait(false);
+            $"admin/realms/{_a.RealmSegment}/clients/{AdminPathSegment.Encode(id)}", ct).ConfigureAwait(false);
 
     public async Task<IReadOnlyList<ClientRepresentation>> FindByClientIdAsync(string clientId, CancellationToken ct = default)
         => await _a.GetJsonAsync<List<ClientRepresentation>>(JsonTokenType.StartArray,
-            $"admin/realms/{_a.Realm}/clients?clientId={Uri.EscapeDataString(clientId)}", ct).ConfigureAwait(false);
+            $"admin/realms/{_a.RealmSegment}/clients?clientId={Uri.EscapeDataString(clientId)}", ct).ConfigureAwait(false);
 
     public async Task UpdateAsync(string id, ClientRepresentation client, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_a.Realm}/clients/{AdminPathSegment.Encode(id)}")
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_a.RealmSegment}/clients/{AdminPathSegment.Encode(id)}")
         { Content = JsonContent.Create(client) };
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string id, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_a.Realm}/clients/{AdminPathSegment.Encode(id)}");
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_a.RealmSegment}/clients/{AdminPathSegment.Encode(id)}");
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 }

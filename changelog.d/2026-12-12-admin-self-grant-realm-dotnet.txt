@@ -1,0 +1,4 @@
+langs: dotnet
+section: Fixed
+---
+.NET: admin 이 스스로 받는 토큰의 URL 과 설정한 realm 의 admin 경로가 auth 와 같은 realm 인코딩을 씁니다. 전에는 `%2e%2e` 같은 realm 이름을 날것으로 보내 클라이언트가 dot 세그먼트로 접어 `GET /admin/users` 가 405 로 끝나 admin 을 쓸 수 없었습니다.
