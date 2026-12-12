@@ -13,7 +13,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
-from ._translate import call, create_call, encodable, write_call
+from ._translate import call, create_call, encodable, list_call, write_call
 
 
 class ClientsResource:
@@ -37,7 +37,7 @@ class ClientsResource:
 
     def find_by_client_id(self, client_id: str) -> str | None:
         """Looks up the internal UUID by the OAuth2 `clientId` string. `None` if there is none."""
-        return call(lambda: self._admin.get_client_id(client_id))
+        return list_call(lambda: self._admin.get_client_id(client_id))
 
     def update(self, id: str, rep: dict[str, Any]) -> None:
         segment = path_segment(id)

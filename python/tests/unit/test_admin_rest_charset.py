@@ -29,11 +29,22 @@ never a 0-byte or whitespace-only body (RFC 8259 §2 — not JSON text). Each re
 with the `not json` control called first in the same test on the same surface — same class, same
 message, and no message on the chain quotes the body. Measured on main f43ec4f5: every other media
 type with a perfect JSON body was used (sync and aio); the empty bodies were already refused.
+
+The list reads (registry `admin-list-element-shape-divergent`): `users.search` · `groups.list` ·
+`roles.list` · `realms.list` · `clients.find_by_client_id` use a 2xx body only when it is usable
+UTF-8 JSON text (as above) whose top level is a JSON array and every element a JSON object — else
+one error, `KeycloakTransportError(UNUSABLE_LIST)`, with no cause and no context. Measured on main
+66ff862a (sync and aio alike): `[null]` · `[1]` · `["w-marker"]` · `[true]` · `[[]]` were returned
+by users.search · roles.list · realms.list and refused by groups.list · find_by_client_id with
+`(AttributeError)`; roles.list also returned `[]` for `null` · `{}`, the characters of a string, and
+the bytes of `not json` as integers — a regression of the top-level rule; the other four refused
+those with `(TypeError)` and a `LowerLibraryError` cause.
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import threading
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -212,7 +223,13 @@ async def _run(
     lane: str, surface: str, content_type: str | None, body: bytes, status: int = 200
 ) -> tuple[Any, Any]:
     """(result, error) — one admin call on a new client."""
-    act = SURFACES[surface][0]
+    return await _run_act(lane, SURFACES[surface][0], content_type, body, status)
+
+
+async def _run_act(
+    lane: str, act: Callable[[Any], Any], content_type: str | None, body: bytes, status: int = 200
+) -> tuple[Any, Any]:
+    """(result, error) — `act` on a new client against the fake IdP."""
     with _idp(content_type, body, status) as url:
         cfg = KeycloakConfig(server_url=url, realm="r", client_id="c", client_secret="s")
         if lane == "sync":
@@ -313,3 +330,124 @@ async def test_admin_rest_charset_204_is_the_not_json_error(
     control = await _not_json_control(lane, surface)
     result, err = await _run(lane, surface, NO_CONTENT[cell], b"", status=204)
     _like_the_control(err, control, result)
+
+
+# --- the list reads: top level and elements (registry admin-list-element-shape-divergent) -----
+
+#: the one error of a facade list read whose 2xx body it cannot use — the message `users.search` and
+#: `groups.list` already gave a body `not json` (measured on main 66ff862a, sync and aio)
+UNUSABLE_LIST = "Keycloak admin API returned an unusable response (TypeError)"
+
+#: the text the list cells hold — read back when used, quoted by no error
+W_MARKER = "w-marker"
+
+#: list read → (call, what it returns for a used body). `find_by_client_id` reads the clients list
+#: and returns the id of the element whose `clientId` is "x" (None when none is).
+LIST_READS: dict[str, tuple[Callable[[Any], Any], Callable[[list[Any]], object]]] = {
+    "users.search": (lambda c: c.admin.users.search(), lambda items: items),
+    "groups.list": (lambda c: c.admin.groups.list(), lambda items: items),
+    "roles.list": (lambda c: c.admin.roles.list(), lambda items: items),
+    "realms.list": (lambda c: c.admin.realms.list(), lambda items: items),
+    "clients.find_by_client_id": (
+        lambda c: c.admin.clients.find_by_client_id("x"),
+        lambda items: next((i["id"] for i in items if i.get("clientId") == "x"), None),
+    ),
+}
+
+#: cell → an `application/json` 200 body: an array holding an element that is not a JSON object
+ELEMENT_REFUSED: dict[str, bytes] = {
+    "[null]": b"[null]",
+    "[1]": b"[1]",
+    "[string]": b'["' + W_MARKER.encode() + b'"]',
+    "[true]": b"[true]",
+    "[false]": b"[false]",
+    "[[]]": b"[[]]",
+    "[[object]]": b'[[{"id":"' + W_MARKER.encode() + b'"}]]',
+    "an object, then null": b'[{"id":"' + W_MARKER.encode() + b'"},null]',
+    "an object, then a string": b'[{},"' + W_MARKER.encode() + b'"]',
+}
+
+#: cell → an `application/json` 200 body whose top level is not a JSON array
+TOP_LEVEL_REFUSED: dict[str, bytes] = {
+    "null": b"null",
+    "an empty object": b"{}",
+    "an object holding the marker": b'{"id":"' + W_MARKER.encode() + b'"}',
+    "a string": b'"' + W_MARKER.encode() + b'"',
+    "a number": b"0",
+    "true": b"true",
+}
+
+#: cell → (Content-Type, body, status) of a 2xx that is no usable UTF-8 JSON text (batches t · v)
+NO_JSON_TEXT: dict[str, tuple[str | None, bytes, int]] = {
+    "not json": (JSON, b"not json", 200),
+    "an array opening, then no JSON": (JSON, b"[x", 200),
+    "a truncated array": (JSON, b'[{"id":"' + W_MARKER.encode() + b'"}', 200),
+    "text/plain": ("text/plain", b'[{"id":"' + W_MARKER.encode() + b'"}]', 200),
+    "a 0-byte body": (JSON, b"", 200),
+    "a leading UTF-8 BOM": (JSON, BOM + b"[]", 200),
+    "204": (None, b"", 204),
+}
+
+#: cell → the elements of a used `application/json` 200 body (every one a JSON object)
+LIST_USED: dict[str, list[Any]] = {
+    "[]": [],
+    "[{}]": [{}],
+    "[{w-marker: 1}]": [{W_MARKER: 1}],
+    "two objects": [{"id": W_MARKER}, {"id": "c1", "clientId": "x"}],
+}
+
+
+def _unusable_list(err: BaseException | None, result: object) -> None:
+    """The one error, no cause, no context — nothing reachable holds the body."""
+    assert err is not None, f"used: {result!r}"
+    assert (type(err), str(err)) == (KeycloakTransportError, UNUSABLE_LIST), repr(err)
+    assert err.__cause__ is None, repr(err.__cause__)
+    assert err.__context__ is None, repr(err.__context__)
+    for link in [err, *_chain(err)]:
+        assert W_MARKER not in str(link), repr(link)
+        assert all(W_MARKER not in str(arg) for arg in link.args), repr(link)
+
+
+@pytest.mark.parametrize("cell", list(ELEMENT_REFUSED))
+@pytest.mark.parametrize("read", list(LIST_READS))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_list_element_not_an_object_is_unusable(
+    lane: str, read: str, cell: str
+) -> None:
+    """Every element of a list read's array is a JSON object — else the read's one error."""
+    result, err = await _run_act(lane, LIST_READS[read][0], JSON, ELEMENT_REFUSED[cell])
+    _unusable_list(err, result)
+
+
+@pytest.mark.parametrize("cell", list(TOP_LEVEL_REFUSED))
+@pytest.mark.parametrize("read", list(LIST_READS))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_list_top_level_not_an_array_is_unusable(
+    lane: str, read: str, cell: str
+) -> None:
+    """roles.list returned `[]` for `null` · `{}` and the characters of a string (main 66ff862a)."""
+    result, err = await _run_act(lane, LIST_READS[read][0], JSON, TOP_LEVEL_REFUSED[cell])
+    _unusable_list(err, result)
+
+
+@pytest.mark.parametrize("cell", list(NO_JSON_TEXT))
+@pytest.mark.parametrize("read", list(LIST_READS))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_list_body_no_json_text_is_unusable(
+    lane: str, read: str, cell: str
+) -> None:
+    """roles.list returned the body's bytes as integers for `not json` (main 66ff862a)."""
+    content_type, body, status = NO_JSON_TEXT[cell]
+    result, err = await _run_act(lane, LIST_READS[read][0], content_type, body, status)
+    _unusable_list(err, result)
+
+
+@pytest.mark.parametrize("cell", list(LIST_USED))
+@pytest.mark.parametrize("read", list(LIST_READS))
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_rest_charset_list_of_objects_is_used(lane: str, read: str, cell: str) -> None:
+    act, returned = LIST_READS[read]
+    items = LIST_USED[cell]
+    result, err = await _run_act(lane, act, JSON, json.dumps(items).encode())
+    assert err is None, repr(err)
+    assert result == returned(items)

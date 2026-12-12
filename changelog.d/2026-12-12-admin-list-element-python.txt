@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python admin 파사드 목록 읽기(users.search · groups.list · roles.list · realms.list · clients.find_by_client_id, sync · aio)는 2xx 본문이 쓸 수 없거나 최상위가 배열이 아니거나 원소가 JSON 객체가 아니면 원인 없는 KeycloakTransportError("… unusable response (TypeError)") 하나로 거부합니다. 전에는 객체가 아닌 원소를 돌려줬고, roles.list 는 `not json` 본문을 정수 목록으로, `null` · `{}` 를 `[]` 로 돌려줬습니다.

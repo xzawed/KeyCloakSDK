@@ -10,7 +10,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, acreate_call, awrite_call
+from ._translate import acall, acreate_call, alist_call, awrite_call
 
 
 class AsyncUsersResource:
@@ -39,7 +39,7 @@ class AsyncUsersResource:
         query: dict[str, Any] = {"first": first, "max": max}
         if username is not None:
             query["username"] = username
-        return await acall(self._admin.a_get_users(query))
+        return await alist_call(self._admin.a_get_users(query))
 
     async def update(self, user_id: str, rep: dict[str, Any]) -> None:
         segment = path_segment(user_id)

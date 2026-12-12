@@ -14,7 +14,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, acreate_call, awrite_call
+from ._translate import acall, acreate_call, alist_call, awrite_call
 
 
 class AsyncClientsResource:
@@ -39,7 +39,7 @@ class AsyncClientsResource:
 
     async def find_by_client_id(self, client_id: str) -> str | None:
         """Looks up the internal UUID by the OAuth2 `clientId` string. `None` if there is none."""
-        return await acall(self._admin.a_get_client_id(client_id))
+        return await alist_call(self._admin.a_get_client_id(client_id))
 
     async def update(self, id: str, rep: dict[str, Any]) -> None:
         segment = path_segment(id)

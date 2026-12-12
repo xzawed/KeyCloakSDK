@@ -8,7 +8,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
-from ._translate import call, create_call, encodable, write_call
+from ._translate import call, create_call, encodable, list_call, write_call
 
 
 class GroupsResource:
@@ -33,7 +33,7 @@ class GroupsResource:
         return call(lambda: self._admin.get_group(segment))
 
     def list(self, first: int = 0, max: int = 100) -> list[dict[str, Any]]:
-        return call(lambda: self._admin.get_groups({"first": first, "max": max}))
+        return list_call(lambda: self._admin.get_groups({"first": first, "max": max}))
 
     def update(self, group_id: str, rep: dict[str, Any]) -> None:
         """Updates the group, addressed by id. A new name in `rep["name"]` is a rename.

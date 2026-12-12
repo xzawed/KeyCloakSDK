@@ -249,8 +249,8 @@ async def test_a_failed_regrant_after_a_401_is_a_grant_failure(lane: str) -> Non
     assert "HTTP 500" in str(err), str(err)
 
 
-# 판정은 **마지막** 응답의 것이다 — 401 뒤 재시도가 받은 2xx 를 python-keycloak 이 못 쓰면(그룹
-# 목록의 원소가 객체가 아니다) 그 실패는 상태 없는 전송 오류다(경계의 규칙 — 2xx 를 못 쓴
+# 판정은 **마지막** 응답의 것이다 — 401 뒤 재시도가 받은 2xx 를 쓸 수 없으면(그룹 목록의 최상위가
+# 배열이 아니다 — `list_call`) 그 실패는 상태 없는 전송 오류다(경계의 규칙 — 2xx 를 못 쓴
 # 실패). 앞의 401 로 판정하면 받지 않은 오류를 보고한다.
 @pytest.mark.parametrize("lane", LANES)
 async def test_the_last_answer_decides_not_an_earlier_error(lane: str) -> None:
