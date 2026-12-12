@@ -10,7 +10,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, awrite_call
+from ._translate import acall, alist_call, awrite_call
 
 
 class AsyncRealmsResource:
@@ -32,7 +32,7 @@ class AsyncRealmsResource:
 
     async def list(self) -> list[dict[str, Any]]:
         """Every realm the caller can see. Isomorphic with sync `RealmsResource.list`."""
-        return await acall(self._admin.a_get_realms())
+        return await alist_call(self._admin.a_get_realms())
 
     async def update(self, realm_name: str, rep: dict[str, Any]) -> None:
         """Updates the realm, addressed by its current name (path/body kept separate — rename

@@ -8,7 +8,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
-from ._translate import call, encodable, write_call
+from ._translate import call, encodable, list_call, write_call
 
 
 class RolesResource:
@@ -31,7 +31,7 @@ class RolesResource:
         return call(lambda: self._admin.get_realm_role(segment))
 
     def list(self) -> list[dict[str, Any]]:
-        return call(lambda: self._admin.get_realm_roles())
+        return list_call(lambda: self._admin.get_realm_roles())
 
     def update(self, name: str, rep: dict[str, Any]) -> None:
         """Updates the role, addressed by its current name. A new name in `rep["name"]` is a

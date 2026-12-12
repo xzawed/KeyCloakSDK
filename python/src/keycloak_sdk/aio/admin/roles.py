@@ -10,7 +10,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, awrite_call
+from ._translate import acall, alist_call, awrite_call
 
 
 class AsyncRolesResource:
@@ -32,7 +32,7 @@ class AsyncRolesResource:
         return await acall(self._admin.a_get_realm_role(segment))
 
     async def list(self) -> list[dict[str, Any]]:
-        return await acall(self._admin.a_get_realm_roles())
+        return await alist_call(self._admin.a_get_realm_roles())
 
     async def update(self, name: str, rep: dict[str, Any]) -> None:
         """Updates the role, addressed by its current name (path/body kept separate — rename

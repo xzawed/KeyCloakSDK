@@ -10,9 +10,10 @@ from __future__ import annotations
 from collections.abc import Awaitable
 from typing import TypeVar
 
-from ..._internal.admin_body import Answer, facade, no_body
+from ..._internal.admin_body import Answer, UnusableList, facade, no_body
 from ..._internal.lower import is_lower_failure, summarize
 from ...admin._translate import (
+    UNUSABLE_LIST,
     admin_failure,
     created_from,
     refused_grant,
@@ -52,6 +53,12 @@ async def acreate_call(awaitable: Awaitable[object]) -> str:
     return created_from(answer, returned, unreadable)
 
 
+async def alist_call(awaitable: Awaitable[T]) -> T:
+    """sync `list_call` 과 같다 — 그 호출이 받은 2xx 는 JSON 객체의 배열일 때만 쓰고, 아니면
+    `KeycloakTransportError(UNUSABLE_LIST)` 다(원인 · 문맥 없이)."""
+    return await acall(awaitable, Answer(listing=True))
+
+
 async def acall(awaitable: Awaitable[T], answer: Answer | None = None) -> T:
     """`awaitable`을 await하고 python-keycloak 의 실패를 SDK 예외로 변환해 재발생시킨다.
 
@@ -59,7 +66,8 @@ async def acall(awaitable: Awaitable[T], answer: Answer | None = None) -> T:
     sync `call` 과 같이 새로 만든다(`refused_grant`·`refused_send`·`refused_guard`). 리소스
     파사드는 `await acall(self._admin.a_...(...))` 형태로 이 함수를 사용한다. sync `call` 과 같이
     파사드 호출임을 표시하고(`facade` — 그 요청의 3xx 는 결과가 아니다) 받은 마지막 응답을
-    `answer` 에 둔다(`admin_failure` 가 읽는다).
+    `answer` 에 둔다(`admin_failure` 가 읽는다). 목록 읽기의 거부 신호(`UnusableList`)는 sync 와
+    같이 원인 없이 `UNUSABLE_LIST` 다.
     """
     error: KeycloakAuthError | KeycloakConfigError | KeycloakAdminError | KeycloakTransportError
     cause: BaseException | None
@@ -71,6 +79,8 @@ async def acall(awaitable: Awaitable[T], answer: Answer | None = None) -> T:
         error, cause = refused_grant(e), None
     except KeycloakConfigError as e:
         error, cause = refused_guard(e), None
+    except UnusableList:
+        error, cause = KeycloakTransportError(UNUSABLE_LIST), None
     except Exception as e:
         if not is_lower_failure(e):
             raise

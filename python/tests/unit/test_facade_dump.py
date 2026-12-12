@@ -121,6 +121,14 @@ EXEMPT: dict[str, str] = {
     "keycloak_sdk._internal.admin_body.RedirectionStatus": (
         "세션 안의 신호 — 경계가 `KeycloakAdminError` 로 새로 만들고 신호는 버린다"
     ),
+    # 파사드 목록 읽기가 쓸 수 없는 2xx 의 내부 신호(`_internal/admin_body.py` —
+    # `response.json()` 에서 난다). python-keycloak 을 그대로 지나 경계(`admin/_translate.call` ·
+    # aio `acall`)가 원인 없는
+    # `KeycloakTransportError(UNUSABLE_LIST)` 를 except 밖에서 새로 만든다 — 신호는 본문을 쥔
+    # python-keycloak 프레임을 지나왔으므로 닿지 않는 것이 수정의 일부다.
+    "keycloak_sdk._internal.admin_body.UnusableList": (
+        "목록 읽기의 신호 — 경계가 `KeycloakTransportError` 로 새로 만들고 신호는 버린다"
+    ),
     # auth 백채널 호출이 받은 마지막 응답의 상태(`_internal/token_cap.py`). `_wrap` · `_awrap` 과
     # admin 자기 그랜트(`admin_grant._checked`)의 지역으로만 산다 — 공개 메서드가 실패의 traceback
     # 프레임을 떼고(`_internal/frames.py`) 그랜트의 거부는 except 밖에서 새로 만들어진다. 담는 것은

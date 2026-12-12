@@ -8,7 +8,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
-from ._translate import call, create_call, encodable, write_call
+from ._translate import call, create_call, encodable, list_call, write_call
 
 
 class UsersResource:
@@ -36,7 +36,7 @@ class UsersResource:
         query: dict[str, Any] = {"first": first, "max": max}
         if username is not None:
             query["username"] = username
-        return call(lambda: self._admin.get_users(query))
+        return list_call(lambda: self._admin.get_users(query))
 
     def update(self, user_id: str, rep: dict[str, Any]) -> None:
         segment = path_segment(user_id)
