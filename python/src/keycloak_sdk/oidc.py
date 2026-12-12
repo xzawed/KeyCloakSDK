@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ._internal.realm_segment import realm_segment
 from .config import KeycloakConfig
 
 
@@ -18,7 +19,9 @@ class OidcEndpoints:
 
     @staticmethod
     def for_realm(config: KeycloakConfig) -> OidcEndpoints:
-        base = config.server_url.rstrip("/") + "/realms/" + config.realm
+        # The issuer is the realm NAME in Keycloak's own path-segment form (UTF-8 percent-encoding,
+        # `'` kept) — every OIDC URL derives from it (`_internal/realm_segment.py`).
+        base = config.server_url.rstrip("/") + "/realms/" + realm_segment(config.realm)
         oc = base + "/protocol/openid-connect"
         return OidcEndpoints(
             issuer=base,

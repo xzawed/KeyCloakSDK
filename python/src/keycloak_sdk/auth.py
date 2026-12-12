@@ -37,6 +37,7 @@ from ._internal.lower import (
     oversized_id_token,
     summarize,
 )
+from ._internal.realm_segment import realm_segment
 from ._internal.redirect_uri import checked_redirect_uri
 from ._internal.redirects import harden_openid
 from ._internal.retries import forbid_retries
@@ -108,7 +109,11 @@ class AuthClient:
             if openid is not None
             else KeycloakOpenID(
                 server_url=config.server_url,
-                realm_name=config.realm,
+                # python-keycloak only `str.format`s `realm_name` into its URL patterns (token ·
+                # introspect · logout) — pass the issuer's path segment, not the raw name, so those
+                # requests go to the same realm path as the issuer and the JWKS fetch
+                # (`_internal/realm_segment.py`).
+                realm_name=realm_segment(config.realm),
                 client_id=config.client_id,
                 client_secret_key=config.client_secret,
                 verify=True,
