@@ -34,9 +34,10 @@ internal class OidcTest {
     }
 
     @Test
-    fun `forRealm percent-encodes realm in endpoint paths and keeps issuer raw`() {
+    fun `forRealm percent-encodes realm in the issuer and endpoint paths`() {
+        // Keycloak 26.6 실측: 토큰 iss 가 `/realms/my%20realm` 이다. 전체 표는 RealmIssuerSegmentTest.
         val e = OidcEndpoints.forRealm("https://kc.example.com", "my realm")
-        assertEquals("https://kc.example.com/realms/my realm", e.issuer)
+        assertEquals("https://kc.example.com/realms/my%20realm", e.issuer)
         val base = "https://kc.example.com/realms/my%20realm/protocol/openid-connect"
         assertEquals("$base/token", e.token)
         assertEquals("$base/auth", e.authorization)
@@ -48,9 +49,9 @@ internal class OidcTest {
 
     @Test
     fun `forRealm percent-encodes a non-ASCII realm as UTF-8`() {
-        // é = UTF-8 C3 A9. issuer 만 raw, 엔드포인트는 대문자 %XX.
+        // é = UTF-8 C3 A9. issuer 와 엔드포인트 모두 대문자 %XX.
         val e = OidcEndpoints.forRealm("https://kc.example.com", "réalm")
-        assertEquals("https://kc.example.com/realms/réalm", e.issuer)
+        assertEquals("https://kc.example.com/realms/r%C3%A9alm", e.issuer)
         val base = "https://kc.example.com/realms/r%C3%A9alm/protocol/openid-connect"
         assertEquals("$base/token", e.token)
         assertEquals("$base/auth", e.authorization)
@@ -62,9 +63,9 @@ internal class OidcTest {
 
     @Test
     fun `forRealm keeps unreserved path characters`() {
-        // A-Z a-z 0-9 - . _ ~ 는 그대로, 그 외 바이트(! = 0x21)만 %XX.
+        // A-Z a-z 0-9 - . _ ~ ' 는 그대로, 그 외 바이트(! = 0x21)만 %XX.
         val e = OidcEndpoints.forRealm("https://kc.example.com", "A-b_c.d~e9!")
-        assertEquals("https://kc.example.com/realms/A-b_c.d~e9!", e.issuer)
+        assertEquals("https://kc.example.com/realms/A-b_c.d~e9%21", e.issuer)
         assertEquals(
             "https://kc.example.com/realms/A-b_c.d~e9%21/protocol/openid-connect/token",
             e.token,

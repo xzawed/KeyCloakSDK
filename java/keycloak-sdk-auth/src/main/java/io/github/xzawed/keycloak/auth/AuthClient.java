@@ -107,9 +107,9 @@ public class AuthClient {
     // ⚠️ scope 에 정확한 "openid" 가 없으면 Nimbus AuthenticationRequest.Builder 가 IAE 로 공개 API 에 샜다(실측).
     // 자매 일곱은 scope 를 그대로 보내므로(실측 2026-09-25) 그 경우만 플레인 OAuth2 인가 요청으로 만든다 —
     // nonce 는 파라미터로 싣는다. openid 가 있으면 지금까지의 OIDC 경로 그대로다. Kotlin 자매와 동형.
-    URI authorizationUrl;
+    URI built;
     try {
-      authorizationUrl = scope.contains("openid")
+      built = scope.contains("openid")
           ? new com.nimbusds.openid.connect.sdk.AuthenticationRequest.Builder(
                 new ResponseType(ResponseType.Value.CODE), scope,
                 new ClientID(config.getClientId()), redirectUri)
@@ -131,6 +131,9 @@ public class AuthClient {
       // 전체를 되울리지 않고, 다른 원인이 섞여도 진단이 남는다).
       throw new KeycloakConfigException("invalid redirect_uri: " + e.getMessage(), e);
     }
+    // ⚠️ Nimbus toURI() 는 URIUtils.stripQueryString 이 디코드된 getPath() 로 경로를 다시 지어 realm 조각을 풀었다 —
+    // `a%2Fb` → `a/b` · `%C3%A9` → 날것 é(실측, RealmIssuerSegmentTest). 쿼리만 Nimbus 것을 쓰고 경로는 우리 엔드포인트 그대로다.
+    URI authorizationUrl = URI.create(metadata.getAuthorizationEndpoint() + "?" + built.getRawQuery());
     return new AuthorizationUrlRequest(authorizationUrl, pkce.getVerifier(), state.getValue(), nonce.getValue());
   }
   // Authorization Code 그랜트로 토큰 교환 (I.2). PKCE code_verifier를 포함해 토큰 엔드포인트에
