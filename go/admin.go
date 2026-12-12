@@ -25,7 +25,7 @@ type AdminClient struct {
 	// (`strings.TrimRight(url, "/")`). realms.Update만 raw PUT을 쓰는데, 경로를 만드는
 	// gocloak의 getAdminRealmURL이 비공개라 여기서 같은 모양으로 조립해야 하기 때문이다.
 	baseURL string
-	realm   string
+	realm   string // the configured realm name, as configured — a path carries realmPath() (adminpath.go)
 	tp      TokenProvider
 
 	Users   *UsersResource
@@ -128,7 +128,9 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 		ctx, refused := withStrictBody(ctx)
 		ctx, below := withBelowHTTP(ctx)
 		ctx, kept := withLoginBody(ctx)
-		jwt, err := gc.LoginClient(ctx, cfg.ClientID, cfg.ClientSecret, cfg.Realm)
+		// The realm goes in as its issuer segment, so this grant targets the auth lane's token URL exactly
+		// (`/realms/%252e%252e/...`); the raw name sent `/realms/%2e%2e/...`, which Keycloak 26.6 answers 400.
+		jwt, err := gc.LoginClient(ctx, cfg.ClientID, cfg.ClientSecret, issuerSegment(cfg.Realm))
 		// Not toSDKError: gocloak flattened the token response's error body into the message, and it reports a 2xx that
 		// carries an OAuth `error`, or a body without an access token, as a success (loginRefused, cause.go).
 		if refusal := loginRefused(jwt, err, capped, refused, below, kept, cfg.ClientSecret); refusal != nil {
