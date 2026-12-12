@@ -158,8 +158,9 @@ func readLoginBody(resp *http.Response, kept *loginBody) {
 //     (readLoginBody);
 //   - a 2xx answering a facade read (markFacadeRead, set in call) is kept only when its media type is application/json
 //     (jsonMedia) and its bytes, read to their end, are UTF-8 JSON text: no leading EF BB BF, utf8.Valid, no 0x00,
-//     json.Valid (so not empty), and a top-level value of the read's adminShape. Otherwise the body resty reads fails
-//     with errAdminBodyNotUTF8 (readFacadeUTF8). Raw() is unmarked, so its body is left as it is;
+//     json.Valid (so not empty), a top-level value of the read's adminShape, and a listing's elements objects
+//     (onlyObjects). Otherwise the body resty reads fails with errAdminBodyNotUTF8 (readFacadeUTF8). Raw() is
+//     unmarked, so its body is left as it is;
 //   - any other success body is left as it is.
 //
 // A body closed before its end is read no further: on HTTP/1.1 net/http drops the connection rather than drain it, on
@@ -211,7 +212,9 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 // JSON text whose top-level value is not shape — the first byte after JSON whitespace — is refused with the same fixed
 // text: null for any read, an object or a scalar for a listing, an array or a scalar for a get. Before, a null came back
 // as an empty list or a zero value with no error, and the others failed quoting encoding/json ("cannot unmarshal object
-// into Go value of type …" — TestAdminRestCharsetShapeRefused). A listing's elements are not judged here.
+// into Go value of type …" — TestAdminRestCharsetShapeRefused). So is a listing with an element that is not an object
+// (onlyObjects): a null element came back as a nil in the list with no error, the others quoted encoding/json
+// (TestAdminRestCharsetElementRefused). What an element holds is not judged.
 func readFacadeUTF8(resp *http.Response, shape adminShape) {
 	if resp.StatusCode == http.StatusNoContent || !jsonMedia(contentTypeValue(resp.Header)) {
 		_ = resp.Body.Close()
@@ -225,12 +228,55 @@ func readFacadeUTF8(resp *http.Response, shape adminShape) {
 		return
 	}
 	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) || bytes.Contains(b, []byte{0}) || !utf8.Valid(b) || !json.Valid(b) ||
-		bytes.TrimLeft(b, " \t\r\n")[0] != byte(shape) { // json.Valid: some value follows the whitespace
+		bytes.TrimLeft(b, " \t\r\n")[0] != byte(shape) || // json.Valid: some value follows the whitespace
+		shape == adminArray && !onlyObjects(b) {
 		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
 		return
 	}
 	resp.Header.Set("Content-Type", "application/json")
 	resp.Body = io.NopCloser(bytes.NewReader(b))
+}
+
+// onlyObjects reports whether every element of b's top-level array is an object. b must be valid JSON text whose
+// top-level value is an array (readFacadeUTF8 has checked both), so one pass over its bytes is enough: outside strings,
+// the first byte after JSON whitespace that follows the array's own `[` or a `,` at depth 1 starts an element — or is the
+// `]` of an empty array.
+func onlyObjects(b []byte) bool {
+	depth, inString, escaped, element := 0, false, false, false
+	for _, c := range b {
+		if inString {
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+			continue
+		}
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+			continue
+		}
+		if element {
+			if c != '{' && c != ']' {
+				return false
+			}
+			element = false
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '[', '{':
+			depth++
+			element = depth == 1
+		case ']', '}':
+			depth--
+		case ',':
+			element = depth == 1
+		}
+	}
+	return true
 }
 
 // boundError reads an error body to its end or one byte past the cap, so what resty is handed is settled before it looks.

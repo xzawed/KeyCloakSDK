@@ -424,8 +424,8 @@ func adminMediaClient(t *testing.T, header []string, body []byte) *AdminClient {
 // A facade read uses a 2xx application/json body only when its top-level JSON value has the read's
 // shape: a listing's is an array, a get's an object — Keycloak 26.6 answers all ten reads that way.
 // Any other value, null included, is the not json control's error on the same read (same class,
-// same message), and no message in the chain holds the body. The elements of a list are not this
-// rule's, so no cell here puts a non-object in one.
+// same message), and no message in the chain holds the body. A listing's elements are judged by
+// TestAdminRestCharsetElementRefused below, so no cell here puts a non-object in one.
 
 const adminShapeMarker = "w-marker"
 
@@ -590,6 +590,27 @@ func TestAdminRestCharsetElementUsed(t *testing.T) {
 					t.Fatalf("got (%q, %v), want %q", got, err, cell.want)
 				}
 			})
+		}
+	}
+}
+
+// onlyObjects reads strings, escapes and nesting so that only the top-level array's own elements are
+// judged.
+func TestAdminRestCharsetElementScanner(t *testing.T) {
+	for body, want := range map[string]bool{
+		`[]`:                               true,
+		" [ \t\r\n] ":                      true,
+		`[{},{}]`:                          true,
+		`[{"a":[1,null,"]"],"b":{"c":2}}]`: true,
+		`[{"id":"a\\"},{"id":"\",1"}]`:     true,
+		`[{"id":"a\\"},1]`:                 false,
+		`[{"id":"a\""},null]`:              false,
+		`[{"a":[]},[]]`:                    false,
+		`[{}, "x"]`:                        false,
+		`[-1]`:                             false,
+	} {
+		if got := onlyObjects([]byte(body)); got != want {
+			t.Errorf("onlyObjects(%s) = %v, want %v", body, got, want)
 		}
 	}
 }
