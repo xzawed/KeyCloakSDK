@@ -422,6 +422,28 @@ mod tests {
         ));
     }
 
+    /// realm `my realm` — Keycloak 의 `iss` 는 `{server}/realms/my%20realm` 이다(실측). 그것을 받고, 날것 realm 으로 만든
+    /// `{server}/realms/my realm` 은 거부한다(정확 일치 규칙은 그대로).
+    #[tokio::test]
+    async fn realm_issuer_segment_validator_compares_the_encoded_issuer() {
+        let fx = make_key();
+        let cfg = KeycloakConfig::new("http://kc:8080", "my realm", "it-client").unwrap();
+        let v = validator_for_config(&fx, cfg).await;
+        let mut c = good_claims();
+        c["iss"] = json!("http://kc:8080/realms/my%20realm");
+        let vt = v
+            .validate(&sign(&fx, c, "test-kid"))
+            .await
+            .expect("the encoded issuer is the realm's issuer");
+        assert_eq!(vt.issuer, "http://kc:8080/realms/my%20realm");
+        let mut raw = good_claims();
+        raw["iss"] = json!("http://kc:8080/realms/my realm");
+        assert!(matches!(
+            v.validate(&sign(&fx, raw, "test-kid")).await,
+            Err(KeycloakError::TokenValidation(_))
+        ));
+    }
+
     #[tokio::test]
     async fn rejects_aud_not_containing_client() {
         let fx = make_key();
