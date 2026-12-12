@@ -1,0 +1,4 @@
+langs: ruby
+section: Fixed
+---
+Ruby: realm 이름에 공백 · % · 비ASCII 따위가 있으면 issuer 와 OIDC 엔드포인트가 Keycloak 이 쓰는 형태(UTF-8 퍼센트 인코딩, `'` 는 그대로)가 됩니다. 전에는 날것 realm 으로 issuer 를 만들어 그런 realm 의 토큰을 전부 issuer 불일치로 거부했고, 엔드포인트는 issuer 와 다른 규칙(`'` 를 `%27` 로)으로 realm 을 인코딩했습니다. 미리 인코딩한 값(`my%20realm`)은 이제 한 번 더 인코딩됩니다 — realm 이름을 그대로 설정하세요.
