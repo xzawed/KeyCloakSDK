@@ -201,4 +201,19 @@ describe('defineConfig', () => {
   ])('절대 http(s) serverUrl(%s)은 받는다', (serverUrl) => {
     expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(serverUrl)
   })
+
+  // realm 은 경로 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 다른 경로로 보냈다(실측: realm ".." 의
+  // client_credentials 가 `POST /protocol/openid-connect/token` 으로 나갔다). 생김새만 닮은 값은 그대로 받는다.
+  it.each(['.', '..'])('config realm dot segment %j 는 설정 단계에서 거부한다', (realm) => {
+    const build = (): unknown => defineConfig({ serverUrl: 'https://kc', realm, clientId: 'c' })
+    expect(build).toThrow(KeycloakConfigError)
+    expect(build).toThrow(new KeycloakConfigError('realm cannot be "." or ".."'))
+  })
+
+  it.each(['%2e%2e', 'a/b', '...', 'myrealm'])(
+    'config realm dot segment 닮은 값 %j 는 받는다',
+    (realm) => {
+      expect(defineConfig({ serverUrl: 'https://kc', realm, clientId: 'c' }).realm).toBe(realm)
+    },
+  )
 })

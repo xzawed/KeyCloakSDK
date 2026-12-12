@@ -98,6 +98,11 @@ export function defineConfig(input: KeycloakConfigInput): KeycloakConfig {
       throw new KeycloakConfigError(`Missing required config: ${key}`)
     }
   }
+  // realm 은 경로 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 토큰 요청이 다른 경로로 갔다(realm ".." →
+  // `POST /protocol/openid-connect/token`). java · kotlin · go · python · php · .NET 과 같은 메시지로 설정 단계에서 거부한다.
+  if (input.realm === '.' || input.realm === '..') {
+    throw new KeycloakConfigError('realm cannot be "." or ".."')
+  }
   requireAbsoluteHttpUrl(stripTrailingSlashes(input.serverUrl))
   if (input.signatureAlgorithms && input.signatureAlgorithms.length === 0) {
     // 빈 집합은 알고리즘 핀을 무력화한다(핀 없이는 alg 혼동 공격에 노출).
