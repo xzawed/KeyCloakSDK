@@ -1,0 +1,4 @@
+langs: python
+section: Security
+---
+Python: admin 파사드의 경로 조각이 UTF-8 로 쓸 수 없는 값(짝 없는 서로게이트)이면 요청 전에 전송 오류로 거부합니다(전에는 `surrogatepass` 로 `%ED%A0%80` 따위를 만들어 그대로 보냈습니다).
