@@ -8,7 +8,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
-from ._translate import call, encodable, list_call, write_call
+from ._translate import encodable, get_call, list_call, write_call
 
 
 class RealmsResource:
@@ -25,7 +25,7 @@ class RealmsResource:
         """Looks up a realm by name. If it does not exist, `KeycloakNotFoundError` propagates
         (None is not returned)."""
         segment = path_segment(realm_name)
-        return call(lambda: self._admin.get_realm(segment))
+        return get_call(lambda: self._admin.get_realm(segment))
 
     def list(self) -> list[dict[str, Any]]:
         """Every realm the caller can see. A service account usually sees only its own realm."""

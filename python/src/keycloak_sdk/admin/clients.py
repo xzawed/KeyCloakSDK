@@ -13,7 +13,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
-from ._translate import call, create_call, encodable, list_call, write_call
+from ._translate import create_call, encodable, get_call, list_call, write_call
 
 
 class ClientsResource:
@@ -33,7 +33,7 @@ class ClientsResource:
         """Looks up a client by its internal UUID (`id`). If it does not exist,
         `KeycloakNotFoundError` propagates (None is not returned)."""
         segment = path_segment(id)
-        return call(lambda: self._admin.get_client(segment))
+        return get_call(lambda: self._admin.get_client(segment))
 
     def find_by_client_id(self, client_id: str) -> str | None:
         """Looks up the internal UUID by the OAuth2 `clientId` string. `None` if there is none."""

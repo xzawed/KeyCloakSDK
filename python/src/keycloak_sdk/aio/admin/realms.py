@@ -10,7 +10,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, alist_call, awrite_call
+from ._translate import aget_call, alist_call, awrite_call
 
 
 class AsyncRealmsResource:
@@ -28,7 +28,7 @@ class AsyncRealmsResource:
         """Looks up a realm by name. If it does not exist, `KeycloakNotFoundError` propagates
         (None is not returned)."""
         segment = path_segment(realm_name)
-        return await acall(self._admin.a_get_realm(segment))
+        return await aget_call(self._admin.a_get_realm(segment))
 
     async def list(self) -> list[dict[str, Any]]:
         """Every realm the caller can see. Isomorphic with sync `RealmsResource.list`."""

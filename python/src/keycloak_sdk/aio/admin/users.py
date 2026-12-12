@@ -10,7 +10,7 @@ from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
 from ...admin._translate import encodable
-from ._translate import acall, acreate_call, alist_call, awrite_call
+from ._translate import acreate_call, aget_call, alist_call, awrite_call
 
 
 class AsyncUsersResource:
@@ -31,7 +31,7 @@ class AsyncUsersResource:
         """Looks up a user by `user_id`. If it does not exist, `KeycloakNotFoundError`
         propagates (None is not returned)."""
         segment = path_segment(user_id)
-        return await acall(self._admin.a_get_user(segment))
+        return await aget_call(self._admin.a_get_user(segment))
 
     async def search(
         self, username: str | None = None, first: int = 0, max: int = 100
