@@ -49,6 +49,13 @@ impl KeycloakConfig {
         if client_id.trim().is_empty() {
             return Err(KeycloakError::Config("client_id is required".into()));
         }
+        // A realm of exactly "." or ".." is a dot path segment: the URL parser folds it, so the token request went to
+        // `/realms/protocol/...` or `/protocol/...` instead of the realm's endpoint.
+        if realm == "." || realm == ".." {
+            return Err(KeycloakError::Config(
+                r#"realm cannot be "." or "..""#.into(),
+            ));
+        }
         Ok(Self {
             server_url: server_url.trim_end_matches('/').to_string(),
             realm,
@@ -164,6 +171,24 @@ mod tests {
         assert!(KeycloakConfig::new("   ", "r", "c").is_err());
         assert!(KeycloakConfig::new("http://kc:8080", "   ", "c").is_err());
         assert!(KeycloakConfig::new("http://kc:8080", "r", "   ").is_err());
+    }
+
+    #[test]
+    fn config_realm_dot_segment_refused() {
+        for realm in [".", ".."] {
+            match KeycloakConfig::new("http://kc:8080", realm, "c") {
+                Err(KeycloakError::Config(msg)) => {
+                    assert_eq!(msg, r#"realm cannot be "." or "..""#, "realm {realm:?}");
+                }
+                other => panic!("realm {realm:?}: expected Config error, got {other:?}"),
+            }
+        }
+        for realm in ["%2e%2e", "a/b", "...", "myrealm"] {
+            assert!(
+                KeycloakConfig::new("http://kc:8080", realm, "c").is_ok(),
+                "realm {realm:?} must stay accepted"
+            );
+        }
     }
 
     #[test]
