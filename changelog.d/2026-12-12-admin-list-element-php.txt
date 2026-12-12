@@ -1,0 +1,4 @@
+langs: php
+section: Fixed
+---
+PHP admin 파사드 목록 읽기 다섯(search · all)은 2xx 배열의 원소가 하나라도 JSON 객체가 아니면(null · 수 · 문자열 · 참거짓 · 배열) 본문 not json 과 같은 KeycloakAdminError(admin request failed unexpectedly)로 거부합니다. 전에는 fschmtt 가 그 원소를 빈 표현으로 옮겨 돌려줬습니다.
