@@ -62,12 +62,14 @@ module KeycloakSdk
       #
       # ⚠️ **해석한 최상위 값이 그 읽기의 모양(`shape` — 목록 Array · get Hash)이 아니어도 같은 해석 실패다**(묶음 w · 등록부
       # admin-json-null-2xx-divergent) — Keycloak 26.6 은 열 읽기 모두 그 모양으로 답한다. 수정 전 main 2c48156a 는 어떤 값이든
-      # 그대로 돌려줬다(`null` 은 nil). 목록의 원소는 보지 않는다. `raw` 는 표시가 없어 예전 그대로다.
+      # 그대로 돌려줬다(`null` 은 nil).
+      # 목록은 원소도 본다(묶음 y3 · 등록부 admin-list-element-shape-divergent) — JSON 객체(Hash)가 아닌 원소(`nil` · 수 ·
+      # 문자열 · 불리언 · 배열)가 하나라도 있으면 같은 해석 실패다. `raw` 는 표시가 없어 예전 그대로다.
       def facade_json!(env, response, shape)
         refuse!(response) unless TokenResponse.json_typed?(response) && !blank?(env.body)
         env.body = env.body.b.force_encoding(Encoding::UTF_8) unless JSON_TYPE.match?(media_type(env))
         FACADE_JSON.on_complete(env)
-        refuse!(response) unless env.body.is_a?(shape)
+        refuse!(response) unless env.body.is_a?(shape) && (shape == Hash || env.body.all?(Hash))
       end
 
       # 바이트로 훑는다 — 선언된 charset 의 이름표와 무관하게, 복사 없이(첫 바이트가 대개 `[` · `{` 다).

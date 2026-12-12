@@ -1,0 +1,4 @@
+langs: node ruby
+section: Security
+---
+Node, Ruby: admin 파사드 목록 읽기(users · clients · groups · roles · realms)는 2xx 배열의 원소가 하나라도 JSON 객체가 아니면(null · 수 · 문자열 · 불리언 · 배열) 본문이 JSON 이 아닐 때와 같은 오류를 냅니다(전에는 그 값을 목록에 그대로 담아 돌려줬습니다).

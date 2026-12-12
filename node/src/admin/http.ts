@@ -226,9 +226,14 @@ const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 /** 파사드 읽기가 쓰는 2xx 본문의 최상위 JSON 값 — 목록 읽기({@link read})는 배열, get({@link readOne})은 객체. */
 type Shape = 'array' | 'object'
 
-/** `value` 가 그 모양인가 — `null` 은 객체가 아니고 배열은 객체 모양이 아니다. */
+/** `value` 가 JSON 객체인가 — `null` 은 객체가 아니고 배열도 아니다. */
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** `value` 가 그 모양인가 — 목록은 원소가 모두 JSON 객체인 배열이다(빈 배열 포함), get 은 JSON 객체다. */
 function hasShape(value: unknown, shape: Shape): boolean {
-  return typeof value === 'object' && value !== null && Array.isArray(value) === (shape === 'array')
+  return shape === 'array' ? Array.isArray(value) && value.every(isObject) : isObject(value)
 }
 
 /**
@@ -246,7 +251,8 @@ function hasShape(value: unknown, shape: Shape): boolean {
  * 그 JSON 텍스트의 최상위 값이 그 읽기의 모양({@link Shape})이 아니어도 같은 오류다(묶음 w · 등록부
  * admin-json-null-2xx-divergent) — Keycloak 26.6 은 열 읽기 모두 그 모양으로 답한다. 예전에는 어떤 값이든 그대로 돌려줬고
  * (목록 자리의 `null` · 객체 · 문자열 · 수), get 의 200 `null` 은 {@link readOne} 의 404 와 같은 `null` 이 되어
- * `KeycloakNotFoundError` 였다. 목록의 원소는 보지 않는다.
+ * `KeycloakNotFoundError` 였다. 목록은 원소도 본다(묶음 y3 · 등록부 admin-list-element-shape-divergent) — 원소 하나라도
+ * JSON 객체(`null` · 배열이 아닌)가 아니면 같은 오류다. 객체의 안(멤버)은 보지 않는다.
  */
 async function successBody(res: Response, shape: Shape): Promise<unknown> {
   if (!jsonMedia(res.headers.get('content-type'))) {
@@ -271,7 +277,8 @@ async function successBody(res: Response, shape: Shape): Promise<unknown> {
 /**
  * A list GET — on a 2xx, returns the body's JSON array. A Content-Type that is not `application/json` (none included), a
  * body that is not UTF-8 JSON text (whatever its `charset`), an empty or whitespace-only one included, or JSON text whose
- * top-level value is not an array (`null` included) is a {@link KeycloakTransportError} with no cause.
+ * top-level value is not an array (`null` included), or is an array holding an element that is not a JSON object (`null`,
+ * a number, a string, a boolean or an array), is a {@link KeycloakTransportError} with no cause.
  */
 export async function read<T>(
   http: AdminHttp,
