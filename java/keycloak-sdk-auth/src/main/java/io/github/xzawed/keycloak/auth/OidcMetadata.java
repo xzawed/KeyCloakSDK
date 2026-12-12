@@ -24,25 +24,26 @@ public final class OidcMetadata {
     return s.substring(0, end);
   }
 
-  // ⚠️ realm 은 URL 경로의 한 세그먼트다 — 그대로 이으면 공백 등이 URI.create 의 IAE 로 공개 API 에 샜다(실측
-  // 2026-09-25). 자매 다섯(node·dotnet·python·go·rust)은 같은 realm 을 인코딩해 보낸다. 그래서 엔드포인트에서만
-  // 퍼센트 인코딩하고, issuer 는 토큰 iss 와 대조하므로 원문 그대로 둔다(Kotlin `OidcEndpoints` 동형).
+  // ⚠️ issuer 는 Keycloak 이 토큰 iss · 디스커버리 issuer 에 쓰는 형태 그대로다 — `/realms/` + realm 의 issuer 조각
+  // (Keycloak 26.6 실측: `my realm` → `my%20realm`). 날것 realm 으로 지으면 그런 realm 의 토큰이 전부 iss 불일치로
+  // 거부됐다(RealmIssuerSegmentTest). 모든 엔드포인트는 그 issuer 에서 파생한다(Kotlin `OidcEndpoints` 동형).
   public static OidcMetadata forRealm(KeycloakConfig c) {
-    String root = stripTrailingSlashes(c.getServerUrl());
-    String base = root + "/realms/" + c.getRealm();
-    String oc = root + "/realms/" + encodePathSegment(c.getRealm()) + "/protocol/openid-connect";
-    return new OidcMetadata(base,
+    String issuer = stripTrailingSlashes(c.getServerUrl()) + "/realms/" + issuerSegment(c.getRealm());
+    String oc = issuer + "/protocol/openid-connect";
+    return new OidcMetadata(issuer,
         URI.create(oc + "/auth"), URI.create(oc + "/token"),
         URI.create(oc + "/token/introspect"), URI.create(oc + "/logout"),
         URI.create(oc + "/certs"));
   }
-  // RFC 3986 unreserved(A-Z a-z 0-9 - . _ ~)만 그대로 두고, 나머지 UTF-8 바이트는 대문자 %XX.
-  private static String encodePathSegment(String segment) {
+  // Keycloak 의 issuer 조각: UTF-8 바이트 중 A-Z a-z 0-9 - . _ ~ ' 만 그대로, 나머지는 대문자 %XX. `'` 를 남기는 것이
+  // RFC 3986 unreserved 와 다른 점이다(Keycloak 실측 `s'` → `s'`). unreserved 문자를 인코딩하면 Keycloak 이 400
+  // missingNormalization 으로 거부하므로 그 집합은 절대 %XX 로 바꾸지 않는다. admin 경로 인코더(AdminPath)와는 별개다.
+  private static String issuerSegment(String realm) {
     StringBuilder out = new StringBuilder();
-    for (byte b : segment.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+    for (byte b : realm.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
       int c = b & 0xFF;
       if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-          || c == '-' || c == '.' || c == '_' || c == '~') {
+          || c == '-' || c == '.' || c == '_' || c == '~' || c == '\'') {
         out.append((char) c);
       } else {
         out.append('%').append("0123456789ABCDEF".charAt(c >> 4)).append("0123456789ABCDEF".charAt(c & 0xF));

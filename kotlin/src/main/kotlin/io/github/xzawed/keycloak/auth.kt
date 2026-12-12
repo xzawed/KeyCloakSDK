@@ -109,7 +109,10 @@ public class AuthClient internal constructor(
             } catch (e: IllegalStateException) {
                 throw KeycloakConfigException("invalid redirect_uri: ${e.message}", e)
             }
-        return AuthorizationRequest(built.toURI().toString(), codeVerifier.value, state.value, nonce.value)
+        // ⚠️ Nimbus toURI() 는 URIUtils.stripQueryString 이 디코드된 getPath() 로 경로를 다시 지어 realm 조각을 풀었다 —
+        // `a%2Fb` → `a/b` · `%C3%A9` → 날것 é(실측, RealmIssuerSegmentTest). 쿼리만 Nimbus 것을 쓰고 경로는 엔드포인트 그대로다.
+        val url = "${endpoints.authorization}?${built.toURI().rawQuery}"
+        return AuthorizationRequest(url, codeVerifier.value, state.value, nonce.value)
     }
 
     /**
