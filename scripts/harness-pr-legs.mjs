@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // harness-pr-legs.mjs — PR 이 하네스의 무거운 레그(score-all · install-all)를 돌려야 하는가.
 //
-// 두 레그는 하네스 전체(스위트 · 앱 · 설치 파이프라인)를 컨테이너로 돌린다(야간 실측: score-all ≈ 51 분 · install-all ≈ 15 분).
+// 두 레그는 하네스 전체(스위트 · 앱 · 설치 파이프라인)를 컨테이너로 돌린다(야간 실측: score-all 48 – 63 분 · install-all 15 – 24 분(성공한 밤), 2026-12-07 – 12-12 — 상한은 harness.yml 의 잡 주석).
 // 야간에만 돌면 하네스를 고친 PR 의 신호는 mvp-go 와 자가테스트뿐이고, 그 PR 이 레그를 깨도 머지 뒤 야간에야 안다.
 // 그래서 PR 이 **레그가 읽는 것**을 바꿨을 때만 PR 에서도 돈다. 판정은 이 워크플로 자신의 `pull_request.paths` 에서 파생한다 —
 // 패턴을 여기 다시 적지 않는다(check-workflow-paths.mjs 가 레그가 쓰는 파일을 그 paths 가 받는지 따로 본다).
