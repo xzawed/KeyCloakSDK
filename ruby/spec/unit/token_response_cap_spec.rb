@@ -36,7 +36,7 @@ module TokenResponseCapSpec
         kc.auth.exchange_code(code: "c", code_verifier: "v", redirect_uri: "https://app/cb").access_token.bytesize
       }
     },
-    "admin token (users.list)" => { path: TOKEN, admin: true, call: ->(kc, _) { kc.admin.users.list.first } },
+    "admin token (users.list)" => { path: TOKEN, admin: true, call: ->(kc, _) { kc.admin.users.list.first["len"] } },
     "auth.introspect" => { path: INTROSPECT, introspection: true,
                            call: ->(kc, len) { kc.auth.introspect("T" * len).claims["big"].bytesize } }
   }.freeze
@@ -94,7 +94,7 @@ RSpec.describe KeycloakSdk::Http do
     def stub_admin
       stub_request(:get, "#{server}#{TokenResponseCapSpec::USERS}").to_return do |req|
         { status: 200, headers: TokenResponseCapSpec::JSON_TYPE,
-          body: [req.headers["Authorization"].bytesize - "Bearer ".bytesize].to_json }
+          body: [{ len: req.headers["Authorization"].bytesize - "Bearer ".bytesize }].to_json }
       end
     end
 
@@ -183,7 +183,7 @@ RSpec.describe KeycloakSdk::Http do
     def serve(lane, pad:, len: 64)
       body_server.route(TokenResponseCapSpec::LANES.fetch(lane)[:path]) { [200, {}, spec.head(lane, len), pad] }
       body_server.route(TokenResponseCapSpec::USERS) do |r|
-        [200, {}, [r.headers["authorization"].bytesize - "Bearer ".bytesize].to_json, 0]
+        [200, {}, [{ len: r.headers["authorization"].bytesize - "Bearer ".bytesize }].to_json, 0]
       end
     end
 
