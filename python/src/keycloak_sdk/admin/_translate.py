@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from typing import TypeVar, cast
 from urllib.parse import urljoin, urlsplit
@@ -203,10 +204,12 @@ def write_call(fn: Callable[[], T], answer: Answer | None = None) -> T:
 NO_CREATED_ID = "Keycloak admin API returned an unusable response (KeyError)"
 
 
-def create_call(fn: Callable[[], object]) -> str:
+def create_call(fn: Callable[[], object], client_rep: object = None) -> str:
     """파사드 create — `fn`(python-keycloak 의 create)을 `write_call` 로 부르되, id 는
     python-keycloak 이 읽은 값이 아니라 그 호출이 받은 2xx 의 `Location` 이 이름하는 것이다
-    (`created_id` · 등록부 admin-create-relative-location). python-keycloak 은 `Location`
+    (`created_id` · 등록부 admin-create-relative-location) — 돌려주는 값은 `created_value`
+    (등록부 admin-created-id-encoding-divergent). `client_rep` 는 clients 의 create 만 넘기는 보낸
+    표현이다(users · groups 는 넘기지 않는다). python-keycloak 은 `Location`
     원문의 마지막 `/` 뒤를 읽어 상대 값을 풀지 않았고, 쿼리 · 조각을 id 에 남겼고, 다른 컬렉션의
     id 도 받았으며, 없거나 `/` 가 없으면 `KeyError` · `ValueError` 로 깨졌다(`create_group` 은
     없으면 None).
@@ -224,27 +227,71 @@ def create_call(fn: Callable[[], object]) -> str:
         if answer.created is None:
             raise
         unreadable = True  # 그 2xx 를 python-keycloak 이 읽지 못했다 — 오류는 `except` 밖에서
-    return created_from(answer, returned, unreadable)
+    return created_from(answer, returned, unreadable, client_rep)
 
 
-def created_from(answer: Answer, returned: object, unreadable: bool) -> str:
-    """`create_call` · aio `acreate_call` 의 판정 — 그 호출이 받은 2xx 가 있으면 그 `Location` 의 id
-    (`unreadable` — python-keycloak 이 그것을 읽지 못했다 — 면 없음), 없으면 `returned` 그대로."""
+def created_from(
+    answer: Answer, returned: object, unreadable: bool, client_rep: object = None
+) -> str:
+    """`create_call` · aio `acreate_call` 의 판정 — 그 호출이 받은 2xx 가 있으면 그 `Location` 이
+    이름하는 id(`unreadable` — python-keycloak 이 그것을 읽지 못했다 — 면 없음)의 돌려줄 값
+    (`created_value`), 없으면 `returned` 그대로."""
     if answer.created is None:
         return cast(str, returned)
     location, sent_to = answer.created
     created = None if unreadable else created_id(location, sent_to)
     if created is None:
         raise KeycloakTransportError(NO_CREATED_ID)
-    return created
+    return created_value(created, client_rep)
+
+
+def created_value(segment: str, client_rep: object = None) -> str:
+    """`created_id` 가 고른 조각(아직 인코딩된)으로 create 가 돌려줄 id — 여덟 SDK 가 같은
+    규칙이다(PHP 의 create 는 아무것도 돌려주지 않는다). clients 의 create 가 보낸 표현
+    (`client_rep`)의 `id` 가 비지 않은 문자열이면 그것이다: Keycloak 은 보낸 클라이언트 id 를
+    그대로 저장하고, `Location` 은 유효한 `%XX` 는 둔 채 나머지를 인코딩하므로(`a%2e?` →
+    `a%2e%3F`) 보낸 값만 정확하다. users · groups 는 보낸 `id` 를 보지 않는다 — Keycloak 은 users
+    에 보낸 id 를 400 으로 거부하고 groups 에서는 이동으로 읽어 어느 쪽도 저장하지 않는다. 그 밖은
+    조각을 UTF-8 퍼센트 디코딩한 값이다(`percent_decoded`) — 디코딩되지 않으면 조각 그대로(예전
+    값 · 새 실패는 없다). 응답 검사는 모두 `created_id` 의 것 그대로다."""
+    sent = client_rep.get("id") if isinstance(client_rep, dict) else None
+    if isinstance(sent, str) and sent:
+        return sent
+    decoded = percent_decoded(segment)
+    return segment if decoded is None else decoded
+
+
+_HEX_PAIR = re.compile(r"[0-9A-Fa-f]{2}")
+
+
+def percent_decoded(segment: str) -> str | None:
+    """엄격한 퍼센트 디코딩 — `%` 마다 16진 두 자리(대소문자 무관)가 따라와 한 바이트가 되고, 그
+    밖은 그대로다(`+` 도 `+`). 그 바이트가 UTF-8 이어야 한다(지나치게 긴 꼴 · 서로게이트는 아니다).
+    아니면 None. `urllib.parse.unquote` 는 잘못된 `%` 를 남기고 성공하므로 쓰지 않는다."""
+    out = bytearray()
+    i = 0
+    while i < len(segment):
+        if segment[i] != "%":
+            out += segment[i].encode("utf-8", "surrogatepass")
+            i += 1
+            continue
+        pair = segment[i + 1 : i + 3]
+        if not _HEX_PAIR.fullmatch(pair):
+            return None
+        out.append(int(pair, 16))
+        i += 3
+    try:
+        return out.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def created_id(location: str | None, sent_to: str) -> str | None:
-    """create 의 2xx 가 이름하는 id — 아홉 SDK 가 같은 규칙이다. `Location` 값(앞뒤 SP · HTAB
-    를 뗀)을 create 를 보낸 URL 에 대해 풀고(RFC 9110 §10.2.2 — 상대 값도 · `urljoin`), 풀린
-    경로(디코딩하지 않고 · 끝 `/` 하나는 무시)의 마지막 조각이 id 다 — 그 앞 조각은 보낸
-    컬렉션이어야 한다. 쿼리 · 조각은 id 가 아니다. 없거나 비었거나 풀리지 않는 값, 그 컬렉션의 id
-    를 이름하지 않는 경로(다른 컬렉션의 id 도)는 None."""
+    """create 의 2xx 가 이름하는 id 조각 — 여덟 SDK 가 같은 규칙이다(돌려줄 값은 `created_value`).
+    `Location` 값(앞뒤 SP · HTAB 를 뗀)을 create 를 보낸 URL 에 대해 풀고(RFC 9110 §10.2.2 —
+    상대 값도 · `urljoin`), 풀린 경로(여기서는 디코딩하지 않고 · 끝 `/` 하나는 무시)의 마지막
+    조각이다 — 그 앞 조각은 보낸 컬렉션이어야 한다. 쿼리 · 조각은 id 가 아니다. 없거나 비었거나
+    풀리지 않는 값, 그 컬렉션의 id 를 이름하지 않는 경로(다른 컬렉션의 id 도)는 None."""
     value = (location or "").strip(" \t")
     if not value:
         return None

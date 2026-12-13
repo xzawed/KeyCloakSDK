@@ -20,7 +20,8 @@ class UsersResource:
     def create(self, rep: dict[str, Any]) -> str:
         """Creates a user and returns its id — the one the answer's `Location` names, resolved
         against the request URL (the last path segment, in the users collection). Raises
-        `KeycloakTransportError` when it names none."""
+        `KeycloakTransportError` when it names none. The segment is percent-decoded as UTF-8
+        (unchanged when it does not decode); a sent `id` is not read."""
         encodable(rep)
         return create_call(lambda: self._admin.create_user(rep))
 

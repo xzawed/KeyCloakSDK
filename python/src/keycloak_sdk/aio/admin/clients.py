@@ -27,9 +27,11 @@ class AsyncClientsResource:
     async def create(self, rep: dict[str, Any]) -> str:
         """Creates a client and returns its internal UUID — the one the answer's `Location` names,
         resolved against the request URL (the last path segment, in the clients collection). Raises
-        `KeycloakTransportError` when it names none."""
+        `KeycloakTransportError` when it names none. The id returned is `rep["id"]` when that is
+        a non-empty string (Keycloak stores a sent client id verbatim), else the `Location`
+        segment percent-decoded as UTF-8 (unchanged when it does not decode)."""
         encodable(rep)
-        return await acreate_call(self._admin.a_create_client(rep))
+        return await acreate_call(self._admin.a_create_client(rep), rep)
 
     async def get(self, id: str) -> dict[str, Any] | None:
         """Looks up a client by its internal UUID (`id`). If it does not exist,

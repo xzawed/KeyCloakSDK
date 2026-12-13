@@ -9,6 +9,9 @@ python-keycloak 7.1.1 의 create 는 `Location` 원문의 마지막 `/` 뒤를 i
 id 없음(없거나 빈 값 · 다른 컬렉션 · id 없는 경로)은 `Location` 이 없을 때 users 가 내던 그
 오류다 — `KeycloakTransportError("Keycloak admin API returned an unusable response (KeyError)")`.
 이름으로 주소를 잡는 roles 의 create 는 이 규칙 밖이고 예전 그대로다(맨 아래 대조).
+
+돌려주는 값은 그 조각을 UTF-8 퍼센트 디코딩한 것이고(L13), clients 는 보낸 `id` 가 먼저다 —
+`created_id_decod` 시험들(등록부 `admin-created-id-encoding-divergent`).
 """
 
 from __future__ import annotations
@@ -53,7 +56,8 @@ LOCATION_VECTORS: list[tuple[str, str | None, str | None]] = [
     ("L10 root", "/", None),
     ("L11 empty value", "", None),
     ("L12 absent", None, None),
-    ("L13 percent-encoded", "{base}{path}/abc%20123", "abc%20123"),
+    # 보낸 `id` 가 없으면 조각을 UTF-8 퍼센트 디코딩한다(맨 아래 `created_id_decod` 시험들).
+    ("L13 percent-encoded", "{base}{path}/abc%20123", "abc 123"),
 ]
 
 #: create → (컬렉션, 부르는 법). sync · aio 가 같은 이름이다.
@@ -71,7 +75,9 @@ class _Idp:
 
     url: str = ""
     location: str | None = None
+    status: int = 201
     posted: list[str] = field(default_factory=list)
+    bodies: list[bytes] = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -84,8 +90,7 @@ def _handler(idp: _Idp) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
-            if length:
-                self.rfile.read(length)
+            body = self.rfile.read(length) if length else b""
             path = urlsplit(self.path).path
             payload = b""
             if path == _TOKEN:
@@ -95,8 +100,10 @@ def _handler(idp: _Idp) -> type[BaseHTTPRequestHandler]:
             else:
                 with idp.lock:
                     idp.posted.append(path)
+                    idp.bodies.append(body)
                     location = idp.location
-                self.send_response(201)
+                    status = idp.status
+                self.send_response(status)
                 if location is not None:
                     self.send_header("Location", location)
             self.send_header("Content-Length", str(len(payload)))
@@ -224,3 +231,179 @@ async def test_a_location_that_does_not_parse_names_no_id(lane: str) -> None:
                 result, err = await _attempt(lane, kc, lambda c: c.admin.users.create({}))
                 got.append(f"{type(err).__name__}: {err}" if err is not None else f"ok {result}")
     assert got == [NO_ID, "ok abc-123"]
+
+
+# --- 돌려주는 id 의 값(등록부 admin-created-id-encoding-divergent) ------------------------------
+#
+# Keycloak 26.6 은 보낸 클라이언트 `id` 를 그대로 저장하고, 201 의 `Location` 은 그것을 손실 있게
+# 퍼센트 인코딩한다(`é-id` → `%C3%A9-id` · 유효한 `%XX` 는 그대로). 그래서 clients 의 create 는
+# 보낸 표현에 비지 않은 문자열 `id` 가 있으면 그것을, 그 밖은 조각을 UTF-8 퍼센트 디코딩한 값을
+# 돌려준다(users · groups 는 보낸 `id` 를 보지 않는다) — 디코딩되지
+# 않는 조각(잘못된 `%` · UTF-8 이 아닌 바이트)은 예전처럼 그대로다. 응답 검사는 하나도 바뀌지
+# 않는다. 비ASCII 기대값은 코드 포인트로 쓴다.
+
+_E_ACUTE = chr(0xE9)
+_HANGUL = chr(0xD55C) + chr(0xAE00)
+_UUID = "8f14e45f-ceea-467f-a0e6-8f0d1f8e1c2b"
+
+#: 보낸 `id` 없음 — (`Location` 의 마지막 조각, 돌려줄 id).
+DECODE_VECTORS: list[tuple[str, str]] = [
+    ("%C3%A9-id", f"{_E_ACUTE}-id"),
+    ("sp%20ace", "sp ace"),
+    ("%ED%95%9C%EA%B8%80", _HANGUL),
+    ("100%25", "100%"),
+    ("a%25zz", "a%zz"),
+    ("q%3Fx", "q?x"),
+    ("h%23x", "h#x"),
+    ("plus+x", "plus+x"),
+    ("a%2eb", "a.b"),
+    ("%c3%a9", _E_ACUTE),
+    (_UUID, _UUID),
+    # 디코딩되지 않는다 — 조각 그대로.
+    ("%E9", "%E9"),  # UTF-8 이 아니다
+    ("a%zz", "a%zz"),  # `%` 뒤가 16진 두 자리가 아니다
+    ("a%2", "a%2"),  # 잘렸다
+    ("%C0%AF", "%C0%AF"),  # 지나치게 긴 UTF-8
+    ("%ED%A0%80", "%ED%A0%80"),  # 서로게이트 U+D800 의 UTF-8 꼴
+    ("a%+1b", "a%+1b"),  # `int("+1", 16)` 은 1 이지만 16진 두 자리가 아니다
+]
+
+#: 보낸 `id` → (`Location` 의 마지막 조각, 돌려줄 id). 비지 않은 문자열만 id 다.
+SENT_ID_VECTORS: list[tuple[object, str, str]] = [
+    ("a%2eb", "a%2eb", "a%2eb"),
+    ("a%252eb", "a%252eb", "a%252eb"),
+    ("a%2e?", "a%2e%3F", "a%2e?"),
+    (f"{_E_ACUTE}-id", "%C3%A9-id", f"{_E_ACUTE}-id"),
+    ("", "%C3%A9-id", f"{_E_ACUTE}-id"),  # 빈 문자열은 id 가 아니다
+    (None, "%C3%A9-id", f"{_E_ACUTE}-id"),  # 문자열이 아니다
+    (7, "%C3%A9-id", f"{_E_ACUTE}-id"),  # 문자열이 아니다
+]
+
+
+async def _create(
+    lane: str, kc: Any, idp: _Idp, run: Callable[[Any], Any], location: str | None
+) -> str:
+    with idp.lock:
+        idp.location = None if location is None else location.replace("{base}", idp.url)
+    result, err = await _attempt(lane, kc, lambda c: run(c.admin))
+    return f"{type(err).__name__}: {err}" if err is not None else f"ok {result}"
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_created_id_decodes_the_location_segment_when_no_id_was_sent(lane: str) -> None:
+    wrong: list[str] = []
+    with _fake_idp() as idp:
+        async with _client(lane, idp.url) as kc:
+            for segment, want in DECODE_VECTORS:
+                got = await _create(
+                    lane,
+                    kc,
+                    idp,
+                    lambda a: a.users.create({"username": "alice"}),
+                    f"{{base}}/admin/realms/r/users/{segment}",
+                )
+                if got != f"ok {want}":
+                    wrong.append(f"{lane} users.create {segment!r}: {got!r} — want {want!r}")
+    assert not wrong, f"{len(wrong)} cell(s) wrong:\n" + "\n".join(wrong)
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_created_id_decoding_yields_to_the_id_the_client_create_sent(lane: str) -> None:
+    wrong: list[str] = []
+    with _fake_idp() as idp:
+        async with _client(lane, idp.url) as kc:
+            for sent, segment, want in SENT_ID_VECTORS:
+                rep: dict[str, Any] = {"clientId": "app", "id": sent}
+                got = await _create(
+                    lane,
+                    kc,
+                    idp,
+                    lambda a, rep=rep: a.clients.create(rep),
+                    f"{{base}}/admin/realms/r/clients/{segment}",
+                )
+                if got != f"ok {want}":
+                    wrong.append(
+                        f"{lane} clients.create id={sent!r} {segment!r}: {got!r} — want {want!r}"
+                    )
+            sent_ids = [json.loads(b).get("id") for b in idp.bodies]
+    # 보낸 본문의 `id` 는 소비자가 준 그대로다 — 돌려줄 값 때문에 바뀌지 않는다.
+    assert sent_ids == [sent for sent, _s, _w in SENT_ID_VECTORS]
+    assert not wrong, f"{len(wrong)} cell(s) wrong:\n" + "\n".join(wrong)
+
+
+#: 응답 검사는 보낸 `id` 가 있어도 그대로다 — (이름, 상태, `Location`). 기대값은 같은 응답에
+#: `id` 없이 보낸 create 의 결과이고, 모두 오류다.
+FAILURES_WITH_SENT_ID: list[tuple[str, int, str | None]] = [
+    ("another collection", 201, "../groups/a%2eb"),
+    ("relative", 201, "a%2eb"),
+    ("no Location", 201, None),
+    ("empty Location", 201, ""),
+    ("root", 201, "/"),
+    ("409", 409, "{base}/admin/realms/r/clients/a%2eb"),
+    ("500", 500, None),
+]
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_created_id_decoding_keeps_every_failure_when_an_id_is_sent(lane: str) -> None:
+    wrong: list[str] = []
+    with _fake_idp() as idp:
+        async with _client(lane, idp.url) as kc:
+            for name, status, location in FAILURES_WITH_SENT_ID:
+                with idp.lock:
+                    idp.status = status
+                outcomes = [
+                    await _create(lane, kc, idp, lambda a, rep=rep: a.clients.create(rep), location)
+                    for rep in ({"clientId": "app", "id": "a%2eb"}, {"clientId": "app"})
+                ]
+                with_id, without_id = outcomes
+                if with_id != without_id or with_id.startswith("ok "):
+                    wrong.append(f"{lane} {name}: with id {with_id!r} — without id {without_id!r}")
+    assert not wrong, f"{len(wrong)} cell(s) wrong:\n" + "\n".join(wrong)
+
+
+#: users · groups 는 보낸 `id` 를 보지 않는다 — Keycloak 은 users 에 보낸 id 를 400 으로 거부하고
+#: groups 에서는 이동으로 읽어 어느 쪽도 저장하지 않는다. (create, 보낸 `id`, 조각, 돌려줄 id).
+IGNORED_SENT_IDS: list[tuple[str, str, str, str]] = [
+    ("users", "stale-id", _UUID, _UUID),
+    ("users", f"{_E_ACUTE}-x", "%C3%A9-id", f"{_E_ACUTE}-id"),
+    ("users", "a%2e?", "a%2e%3F", "a.?"),
+    ("groups", "stale-id", _UUID, _UUID),
+    ("groups", "a%2e?", "a%2e%3F", "a.?"),
+]
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_created_id_decoding_ignores_an_id_sent_to_users_or_groups(lane: str) -> None:
+    wrong: list[str] = []
+    with _fake_idp() as idp:
+        async with _client(lane, idp.url) as kc:
+            for coll, sent, segment, want in IGNORED_SENT_IDS:
+                rep = {"username": "alice", "name": "team", "id": sent}
+                got = await _create(
+                    lane,
+                    kc,
+                    idp,
+                    lambda a, coll=coll, rep=rep: getattr(a, coll).create(rep),
+                    f"{{base}}/admin/realms/r/{coll}/{segment}",
+                )
+                if got != f"ok {want}":
+                    wrong.append(
+                        f"{lane} {coll}.create id={sent!r} {segment!r}: {got!r} — want {want!r}"
+                    )
+    assert not wrong, f"{len(wrong)} cell(s) wrong:\n" + "\n".join(wrong)
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_created_id_decoding_leaves_a_role_create_as_before(lane: str) -> None:
+    # 이름으로 주소를 잡는 roles 의 create 는 이 규칙 밖이다 — 돌려주는 값이 예전 그대로다.
+    with _fake_idp() as idp:
+        async with _client(lane, idp.url) as kc:
+            got = await _create(
+                lane,
+                kc,
+                idp,
+                lambda a: a.roles.create({"name": f"{_E_ACUTE}-r", "id": "x"}),
+                "{base}/admin/realms/r/roles/%C3%A9-r",
+            )
+    assert got == "ok None"
