@@ -79,7 +79,6 @@ jobs:
     # GITHUB_TOKEN"). 즉 여기 한 줄이 곧 호출된 워크플로의 권한 상한이다.
     permissions:
       contents: read
-    timeout-minutes: 60
     uses: ./.github/workflows/install-smoke.yml
     with:
       lang: java
