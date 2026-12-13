@@ -96,11 +96,16 @@ fn utf8_json_text(body: &[u8]) -> bool {
         && std::str::from_utf8(body).is_ok()
 }
 
-/// 생성된 리소스의 id — 등록부 admin-create-relative-location 의 규칙(아홉 SDK 가 같다). `Location` 값(앞뒤 SP · HTAB 를 뗀)을
-/// 요청 URL 에 대해 풀고(RFC 9110 §10.2.2 — 상대 값도), 풀린 경로(디코딩하지 않고 · 끝 `/` 하나는 무시)의 마지막 조각이 id 다 —
-/// 그 앞 조각은 보낸 컬렉션이어야 한다. 쿼리 · 조각은 id 가 아니다. 없거나 비었거나 풀리지 않는 값, 그 컬렉션의 id 를 이름하지
-/// 않는 경로(다른 컬렉션의 id 도)는 `None`(id 없음). crate 의 `DefaultResponse::to_id` 는 원 문자열의 마지막 `/` 조각이다.
-fn created_id(resp: &reqwest::Response) -> Option<String> {
+/// 생성된 리소스의 id — 등록부 admin-create-relative-location 의 규칙(id 를 돌려주는 여덟 SDK 가 같다 — PHP 의 생성은 아무것도
+/// 돌려주지 않는다). `Location` 값(앞뒤 SP · HTAB 를 뗀)을 요청 URL 에 대해 풀고(RFC 9110 §10.2.2 — 상대 값도), 풀린 경로(끝 `/`
+/// 하나는 무시)의 마지막 조각이 id 의 자리다 — 그 앞 조각은 보낸 컬렉션이어야 한다. 쿼리 · 조각은 id 가 아니다. 없거나 비었거나
+/// 풀리지 않는 값, 그 컬렉션의 id 를 이름하지 않는 경로(다른 컬렉션의 id 도)는 `None`(id 없음). 검사를 지나면 돌려주는 값은
+/// (등록부 admin-created-id-encoding-divergent) `sent`(클라이언트 생성이 보낸 표현의 `id`)가 비지 않았으면 그것 — Keycloak 은
+/// 보낸 클라이언트 id 를 그대로 저장하고 `Location` 은 유효한 `%XX` 를 남긴 채 나머지를 인코딩해 조각으로는 되돌릴 수 없다 —,
+/// 아니면 그 조각의 [`percent_decoded`], 디코딩되지 않으면 조각 그대로다. users · groups 는 `sent` 를 주지 않는다(Keycloak 은
+/// 보낸 사용자 id 를 400 으로 거부하고 그룹 id 는 이동으로 읽어 어느 쪽도 저장하지 않는다). crate 의 `DefaultResponse::to_id` 는
+/// 원 문자열의 마지막 `/` 조각이다.
+fn created_id(resp: &reqwest::Response, sent: Option<&str>) -> Option<String> {
     let location = resp
         .headers()
         .get(reqwest::header::LOCATION)?
@@ -113,7 +118,33 @@ fn created_id(resp: &reqwest::Response) -> Option<String> {
         .and_then(|value| resp.url().join(value).ok())?;
     let (collection, id) = last_segments(resolved.path());
     let posted = last_segments(resp.url().path()).1;
-    (!id.is_empty() && collection == Some(posted)).then(|| id.to_string())
+    (!id.is_empty() && collection == Some(posted)).then(|| {
+        sent.filter(|sent| !sent.is_empty()).map_or_else(
+            || percent_decoded(id).unwrap_or_else(|| id.to_string()),
+            str::to_string,
+        )
+    })
+}
+
+/// 엄격한 퍼센트 디코딩 — `%` 뒤 16진 두 자리(대소문자 무관)가 한 바이트가 되고 그 밖의 바이트는 그대로다(`+` 는 `+`).
+/// 그 바이트가 UTF-8(overlong · 서로게이트 없음 — [`String::from_utf8`])이면 그 문자열, `%` 뒤에 16진 두 자리가 없거나 UTF-8 이
+/// 아니면 `None` 이다.
+fn percent_decoded(segment: &str) -> Option<String> {
+    let hex = |b: Option<&u8>| b.and_then(|&b| char::from(b).to_digit(16));
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'%' {
+            let byte = (hex(bytes.get(i + 1))? << 4) | hex(bytes.get(i + 2))?;
+            out.push(u8::try_from(byte).ok()?);
+            i += 3;
+        } else {
+            out.push(b);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// URL 경로의 마지막 두 조각(끝 `/` 하나는 무시) — 조각이 하나뿐이면 앞의 것은 `None`.
@@ -229,11 +260,12 @@ impl AdminClient {
 
     // ── Users ──
     /// Creates a user. The created id is the one the response's `Location` header names, resolved against the request URL
-    /// (the last path segment, in the posted collection) — `None` when there is none. The response body is not read.
+    /// (the last path segment, in the posted collection, UTF-8 percent-decoded — as-is when it does not decode) — `None`
+    /// when there is none. `user.id` is not used (Keycloak never stores a sent user id). The response body is not read.
     pub async fn create_user(&self, user: UserRepresentation) -> Result<Option<String>> {
         let url = format!("{}/users", self.realm_url()?);
         let resp = self.send(self.http.post(url).json(&user)).await?;
-        Ok(created_id(&resp))
+        Ok(created_id(&resp, None))
     }
     /// Gets a single user by id (404→`AdminError::NotFound` when absent).
     pub async fn get_user(&self, user_id: &str) -> Result<UserRepresentation> {
@@ -313,11 +345,13 @@ impl AdminClient {
 
     // ── Clients ──
     /// Creates a client. The created uuid is the one the response's `Location` header names, resolved against the request
-    /// URL (the last path segment, in the posted collection) — `None` when there is none.
+    /// URL (the last path segment, in the posted collection) — `None` when there is none. When that check passes, a
+    /// non-empty `client.id` is returned as sent (Keycloak stores it verbatim, and its `Location` cannot be decoded back
+    /// to it in every case); otherwise the segment is UTF-8 percent-decoded (as-is when it does not decode).
     pub async fn create_client(&self, client: ClientRepresentation) -> Result<Option<String>> {
         let url = format!("{}/clients", self.realm_url()?);
         let resp = self.send(self.http.post(url).json(&client)).await?;
-        Ok(created_id(&resp))
+        Ok(created_id(&resp, client.id.as_deref()))
     }
     /// Gets a single client by uuid (404→`AdminError::NotFound` when absent).
     pub async fn get_client(&self, client_uuid: &str) -> Result<ClientRepresentation> {
@@ -436,11 +470,12 @@ impl AdminClient {
 
     // ── Groups ──
     /// Creates a group. The created id is the one the response's `Location` header names, resolved against the request
-    /// URL (the last path segment, in the posted collection) — `None` when there is none.
+    /// URL (the last path segment, in the posted collection, UTF-8 percent-decoded — as-is when it does not decode) —
+    /// `None` when there is none. `group.id` is not used (Keycloak reads a sent group id as a move, not a new id).
     pub async fn create_group(&self, group: GroupRepresentation) -> Result<Option<String>> {
         let url = format!("{}/groups", self.realm_url()?);
         let resp = self.send(self.http.post(url).json(&group)).await?;
-        Ok(created_id(&resp))
+        Ok(created_id(&resp, None))
     }
     /// Gets a single group by id (404→`AdminError::NotFound` when absent).
     pub async fn get_group(&self, id: &str) -> Result<GroupRepresentation> {
@@ -787,7 +822,7 @@ mod tests {
 
     // ── create_*: 생성된 id 는 요청 URL 에 대해 푼 `Location` 의 것이다 ──
 
-    /// 아홉 SDK 가 같이 쓰는 `Location` 벡터(등록부 admin-create-relative-location) — `{base}` 는 서버, `{path}` 는 보낸
+    /// 여덟 SDK 가 같이 쓰는 `Location` 벡터(등록부 admin-create-relative-location — PHP 의 생성은 id 를 돌려주지 않는다) — `{base}` 는 서버, `{path}` 는 보낸
     /// 컬렉션 경로, `{coll}` 은 그 마지막 조각, `{other}` 는 다른 컬렉션. 셋째는 돌려줄 id 이고 `None` 이면 id 없음이다.
     const LOCATION_VECTORS: &[(&str, Option<&str>, Option<&str>)] = &[
         ("L1 absolute", Some("{base}{path}/abc-123"), Some("abc-123")),
@@ -821,12 +856,13 @@ mod tests {
         (
             "L13 percent-encoded",
             Some("{base}{path}/abc%20123"),
-            Some("abc%20123"),
+            Some("abc 123"),
         ),
     ];
 
     /// 생성의 id 는 201 의 `Location` 을 요청 URL 에 대해 푼(RFC 9110 §10.2.2) 경로의 마지막 조각이고, 그 앞 조각은 보낸
-    /// 컬렉션이어야 한다 — 상대 `Location` 도 읽고, 쿼리 · 조각은 id 가 아니며, 퍼센트 인코딩은 풀지 않는다. 없거나 빈 값,
+    /// 컬렉션이어야 한다 — 상대 `Location` 도 읽고, 쿼리 · 조각은 id 가 아니며, 퍼센트 인코딩은 UTF-8 로 푼다(L13 — 규칙은
+    /// [`created_id`] · 벡터는 `created_id_decodes_*`). 없거나 빈 값,
     /// 다른 컬렉션이나 id 없는 경로는 `None`(id 없음 — 없을 때의 그 답)이다. users 는 열셋 전부, clients · groups 는 L1 · L2 ·
     /// L4 · L7 · L9.
     #[tokio::test]
@@ -918,6 +954,173 @@ mod tests {
                 String::from_utf8_lossy(tail)
             );
         }
+    }
+
+    /// `coll` 에 보낸 생성 하나 — 표현의 `id` 는 `sent`, 서버는 `reply` 로 답한다.
+    async fn create_with(
+        server: &MockServer,
+        admin: &AdminClient,
+        coll: &str,
+        sent: Option<&str>,
+        reply: ResponseTemplate,
+    ) -> Result<Option<String>> {
+        server.reset().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/admin/realms/it-realm/{coll}")))
+            .respond_with(reply)
+            .mount(server)
+            .await;
+        let id = sent.map(Into::into);
+        match coll {
+            "users" => {
+                let rep = UserRepresentation {
+                    id,
+                    ..Default::default()
+                };
+                admin.create_user(rep).await
+            }
+            "clients" => {
+                let rep = ClientRepresentation {
+                    id,
+                    ..Default::default()
+                };
+                admin.create_client(rep).await
+            }
+            _ => {
+                let rep = GroupRepresentation {
+                    id,
+                    ..Default::default()
+                };
+                admin.create_group(rep).await
+            }
+        }
+    }
+
+    /// 201 + `{server}/admin/realms/it-realm/{coll}/{seg}` 의 `Location`.
+    fn located(server: &MockServer, coll: &str, seg: &str) -> ResponseTemplate {
+        let location = format!("{}/admin/realms/it-realm/{coll}/{seg}", server.uri());
+        ResponseTemplate::new(201).insert_header("Location", location.as_str())
+    }
+
+    /// 보낸 id 가 없으면 id 는 `Location` 의 마지막 조각을 UTF-8 퍼센트 디코딩한 것이다 — `%` 뒤 16진 두 자리(대소문자 무관)가
+    /// 한 바이트, 그 밖은 그대로(`+` 는 `+`). 디코딩되지 않는 조각(잘못된 `%` · UTF-8 아닌 바이트 · overlong)은 전처럼 조각
+    /// 그대로다. 실측(Keycloak 26.6): 클라이언트 id `é-id` 의 201 `Location` 은 `%C3%A9-id` 이고, 그 값으로는 같은 SDK 의
+    /// `get_client` 가 404 였다. 세 컬렉션 모두 같다(users 는 표현의 id 없이).
+    #[tokio::test]
+    async fn created_id_decodes_the_location_segment_when_no_id_is_sent() {
+        let vectors: &[(&str, &str)] = &[
+            ("%C3%A9-id", "\u{E9}-id"),
+            ("sp%20ace", "sp ace"),
+            ("%ED%95%9C%EA%B8%80", "\u{D55C}\u{AE00}"),
+            ("100%25", "100%"),
+            ("a%25zz", "a%zz"),
+            ("q%3Fx", "q?x"),
+            ("h%23x", "h#x"),
+            ("plus+x", "plus+x"),
+            ("a%2eb", "a.b"),
+            ("%c3%a9", "\u{E9}"),
+            (
+                "0b0e5a8c-6f1e-4c7e-9a43-2f0d6f1b9c11",
+                "0b0e5a8c-6f1e-4c7e-9a43-2f0d6f1b9c11",
+            ),
+            // 디코딩되지 않는다 — 조각 그대로.
+            ("%E9", "%E9"),
+            ("a%zz", "a%zz"),
+            ("a%2", "a%2"),
+            ("%C0%AF", "%C0%AF"),
+        ];
+        let server = MockServer::start().await;
+        let admin = admin_against(&server);
+        let mut wrong = Vec::new();
+        for coll in ["users", "clients", "groups"] {
+            for (seg, want) in vectors {
+                let reply = located(&server, coll, seg);
+                let got = create_with(&server, &admin, coll, None, reply).await;
+                if !matches!(&got, Ok(Some(id)) if id == want) {
+                    wrong.push(format!("{coll} {seg}: {got:?} — want {want:?}"));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} cell(s) wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+    }
+
+    /// 클라이언트 생성에 비지 않은 `id` 를 보냈으면 그것이 id 다 — Keycloak 은 보낸 클라이언트 id 를 그대로 저장하고, 그
+    /// `Location` 은 유효한 `%XX` 를 남긴 채 나머지를 인코딩해 조각으로는 되돌릴 수 없다(`a%2eb` 와 `a.b` 가 같은 조각이 될 수
+    /// 있다). 빈 `id` 는 id 가 아니다 — 조각을 디코딩한다. 응답 검사는 그대로라 다른 컬렉션 · `Location` 없음은 보낸 id 가
+    /// 있어도 `None` 이고, 2xx 아닌 상태는 오류다.
+    #[tokio::test]
+    async fn created_id_decoding_yields_to_the_client_id_that_was_sent() {
+        let server = MockServer::start().await;
+        let admin = admin_against(&server);
+        let mut wrong = Vec::new();
+        for (sent, seg, want) in [
+            ("a%2eb", "a%2eb", "a%2eb"),
+            ("a%252eb", "a%252eb", "a%252eb"),
+            ("a%2e?", "a%2e%3F", "a%2e?"),
+            ("\u{E9}-id", "%C3%A9-id", "\u{E9}-id"),
+            ("", "%C3%A9-id", "\u{E9}-id"),
+        ] {
+            let reply = located(&server, "clients", seg);
+            let got = create_with(&server, &admin, "clients", Some(sent), reply).await;
+            if !matches!(&got, Ok(Some(id)) if id == want) {
+                wrong.push(format!("sent {sent:?} · {seg}: {got:?} — want {want:?}"));
+            }
+        }
+        let sent = Some("\u{E9}-id");
+        let other = located(&server, "groups", "%C3%A9-id");
+        let got = create_with(&server, &admin, "clients", sent, other).await;
+        if !matches!(got, Ok(None)) {
+            wrong.push(format!("another collection: {got:?} — want Ok(None)"));
+        }
+        let bare = ResponseTemplate::new(201);
+        let got = create_with(&server, &admin, "clients", sent, bare).await;
+        if !matches!(got, Ok(None)) {
+            wrong.push(format!("no Location: {got:?} — want Ok(None)"));
+        }
+        let conflict = ResponseTemplate::new(409).insert_header(
+            "Location",
+            format!("{}/admin/realms/it-realm/clients/x", server.uri()).as_str(),
+        );
+        let got = create_with(&server, &admin, "clients", sent, conflict).await;
+        if !matches!(got, Err(KeycloakError::Admin(AdminError::Conflict))) {
+            wrong.push(format!("409: {got:?} — want Err(Admin(Conflict))"));
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} cell(s) wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+    }
+
+    /// users · groups 는 보낸 표현의 `id` 를 보지 않는다 — Keycloak 은 사용자 생성에 보낸 id 를 400 으로 거부하고, 그룹 생성의
+    /// id 는 이동으로 읽어 어느 쪽도 저장하지 않는다. id 는 `Location` 조각(디코딩한)이다.
+    #[tokio::test]
+    async fn created_id_decoding_ignores_a_sent_user_or_group_id() {
+        let uuid = "0b0e5a8c-6f1e-4c7e-9a43-2f0d6f1b9c11";
+        let server = MockServer::start().await;
+        let admin = admin_against(&server);
+        let mut wrong = Vec::new();
+        for coll in ["users", "groups"] {
+            for (seg, want) in [(uuid, uuid), ("%C3%A9-id", "\u{E9}-id")] {
+                let reply = located(&server, coll, seg);
+                let got = create_with(&server, &admin, coll, Some("stale-id"), reply).await;
+                if !matches!(&got, Ok(Some(id)) if id == want) {
+                    wrong.push(format!("{coll} {seg}: {got:?} — want {want:?}"));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} cell(s) wrong:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
     }
 
     // ── list_*: 호출자의 페이지 경계가 와이어에 실리는지 ──
