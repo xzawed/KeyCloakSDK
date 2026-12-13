@@ -77,6 +77,12 @@ def test_raw_escape_hatch_server_info(kc: KeycloakClient) -> None:
     assert info
 
 
+def test_raw_default_role_id_is_the_realm_default_role(kc: KeycloakClient) -> None:
+    # `raw` 는 `SdkKeycloakAdmin`(`_internal/sdk_keycloak_admin.py`)이다 — 그 조회를 실서버로 돈다.
+    expected = kc.admin.realms.get("it-realm")["defaultRole"]["id"]
+    assert kc.admin.raw.get_default_realm_role_id() == expected
+
+
 def test_client_crud_lifecycle(kc: KeycloakClient) -> None:
     """`id` 는 내부 UUID, `clientId` 는 OAuth2 문자열 — 목록 조회는 `find_by_client_id` 다."""
     client_id = unique_name("e2e-client")

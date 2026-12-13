@@ -317,8 +317,8 @@ class _ExplodingLower:
     [
         ("sync", "keycloak_sdk.auth.KeycloakOpenID"),
         ("aio", "keycloak_sdk.aio.auth.KeycloakOpenID"),
-        ("sync admin", "keycloak_sdk.admin.KeycloakAdmin"),
-        ("aio admin", "keycloak_sdk.aio.admin.KeycloakAdmin"),
+        ("sync admin", "keycloak_sdk.admin.SdkKeycloakAdmin"),
+        ("aio admin", "keycloak_sdk.aio.admin.SdkKeycloakAdmin"),
     ],
 )
 def test_failed_construction_keeps_the_client_secret_out_of_frame_locals(

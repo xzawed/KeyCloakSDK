@@ -70,7 +70,7 @@ def test_raw_passes_subsecond_timeout_without_truncating_to_zero(monkeypatch):
         captured.update(kwargs)
         return MagicMock(spec=KeycloakAdmin)
 
-    monkeypatch.setattr("keycloak_sdk.admin.KeycloakAdmin", fake_admin)
+    monkeypatch.setattr("keycloak_sdk.admin.SdkKeycloakAdmin", fake_admin)
     client = AdminClient(_config(read_timeout=0.5))
 
     _ = client.raw
