@@ -321,13 +321,41 @@ export async function write(
  * Create of users · clients · groups, whose id the server assigns — the 2xx body is not read; the id is the one
  * `Location` names ({@link createdId}). A missing `Location`, or one that names no id in the posted collection, is a
  * {@link KeycloakAdminError} carrying that response's status, with admin-client's message — whose own bare `Error` left
- * the SDK's error hierarchy (§4).
+ * the SDK's error hierarchy (§4). Once those checks pass, the id returned is the `Location` segment percent-decoded
+ * ({@link decodedSegment}) — except that with `keepsSentId` (clients only) a posted `id` that is a non-empty string is
+ * returned instead: Keycloak 26.6 stores a sent client id verbatim, and its `Location` keeps valid `%XX` triples while
+ * encoding the rest, so only the sent value is exact. Users and groups ignore a posted `id` — Keycloak rejects a sent
+ * user id (400) and reads a sent group id as a move, so it never stores one.
  */
-export async function create(http: AdminHttp, path: string, body: unknown): Promise<string> {
+export async function create(
+  http: AdminHttp,
+  path: string,
+  body: unknown,
+  keepsSentId = false,
+): Promise<string> {
   const { res, location } = await posted(http, path, body)
-  const id = createdId(location, target(http, path))
-  if (id === undefined) throw noId(res)
-  return id
+  const seg = createdId(location, target(http, path))
+  if (seg === undefined) throw noId(res)
+  if (keepsSentId && typeof body === 'object' && body !== null) {
+    const sentId = (body as Record<string, unknown>).id
+    if (typeof sentId === 'string' && sentId !== '') return sentId
+  }
+  return decodedSegment(seg)
+}
+
+/**
+ * A `Location` segment percent-decoded as UTF-8 — each `%` followed by two hex digits (either case) is one byte and
+ * nothing else changes (`+` stays `+`). A `%` not followed by two hex digits, or bytes that are not valid UTF-8
+ * (overlong and surrogate sequences included), leave the segment unchanged — that is the value returned before, so
+ * decoding adds no failure. `decodeURIComponent` is that strict decoder: it throws a `URIError` on each of those and
+ * decodes nothing but `%XX`.
+ */
+function decodedSegment(seg: string): string {
+  try {
+    return decodeURIComponent(seg)
+  } catch {
+    return seg
+  }
 }
 
 /**
@@ -368,10 +396,11 @@ function noId(res: Response): KeycloakAdminError {
 }
 
 /**
- * The id a create's `Location` names (registry admin-create-relative-location — the same rule in all nine SDKs): the
- * value resolved against the URL the create was sent to (RFC 9110 §10.2.2 — a relative one too), then the last segment
- * of the resolved path as it came (not decoded; one trailing `/` ignored), whose segment before it must be the collection
- * the create posted to. Never the query or the fragment. `undefined` — no id — when the value is empty after trimming SP
+ * The id a create's `Location` names (registry admin-create-relative-location — the same rule in the eight SDKs whose
+ * creates return an id; PHP's return nothing): the value resolved against the URL the create was sent to (RFC 9110
+ * §10.2.2 — a relative one too), then the last segment of the resolved path, still percent-encoded here ({@link create}
+ * returns the sent id or decodes it — registry admin-created-id-encoding-divergent; one trailing `/` ignored), whose
+ * segment before it must be the collection the create posted to. Never the query or the fragment. `undefined` — no id — when the value is empty after trimming SP
  * and HTAB or does not parse, or the resolved path names no id in that collection (another collection's id included).
  * ⚠️ The create URL of users · clients · groups ends in `/` (admin-client's `POST /users/`), so a bare `abc` resolves
  * into the collection.

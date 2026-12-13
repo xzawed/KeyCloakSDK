@@ -17,13 +17,17 @@ export class ClientsResource {
     private readonly realm: string,
   ) {}
 
-  /** Creates a client and returns the new client's internal id (UUID). */
+  /**
+   * Creates a client and returns the new client's internal id — the representation's `id` when it is a non-empty
+   * string (Keycloak stores a sent id verbatim), else the server-assigned UUID.
+   */
   async create(representation: ClientRepresentation): Promise<string> {
     return call(() =>
       create(
         this.http,
         adminPath(this.realm, 'clients', ''),
         omit({ ...representation, realm: this.realm }, ['realm']),
+        true,
       ),
     )
   }
