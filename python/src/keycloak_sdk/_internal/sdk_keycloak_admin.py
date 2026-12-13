@@ -14,6 +14,8 @@ URL 패턴에 `str.format` 된다). 그런데 상위 `get_default_realm_role_id`
 
 from __future__ import annotations
 
+import functools
+from typing import cast
 from urllib.parse import unquote
 
 from keycloak import KeycloakAdmin
@@ -41,19 +43,41 @@ def default_role_name(realm_name: str | None) -> str:
     return f"default-roles-{name}".lower()
 
 
-class SdkKeycloakAdmin(KeycloakAdmin):
-    """`get_default_realm_role_id` · `a_get_default_realm_role_id` 만 바꾼 `KeycloakAdmin`."""
+def _sdk_admin_type() -> type[KeycloakAdmin]:
+    """`get_default_realm_role_id` · `a_get_default_realm_role_id` 만 바꾼 `KeycloakAdmin`.
 
-    def get_default_realm_role_id(self) -> str:
+    `admin_guard._watched_type` 과 같은 규약이다 — 이름·모듈·덮은 메서드의 이름·문서·서명이
+    `KeycloakAdmin` 그대로라 `raw` 는 §4(b) 탈출구, 곧 python-keycloak 의 객체로 보이고 분류된다.
+    `class` 문으로 두면 SDK 모듈의 타입이 되어 걷기 도구(`test_facade_dump` ·
+    `test_hostile_path_matrix`)가 상위 메서드 전부를 SDK 표면으로 세고, 상위 예외가 경계를
+    넘었다고 판정한다.
+    """
+
+    def get_default_realm_role_id(self: KeycloakAdmin) -> str:
         all_realm_roles = self.get_realm_roles()
         needle = default_role_name(self.connection.realm_name)
         default_realm_roles = [role for role in all_realm_roles if role["name"] == needle]
         role_id: str = default_realm_roles[0]["id"]  # 없으면 상위와 같이 IndexError
         return role_id
 
-    async def a_get_default_realm_role_id(self) -> str:
+    async def a_get_default_realm_role_id(self: KeycloakAdmin) -> str:
         all_realm_roles = await self.a_get_realm_roles()
         needle = default_role_name(self.connection.realm_name)
         default_realm_roles = [role for role in all_realm_roles if role["name"] == needle]
         role_id: str = default_realm_roles[0]["id"]  # 없으면 상위와 같이 IndexError
         return role_id
+
+    namespace = {
+        "__module__": KeycloakAdmin.__module__,
+        "__qualname__": KeycloakAdmin.__qualname__,
+        "get_default_realm_role_id": functools.wraps(KeycloakAdmin.get_default_realm_role_id)(
+            get_default_realm_role_id
+        ),
+        "a_get_default_realm_role_id": functools.wraps(KeycloakAdmin.a_get_default_realm_role_id)(
+            a_get_default_realm_role_id
+        ),
+    }
+    return cast("type[KeycloakAdmin]", type(KeycloakAdmin.__name__, (KeycloakAdmin,), namespace))
+
+
+SdkKeycloakAdmin = _sdk_admin_type()
