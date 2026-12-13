@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 )
 
 // createdKey marks the context of a facade create. The admin transport keeps, for the 2xx that answers it, the Location
@@ -32,24 +33,33 @@ func keepCreated(req *http.Request, resp *http.Response) {
 
 // created runs a facade create through run and returns the id the Location of its 2xx names (createdID). fn gets ctx with
 // the create marked and withoutBody — a create reads no success body. "" — no id — is not an error: a create whose answer
-// names none returns ("", nil), as one without a Location always did.
-func created(ctx context.Context, fn func(context.Context) error) (string, error) {
+// names none returns ("", nil), as one without a Location always did. sent is the id the posted representation carries —
+// only Clients.Create passes one, since Keycloak stores a sent client id verbatim (it refuses a sent user id with 400 and
+// reads a sent group id as a move, so Users and Groups pass ""). When the Location names an id and sent is not empty,
+// sent is that id: the Location keeps valid %XX triples of it while encoding the rest, so only the sent value is exact.
+func created(ctx context.Context, sent string, fn func(context.Context) error) (string, error) {
 	s := new(createdSlot)
 	ctx = context.WithValue(ctx, createdKey(0), s)
 	if err := run(ctx, func(ctx context.Context) error { return fn(withoutBody(ctx)) }); err != nil {
 		return "", err
 	}
-	if a := s.answer.Load(); a != nil {
-		return createdID(a.location, a.sentTo), nil
+	a := s.answer.Load()
+	if a == nil {
+		return "", nil
 	}
-	return "", nil
+	id := createdID(a.location, a.sentTo)
+	if id != "" && sent != "" {
+		return sent, nil
+	}
+	return id, nil
 }
 
-// createdID is the id a create's Location names — the same rule in all nine SDKs: the value, trimmed of SP and HTAB,
-// resolved against the URL the create was sent to (RFC 9110 §10.2.2 — a relative one too), then the last segment of the
-// resolved path as it came (EscapedPath — not decoded; one trailing "/" ignored), whose segment before it must be the
-// collection the create posted to. Never the query or the fragment. "" — no id — when the value is empty or does not
-// parse, or the resolved path names no id in that collection (another collection's id included).
+// createdID is the id a create's Location names — the same rule in the eight SDKs whose creates return one (PHP's return
+// nothing): the value, trimmed of SP and HTAB, resolved against the URL the create was sent to (RFC 9110 §10.2.2 — a
+// relative one too), then the last segment of the resolved path (EscapedPath; one trailing "/" ignored), whose segment
+// before it must be the collection the create posted to, percent-decoded (decodedSegment). Never the query or the
+// fragment. "" — no id — when the value is empty or does not parse (url.Parse refuses a bad escape), or the resolved path
+// names no id in that collection (another collection's id included).
 func createdID(location string, sentTo *url.URL) string {
 	location = strings.Trim(location, " \t")
 	if location == "" {
@@ -64,7 +74,17 @@ func createdID(location string, sentTo *url.URL) string {
 	if !ok || id == "" || collection != posted {
 		return ""
 	}
-	return id
+	return decodedSegment(id)
+}
+
+// decodedSegment is seg percent-decoded — each "%" followed by two hex digits (either case) becomes one byte, nothing else
+// changes ("+" stays "+") — when that succeeds and the bytes are valid UTF-8 (overlong forms and surrogates are not);
+// otherwise seg as it came. url.PathUnescape refuses a bad escape but does not check UTF-8, hence utf8.ValidString.
+func decodedSegment(seg string) string {
+	if s, err := url.PathUnescape(seg); err == nil && utf8.ValidString(s) {
+		return s
+	}
+	return seg
 }
 
 // lastSegments is the last two segments of a URL path, one trailing "/" ignored; ok is false when it has one only.

@@ -10,13 +10,13 @@ import (
 type GroupsResource struct{ a *AdminClient }
 
 // Create creates a group and returns its new id — the one the answer's Location names, resolved against the request URL
-// (the last path segment, in the groups collection); "" when it names none.
+// (the last path segment, in the groups collection, percent-decoded); "" when it names none. group.ID is not used.
 func (r *GroupsResource) Create(ctx context.Context, group gocloak.Group) (string, error) {
 	tok, err := r.a.writeToken(ctx, group)
 	if err != nil {
 		return "", err
 	}
-	return created(ctx, func(ctx context.Context) error {
+	return created(ctx, "", func(ctx context.Context) error {
 		_, err := r.a.gc.CreateGroup(ctx, tok, r.a.realmPath(), group)
 		return err
 	})
