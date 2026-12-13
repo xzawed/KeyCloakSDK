@@ -1,4 +1,4 @@
 langs: python
 section: Fixed
 ---
-Python: create 가 돌려주는 id 가 Keycloak 이 저장한 id 와 같아집니다 — 보낸 클라이언트 표현에 `id` 가 있으면 그것을, 그 밖은 `Location` 의 마지막 조각을 UTF-8 퍼센트 디코딩해 돌려줍니다(디코딩되지 않는 조각은 전처럼 그대로). 전에는 `é-id` 같은 클라이언트 id 를 `%C3%A9-id` 로 돌려줘 같은 SDK 의 get · update · delete 가 404 였습니다.
+Python: create 가 돌려주는 id 가 Keycloak 이 저장한 id 와 같아집니다 — 클라이언트 create 는 보낸 표현에 `id` 가 있으면 그것을, 없으면(사용자 · 그룹은 늘) `Location` 의 마지막 조각을 UTF-8 퍼센트 디코딩해 돌려줍니다(디코딩되지 않는 조각은 전처럼 그대로). 전에는 `é-id` 같은 클라이언트 id 를 `%C3%A9-id` 로 돌려줘 같은 SDK 의 get · update · delete 가 404 였습니다.
