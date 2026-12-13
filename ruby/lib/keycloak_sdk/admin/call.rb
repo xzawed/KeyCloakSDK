@@ -56,11 +56,14 @@ module KeycloakSdk
         status if status.is_a?(Integer) && !(200..299).cover?(status)
       end
 
-      # 생성된 리소스의 id — 등록부 admin-create-relative-location 의 규칙(아홉 SDK 가 같다). `Location` 값(앞뒤 SP · HTAB 를
-      # 뗀)을 요청 URL 에 대해 풀고(RFC 9110 §10.2.2 — 상대 값도), 풀린 경로(디코딩하지 않고 · 끝 `/` 하나는 무시)의 마지막 조각이
-      # id 다 — 그 앞 조각은 보낸 컬렉션이어야 한다. 쿼리 · 조각은 id 가 아니다. 없거나 비었거나 풀리지 않는 값, 그 컬렉션의 id 를
-      # 이름하지 않는 경로(다른 컬렉션의 id 도)는 nil(id 없음).
-      def id_from_location(resp)
+      # 생성된 리소스의 id — 등록부 admin-create-relative-location 의 규칙(id 를 돌려주는 여덟 SDK 가 같다 — PHP 의 create 는
+      # 아무것도 돌려주지 않는다). `Location` 값(앞뒤 SP · HTAB 를 뗀)을 요청 URL 에 대해 풀고(RFC 9110 §10.2.2 — 상대 값도),
+      # 풀린 경로(끝 `/` 하나는 무시)의 마지막 조각이 id 를 이름한다 — 그 앞 조각은 보낸 컬렉션이어야 한다. 쿼리 · 조각은 id 가
+      # 아니다. 없거나 비었거나 풀리지 않는 값, 그 컬렉션의 id 를 이름하지 않는 경로(다른 컬렉션의 id 도)는 nil(id 없음).
+      # 그 검사를 지난 뒤 돌려주는 값(등록부 admin-created-id-encoding-divergent): `sent_id`(clients 가 보낸 비지 않은 문자열
+      # `id` — Keycloak 은 그것을 그대로 저장하고, `Location` 은 유효한 `%XX` 를 남긴 채 나머지를 인코딩해 보낸 값만 정확하다)가
+      # 있으면 그것, 없으면 조각을 UTF-8 로 엄격히 퍼센트 디코딩한 값(`PathSegment.decode` — 풀리지 않으면 조각 그대로).
+      def id_from_location(resp, sent_id = nil)
         value = resp.headers["location"].to_s
         # 앞뒤 SP · HTAB 를 뗀다 — 앞에서 · 뒤에서 처음 만나는 다른 글자로(선형). `[ \t]+\z` 정규식은 긴 안쪽 공백 줄에서 되짚는다.
         first = value.index(/[^ \t]/)
@@ -68,9 +71,21 @@ module KeycloakSdk
 
         sent_to = resp.env.url
         collection, id = last_segments(sent_to.merge(value[first..value.rindex(/[^ \t]/)]).path)
-        id if !id.empty? && collection == last_segments(sent_to.path).last
+        return unless !id.empty? && collection == last_segments(sent_to.path).last
+
+        sent_id || PathSegment.decode(id)
       rescue URI::Error
         nil
+      end
+
+      # clients create 가 보낸 표현의 `id` — 문자열 키 `"id"`, 없으면 심볼 `:id`. 비지 않은 String 일 때만 id 다. users 는
+      # 보낸 id 를 400 으로 거절하고 groups 는 그것을 이동으로 다뤄, Keycloak 이 저장하는 것은 클라이언트의 것뿐이다.
+      def sent_client_id(representation)
+        return unless representation.is_a?(Hash)
+
+        id = representation["id"]
+        id = representation[:id] if id.nil?
+        id if id.is_a?(String) && !id.empty?
       end
 
       # URL 경로의 마지막 두 조각(끝 `/` 하나는 무시) — 조각이 하나뿐이면 앞의 것은 nil.

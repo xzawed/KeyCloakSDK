@@ -184,7 +184,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
         catch (OperationCanceledException ex) when (ex.InnerException is TimeoutException) { throw new KeycloakTransportException("admin request timed out", ex); }
         using (resp)
-            return await IdFromLocationAsync(resp, ct).ConfigureAwait(false);
+            return await IdFromLocationAsync(resp, null, ct).ConfigureAwait(false);
     }
 
     internal async Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage req, CancellationToken ct)
@@ -240,27 +240,40 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         return value!;
     }
 
-    internal async Task<string> CreateRawReturningIdAsync(string relativeUrl, object body, CancellationToken ct)
+    /// <summary>A raw create returning the id its <c>Location</c> names — <paramref name="sentId"/>, the id the posted
+    /// representation carries, in its place when non-empty (<see cref="CreatedId"/>).</summary>
+    internal async Task<string> CreateRawReturningIdAsync(string relativeUrl, object body, string? sentId, CancellationToken ct)
     {
         AdminResponseBody.LeaveUnread();
         using var req = new HttpRequestMessage(HttpMethod.Post, relativeUrl) { Content = JsonContent.Create(body) };
         using var resp = await SendRawAsync(req, ct).ConfigureAwait(false);
-        return await IdFromLocationAsync(resp, ct).ConfigureAwait(false);
+        return await IdFromLocationAsync(resp, sentId, ct).ConfigureAwait(false);
     }
 
-    private async Task<string> IdFromLocationAsync(HttpResponseMessage resp, CancellationToken ct)
+    private async Task<string> IdFromLocationAsync(HttpResponseMessage resp, string? sentId, CancellationToken ct)
     {
         if (!resp.IsSuccessStatusCode)
             throw await ErrorResponseAsync(resp, ct).ConfigureAwait(false);
-        return CreatedId(resp) ?? throw new KeycloakAdminException(500, "resource created but no id returned in Location header");
+        return CreatedId(resp, sentId) ?? throw new KeycloakAdminException(500, "resource created but no id returned in Location header");
     }
 
-    /// <summary>The id a create's <c>Location</c> names (registry <c>admin-create-relative-location</c>, the same rule in all
-    /// nine SDKs): the value resolved against the URL the create was sent to (RFC 9110 §10.2.2 — a relative one too), then the
-    /// last segment of the resolved path as it came (not decoded; one trailing <c>/</c> ignored), whose segment before it must
-    /// be the collection the create posted to. Never the query or the fragment. Null — no id — when the value is absent,
-    /// empty or does not parse, or the resolved path names no id in that collection (another collection's id included).</summary>
-    internal static string? CreatedId(HttpResponseMessage resp)
+    /// <summary>The id a create's <c>Location</c> names (registry <c>admin-create-relative-location</c>, the same rule in the
+    /// eight SDKs whose creates return an id — PHP's return nothing): the value resolved against the URL the create was sent
+    /// to (RFC 9110 §10.2.2 — a relative one too), then the last segment of the resolved path (one trailing <c>/</c>
+    /// ignored), whose segment before it must be the collection the create posted to. Never the query or the fragment. Null
+    /// — no id — when the value is absent, empty or does not parse, or the resolved path names no id in that collection
+    /// (another collection's id included).
+    /// <para>The id returned (registry <c>admin-created-id-encoding-divergent</c>): <paramref name="sentId"/> when non-empty —
+    /// only a clients create passes one, since Keycloak stores a sent client id verbatim while its <c>Location</c> keeps valid
+    /// <c>%XX</c> triples and encodes the rest, so only the sent value is exact (users refuses a sent id, groups reads it as
+    /// a move). Otherwise the segment percent-decoded as UTF-8 (<see cref="DecodeSegment"/>), or the segment itself when it
+    /// does not decode.</para>
+    /// <para>⚠️ .NET's <see cref="Uri"/> has already canonicalised the escapes in the path this reads: <c>%2e</c> is
+    /// <c>.</c>, hex digits are upper case, and a <c>%</c> not followed by two hex digits is <c>%25</c> — so a malformed
+    /// <c>Location</c> (<c>a%zz</c>) decodes here where the other SDKs return it unchanged (the same string, unless invalid
+    /// UTF-8 is in it too: <c>%E9%zz</c> comes back as <c>%E9%25zz</c>). Raw non-ASCII in the header reaches the path
+    /// UTF-8-escaped (a lone Latin-1 byte read as its character).</para></summary>
+    internal static string? CreatedId(HttpResponseMessage resp, string? sentId = null)
     {
         var location = resp.Headers.Location;
         var target = resp.RequestMessage?.RequestUri;
@@ -268,7 +281,33 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
             || !Uri.TryCreate(target, location, out var resolved))
             return null;
         var (collection, id) = LastSegments(resolved.AbsolutePath);
-        return id.Length > 0 && collection == LastSegments(target.AbsolutePath).Last ? id : null;
+        if (id.Length == 0 || collection != LastSegments(target.AbsolutePath).Last)
+            return null;
+        return string.IsNullOrEmpty(sentId) ? DecodeSegment(id) : sentId;
+    }
+
+    /// <summary><paramref name="segment"/> percent-decoded, strictly: each <c>%</c> and the two hex digits after it (either
+    /// case) become one byte, nothing else changes (<c>+</c> stays <c>+</c>), and the bytes must be valid UTF-8 (no overlong
+    /// form, no surrogate). Otherwise — a <c>%</c> without two hex digits, or bytes that are not UTF-8 — the segment as it
+    /// came. Not <see cref="Uri.UnescapeDataString(string)"/>: that leaves a bad escape in place instead of failing.</summary>
+    internal static string DecodeSegment(string segment)
+    {
+        var input = Encoding.UTF8.GetBytes(segment);
+        var output = new byte[input.Length];
+        var n = 0;
+        for (var i = 0; i < input.Length; i++)
+        {
+            if (input[i] != (byte)'%')
+            {
+                output[n++] = input[i];
+                continue;
+            }
+            if (i + 2 >= input.Length || !Uri.IsHexDigit((char)input[i + 1]) || !Uri.IsHexDigit((char)input[i + 2]))
+                return segment;
+            output[n++] = (byte)((Uri.FromHex((char)input[i + 1]) << 4) | Uri.FromHex((char)input[i + 2]));
+            i += 2;
+        }
+        return System.Text.Unicode.Utf8.IsValid(output.AsSpan(0, n)) ? Encoding.UTF8.GetString(output, 0, n) : segment;
     }
 
     /// <summary>The last two segments of a URI path, one trailing <c>/</c> ignored — the first null when it has one only.</summary>

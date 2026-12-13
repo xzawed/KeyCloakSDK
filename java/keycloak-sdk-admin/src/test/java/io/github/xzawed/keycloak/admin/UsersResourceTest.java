@@ -65,7 +65,7 @@ class UsersResourceTest {
     assertNull(users.create(rep));
   }
 
-  /** 열세 벡터 전부({@link LocationVectors}) — 상대 Location 도 풀어 읽고, 쿼리 · 조각은 id 가 아니며, 퍼센트 인코딩은 풀지 않는다. */
+  /** 열세 벡터 전부({@link LocationVectors}) — 상대 Location 도 풀어 읽고, 쿼리 · 조각은 id 가 아니며, 퍼센트 인코딩은 UTF-8 로 푼다(CreatedIdDecodeTest). */
   @ParameterizedTest(name = "{0}")
   @MethodSource("locations")
   void create_readsTheIdFromTheLocationResolvedAgainstTheRequestUrl(String vector, String location, String id) {

@@ -10,11 +10,12 @@ public sealed class ClientsResource
     private readonly AdminClient _a;
     internal ClientsResource(AdminClient a) => _a = a;
 
-    /// <summary>Creates a client and returns its internal id (UUID) — the one the answer's <c>Location</c> names,
-    /// resolved against the request URL (the last path segment, in the clients collection). Throws
-    /// <see cref="KeycloakAdminException"/> (500) when it names none.</summary>
+    /// <summary>Creates a client and returns its internal id — the <c>Id</c> the representation carries when non-empty
+    /// (Keycloak stores it verbatim), else the one the answer's <c>Location</c> names, resolved against the request URL
+    /// (the last path segment, in the clients collection), percent-decoded as UTF-8. Throws
+    /// <see cref="KeycloakAdminException"/> (500) when the <c>Location</c> names none, a sent id or not.</summary>
     public Task<string> CreateAsync(ClientRepresentation client, CancellationToken ct = default)
-        => _a.CreateRawReturningIdAsync($"admin/realms/{_a.RealmSegment}/clients", client, ct);
+        => _a.CreateRawReturningIdAsync($"admin/realms/{_a.RealmSegment}/clients", client, client.Id, ct);
 
     /// <summary>The id is one path segment; <c>"."</c> and <c>".."</c> are refused (<see cref="AdminPathSegment"/>) — as in
     /// every method below that takes one.</summary>

@@ -10,8 +10,8 @@ public sealed class UsersResource
     internal UsersResource(AdminClient a) => _a = a;
 
     /// <summary>Creates a user and returns its id — the one the answer's <c>Location</c> names, resolved against the
-    /// request URL (the last path segment, in the users collection). Throws <see cref="KeycloakAdminException"/> (500)
-    /// when it names none.</summary>
+    /// request URL (the last path segment, in the users collection), percent-decoded as UTF-8; the representation's
+    /// <c>Id</c> is never returned. Throws <see cref="KeycloakAdminException"/> (500) when it names none.</summary>
     public Task<string> CreateAsync(UserRepresentation user, CancellationToken ct = default)
         => _a.CreateReturningIdAsync(c => c.CreateUserWithResponseAsync(_a.RealmSegment, user, ct), ct);
 

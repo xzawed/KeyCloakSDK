@@ -158,11 +158,11 @@ var locationVectors = []struct {
 	{"L10 root", "/", false, ""},
 	{"L11 empty value", "", false, ""},
 	{"L12 absent", "", true, ""},
-	{"L13 percent-encoded", "{base}{path}/abc%20123", false, "abc%20123"},
+	{"L13 percent-encoded", "{base}{path}/abc%20123", false, "abc 123"},
 }
 
 // 생성의 id 는 201 의 `Location` 을 요청 URL 에 대해 푼(RFC 9110 §10.2.2) 경로의 마지막 조각이고, 그 앞 조각은 보낸 컬렉션이어야
-// 한다 — 상대 `Location` 도 읽고, 쿼리 · 조각은 id 가 아니며, 퍼센트 인코딩은 풀지 않는다(EscapedPath). 없거나 빈 값, 다른
+// 한다 — 상대 `Location` 도 읽고, 쿼리 · 조각은 id 가 아니며, 그 조각은 UTF-8 퍼센트 디코딩한다(L13). 없거나 빈 값, 다른
 // 컬렉션 · id 없는 경로는 id 없음이다. Users 는 열셋 전부, Clients · Groups 는 L1 · L2 · L4 · L7 · L9.
 func TestCreateReadsTheIDFromTheLocationResolvedAgainstTheRequestURL(t *testing.T) {
 	var answer atomic.Pointer[string] // nil 이면 `Location` 없이 답한다
@@ -232,6 +232,146 @@ func TestCreatedIDReadsNoIDFromAValueThatDoesNotParse(t *testing.T) {
 	}
 	if got := createdID("http://[::1]/admin/realms/r/users/abc-123", sentTo); got != "abc-123" {
 		t.Errorf("control: %q, want \"abc-123\"", got)
+	}
+}
+
+// 비ASCII 기대값은 코드 포인트로 만든다(편집기가 이스케이프를 문자로 바꿔도 같은 값이 되게).
+var (
+	createdEAcute = string(rune(0x00e9))                   // é
+	createdHangul = string([]rune{0xd55c, 0xae00})         // 한글
+	createdUUID   = "8f14e45f-ceea-467f-a0c6-1e7a2b3c4d5e" // 서버가 매기는 UUID
+)
+
+// Location 의 마지막 조각은 UTF-8 퍼센트 디코딩한 값이 id 다(등록부 admin-created-id-encoding-divergent) — `%` 뒤 16진 두
+// 자리가 한 바이트가 되고 그 밖은 그대로(`+` 도 그대로), 바이트열이 UTF-8 이어야 한다. 디코딩되지 않는 조각(잘못된 `%`,
+// UTF-8 이 아닌 바이트 — 과잉 길이 포함)은 전처럼 그대로 돌려준다.
+func TestCreatedIDDecodesTheLocationSegment(t *testing.T) {
+	sentTo, err := url.Parse("http://kc/admin/realms/r/clients")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct{ seg, want string }{
+		{"%C3%A9-id", createdEAcute + "-id"},
+		{"sp%20ace", "sp ace"},
+		{"%ED%95%9C%EA%B8%80", createdHangul},
+		{"100%25", "100%"},
+		{"a%25zz", "a%zz"},
+		{"q%3Fx", "q?x"},
+		{"h%23x", "h#x"},
+		{"plus+x", "plus+x"},
+		{"a%2eb", "a.b"},
+		{"%c3%a9", createdEAcute},
+		{createdUUID, createdUUID},
+		{"%E9", "%E9"},             // UTF-8 이 아니다
+		{"%C0%AF", "%C0%AF"},       // 과잉 길이 UTF-8
+		{"%ED%A0%80", "%ED%A0%80"}, // 서로게이트(U+D800)
+		// 잘못된 · 잘린 이스케이프는 Go 에서 디코딩까지 오지 않는다 — url.Parse 가 그 `Location` 을 거부하므로 기존 검사대로 id
+		// 없음이다(Keycloak 은 `a%zz` 를 `a%25zz` 로 보낸다). 디코더 자신의 거부는 아래 decodedSegment 가 본다.
+		{"a%zz", ""},
+		{"a%2", ""},
+	} {
+		if got := createdID("http://kc/admin/realms/r/clients/"+v.seg, sentTo); got != v.want {
+			t.Errorf("segment %q: %q, want %q", v.seg, got, v.want)
+		}
+	}
+	for _, seg := range []string{"a%zz", "a%2", "%", "%E9", "%C0%AF"} {
+		if got := decodedSegment(seg); got != seg {
+			t.Errorf("decodedSegment(%q) = %q, want it unchanged", seg, got)
+		}
+	}
+}
+
+// createdIDServer 는 생성 POST 에 status 와 location(nil 이면 `Location` 없음)으로 답하는 스텁과, 그것을 향한 admin
+// 클라이언트다.
+func createdIDServer(t *testing.T) (a *AdminClient, srvURL string, status *atomic.Int32, location *atomic.Pointer[string]) {
+	t.Helper()
+	status, location = new(atomic.Int32), new(atomic.Pointer[string])
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if loc := location.Load(); loc != nil {
+			w.Header()["Location"] = []string{*loc}
+		}
+		w.WriteHeader(int(status.Load()))
+	}))
+	t.Cleanup(srv.Close)
+	a, err := NewAdminClient(context.Background(), Config{ServerURL: srv.URL, Realm: "r", ClientID: "c"}.withDefaults(), staticToken("t"))
+	if err != nil {
+		t.Fatalf("NewAdminClient: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+	return a, srv.URL, status, location
+}
+
+// Clients.Create 는 보낸 표현의 `id` 가 비어 있지 않으면 그것을 돌려준다 — Keycloak 은 보낸 클라이언트 id 를 그대로
+// 저장하고, 그 Location 은 올바른 `%XX` 를 남긴 채 나머지를 인코딩하므로 보낸 값만 정확하다. 빈 `id` 는 id 가 아니다(디코딩).
+// 기존 실패(다른 컬렉션 · `Location` 없음 · 2xx 아님)는 id 를 보내도 그대로다.
+func TestCreatedIDDecodesNotWhenClientsCreateSentAnID(t *testing.T) {
+	a, base, status, location := createdIDServer(t)
+	ctx := context.Background()
+	path := base + "/admin/realms/r/clients/"
+	for _, v := range []struct{ sent, seg, want string }{
+		{"a%2eb", "a%2eb", "a%2eb"},
+		{"a%252eb", "a%252eb", "a%252eb"},
+		{"a%2e?", "a%2e%3F", "a%2e?"},
+		{createdEAcute + "-id", "%C3%A9-id", createdEAcute + "-id"},
+		{"", "%C3%A9-id", createdEAcute + "-id"},
+	} {
+		status.Store(http.StatusCreated)
+		loc := path + v.seg
+		location.Store(&loc)
+		id, err := a.Clients.Create(ctx, gocloak.Client{ID: gocloak.StringP(v.sent), ClientID: gocloak.StringP("app")})
+		if id != v.want || err != nil {
+			t.Errorf("sent %q, segment %q: (%q, %v), want (%q, <nil>)", v.sent, v.seg, id, err, v.want)
+		}
+	}
+	sent := gocloak.Client{ID: gocloak.StringP("sent-id"), ClientID: gocloak.StringP("app")}
+	other := base + "/admin/realms/r/groups/sent-id"
+	for _, f := range []struct {
+		name     string
+		code     int
+		location *string
+		wantErr  bool
+	}{
+		{"another collection", http.StatusCreated, &other, false},
+		{"no Location", http.StatusCreated, nil, false},
+		{"non-2xx", http.StatusInternalServerError, nil, true},
+	} {
+		status.Store(int32(f.code))
+		location.Store(f.location)
+		id, err := a.Clients.Create(ctx, sent)
+		if id != "" || (err != nil) != f.wantErr {
+			t.Errorf("%s with a sent id: (%q, %v), want (\"\", error=%v)", f.name, id, err, f.wantErr)
+		}
+	}
+}
+
+// Users · Groups 의 Create 는 보낸 표현의 `id` 를 보지 않는다 — Keycloak 은 보낸 사용자 id 를 400 으로 거부하고 보낸 그룹
+// id 는 이동으로 읽으므로 저장하지 않는다. 그래서 언제나 Location 조각을 디코딩한 값이다.
+func TestCreatedIDDecodesUsersAndGroupsCreateFromTheLocationOnly(t *testing.T) {
+	a, base, status, location := createdIDServer(t)
+	ctx := context.Background()
+	status.Store(http.StatusCreated)
+	for _, v := range []struct {
+		name, location, want string
+		run                  func() (string, error)
+	}{
+		{"users without id", "/admin/realms/r/users/sp%20ace", "sp ace", func() (string, error) {
+			return a.Users.Create(ctx, gocloak.User{Username: gocloak.StringP("alice")})
+		}},
+		{"users with a stale id", "/admin/realms/r/users/" + createdUUID, createdUUID, func() (string, error) {
+			return a.Users.Create(ctx, gocloak.User{ID: gocloak.StringP("stale-id"), Username: gocloak.StringP("alice")})
+		}},
+		{"users with a stale id, encoded segment", "/admin/realms/r/users/%C3%A9-id", createdEAcute + "-id", func() (string, error) {
+			return a.Users.Create(ctx, gocloak.User{ID: gocloak.StringP("stale-id"), Username: gocloak.StringP("alice")})
+		}},
+		{"groups with a stale id", "/admin/realms/r/groups/%C3%A9-id", createdEAcute + "-id", func() (string, error) {
+			return a.Groups.Create(ctx, gocloak.Group{ID: gocloak.StringP("stale-id"), Name: gocloak.StringP("team")})
+		}},
+	} {
+		loc := base + v.location
+		location.Store(&loc)
+		if id, err := v.run(); id != v.want || err != nil {
+			t.Errorf("%s: (%q, %v), want (%q, <nil>)", v.name, id, err, v.want)
+		}
 	}
 }
 

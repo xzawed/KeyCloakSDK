@@ -10,8 +10,8 @@ public sealed class GroupsResource
     internal GroupsResource(AdminClient a) => _a = a;
 
     /// <summary>Creates a group and returns its id — the one the answer's <c>Location</c> names, resolved against the
-    /// request URL (the last path segment, in the groups collection). Throws <see cref="KeycloakAdminException"/> (500)
-    /// when it names none.</summary>
+    /// request URL (the last path segment, in the groups collection), percent-decoded as UTF-8; the representation's
+    /// <c>Id</c> is never returned. Throws <see cref="KeycloakAdminException"/> (500) when it names none.</summary>
     public Task<string> CreateAsync(GroupRepresentation group, CancellationToken ct = default)
         => _a.CreateReturningIdAsync(c => c.CreateGroupWithResponseAsync(_a.RealmSegment, group, ct), ct);
 

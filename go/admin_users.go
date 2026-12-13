@@ -10,13 +10,13 @@ import (
 type UsersResource struct{ a *AdminClient }
 
 // Create creates a user and returns its new id — the one the answer's Location names, resolved against the request URL
-// (the last path segment, in the users collection); "" when it names none.
+// (the last path segment, in the users collection, percent-decoded); "" when it names none. user.ID is not used.
 func (r *UsersResource) Create(ctx context.Context, user gocloak.User) (string, error) {
 	tok, err := r.a.writeToken(ctx, user)
 	if err != nil {
 		return "", err
 	}
-	return created(ctx, func(ctx context.Context) error {
+	return created(ctx, "", func(ctx context.Context) error {
 		_, err := r.a.gc.CreateUser(ctx, tok, r.a.realmPath(), user)
 		return err
 	})

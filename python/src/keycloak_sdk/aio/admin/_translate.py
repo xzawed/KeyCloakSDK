@@ -38,9 +38,11 @@ async def awrite_call(awaitable: Awaitable[T], answer: Answer | None = None) -> 
         return await acall(awaitable, answer)
 
 
-async def acreate_call(awaitable: Awaitable[object]) -> str:
+async def acreate_call(awaitable: Awaitable[object], client_rep: object = None) -> str:
     """sync `create_call` 과 같다 — id 는 python-keycloak 이 읽은 값이 아니라 그 호출이 받은 2xx 의
-    `Location` 이 이름하는 것이고(`created_from`), 없으면 `KeycloakTransportError` 다."""
+    `Location` 이 이름하는 것이고(`created_from`), 없으면 `KeycloakTransportError` 다. 돌려주는 값은
+    clients 의 create 가 넘긴 보낸 표현(`client_rep`)의 비지 않은 문자열 `id`, 아니면 그 조각을
+    UTF-8 퍼센트 디코딩한 것이다(`created_value` — 디코딩되지 않으면 조각 그대로)."""
     answer = Answer()
     returned: object = None
     unreadable = False
@@ -50,7 +52,7 @@ async def acreate_call(awaitable: Awaitable[object]) -> str:
         if answer.created is None:
             raise
         unreadable = True  # 그 2xx 를 python-keycloak 이 읽지 못했다 — 오류는 `except` 밖에서
-    return created_from(answer, returned, unreadable)
+    return created_from(answer, returned, unreadable, client_rep)
 
 
 async def alist_call(awaitable: Awaitable[T]) -> T:

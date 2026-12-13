@@ -11,13 +11,18 @@ import (
 type ClientsResource struct{ a *AdminClient }
 
 // Create creates a client and returns its internal id (UUID) — the one the answer's Location names, resolved against the
-// request URL (the last path segment, in the clients collection); "" when it names none.
+// request URL (the last path segment, in the clients collection), percent-decoded, or client.ID when that is set and not
+// empty (Keycloak stores a sent id verbatim); "" when it names none.
 func (r *ClientsResource) Create(ctx context.Context, client gocloak.Client) (string, error) {
 	tok, err := r.a.writeToken(ctx, client)
 	if err != nil {
 		return "", err
 	}
-	return created(ctx, func(ctx context.Context) error {
+	sent := ""
+	if client.ID != nil {
+		sent = *client.ID
+	}
+	return created(ctx, sent, func(ctx context.Context) error {
 		_, err := r.a.gc.CreateClient(ctx, tok, r.a.realmPath(), client)
 		return err
 	})

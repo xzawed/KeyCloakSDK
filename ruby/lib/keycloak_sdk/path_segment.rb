@@ -29,6 +29,19 @@ module KeycloakSdk
 
       ERB::Util.url_encode(text)
     end
+
+    # The value one percent-encoded path segment names — how a create reads the id from its `Location` (registry
+    # admin-created-id-encoding-divergent): Keycloak 26.6 stores a client id like `é-id` and answers `%C3%A9-id`, so
+    # the encoded segment made the same SDK's get ask for `%25C3%25A9-id` and see 404. Strict: every `%` must start a
+    # two-hex-digit escape (either case) that becomes one byte, nothing else changes (`+` stays `+`), and the bytes
+    # must be well-formed UTF-8 (overlong and surrogate sequences are not). Anything else returns the segment unchanged
+    # — no new failure. `URI.decode_www_form_component` is not it (`+` becomes a space).
+    def self.decode(segment)
+      return segment if segment.match?(/%(?!\h\h)/)
+
+      text = segment.b.gsub(/%(\h\h)/) { Regexp.last_match(1).hex.chr }.force_encoding(Encoding::UTF_8)
+      text.valid_encoding? ? text : segment
+    end
   end
   private_constant :PathSegment
 end

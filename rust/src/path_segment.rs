@@ -32,3 +32,28 @@ pub(crate) fn segment(value: &str) -> Result<String> {
     }
     Ok(out)
 }
+
+/// The value one percent-encoded path segment names — how a create reads the id from its `Location` (registry
+/// admin-created-id-encoding-divergent). Strict: each `%` followed by two hex digits (either case) becomes one byte,
+/// every other byte stays (`+` stays `+`), and the bytes must be UTF-8 ([`String::from_utf8`] — no overlong or
+/// surrogate). `None` when a `%` is not followed by two hex digits or the bytes are not UTF-8.
+///
+/// It lives here, not in `admin.rs`, so the unit gate measures it: the integration run only ever sees UUIDs, which
+/// carry no `%`, and its boundary-coverage floor for `admin.rs` would count the escape branch as never executed.
+pub(crate) fn decoded(segment: &str) -> Option<String> {
+    let hex = |b: Option<&u8>| b.and_then(|&b| char::from(b).to_digit(16));
+    let bytes = segment.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        if b == b'%' {
+            let byte = (hex(bytes.get(i + 1))? << 4) | hex(bytes.get(i + 2))?;
+            out.push(u8::try_from(byte).ok()?);
+            i += 3;
+        } else {
+            out.push(b);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}

@@ -39,8 +39,9 @@ public class UsersResource internal constructor(
 
     /**
      * Creates a user and returns the new user's id — the one the response's Location header names, resolved against the
-     * request URL (the last path segment, in the users collection). Throws [io.github.xzawed.keycloak.KeycloakAdminException]
-     * (500) when it names none.
+     * request URL (the last path segment, in the users collection, percent-decoded as UTF-8). Throws
+     * [io.github.xzawed.keycloak.KeycloakAdminException] (500) when it names none. The representation's own `id` is not the
+     * answer — Keycloak does not store a sent one.
      */
     public suspend fun create(representation: UserRepresentation): String {
         requireEncodableBody(representation)

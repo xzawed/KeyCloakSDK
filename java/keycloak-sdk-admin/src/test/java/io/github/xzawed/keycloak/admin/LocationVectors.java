@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.Arguments;
 /**
  * 아홉 SDK 가 같이 쓰는 {@code Location} 벡터(등록부 admin-create-relative-location) — {@code {base}} 는 서버, {@code {path}} 는
  * 보낸 컬렉션 경로, {@code {coll}} 은 그 마지막 조각, {@code {other}} 는 다른 컬렉션. 셋째는 create 가 돌려줄 id 이고 null 이면 id
- * 없음(없을 때의 그 답 — null)이다. id 는 201 의 {@code Location} 을 요청 URL 에 대해 푼(RFC 9110 §10.2.2) 경로의 마지막 조각이고, 그 앞
+ * 없음(없을 때의 그 답 — null)이다. id 는 201 의 {@code Location} 을 요청 URL 에 대해 푼(RFC 9110 §10.2.2) 경로의 마지막 조각(UTF-8 퍼센트 디코딩 — CreatedIdDecodeTest)이고, 그 앞
  * 조각은 보낸 컬렉션이어야 한다.
  */
 final class LocationVectors {
@@ -36,7 +36,7 @@ final class LocationVectors {
       new String[] {"L10 root", "/", null},
       new String[] {"L11 empty value", "", null},
       new String[] {"L12 absent", null, null},
-      new String[] {"L13 percent-encoded", "{base}{path}/abc%20123", "abc%20123"});
+      new String[] {"L13 percent-encoded", "{base}{path}/abc%20123", "abc 123"});
 
   /** {@code collection} 에 보낸 create 의 벡터 — {@code all} 이면 열셋, 아니면 L1 · L2 · L4 · L7 · L9. (이름, Location, id). */
   static Stream<Arguments> of(String collection, boolean all) {

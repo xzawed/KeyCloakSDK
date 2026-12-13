@@ -467,7 +467,7 @@ const LOCATION_VECTORS: ReadonlyArray<readonly [string, string | null, string | 
   ['L10 root', '/', null],
   ['L11 empty value', '', null],
   ['L12 absent', null, null],
-  ['L13 percent-encoded', '{base}{path}/abc%20123', 'abc%20123'],
+  ['L13 percent-encoded', '{base}{path}/abc%20123', 'abc 123'],
 ]
 
 /** 그 create 가 낸 결과 — `ok <값>` 이거나 `<오류 클래스>(<상태>): <문구>`. */
@@ -484,7 +484,7 @@ async function outcome(run: () => Promise<unknown>): Promise<string> {
 describe('create — Location 은 보낸 요청의 URL 에 대해 풀어 읽는다(RFC 9110 §10.2.2)', () => {
   /**
    * 서버가 id 를 매기는 users · clients · groups — 풀린 경로의 마지막 조각이 id 이고, 그 앞 조각은 보낸 컬렉션이어야 한다.
-   * 쿼리 · 조각은 id 가 아니고 퍼센트 인코딩은 풀지 않는다. 없거나 빈 값, 다른 컬렉션 · id 없는 경로는 id 없음 오류다(그 응답의
+   * 쿼리 · 조각은 id 가 아니고 퍼센트 인코딩은 UTF-8 로 푼다(아래 createdIdDecodes). 없거나 빈 값, 다른 컬렉션 · id 없는 경로는 id 없음 오류다(그 응답의
    * 상태를 실은 `KeycloakAdminError` — 문구는 예전 그대로). users 는 열세 벡터 전부, clients · groups 는 L1 · L2 · L4 · L7 · L9.
    * ⚠️ node 는 셋을 admin-client 처럼 끝 `/` 로 보낸다(`POST /users/`) — 그 URL 에 대해 `abc-123` 은 컬렉션 안이다(L4 가 id 다).
    */
@@ -572,6 +572,116 @@ describe('create — Location 은 보낸 요청의 URL 에 대해 풀어 읽는�
       status: 201,
       message: 'resourceId is not found in Location header from request: ',
     })
+  })
+})
+
+/**
+ * create 가 돌려주는 id(등록부 admin-created-id-encoding-divergent) — Keycloak 26.6 은 보낸 클라이언트 `id` 를 그대로 저장하고
+ * `Location` 은 그것을 퍼센트 인코딩해(손실 있게) 싣는다. clients 만 보낸 표현에 비지 않은 문자열 `id` 가 있으면 그것, 그 밖은
+ * 마지막 조각을 UTF-8 퍼센트 디코딩한 값(`+` 는 그대로), 디코딩되지 않으면 조각 그대로다. 응답 검사는 그대로다.
+ */
+describe('create — createdIdDecodes: id 는 Keycloak 이 저장한 값이다', () => {
+  const E = String.fromCodePoint(0xe9) // é
+  const HANGUL = String.fromCodePoint(0xd55c, 0xae00) // 한글
+  const UUID = '7f3c1e2a-4b5d-4e6f-8a9b-0c1d2e3f4a5b'
+
+  /** 보낸 `id` 가 없을 때 — `Location` 의 마지막 조각과 돌려줄 id. */
+  const ABSENT: ReadonlyArray<readonly [string, string]> = [
+    ['%C3%A9-id', `${E}-id`],
+    ['sp%20ace', 'sp ace'],
+    ['%ED%95%9C%EA%B8%80', HANGUL],
+    ['100%25', '100%'],
+    ['a%25zz', 'a%zz'],
+    ['q%3Fx', 'q?x'],
+    ['h%23x', 'h#x'],
+    ['plus+x', 'plus+x'],
+    ['a%2eb', 'a.b'],
+    ['%c3%a9', E],
+    [UUID, UUID],
+    // 디코딩되지 않는 조각은 그대로 — 잘못된 UTF-8 · 잘못된 escape · 잘린 escape · overlong
+    ['%E9', '%E9'],
+    ['a%zz', 'a%zz'],
+    ['a%2', 'a%2'],
+    ['%C0%AF', '%C0%AF'],
+  ]
+
+  it('createdIdDecodes the Location segment when no id was sent (users · clients · groups)', async () => {
+    const admin = await AdminClient.create(cfg, provider)
+    const creates = [
+      { coll: 'users', run: () => admin.users.create({ username: 'bob' }) },
+      { coll: 'clients', run: () => admin.clients.create({ clientId: 'app' }) },
+      { coll: 'groups', run: () => admin.groups.create({ name: 'team' }) },
+    ]
+    const wrong: string[] = []
+    for (const { coll, run } of creates) {
+      for (const [seg, want] of ABSENT) {
+        reply(201, undefined, { location: `${BASE}/demo/${coll}/${seg}` })
+        const got = await outcome(run)
+        if (got !== `ok ${want}`) wrong.push(`${coll} ${seg}: ${got} — want ok ${want}`)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it('createdIdDecodes: users.create without id returns the decoded segment', async () => {
+    const admin = await AdminClient.create(cfg, provider)
+    reply(201, undefined, { location: `${BASE}/demo/users/%C3%A9-id` })
+    expect(await admin.users.create({ username: 'bob' })).toBe(`${E}-id`)
+  })
+
+  // Keycloak 은 보낸 user id 를 400 으로 거부하고 보낸 group id 는 이동으로 읽는다 — 저장하지 않으므로 보낸 id 를 쓰지 않는다.
+  it('createdIdDecodes: users · groups ignore a sent id and return the Location segment', async () => {
+    const admin = await AdminClient.create(cfg, provider)
+    reply(201, undefined, { location: `${BASE}/demo/users/${UUID}` })
+    expect(await admin.users.create({ username: 'bob', id: 'stale-id' })).toBe(UUID)
+    reply(201, undefined, { location: `${BASE}/demo/groups/${UUID}` })
+    expect(await admin.groups.create({ name: 'team', id: 'stale-id' })).toBe(UUID)
+    reply(201, undefined, { location: `${BASE}/demo/users/%C3%A9-id` })
+    expect(await admin.users.create({ username: 'bob', id: `${E}-id-sent` })).toBe(`${E}-id`)
+  })
+
+  it('createdIdDecodes: clients.create returns the sent id, not the Location segment', async () => {
+    const admin = await AdminClient.create(cfg, provider)
+    const cases: ReadonlyArray<readonly [string, string, string]> = [
+      ['a%2eb', 'a%2eb', 'a%2eb'],
+      ['a%252eb', 'a%252eb', 'a%252eb'],
+      ['a%2e?', 'a%2e%3F', 'a%2e?'],
+      [`${E}-id`, '%C3%A9-id', `${E}-id`],
+      ['', '%C3%A9-id', `${E}-id`], // 빈 문자열은 id 가 아니다
+    ]
+    const wrong: string[] = []
+    for (const [id, seg, want] of cases) {
+      reply(201, undefined, { location: `${BASE}/demo/clients/${seg}` })
+      const got = await outcome(() => admin.clients.create({ clientId: 'app', id }))
+      if (got !== `ok ${want}`)
+        wrong.push(`id ${JSON.stringify(id)} seg ${seg}: ${got} — want ok ${want}`)
+    }
+    expect(wrong).toEqual([])
+    expect(sent().body).toBe(`{"clientId":"app","id":""}`)
+  })
+
+  it('createdIdDecodes: a sent id does not lift any response check', async () => {
+    const admin = await AdminClient.create(cfg, provider)
+    const run = (): Promise<string> => admin.clients.create({ clientId: 'app', id: 'my-id' })
+    const noId =
+      'KeycloakAdminError(201): resourceId is not found in Location header from request: '
+    const cases: ReadonlyArray<readonly [string | null, string]> = [
+      ['../groups/my-id', noId],
+      [`${BASE}/demo/clients/`, noId],
+      ['/', noId],
+      ['', noId],
+      ['https://kc.example.com:99999/admin/realms/demo/clients/my-id', noId],
+      [null, 'KeycloakAdminError(201): location header is not found in request: '],
+    ]
+    const wrong: string[] = []
+    for (const [location, expected] of cases) {
+      reply(201, undefined, location === null ? undefined : { location })
+      const got = await outcome(run)
+      if (got !== expected) wrong.push(`${String(location)}: ${got} — want ${expected}`)
+    }
+    expect(wrong).toEqual([])
+    reply(409, { errorMessage: 'Client my-id already exists' })
+    await expect(run()).rejects.toBeInstanceOf(KeycloakConflictError)
   })
 })
 

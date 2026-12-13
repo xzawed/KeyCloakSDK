@@ -144,7 +144,7 @@ public class AdminClientTests : IDisposable
         ("L10 root", "/", null),
         ("L11 empty value", "", null),
         ("L12 absent", null, null),
-        ("L13 percent-encoded", "{base}{path}/abc%20123", "abc%20123"),
+        ("L13 percent-encoded", "{base}{path}/abc%20123", "abc 123"),
     ];
 
     /// <summary>Every vector on users; L1 · L2 · L4 · L7 · L9 on clients (raw) and groups (typed).</summary>
@@ -164,7 +164,7 @@ public class AdminClientTests : IDisposable
 
     /// <summary>A create returns the id the <c>Location</c> of its 201 names once resolved against the request URL — an
     /// absolute, a path-absolute and a relative one alike, from another host or behind a gateway's path prefix too, never
-    /// with the query or the fragment, and without decoding it. A <c>Location</c> that is absent or empty, or that resolves
+    /// with the query or the fragment, percent-decoded as UTF-8 (L13). A <c>Location</c> that is absent or empty, or that resolves
     /// outside the posted collection or to no id, fails as a 500 on every create that returns an id (raw: clients · typed:
     /// users, groups) — never an empty id, another resource's id, nor a raw exception from the URI.</summary>
     [Theory]
@@ -218,5 +218,120 @@ public class AdminClientTests : IDisposable
         using var resp = new HttpResponseMessage(System.Net.HttpStatusCode.Created) { RequestMessage = answered ? request : null };
         resp.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
         Assert.Equal(id, AdminClient.CreatedId(resp));
+    }
+
+    // ── registry admin-created-id-encoding-divergent: Keycloak 26.6 stores a sent client id verbatim and its Location
+    // percent-encodes it (é-id → %C3%A9-id), so the id a create returned used to 404 on the same SDK's get. Non-ASCII
+    // literals are built from code points: an escape typed through the editor lands as the character itself.
+    private static readonly string EAcute = ((char)0xE9).ToString();
+    private static readonly string Hangul = new([(char)0xD55C, (char)0xAE00]);
+    private const string Uuid = "8a1f4c3e-2b7d-4e9a-9c1f-0d2e3f4a5b6c";
+
+    /// <summary>A Location segment and the id a create with no sent id returns: the segment percent-decoded as UTF-8, or the
+    /// segment as .NET's <see cref="Uri"/> gives it when that does not decode.</summary>
+    public static TheoryData<string, string> CreatedIdDecodeVectors() => new()
+    {
+        { "%C3%A9-id", EAcute + "-id" },
+        { "sp%20ace", "sp ace" },
+        { "%ED%95%9C%EA%B8%80", Hangul },
+        { "100%25", "100%" },
+        { "a%25zz", "a%zz" },
+        { "q%3Fx", "q?x" },
+        { "h%23x", "h#x" },
+        { "plus+x", "plus+x" },
+        { "semi;x", "semi;x" },
+        { "a%2eb", "a.b" },
+        { "%c3%a9", EAcute },
+        { Uuid, Uuid },
+        { "%E9", "%E9" },             // invalid UTF-8: the segment as it came
+        { "%C0%AF", "%C0%AF" },       // overlong
+        { "%ED%A0%80", "%ED%A0%80" }, // a UTF-16 surrogate encoded in UTF-8
+        // ⚠️ .NET divergence: Uri re-escapes a % not followed by two hex digits as %25 before the SDK sees the path
+        // (measured: a%zz → a%25zz, a%2 → a%252), so these decode back to what was sent — the other SDKs return the same
+        // string because their decode fails. Where a bad % meets invalid UTF-8 the strings part: .NET returns its own
+        // re-escaped segment (%E9%25zz), the other SDKs the Location text (%E9%zz).
+        { "a%zz", "a%zz" },
+        { "a%2", "a%2" },
+        { "%E9%zz", "%E9%25zz" },
+    };
+
+    [Theory]
+    [MemberData(nameof(CreatedIdDecodeVectors))]
+    public void CreatedId_decodes_the_Location_segment_as_UTF8(string segment, string id)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "http://kc/admin/realms/r/users");
+        using var resp = new HttpResponseMessage(System.Net.HttpStatusCode.Created) { RequestMessage = request };
+        resp.Headers.Location = new Uri("http://kc/admin/realms/r/users/" + segment);
+        Assert.Equal(id, AdminClient.CreatedId(resp));
+    }
+
+    /// <summary>A client id sent in the representation and the Location segment Keycloak answers with: the sent id, as
+    /// sent — the Location keeps valid %XX triples, so only the sent value is exact. An empty id is no id.</summary>
+    public static TheoryData<string?, string, string> CreatedIdDecodeSentIds() => new()
+    {
+        { "a%2eb", "a%2eb", "a%2eb" },
+        { "a%252eb", "a%252eb", "a%252eb" },
+        { "a%2e?", "a%2e%3F", "a%2e?" },
+        { EAcute + "-id", "%C3%A9-id", EAcute + "-id" },
+        { "", "%C3%A9-id", EAcute + "-id" },
+        { null, "%C3%A9-id", EAcute + "-id" },
+    };
+
+    [Theory]
+    [MemberData(nameof(CreatedIdDecodeSentIds))]
+    public async Task CreatedId_decodes_nothing_when_clients_create_sent_its_id(string? sent, string segment, string id)
+    {
+        await using var admin = await BuildAsync();
+        _mock.Given(Request.Create().WithPath("/admin/realms/r/clients").UsingPost())
+             .RespondWith(Response.Create().WithStatusCode(201)
+                 .WithHeader("Location", $"{_mock.Urls[0]}/admin/realms/r/clients/{segment}"));
+        Assert.Equal(id, await admin.Clients.CreateAsync(new ClientRepresentation { ClientId = "svc", Id = sent }));
+    }
+
+    /// <summary>A sent client id changes no failure: a 201 without a Location, naming another collection or no id is still
+    /// the no-id 500, and an error status still throws its error.</summary>
+    [Theory]
+    [InlineData(201, null)]
+    [InlineData(201, "/admin/realms/r/groups/svc-id")]
+    [InlineData(201, "/admin/realms/r/clients/")]
+    [InlineData(409, "/admin/realms/r/clients/svc-id")]
+    public async Task CreatedId_decodes_no_failure_away_on_clients_create_with_a_sent_id(int status, string? location)
+    {
+        await using var admin = await BuildAsync();
+        var answer = Response.Create().WithStatusCode(status);
+        if (location is not null)
+            answer = answer.WithHeader("Location", _mock.Urls[0] + location);
+        _mock.Given(Request.Create().WithPath("/admin/realms/r/clients").UsingPost()).RespondWith(answer);
+        var error = await Record.ExceptionAsync(() => admin.Clients.CreateAsync(new ClientRepresentation { ClientId = "svc", Id = "svc-id" }));
+        var admin500 = error is KeycloakAdminException { StatusCode: 500, Message: "resource created but no id returned in Location header" };
+        Assert.True(status == 201 ? admin500 : error is KeycloakConflictException, $"{status} {location}: got {error?.GetType().Name}: {error?.Message}");
+    }
+
+    [Fact]
+    public async Task CreatedId_decodes_the_Location_on_users_create()
+    {
+        await using var admin = await BuildAsync();
+        _mock.Given(Request.Create().WithPath("/admin/realms/r/users").UsingPost())
+             .RespondWith(Response.Create().WithStatusCode(201)
+                 .WithHeader("Location", $"{_mock.Urls[0]}/admin/realms/r/users/%C3%A9-id"));
+        var id = await admin.Users.CreateAsync(new UserRepresentation { Username = "alice" });
+        Assert.Equal(EAcute + "-id", id);
+    }
+
+    /// <summary>Users and groups never keep a sent id (users answers 400, groups reads it as a move), so their create
+    /// ignores the representation's id and returns the one the Location names.</summary>
+    [Theory]
+    [InlineData("users")]
+    [InlineData("groups")]
+    public async Task CreatedId_decodes_the_Location_not_a_stale_id_on_users_and_groups_create(string resource)
+    {
+        await using var admin = await BuildAsync();
+        _mock.Given(Request.Create().WithPath($"/admin/realms/r/{resource}").UsingPost())
+             .RespondWith(Response.Create().WithStatusCode(201)
+                 .WithHeader("Location", $"{_mock.Urls[0]}/admin/realms/r/{resource}/{Uuid}"));
+        var id = resource == "users"
+            ? await admin.Users.CreateAsync(new UserRepresentation { Username = "alice", Id = "stale-id" })
+            : await admin.Groups.CreateAsync(new GroupRepresentation { Name = "team", Id = "stale-id" });
+        Assert.Equal(Uuid, id);
     }
 }
