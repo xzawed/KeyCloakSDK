@@ -81,6 +81,13 @@ async def test_raw_escape_hatch_server_info(keycloak_url: str) -> None:
         assert info
 
 
+async def test_raw_default_role_id_is_the_realm_default_role(keycloak_url: str) -> None:
+    """sync 와 같다 — `a_get_default_realm_role_id` 를 실서버로 돈다."""
+    async with AsyncKeycloakClient.create(_config(keycloak_url)) as kc:
+        expected = (await kc.admin.realms.get("it-realm"))["defaultRole"]["id"]
+        assert await kc.admin.raw.a_get_default_realm_role_id() == expected
+
+
 async def test_client_crud_lifecycle(keycloak_url: str) -> None:
     """sync 와 같다 — `id` 는 내부 UUID, 목록 조회는 `find_by_client_id` 다."""
     async with AsyncKeycloakClient.create(_config(keycloak_url)) as kc:

@@ -225,7 +225,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 238건 (열림 34)
+## C. 품질 부채 — 238건 (열림 33)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -383,7 +383,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `admin-config-realm-residuals` **[L/S · 닫힘 2026-12-12 #1403 · #1404]** 아홉 다 `.` · `..` 거부 · node · rust · ruby admin 도 `a%2Fb` · 남은 건 아래
 - [x] `config-realm-token-path-raw` **[L/S · 닫힘 2026-12-12 #1407 – #1414]** issuer 도 날것이었다(여덟이 토큰 거부) · 계약: security.md 「configured realm」
 - [x] `admin-self-grant-token-url-raw-realm` **[L/S · 닫힘 2026-12-12 #1419–#1422]** admin 그랜트·경로의 날것 realm
-- [ ] `python-admin-raw-realm-name-is-segment` **[L/S · 신규 2026-12-12]** raw `realm_name` 이 조각(#1422)
+- [x] `python-admin-raw-realm-name-is-segment` **[L/S · 닫힘 2026-12-13]** raw default-role 조회가 조각을 푼다
 - [x] `admin-path-unencodable-value-divergent` **[L/S · 닫힘 2026-12-12 #1389 – #1395]** 여덟 언어가 UTF-8 불가 경로 값을 전송 전 거부(rust 는 표현 불가)
 - [ ] `kotlin-delegate-ctor-path-unencoded` **[L/M · 신규 2026-12-06 · 다음 kotlin 메이저]** 게시된 위임 생성자는 `;` 따위를 날것으로 보낸다(점 조각은 거부)
 - [x] `python-user-profile-metadata-bool` **[L/S · 닫힘 2026-12-12 — 결함 아님]** KC 26.6 은 `False` · `false` 를 같게 읽는다(실측) · 되살릴 조건: 대소문자를 가리면

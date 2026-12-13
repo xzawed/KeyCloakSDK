@@ -31,6 +31,7 @@ import requests
 from keycloak import KeycloakAdmin, KeycloakOpenID, KeycloakOpenIDConnection
 from keycloak.connection import ConnectionManager
 
+from keycloak_sdk._internal.sdk_keycloak_admin import SdkKeycloakAdmin
 from keycloak_sdk.admin import AdminClient
 from keycloak_sdk.aio.admin import AsyncAdminClient
 from keycloak_sdk.config import KeycloakConfig
@@ -602,7 +603,8 @@ def test_an_already_guarded_admin_is_not_wrapped_twice(lane: str) -> None:
     second = _ADMIN_CLIENTS[lane](_cfg("http://127.0.0.1:9"), admin=raw)
 
     assert second.raw is raw
-    assert type(raw) is guarded and guarded.__mro__[1] is KeycloakAdmin
+    # 감시 층 바로 아래는 SDK 가 만드는 클래스(default-role 조회만 덮는다), 그 아래가 상위다.
+    assert type(raw) is guarded and guarded.__mro__[1:3] == (SdkKeycloakAdmin, KeycloakAdmin)
     raw.connection = None
     with pytest.raises(KeycloakConfigError):
         raw.get_current_realm()
