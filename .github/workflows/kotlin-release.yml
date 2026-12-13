@@ -45,6 +45,7 @@ jobs:
   # 태그↔매니페스트 정합성 가드도 여기로 옮겼다: Central Portal은 스테이징된 좌표를 되돌릴 수 없으므로
   # 이 검증은 어떤 게이트보다 앞에 있어야 의미가 있다.
   version:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 태그↔매니페스트 가드가 매니페스트를 읽어야 하므로 체크아웃이 필요하다
     permissions:
@@ -92,6 +93,7 @@ jobs:
     # GITHUB_TOKEN"). 즉 여기 한 줄이 곧 호출된 워크플로의 권한 상한이다.
     permissions:
       contents: read
+    timeout-minutes: 60
     uses: ./.github/workflows/install-smoke.yml
     with:
       lang: kotlin
@@ -99,6 +101,7 @@ jobs:
 
   # 발행 전 게이트: 태그된 커밋이 green이 아니면 릴리스하지 않는다.
   verify:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     # 체크아웃만 필요하다
     permissions:
@@ -123,6 +126,7 @@ jobs:
   integration:
     name: Integration (testcontainers, 실제 Keycloak 26.6)
     needs: verify
+    timeout-minutes: 5
     runs-on: ubuntu-latest # ubuntu 러너는 Docker 내장 → testcontainers-keycloak 동작
     # 체크아웃만 필요하다
     permissions:
@@ -144,6 +148,7 @@ jobs:
 
   publish:
     needs: [version, verify, integration, install-smoke] # 단위/커버리지/린트 + 통합 E2E + 설치 스모크 전부 통과해야 업로드
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 체크아웃 + Central Portal 업로드 — GitHub Release를 만들지 않으므로 contents write는 불필요하다.
     # ⚠️ `id-token: write`·`attestations: write`는 **출처 증명(attestation)** 에만 쓴다(java 레인과 동일).

@@ -53,6 +53,7 @@ jobs:
     if: >-
       github.event.workflow_run.event == 'schedule' ||
       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - name: 실패면 이슈를 열거나 덧붙이고, 다시 성공하면 닫는다

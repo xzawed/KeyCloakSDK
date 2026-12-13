@@ -33,6 +33,7 @@ jobs:
   # publish가 각자 태그를 파싱하면 "게이트가 검증한 버전"과 "실제로 게시하는 버전"이 갈릴 수 있다.
   # 태그↔매니페스트 정합성 가드도 여기로 옮겼다: 45분짜리 install-smoke를 태우기 전에 실패한다.
   version:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 태그↔매니페스트 가드가 매니페스트를 읽어야 하므로 체크아웃이 필요하다
     permissions:
@@ -80,6 +81,7 @@ jobs:
     # GITHUB_TOKEN"). 즉 여기 한 줄이 곧 호출된 워크플로의 권한 상한이다.
     permissions:
       contents: read
+    timeout-minutes: 60
     uses: ./.github/workflows/install-smoke.yml
     with:
       lang: python
@@ -87,6 +89,7 @@ jobs:
 
   # 발행 전 게이트: 태그된 커밋이 green이 아니면 PyPI로 나가지 않는다(무회귀 보증).
   verify:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     # 체크아웃만 필요하다
     permissions:
@@ -106,6 +109,7 @@ jobs:
   # python-ci.yml의 integration 잡과 동일한 실 Keycloak 컨테이너 E2E를 태그 경로에서도 돌린다.
   integration:
     name: Integration tests (testcontainers, 실제 Keycloak)
+    timeout-minutes: 5
     runs-on: ubuntu-latest # ubuntu 러너는 Docker 내장 → testcontainers 동작
     # 체크아웃만 필요하다
     permissions:
@@ -121,6 +125,7 @@ jobs:
 
   release:
     needs: [version, verify, integration, install-smoke] # 단위 + 통합 + 설치 스모크 전부 통과해야 발행
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read # checkout

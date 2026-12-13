@@ -29,6 +29,7 @@ jobs:
   # 태그↔매니페스트 정합성 가드도 여기로 옮겼다: crates.io는 되돌릴 수 없으므로(yank만 가능) 이
   # 검증은 어떤 게이트보다 앞에 있어야 의미가 있다.
   version:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 태그↔매니페스트 가드가 매니페스트를 읽어야 하므로 체크아웃이 필요하다
     permissions:
@@ -76,6 +77,7 @@ jobs:
     # GITHUB_TOKEN"). 즉 여기 한 줄이 곧 호출된 워크플로의 권한 상한이다.
     permissions:
       contents: read
+    timeout-minutes: 60
     uses: ./.github/workflows/install-smoke.yml
     with:
       lang: rust
@@ -85,6 +87,7 @@ jobs:
   # 건드리지 않는다 — rust-ci.yml의 integration 잡과 동일한 실 Keycloak E2E를 태그 경로에서도 돌린다.
   integration:
     name: Integration (testcontainers, 실제 Keycloak 26.6)
+    timeout-minutes: 10
     runs-on: ubuntu-latest # ubuntu 러너는 Docker 내장 → testcontainers-rs 동작
     # 체크아웃만 필요하다
     permissions:
@@ -101,6 +104,7 @@ jobs:
 
   publish:
     needs: [version, integration, install-smoke] # 통합 E2E + 설치 스모크 통과 후에만 crates.io로 나간다
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     # 체크아웃 + crates.io 업로드 — GitHub Release를 만들지 않으므로 contents write는 불필요하다.
     # `id-token` 은 crates.io Trusted Publishing(OIDC)과 출처 증명의 서명에, `attestations` 는 증명 발행에만 쓴다

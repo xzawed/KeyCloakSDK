@@ -14,8 +14,14 @@ on:
     - cron: '47 6 * * 1'
 permissions:
   contents: read
+concurrency:
+  # 같은 PR 의 새 푸시만 앞 실행을 취소한다. 그 밖의 이벤트는 커밋 sha 가 그룹이고,
+  # 취소는 pull_request 에서만 하므로 기본 브랜치 push·예약·수동 실행은 취소되지 않는다.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build-test:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     strategy:
       # ⚠️ 하한 레그가 취소되면 그날 하한 검증이 사라진다 — 근거는 node-ci.yml 주석.
@@ -77,6 +83,7 @@ jobs:
             exit($p >= 90 ? 0 : 1);
           '
   integration:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -114,6 +121,7 @@ jobs:
   # `scripts/integration-coverage.mjs` 머리가 소유한다 — 종료코드를 그대로 받는다(배선 고정: `scripts/test/test-integration-coverage-gate.sh`).
   unit-unreached:
     name: unit-unreached ledger (php — boundary code the unit suite never reaches)
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -129,6 +137,7 @@ jobs:
 
   api-compat:
     name: php-semver-checker (공개 API 파괴적 변경)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # ⚠️ **Roave/BackwardCompatibilityCheck 는 이 저장소 구조에서 쓸 수 없다** — 소스를 읽어 확인:
     # `CheckedOutRepository::fromPath` 가 `$cwd/.git` 디렉터리를, `LocateDependenciesViaComposer` 가
@@ -185,6 +194,7 @@ jobs:
   # **같아야** 한다 — 부분집합이 아니라 같음이라 `src` 가 빠져도 빨갛다. php/ 에 개발 파일을 더하면 여기서 빨개진다.
   dist-archive:
     name: dist archive (Packagist zipball = git archive HEAD:php)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

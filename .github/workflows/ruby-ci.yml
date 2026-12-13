@@ -16,9 +16,15 @@ on:
     - cron: '27 7 * * 1'
 permissions:
   contents: read
+concurrency:
+  # 같은 PR 의 새 푸시만 앞 실행을 취소한다. 그 밖의 이벤트는 커밋 sha 가 그룹이고,
+  # 취소는 pull_request 에서만 하므로 기본 브랜치 push·예약·수동 실행은 취소되지 않는다.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build-test:
     name: rubocop + rspec + bundler-audit (Ruby ${{ matrix.ruby }})
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     strategy:
       # ⚠️ 하한 레그가 취소되면 그날 하한 검증이 사라진다 — 근거는 node-ci.yml 주석. 여기가
@@ -68,6 +74,7 @@ jobs:
   # 단위 시험을 돈다. 하한(3.2)과 최신(4.0) — 새로 푼 판은 루비 판마다 갈린다. 상류가 새 판을 내면 주간 실행이 여기서 운다.
   latest-runtime-deps:
     name: rspec on freshly resolved runtime deps (Ruby ${{ matrix.ruby }})
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -105,6 +112,7 @@ jobs:
 
   integration:
     name: Integration (docker CLI 셸아웃, 실제 Keycloak 26.6)
+    timeout-minutes: 5
     runs-on: ubuntu-latest # ubuntu 러너는 Docker 내장 → KeycloakContainer(docker run 셸아웃) 동작
     defaults:
       run:
@@ -139,6 +147,7 @@ jobs:
   # 고정: `scripts/test/test-integration-coverage-gate.sh`).
   unit-unreached:
     name: unit-unreached ledger (ruby — boundary code the unit suite never reaches)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -152,6 +161,7 @@ jobs:
 
   api-compat:
     name: yard diff (공개 API 삭제 검출)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # ⚠️ **Ruby 에는 japicmp/gorelease 등가물이 없다** — 두 gem 버전을 받아 「공개 심볼 제거 +
     # 시그니처 변경」을 파괴적 변경으로 판정하는 도구가 생태계에 존재하지 않는다(조사 결과).

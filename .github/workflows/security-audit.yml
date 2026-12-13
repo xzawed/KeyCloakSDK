@@ -27,6 +27,7 @@ jobs:
   # 다른 쪽도 같이 바꾼다(감사 도구·플래그·문서화된 예외가 어긋나면 두 경로의 신호가 달라진다).
   java:
     name: Scheduled dependency audit — Java (OSV)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -74,6 +75,7 @@ jobs:
 
   kotlin:
     name: Scheduled dependency audit — Kotlin (OSV)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -132,6 +134,7 @@ jobs:
 
   python:
     name: Scheduled dependency audit — Python (pip-audit)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 버전 매트릭스를 돌지 않는다 — 감사 대상은 해석된 의존성 트리이고, 3.12는 python-ci.yml의
     # integration 잡이 쓰는 버전이다(트리가 버전마다 갈리면 그 CI가 먼저 잡는다).
@@ -154,6 +157,7 @@ jobs:
 
   node:
     name: Scheduled dependency audit — Node (npm audit)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: node } }
     steps:
@@ -169,6 +173,7 @@ jobs:
 
   go:
     name: Scheduled dependency audit — Go (govulncheck)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: go } }
     steps:
@@ -193,6 +198,7 @@ jobs:
 
   dotnet:
     name: Scheduled dependency audit — .NET (dotnet list --vulnerable)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -218,6 +224,7 @@ jobs:
 
   php:
     name: Scheduled dependency audit — PHP (composer audit)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -233,6 +240,7 @@ jobs:
 
   rust:
     name: Scheduled dependency audit — Rust (cargo audit)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -249,6 +257,7 @@ jobs:
 
   ruby:
     name: Scheduled dependency audit — Ruby (bundler-audit)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -278,6 +287,7 @@ jobs:
 
   harness-rust:
     name: Scheduled dependency audit — 하네스 Rust (cargo audit)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -293,6 +303,7 @@ jobs:
 
   harness-python:
     name: Scheduled dependency audit — 하네스 Python (pip-audit)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -309,6 +320,7 @@ jobs:
 
   harness-kotlin:
     name: Scheduled dependency audit — 하네스 Kotlin ${{ matrix.app }} (OSV)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -413,6 +425,7 @@ jobs:
   # 그 자리를 아는 채로 두는 것이지 덮었다고 적지 않는다 — 반대로 안 덮였다고 넓게 적지도 않는다.
   dependabot-alerts:
     name: Scheduled dependency audit — 의존성 그래프 전체 (Dependabot alerts)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read

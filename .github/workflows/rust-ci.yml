@@ -16,9 +16,15 @@ on:
     - cron: '7 7 * * 1'
 permissions:
   contents: read
+concurrency:
+  # 같은 PR 의 새 푸시만 앞 실행을 취소한다. 그 밖의 이벤트는 커밋 sha 가 그룹이고,
+  # 취소는 pull_request 에서만 하므로 기본 브랜치 push·예약·수동 실행은 취소되지 않는다.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build-test:
     name: Build + fmt + clippy + test (Rust ${{ matrix.rust }})
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     strategy:
       # ⚠️ 하한 레그가 취소되면 그날 하한 검증이 사라진다 — 근거는 node-ci.yml 주석.
@@ -69,6 +75,7 @@ jobs:
 
   coverage:
     name: Coverage gate (logic modules ≥90% lines)
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -92,6 +99,7 @@ jobs:
   # `scripts/test/test-integration-coverage-gate.sh`).
   unit-unreached:
     name: unit-unreached ledger (rust — boundary code the unit suite never reaches)
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -102,6 +110,7 @@ jobs:
 
   audit:
     name: cargo audit (의존성 취약점)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -136,6 +145,7 @@ jobs:
 
   semver:
     name: cargo-semver-checks (공개 API 파괴적 변경)
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -167,6 +177,7 @@ jobs:
 
   integration:
     name: Integration (testcontainers, 실제 Keycloak 26.6)
+    timeout-minutes: 10
     runs-on: ubuntu-latest # ubuntu 러너는 Docker 내장 → testcontainers-rs 동작
     defaults:
       run:

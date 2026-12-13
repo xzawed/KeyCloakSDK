@@ -49,6 +49,7 @@ concurrency:
 # 최소권한: 워크플로 레벨 기본값을 두지 않고 잡이 자기 권한을 직접 선언한다(릴리스 워크플로 관용).
 jobs:
   cut-tag:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       # 체크아웃과 룰셋 조회만 GITHUB_TOKEN을 쓴다. 태그 push는 App 설치 토큰으로 하므로 이
