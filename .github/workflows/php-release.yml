@@ -26,6 +26,7 @@ jobs:
   # 하네스도 같은 모양으로 격리 repo에 `v$PKG_VER` 태그를 합성하므로, 버전을 넘겨받지 못하면
   # install-smoke가 그냥 실패하는 게 아니라 **조용히 다른 버전을 검증하고 통과한다**.
   version:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 태그 문자열만 파싱한다 — 체크아웃도 API 호출도 없어 토큰 스코프가 전혀 필요없다
     permissions: {}
@@ -101,6 +102,7 @@ jobs:
       version: ${{ needs.version.outputs.version }}
 
   verify:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read # 검증만 한다 — GitHub Release 생성은 split 잡의 몫
@@ -125,6 +127,7 @@ jobs:
   #  그대로 동작한다 — php-ci.yml의 같은 잡도 `if:` 가드 없이 ubuntu-latest에서 돈다.)
   integration:
     name: Integration (docker CLI 셸아웃, 실제 Keycloak 26.6)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read # 검증만 한다 — GitHub Release 생성은 split 잡의 몫
@@ -153,6 +156,7 @@ jobs:
   split:
     name: Split php/ → xzawed/keycloak-sdk-php (Packagist source)
     needs: [version, verify, integration, install-smoke] # 미러 push(=Packagist 게시)는 되돌릴 수 없다 — 세 게이트 통과 후에만
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: write # `gh release create` — 미러 저장소 push는 PHP_SPLIT_TOKEN을 쓰므로 무관하다

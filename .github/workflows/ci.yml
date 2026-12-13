@@ -21,6 +21,11 @@ on:
 # 최소권한: 이 워크플로의 잡은 소스를 읽고 빌드/검사만 한다(체크·코멘트·릴리스 쓰기 없음).
 permissions:
   contents: read
+concurrency:
+  # 같은 PR 의 새 푸시만 앞 실행을 취소한다. 그 밖의 이벤트는 커밋 sha 가 그룹이고,
+  # 취소는 pull_request 에서만 하므로 기본 브랜치 push·예약·수동 실행은 취소되지 않는다.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # ⚠️ ~/.m2 캐시는 잡마다 제 키다(등록부 ci-maven-cache-shared-key). setup-java 의 `cache: 'maven'` 키
   # (`setup-java-<OS>-<arch>-maven-<pom 해시>`)에는 잡 이름이 없어 이 파일의 다섯 잡 · release.yml · security-audit.yml 이 한 키를
@@ -34,6 +39,7 @@ jobs:
   # release-bundle 의 「기본 키의 주인」 단계가 그 상태를 잡는다.
   build:
     name: Build & unit test (JDK ${{ matrix.java }})
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     strategy:
       # ⚠️ 원소가 하나라 매트릭스 문법만 있고 사실상 없었다 — JDK 25(현 최신 LTS)에서 이 SDK 를
@@ -84,6 +90,7 @@ jobs:
   # 명령과 「왜 기본 빌드가 아니라 프로필인가」(JDK 21+ 전용)는 java/pom.xml 의 errorprone 프로필 주석이 소유한다. ERROR 등급만 깬다.
   static-analysis:
     name: Static analysis (Error Prone — java)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -127,6 +134,7 @@ jobs:
 
   integration:
     name: Integration tests (Testcontainers, 실제 Keycloak)
+    timeout-minutes: 10
     runs-on: ubuntu-latest   # ubuntu 러너는 Docker 내장 → Testcontainers 동작
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -158,6 +166,7 @@ jobs:
   # `scripts/integration-coverage.mjs` 머리가 소유한다 — 종료코드를 그대로 받는다(배선 고정: `scripts/test/test-integration-coverage-gate.sh`).
   unit-unreached:
     name: unit-unreached ledger (java — boundary code the unit suite never reaches)
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -182,6 +191,7 @@ jobs:
   # 런타임 트리 전체**를 대조한다 — cargo audit·npm audit·composer audit과 같은 하드 게이트다.
   dependency-audit:
     name: Dependency CVE audit (OSV — Java)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -234,6 +244,7 @@ jobs:
   # `central` 서버가 없으니 업로드를 시도하면 그 자리에서 실패한다(아무것도 Central 로 가지 않는다).
   release-bundle:
     name: Release bundle layout (Central 규칙, 태그 전)
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     env:
       # versions:set 의 플러그인 판 — 아래 「기본 키의 주인」이 같은 값으로 그 jar 를 찾는다(release.yml 은 제 줄에 같은 좌표를 쓴다).

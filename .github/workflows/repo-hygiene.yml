@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # 같은 PR 의 새 푸시만 앞 실행을 취소한다. 그 밖의 이벤트는 커밋 sha 가 그룹이고,
+  # 취소는 pull_request 에서만 하므로 기본 브랜치 push·예약·수동 실행은 취소되지 않는다.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   shell-exec-bits:
     # 추적되는 모든 *.sh는 실행비트(100755)를 가져야 한다.
@@ -21,6 +26,7 @@ jobs:
     # `harness/verify.sh`(명백한 실행 스크립트)가 100644로 커밋되어 야간 CI가 3개월간
     # exit 126으로 죽어 있었다. 예외 없는 규칙이 유지 비용이 0이고, source되는 파일에
     # 실행비트가 붙어도 해롭지 않다.
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -74,6 +80,7 @@ jobs:
     # 경로 필터를 두지 않는 이유: 드리프트는 문서가 아니라 `pom.xml`에서 시작한다.
     # 의존성만 올리고 문서를 안 고친 PR이 정확히 이 잡이 잡아야 할 대상인데,
     # 경로 필터를 `**.md`로 걸면 그 PR에서 잡이 아예 돌지 않는다.
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -542,6 +549,7 @@ jobs:
     # 첫 도입의 오탐 하나가 required 에 있으면 모든 PR 이 멈춘다(PRIMARY 는 `bypass_actors: []`).
     # 이 워크플로에는 `paths:` 가 없어 체크가 **모든 PR 에서 생성**되므로 Pending 으로 남지 않는다
     # (.claude/rules/ci.md). required 로 올리는 것은 rulesets 변경이라 별개 판단이다.
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -562,6 +570,7 @@ jobs:
     # 아홉 언어의 문법을 렉서로 읽으므로 첫 도입의 오탐 하나가 required 에 있으면 모든 PR 이 멈춘다
     # (PRIMARY 는 `bypass_actors: []`). `paths:` 가 없어 체크가 모든 PR 에서 **생성**되므로 Pending 으로
     # 남지 않는다. required 로 올리는 것은 rulesets 변경이라 별개 판단이다.
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -584,6 +593,7 @@ jobs:
     # ⚠️ **비-required 다, 그리고 그렇게 두는 것이 의도다** — 아홉 문법의 명령을 읽는 파서라 오탐 하나가 required 에
     # 있으면 모든 PR 이 멈춘다(등록부의 보류 사유 · PRIMARY 는 `bypass_actors: []`). `paths:` 가 없어 체크가 모든
     # PR 에서 생성된다.
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -610,6 +620,7 @@ jobs:
     # 라이브 설정과의 실제 드리프트 대조(`repo-config.mjs check`)는 관리자 권한
     # 토큰이 필요해 CI에 넣지 않는다 — 이 저장소는 그런 토큰을 저장하지 않는다.
     # 유지자가 로컬에서 돌린다(CONTRIBUTING §4).
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -650,6 +661,7 @@ jobs:
     # `php/` 가 subtree split 으로 xzawed/keycloak-sdk-php 에 밀리고 Packagist 는 그 미러를
     # 서빙한다. 이 저장소의 가드가 전부 초록이어도 미러 쪽에서 벌어진 일은 아무것도 안 잡혔다.
     # 검사 스크립트는 **확인된 불일치에만** 실패하고 조회 실패에는 통과한다(fail-open).
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

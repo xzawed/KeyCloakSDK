@@ -31,6 +31,7 @@ jobs:
   # 그래서 install-smoke가 버전을 넘겨받지 못하면 그냥 실패하는 게 아니라 **조용히 다른 버전을
   # 검증하고 통과한다** — 하네스의 publish/dotnet.sh도 같은 `-p:Version` 덮어쓰기를 하기 때문이다.
   version:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 태그 문자열만 파싱한다 — 체크아웃도 API 호출도 없어 토큰 스코프가 전혀 필요없다
     permissions: {}
@@ -108,6 +109,7 @@ jobs:
   # 발행 전 게이트(2): 단위테스트는 `Category!=Integration`이라 auth/admin 네트워크 경계를
   # 건드리지 않는다 — dotnet-ci.yml의 integration 잡과 동일한 실 Keycloak E2E를 태그 경로에서도 돌린다.
   integration:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read # 이 잡은 체크아웃만 필요(GitHub Release는 release 잡의 몫)
@@ -128,6 +130,7 @@ jobs:
 
   release:
     needs: [version, integration, install-smoke] # 통합 E2E + 게시 산출물 설치 스모크 통과 후에만 pack/push
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: write # `gh release create` — 이 잡만 쓰기가 필요하다

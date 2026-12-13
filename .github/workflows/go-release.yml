@@ -31,6 +31,7 @@ jobs:
   # ⚠️ 출력은 접두 없는 semver(0.1.0)다 — 나머지 여덟 언어와 형태를 맞춘다(하네스도 이 형태를 받는다).
   # go 툴체인이 요구하는 `v` 접두는 쓰는 쪽에서 `v${VERSION}`으로 붙인다.
   version:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 태그 문자열만 파싱한다 — 체크아웃도 API 호출도 없어 토큰 스코프가 전혀 필요없다
     permissions: {}
@@ -107,6 +108,7 @@ jobs:
 
   # 발행 전 게이트: 태그된 커밋이 green이 아니면 릴리스하지 않는다.
   verify:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     # 체크아웃만 필요하다
     permissions:
@@ -126,6 +128,7 @@ jobs:
   # 건드리지 않는다 — go-ci.yml의 integration 잡과 동일한 실 Keycloak E2E를 태그 경로에서도 돌린다.
   integration:
     name: Integration (testcontainers, 실제 Keycloak)
+    timeout-minutes: 5
     runs-on: ubuntu-latest # ubuntu 러너는 Docker 내장 → testcontainers 동작
     # 체크아웃만 필요하다
     permissions:
@@ -142,6 +145,7 @@ jobs:
 
   release:
     needs: [version, verify, integration, install-smoke] # 단위 + 통합 + 설치 스모크 전부 통과해야 릴리스
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: write # GitHub Release 생성에 필요

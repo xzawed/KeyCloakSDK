@@ -20,6 +20,7 @@ jobs:
     # PR 이 무거운 레그(score-all · install-all)가 읽는 것을 바꿨는가 — 바꿨을 때만 PR 에서도 돈다. 야간 · 수동은 이 잡
     # 없이 돈다. 레그를 안 돌린 PR 은 그 레그가 「건너뜀」(성공으로 센다)이고, 이 잡이 깨지면 이 잡이 빨갛다.
     if: github.event_name == 'pull_request'
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       heavy: ${{ steps.legs.outputs.heavy }}
@@ -40,6 +41,7 @@ jobs:
   mvp-go:
     # 빠른 PR 게이트(Go 스모크) — push/PR 트리거에만
     if: github.event_name == 'push' || github.event_name == 'pull_request'
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
