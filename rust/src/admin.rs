@@ -21,7 +21,7 @@
 use crate::config::KeycloakConfig;
 use crate::error::{AdminError, KeycloakError, Result, token_content_type_is_json};
 use crate::jwks::TOKEN_RESPONSE_MAX_BYTES;
-use crate::path_segment::segment;
+use crate::path_segment::{self, segment};
 use crate::token_provider::{TokenProvider, sendable_bearer};
 use async_trait::async_trait;
 use keycloak::prelude::reqwest;
@@ -102,7 +102,7 @@ fn utf8_json_text(body: &[u8]) -> bool {
 /// 풀리지 않는 값, 그 컬렉션의 id 를 이름하지 않는 경로(다른 컬렉션의 id 도)는 `None`(id 없음). 검사를 지나면 돌려주는 값은
 /// (등록부 admin-created-id-encoding-divergent) `sent`(클라이언트 생성이 보낸 표현의 `id`)가 비지 않았으면 그것 — Keycloak 은
 /// 보낸 클라이언트 id 를 그대로 저장하고 `Location` 은 유효한 `%XX` 를 남긴 채 나머지를 인코딩해 조각으로는 되돌릴 수 없다 —,
-/// 아니면 그 조각의 [`percent_decoded`], 디코딩되지 않으면 조각 그대로다. users · groups 는 `sent` 를 주지 않는다(Keycloak 은
+/// 아니면 그 조각의 [`path_segment::decoded`], 디코딩되지 않으면 조각 그대로다. users · groups 는 `sent` 를 주지 않는다(Keycloak 은
 /// 보낸 사용자 id 를 400 으로 거부하고 그룹 id 는 이동으로 읽어 어느 쪽도 저장하지 않는다). crate 의 `DefaultResponse::to_id` 는
 /// 원 문자열의 마지막 `/` 조각이다.
 fn created_id(resp: &reqwest::Response, sent: Option<&str>) -> Option<String> {
@@ -120,31 +120,10 @@ fn created_id(resp: &reqwest::Response, sent: Option<&str>) -> Option<String> {
     let posted = last_segments(resp.url().path()).1;
     (!id.is_empty() && collection == Some(posted)).then(|| {
         sent.filter(|sent| !sent.is_empty()).map_or_else(
-            || percent_decoded(id).unwrap_or_else(|| id.to_string()),
+            || path_segment::decoded(id).unwrap_or_else(|| id.to_string()),
             str::to_string,
         )
     })
-}
-
-/// 엄격한 퍼센트 디코딩 — `%` 뒤 16진 두 자리(대소문자 무관)가 한 바이트가 되고 그 밖의 바이트는 그대로다(`+` 는 `+`).
-/// 그 바이트가 UTF-8(overlong · 서로게이트 없음 — [`String::from_utf8`])이면 그 문자열, `%` 뒤에 16진 두 자리가 없거나 UTF-8 이
-/// 아니면 `None` 이다.
-fn percent_decoded(segment: &str) -> Option<String> {
-    let hex = |b: Option<&u8>| b.and_then(|&b| char::from(b).to_digit(16));
-    let bytes = segment.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        if b == b'%' {
-            let byte = (hex(bytes.get(i + 1))? << 4) | hex(bytes.get(i + 2))?;
-            out.push(u8::try_from(byte).ok()?);
-            i += 3;
-        } else {
-            out.push(b);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// URL 경로의 마지막 두 조각(끝 `/` 하나는 무시) — 조각이 하나뿐이면 앞의 것은 `None`.
