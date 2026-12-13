@@ -36,8 +36,9 @@ public final class GroupsResource {
 
   /**
    * Creates a group and returns the new group's id — the one the response's {@code Location} header names, resolved
-   * against the request URL (the last path segment, in the groups collection); null when it names none
-   * ({@link CreatedIds}).
+   * against the request URL (the last path segment, in the groups collection, percent-decoded as UTF-8); null when it
+   * names none ({@link CreatedIds}). The representation's own {@code id} is not the answer — Keycloak does not store a
+   * sent one.
    */
   public String create(GroupRepresentation representation) {
     EncodableBody.require(representation);

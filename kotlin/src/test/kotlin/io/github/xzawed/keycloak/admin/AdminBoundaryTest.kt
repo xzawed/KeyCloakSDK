@@ -243,7 +243,7 @@ internal class AdminBoundaryTest {
     /**
      * 아홉 SDK 가 같이 쓰는 `Location` 벡터(등록부 admin-create-relative-location) — id 는 201 의 `Location` 을 요청 URL 에 대해 푼
      * (RFC 9110 §10.2.2) 경로의 마지막 조각이고, 그 앞 조각은 보낸 컬렉션이어야 한다. 상대 `Location` 도 읽고, 쿼리 · 조각은 id 가
-     * 아니며, 퍼센트 인코딩은 풀지 않는다. 없거나 빈 값, 다른 컬렉션 · id 없는 경로는 id 없음 오류다. users 는 열셋 전부, clients ·
+     * 아니며, 퍼센트 인코딩은 UTF-8 로 푼다(CreatedIdDecodeTest). 없거나 빈 값, 다른 컬렉션 · id 없는 경로는 id 없음 오류다. users 는 열셋 전부, clients ·
      * groups 는 L1 · L2 · L4 · L7 · L9. Response 는 실객체다(MockK 금지 — 위 머리 주석).
      */
     @Test
@@ -399,7 +399,7 @@ internal class AdminBoundaryTest {
                 Triple("L10 root", "/", null),
                 Triple("L11 empty value", "", null),
                 Triple("L12 absent", null, null),
-                Triple("L13 percent-encoded", "{base}{path}/abc%20123", "abc%20123"),
+                Triple("L13 percent-encoded", "{base}{path}/abc%20123", "abc 123"),
             )
     }
 }

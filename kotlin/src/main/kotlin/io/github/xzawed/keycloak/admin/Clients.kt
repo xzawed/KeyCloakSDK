@@ -35,15 +35,16 @@ public class ClientsResource internal constructor(
 
     /**
      * Creates a client and returns the new client's id — the one the response's Location header names, resolved against the
-     * request URL (the last path segment, in the clients collection). Throws
-     * [io.github.xzawed.keycloak.KeycloakAdminException] (500) when it names none.
+     * request URL (the last path segment, in the clients collection, percent-decoded as UTF-8), or the representation's own
+     * non-empty `id` when it carries one (Keycloak stores that verbatim). Throws
+     * [io.github.xzawed.keycloak.KeycloakAdminException] (500) when the Location names none.
      */
     public suspend fun create(representation: ClientRepresentation): String {
         requireEncodableBody(representation)
         return adminCall {
             val response = delegate.create(representation)
             try {
-                createdId(response, collection, "clients")
+                createdId(response, collection, "clients", representation.id)
             } finally {
                 response.close()
             }
