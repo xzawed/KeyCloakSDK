@@ -11,7 +11,8 @@ module KeycloakSdk
       end
 
       # Creates a group and returns its id — the one the answer's Location names, resolved against the request URL
-      # (the last path segment, in the groups collection); nil when it names none.
+      # (the last path segment, in the groups collection, percent-decoded as UTF-8 — unchanged when it does not decode);
+      # nil when it names none. A representation `id` plays no part (Keycloak reads one as a move, not a new id).
       def create(representation)
         path = "admin/realms/#{esc(@realm)}/groups"
         id_from_location(request { @conn.post(path, representation, &SettleBody::MARK) })

@@ -24,7 +24,8 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
   # 아홉 SDK 가 같이 쓰는 `Location` 벡터(등록부 admin-create-relative-location) — `{base}` 는 서버, `{path}` 는 보낸
   # 컬렉션 경로, `{coll}` 은 그 마지막 조각, `{other}` 는 다른 컬렉션. 값은 돌려줄 id 이고 nil 이면 id 없음(없을 때의 그 답)이다.
   # id 는 201 의 `Location` 을 요청 URL 에 대해 푼(RFC 9110 §10.2.2) 경로의 마지막 조각이고, 그 앞 조각은 보낸 컬렉션이어야
-  # 한다 — 상대 `Location` 도 읽고, 쿼리 · 조각은 id 가 아니며, 퍼센트 인코딩은 풀지 않는다. 서버가 id 를 매기는 users 는
+  # 한다 — 상대 `Location` 도 읽고, 쿼리 · 조각은 id 가 아니며, 그 조각을 UTF-8 로 퍼센트 디코딩한다(아래 created id
+  # decodes — 풀리지 않는 조각은 그대로). 서버가 id 를 매기는 users 는
   # 열셋 전부, clients · groups 는 L1 · L2 · L4 · L7 · L9. 이름으로 주소를 잡는 roles 는 이 규칙 밖이다(맨 아래 대조).
   describe "the id a create reads from its Location, resolved against the request URL" do
     {
@@ -40,7 +41,7 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
       "L10 root" => ["/", nil],
       "L11 empty value" => ["", nil],
       "L12 absent" => [nil, nil],
-      "L13 percent-encoded" => ["{base}{path}/abc%20123", "abc%20123"]
+      "L13 percent-encoded" => ["{base}{path}/abc%20123", "abc 123"]
     }.each do |vector, (template, want)|
       %w[users clients groups].each do |coll|
         next unless coll == "users" || %w[L1 L2 L4 L7 L9].include?(vector.split.first)
@@ -94,6 +95,97 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
       )
       got = unchanged.keys.to_h { |loc| [loc, admin.roles.create({ name: "a/b" })] }
       expect(got).to eq(unchanged)
+    end
+  end
+
+  # 등록부 admin-created-id-encoding-divergent — Keycloak 26.6 은 보낸 클라이언트 `id` 를 그대로 저장하고 201 `Location` 은
+  # 그것을 퍼센트 인코딩한다(`é-id` → `%C3%A9-id`). create 가 조각을 그대로 돌려주면 같은 SDK 의 get 이 `%25C3…` 를 물어
+  # 404 다. 규칙: clients 는 보낸 표현의 비지 않은 문자열 `id` 를, 그 밖(users · groups 는 늘)은 조각을 엄격히 UTF-8 퍼센트
+  # 디코딩한 값을, 풀리지 않으면 조각 그대로를 돌려준다. 응답 검사(컬렉션 · Location 유무 · 상태)는 예전 그대로다.
+  describe "created id decodes the Location segment" do
+    let(:e_acute) { [0xE9].pack("U") }
+    let(:hangul) { [0xD55C, 0xAE00].pack("U*") }
+
+    def created_id(coll, segment, representation = { name: "x" })
+      url = "https://kc.example.com/admin/realms/demo/#{coll}"
+      stub_request(:post, url).to_return(status: 201, headers: { "Location" => "#{url}/#{segment}" })
+      admin.public_send(coll).create(representation)
+    end
+
+    it "created id decodes the segment when no id is sent (users · clients · groups)" do
+      uuid = "0b9d6c1e-2f3a-4b5c-8d7e-9f0a1b2c3d4e"
+      vectors = {
+        "%C3%A9-id" => "#{e_acute}-id", "sp%20ace" => "sp ace", "%ED%95%9C%EA%B8%80" => hangul,
+        "100%25" => "100%", "a%25zz" => "a%zz", "q%3Fx" => "q?x", "h%23x" => "h#x", "plus+x" => "plus+x",
+        "a%2eb" => "a.b", "%c3%a9" => e_acute, uuid => uuid
+      }
+      %w[users clients groups].each do |coll|
+        got = vectors.keys.to_h { |seg| [seg, created_id(coll, seg)] }
+        expect(got).to eq(vectors), coll
+        expect(got.values).to all(satisfy { |v| v.encoding == Encoding::UTF_8 && v.valid_encoding? })
+      end
+    end
+
+    it "created id decoding that fails returns the segment unchanged (invalid UTF-8 · overlong · surrogate)" do
+      unchanged = %w[%E9 %C0%AF %ED%A0%80 %E9%41]
+      %w[users clients groups].each do |coll|
+        expect(unchanged.map { |seg| created_id(coll, seg) }).to eq(unchanged), coll
+      end
+    end
+
+    # 나쁜 · 잘린 이스케이프는 Ruby 에서 디코더까지 오지 않는다 — `URI` 가 그 `Location` 을 풀지 못해 예전 그대로 nil 이다
+    # (응답 검사는 바꾸지 않는다). 디코더 자체의 판정은 직접 잰다.
+    it "created id decoding never reaches a bad or truncated escape through create — the Location does not parse" do
+      expect(%w[a%zz a%2 %].map { |seg| created_id("users", seg) }).to eq([nil, nil, nil])
+    end
+
+    it "created id decoder is strict: a bad or truncated escape anywhere leaves the whole segment unchanged" do
+      decode = KeycloakSdk.const_get(:PathSegment).method(:decode)
+      unchanged = %w[a%zz a%2 % a%zz%41 %41%g0 %E9 %C0%AF %ED%A0%80 %F4%90%80%80]
+      expect(unchanged.map { |seg| decode.call(seg) }).to eq(unchanged)
+      expect(%w[%41%42 plus+x %c3%a9 %F0%9F%98%80].map { |seg| decode.call(seg) })
+        .to eq(["AB", "plus+x", e_acute, [0x1F600].pack("U")])
+    end
+
+    it "created id decoding is skipped for clients: a sent non-empty string id is returned as sent" do
+      sent = {
+        ["a%2eb", "a%2eb"] => "a%2eb",
+        ["a%252eb", "a%252eb"] => "a%252eb",
+        ["a%2e?", "a%2e%3F"] => "a%2e?",
+        ["#{e_acute}-id", "%C3%A9-id"] => "#{e_acute}-id",
+        ["", "%C3%A9-id"] => "#{e_acute}-id"
+      }
+      sent.each do |(id, seg), want|
+        expect(created_id("clients", seg, { "id" => id, "clientId" => "c" })).to eq(want), id.inspect
+        expect(created_id("clients", seg, { id: id, clientId: "c" })).to eq(want), id.inspect
+      end
+      expect(created_id("clients", "a%2eb", { id: 5 })).to eq("a.b") # 문자열이 아닌 id 는 id 가 아니다
+    end
+
+    # Hash 가 아닌 표현(이미 쓴 JSON 문자열)은 id 를 읽지 않는다 — `String#[]("id")` 는 부분 문자열 "id" 를 돌려준다.
+    it "created id decoding reads no sent id from a representation that is not a Hash" do
+      expect(created_id("clients", "%C3%A9-id", '{"id":"x","clientId":"c"}')).to eq("#{e_acute}-id")
+    end
+
+    it "created id decoding ignores a sent id for users and groups (Keycloak never stores one)" do
+      uuid = "0b9d6c1e-2f3a-4b5c-8d7e-9f0a1b2c3d4e"
+      expect(created_id("users", uuid, { "id" => "stale-id", "username" => "alice" })).to eq(uuid)
+      expect(created_id("users", "a%2eb", { id: "a%2eb" })).to eq("a.b")
+      expect(created_id("groups", "a%2eb", { "id" => "a%2eb", "name" => "g" })).to eq("a.b")
+    end
+
+    it "created id decoding keeps every failure for clients when an id is sent" do
+      url = "https://kc.example.com/admin/realms/demo/clients"
+      rep = { "id" => "#{e_acute}-id" }
+      stub_request(:post, url).to_return(
+        { status: 201, headers: { "Location" => "https://kc.example.com/admin/realms/demo/groups/%C3%A9-id" } },
+        { status: 201, headers: {} },
+        { status: 201, headers: { "Location" => "#{url}/" } },
+        { status: 201, headers: { "Location" => "#{url}/a b" } },
+        { status: 409, body: "" }
+      )
+      expect(Array.new(4) { admin.clients.create(rep) }).to eq([nil, nil, nil, nil])
+      expect { admin.clients.create(rep) }.to raise_error(KeycloakSdk::ConflictError)
     end
   end
 
