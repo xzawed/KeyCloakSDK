@@ -213,13 +213,14 @@ internal class ConfigTest {
                 "http://keycloak_server:8080",
                 "https://kc.example.com/auth",
                 "http://127.0.0.1:8080",
-                "HTTP://kc.example.com",
                 "http://127.0.0.1:65535",
             )
         for (serverUrl in accepted) {
             val config = KeycloakConfig(serverUrl = serverUrl, realm = "r", clientId = "c")
             assertEquals(serverUrl, config.serverUrl)
         }
+        // 스킴은 정규형(소문자)으로 저장한다 — Keycloak 의 iss 가 그 모양이다.
+        assertEquals("http://kc.example.com", KeycloakConfig(serverUrl = "HTTP://kc.example.com", realm = "r", clientId = "c").serverUrl)
     }
 
     // 아홉 언어 공유 벡터(한 표) — 거부: 설정 오류 · 메시지 접두 · 메시지와 원인 사슬 어디에도 입력이 없다. 수락: 생성되고
@@ -247,6 +248,11 @@ internal class ConfigTest {
                 "http://kc.example.com:+80",
                 "http://::1:80",
                 "http://kc.example.com:65536x",
+                "http://user@kc.example.com",
+                "http://user:pw@kc.example.com:8080",
+                "http://@kc.example.com",
+                "http://kc.example.com:",
+                "http://[::1]:",
             )
         // 사유는 고정 문자열뿐이다 — 입력 조각(따옴표로 인용된 파서 텍스트)이 실리면 안 된다. URI 사유(reason)는 입력을 싣지 않는다.
         val reasons =
@@ -262,18 +268,19 @@ internal class ConfigTest {
                 "port out of range",
                 "Expected scheme-specific part",
                 "Expected closing bracket for IPv6 address",
+                "userinfo not allowed",
             )
         val prefix = "serverUrl must be an absolute http(s) URL: "
+        // 수락 → 저장값(끝 슬래시를 뗀 정규형: 스킴 소문자 · 기본 포트 생략).
         val accept =
-            listOf(
-                "http://keycloak_server:8080",
-                "https://kc.example.com/auth",
-                "http://127.0.0.1:8080",
-                "HTTP://kc.example.com",
-                "https://kc.example.com////",
-                "http://127.0.0.1:65535",
-                "http://[::1]:8080",
-                "http://user@kc.example.com",
+            linkedMapOf(
+                "http://keycloak_server:8080" to "http://keycloak_server:8080",
+                "https://kc.example.com/auth" to "https://kc.example.com/auth",
+                "http://127.0.0.1:8080" to "http://127.0.0.1:8080",
+                "HTTP://kc.example.com" to "http://kc.example.com",
+                "https://kc.example.com////" to "https://kc.example.com",
+                "http://127.0.0.1:65535" to "http://127.0.0.1:65535",
+                "http://[::1]:8080" to "http://[::1]:8080",
             )
         val failures = mutableListOf<String>()
         for (url in refuse) {
@@ -292,10 +299,10 @@ internal class ConfigTest {
                 }
             failures += "[$url] accepted as ${built.serverUrl}"
         }
-        for (url in accept) {
+        for ((url, want) in accept) {
             try {
                 val stored = KeycloakConfig(serverUrl = url, realm = "r", clientId = "c").serverUrl
-                if (stored != url.trimEnd('/')) failures += "[$url] stored as $stored"
+                if (stored != want) failures += "[$url] stored as $stored"
             } catch (e: KeycloakConfigException) {
                 failures += "[$url] refused: ${e.message}"
             }
