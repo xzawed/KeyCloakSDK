@@ -160,6 +160,57 @@ class KeycloakConfigTest {
     }
   }
 
+  // 아홉 언어 공유 벡터(한 표) — 거부: 설정 오류 · 메시지 접두 · 메시지와 원인 사슬 어디에도 입력이 없다. 수락: 생성되고
+  // 저장값은 입력 그대로다(Java 설정은 끝 슬래시를 떼지 않는다 — 떼는 자리는 OidcMetadata). 실패를 모아 한 번에 보인다.
+  @Test void configServerUrlVectors() {
+    String tab = "http://kc.exa" + (char) 9 + "mple.com";
+    List<String> refuse = List.of("kc.example.com", "kc.example:8080", "http://kc example.com", "ftp://kc.example.com",
+        "http:foo", "/relative", "http://", "http://[::1", "http://127.0.0.1:65536", "http://:8080",
+        " http://kc.example.com", "http://kc.example.com ", tab, "http://kc.example.com/?x=1",
+        "http://kc.example.com#f", "http://kc.example.com:0", "http://kc.example.com:+80", "http://::1:80",
+        "http://kc.example.com:65536x");
+    // 사유는 고정 문자열뿐이다 — 입력 조각(따옴표로 인용된 파서 텍스트)이 실리면 안 된다. URI 사유(getReason)는 입력을 싣지 않는다.
+    java.util.Set<String> reasons = java.util.Set.of("contains whitespace or a control character", "not absolute",
+        "scheme must be http or https", "missing authority", "query or fragment not allowed", "unparseable",
+        "missing host", "port must be digits", "port out of range", "Expected authority",
+        "Expected closing bracket for IPv6 address");
+    String prefix = "serverUrl must be an absolute http(s) URL: ";
+    List<String> accept = List.of("http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080",
+        "HTTP://kc.example.com", "https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080",
+        "http://user@kc.example.com");
+    List<String> failures = new java.util.ArrayList<>();
+    for (String url : refuse) {
+      KeycloakConfig built;
+      try {
+        built = base().serverUrl(url).build();
+      } catch (KeycloakConfigException e) {
+        if (!e.getMessage().startsWith(prefix) || e.getMessage().contains("\"")
+            || !reasons.contains(e.getMessage().substring(Math.min(prefix.length(), e.getMessage().length()))))
+          failures.add("[" + url + "] message: " + e.getMessage());
+        for (Throwable t = e; t != null; t = t.getCause()) {
+          if (String.valueOf(t.getMessage()).contains(url)) failures.add("[" + url + "] echoed by " + t.getClass().getName());
+        }
+        continue;
+      }
+      failures.add("[" + url + "] accepted as " + built.getServerUrl());
+    }
+    for (String url : accept) {
+      try {
+        String stored = base().serverUrl(url).build().getServerUrl();
+        if (!url.equals(stored)) failures.add("[" + url + "] stored as " + stored);
+      } catch (KeycloakConfigException e) {
+        failures.add("[" + url + "] refused: " + e.getMessage());
+      }
+    }
+    assertEquals(List.of(), failures);
+  }
+
+  // expectedAudience 가 정확히 "" 이면 미설정과 같다(clientId). 공백만 있는 값은 그대로 기대값이다.
+  @Test void expectedAudienceEmpty_meansUnset_whitespaceStaysLiteral() {
+    assertEquals("app", base().expectedAudience("").build().getExpectedAudience());
+    assertEquals(" ", base().expectedAudience(" ").build().getExpectedAudience());
+  }
+
   // ⚠️ 0 이하·1ms 미만·int 밀리초 초과·Long 오버플로·null 은 build() 에서 거부한다 — 전에는 Nimbus HTTPRequest 가
   // 사용 시점에 IAE·ArithmeticException·NPE 로 거부해 샜다(실측). 1ms 미만은 0 이 되어 무한 대기다.
   @Test void timeoutsOutOfRange_throwConfigException() {

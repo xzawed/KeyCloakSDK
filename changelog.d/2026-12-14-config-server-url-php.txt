@@ -1,0 +1,4 @@
+langs: php
+section: Fixed
+---
+PHP: `KeycloakConfig` 가 `serverUrl` 을 생성 때 검사합니다 — `http://`·`https://` 로 시작하고 host 가 있으며 포트가 1–65535 이고 `?`·`#`·공백·제어 문자가 없어야 하고, 아니면 입력을 싣지 않은 `KeycloakConfigError` 입니다. 전에는 생성이 지나 첫 호출에서 `KeycloakTransportError` 나 상태 없는 `KeycloakAdminError` 가 됐습니다. `expectedAudience: ''` 는 이제 미설정과 같아(clientId 를 기대) 모든 토큰을 거부하던 검증기가 되지 않습니다.

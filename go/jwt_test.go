@@ -143,6 +143,27 @@ func TestExpectedAudienceWiring(t *testing.T) {
 	}
 }
 
+// TestConfigExpectedAudienceEmpty pins that ExpectedAudience set to exactly "" is unset: Validate expects ClientID.
+// (Go cannot tell "" from unset — this test keeps it that way across the nine.)
+func TestConfigExpectedAudienceEmpty(t *testing.T) {
+	f := newJWTFixture(t)
+	iss := f.jwksSrv.URL + "/realms/test"
+	token := func(aud string) string {
+		return f.sign(t, f.priv, "k1", claims(jwt.Audience{aud}, iss, time.Now().Add(5*time.Minute)))
+	}
+	ctx := context.Background()
+	c, err := New(Config{ServerURL: f.jwksSrv.URL, Realm: "test", ClientID: "my-client", ExpectedAudience: ""})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if _, err := c.Auth.Validate(ctx, token("my-client")); err != nil {
+		t.Fatalf(`ExpectedAudience "" must accept aud=ClientID: %v`, err)
+	}
+	if _, err := c.Auth.Validate(ctx, token("api://orders")); err == nil {
+		t.Fatal(`ExpectedAudience "" must reject an aud without ClientID`)
+	}
+}
+
 func TestValidateRejects(t *testing.T) {
 	f := newJWTFixture(t)
 	now := time.Now()

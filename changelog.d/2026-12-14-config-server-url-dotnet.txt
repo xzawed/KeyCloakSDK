@@ -1,0 +1,4 @@
+langs: dotnet
+section: Security
+---
+.NET: `ServerUrl` 검사가 앞뒤 공백·포트 0·`?`·`#` 와 `http:\\host` 꼴을 거부합니다. `AdminClient.CreateAsync(config, tokenProvider)` 가 이제 `Normalized()` 와 같은 검사(ClientId 요구만 뺀)를 거칩니다 — 전에는 설정을 보지 않아 `Realm = ".."` 이 `GET /admin/users/u1` 로 접혀 나갔고, `ftp://` 는 날것의 `NotSupportedException` 이 공개 API 밖으로 샜습니다. `ExpectedAudience = ""` 는 미설정과 같습니다.

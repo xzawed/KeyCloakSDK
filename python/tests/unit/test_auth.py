@@ -1244,6 +1244,19 @@ def test_validate_uses_configured_expected_audience(jwks):
         client.validate(client_id_token)
 
 
+def test_validate_expected_audience_empty_means_unset(jwks):
+    """정확히 "" 인 `expected_audience` 는 미지정과 같다 — 기대 aud 는 client_id(아홉 언어 계약)."""
+    client, key, endpoints = _validate_client(_config(expected_audience=""), jwks)
+    client_id_token = _signed_token(key, issuer=endpoints.issuer, audience="app")
+    api_token = _signed_token(key, issuer=endpoints.issuer, audience="some-api")
+
+    result = client.validate(client_id_token)
+
+    assert "app" in result.audience
+    with pytest.raises(TokenValidationError):
+        client.validate(api_token)
+
+
 def _es256_setup(config: KeycloakConfig, jwks):
     key = ECKey.generate_key("P-256", {"kid": "k1", "use": "sig"})
     endpoints = OidcEndpoints.for_realm(config)

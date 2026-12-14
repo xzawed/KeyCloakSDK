@@ -1,12 +1,11 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=128824 max-raw-bytes=137159 -->
+<!-- doc-budget: max-bytes=129104 max-raw-bytes=136922 -->
+<!-- max-bytes 128824 → 129104 · max-raw-bytes 137159 → 136922: config-validation-gaps 마감 — 닫힘 하나(아홉 언어 · 시험 `config.?server.?url` · `expected.?audience.?empty`) · 새 항목 하나 · close-path-leaks 줄을 #1428 포인터로 · rust-lowlevel-ctor-builder 에 config 재판정 한 구절. 옛 예산 이력 둘(묶음 t · u)은 git log 로. -->
 <!-- max-bytes 128654 → 128824 · max-raw-bytes 137159 그대로: 묶음 z1 마감 — 닫힘 둘(#1407 – #1414 · 실측) · 새 항목 하나. 옛 예산 이력 둘(묶음 p · #1177 – #1181 마감)은 git log 로. -->
 <!-- max-bytes 128362 → 128654 · max-raw-bytes 136895 → 137159: 묶음 x 마감 — admin-path-value-outside-argument 닫힘(#1380 – #1384) · 새 항목 둘 · 거짓이 된 후보 줄을 교환. -->
 <!-- max-bytes 128261 → 128362 · max-raw-bytes 136895 그대로: 물결 9 후속 마감 — 넷 닫음(#1347 – #1350) · four-lanes 의 거짓 구절(「다음 릴리스에서 처음 돈다」)을 물결 9 attest 단계 결과로 교환. 옛 예산 이력 둘(묶음 n · o)은 git log 로. -->
 <!-- max-bytes 127992 → 128261 · max-raw-bytes 136810 → 136895: 물결 9 마감 — 지금 상태 · 새 항목 넷 · 거짓이 된 문장 셋을 지웠다. 옛 예산 이력 둘(126343 → 126448 · 128598 → 128332)은 git log 로. -->
 <!-- max-bytes 127823 → 127992 · max-raw-bytes 136854 → 136810: 묶음 v 마감 — admin-2xx-media-type-divergent · admin-empty-2xx-body-divergent · go-admin-not-json-quotes-byte 닫힘(#1318 – #1321 · #1322) · 새 항목 하나(admin-json-null-2xx-divergent — 하니스 q2). 옛 예산 이력 둘(#1159 – #1162 · #1153 – #1154 묶음 마감)은 git log 로. -->
-<!-- max-bytes 127529 → 127823 · max-raw-bytes 136765 → 136854: 묶음 u 마감 — rust-content-type-obs-text-refused · jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string 닫힘(#1312 – #1316) · 새 항목 셋(admin-2xx-media-type-divergent · admin-empty-2xx-body-divergent · go-admin-not-json-quotes-byte — 하니스 wip/u-after). 옛 예산 이력 둘(묶음 s · q)은 git log 로. -->
-<!-- max-bytes 127280 → 127529 · max-raw-bytes 136586 → 136765: 묶음 t 마감 — content-type-duplicate-divergent · body-nul-tests-unpinned · ruby-admin-rest-charset 닫힘(#1306 – #1310) · 새 항목 셋(jvm-admin-rest-utf16-accepted · node-admin-non-json-2xx-string · rust-content-type-obs-text-refused). 옛 예산 이력 둘(#1257 · #1256)은 git log 로. -->
 
 <!-- max-bytes 129703 → 129245 · max-raw-bytes 140593 → 140387: 묶음 마감 — 넷 닫음(#1133–#1136) · 새 항목 둘. 닫힌 줄은 한 줄로 줄였고
      경위는 PR 본문이 갖는다. 검사 8e 가 이 인하를 강제했다. -->
@@ -56,7 +55,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `410`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `411`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -78,7 +77,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-14 · close-path 반영)
+### 다음 세션 진입점 (2026-12-14 · config 반영)
 
 **지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
 
@@ -86,7 +85,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `config-validation-gaps` → `discovery-roundtrip-divergence`(먼저 아홉 실측 — 함정 (jj)). ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `discovery-roundtrip-divergence`(먼저 아홉 실측 — 함정 (jj)) → `config-server-url-issuer-normalisation`(실 Keycloak). ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -225,11 +224,11 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 238건 (열림 31)
+## C. 품질 부채 — 239건 (열림 31)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
-### 9언어 소스 — 151
+### 9언어 소스 — 152
 
 - [x] `authz-redirect-uri-not-per-call` **[M/M · 닫힘 2026-09-12 · 사람 판정 (a)]** §4 「표기가 아니라 능력의 차이이니 API 를 맞춘다」 · 서사: `git show 8d7316c:docs/superpowers/plans/remaining-work.md` 522행
 
@@ -272,7 +271,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 298행 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
 - [x] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 — 접음]** 참이고 더 넓었다 → `token-error-content-type-divergent`
 - [x] `rust-lowlevel-ctor-redirect-policy` **[L/S · 닫힘 2026-11-27 #1221 · 길 A]** rustdoc 으로 닫음 · 길 B `rust-lowlevel-ctor-builder` · 서사: #1221 본문
-- [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
+- [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 새 생성자는 config 도 다시 본다(`AdminClient::new` 는 못 거부한다) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
 - [x] `consumer-http-client-redirect-unmeasured` **[L/M · 닫힘 2026-11-27 #1239 · 길 A]** 문서로 닫음 · 길 B `consumer-http-client-redirect-enforce` · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [ ] `consumer-http-client-redirect-enforce` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** 위 항목의 길 B — .NET 두 생성자 · PHP `AuthClient` · admin 리소스가 받은 클라이언트의 리다이렉트를 SDK 가 막는다 · .NET `RequestUri` 는 A→B→A 를 못 본다(DETECT 줄) · 안 잰 자리: Guzzle 밖 PSR-18 둘 · php admin 넷 · php README:86 의 「timeouts are always applied」도 받은 클라이언트엔 거짓(코드 읽기) · 공개 API · semver 판정이다 · `php/src/AuthClient.php:53`
 - [x] `admin-create-relative-location` **[L/M · 닫힘 2026-11-21 #1185 · 아홉 언어]** 요청 URL 에 대해 푼 Location 의 마지막 조각(앞 조각 = 컬렉션) · roles · realms 는 그대로 · kotlin 1.0.9 생성자는 실서버 IT 가 돈다
@@ -282,12 +281,13 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `nimbus-type-on-public-surface` **[L/M · 유예 2026-12-14 — 다음 메이저]** JWSAlgorithm이 두 JVM SDK의 공개 `JwtValidator.forRealm` 에 올라 있다 · 3인자 대체 + 4인자 폐기(japicmp 추가만 · `JwtValidatorPublicSurfaceTest` · CLAUDE.md §4(b)(e)) · 되살릴 조건: java · kotlin 2.0 에서 4인자 삭제 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/JwtValidator.java`
   - 원인 사슬(Nimbus `BadJOSEException` · jakarta `ProcessingException`)은 그대로 둔다(PM 판정 2026-12-14 위임) — node `cause` · go `Unwrap` · python `from exc` 도 하위 오류를 싣고 던지는 타입은 아홉 다 SDK 의 것이다(Grok 은 §4 위반이라 봤다).
 - [x] `configured-timeout-not-propagated` **[L/M · 닫힘 2026-12-04]** 전제가 낡았다 — 아홉 모두 닿는다(T1 실측) · 가드: 여섯은 `ResponseReadDeadline*`, go·php·rust 는 새 `*jwks*read*timeout*`(변이 CAUGHT) · 못 잰 것: 연결·DNS·TLS
-- [x] `close-path-leaks` **[L/M · 닫힘 2026-12-14]** 실측 — go 즉시 인증 실패가 풀을 버렸다(재시도마다 소켓 하나 · 90초) · python 파사드 close 가 auth 예외에 admin 을 건너뛰었다 · 일곱은 결함 아님(생성이 소켓을 안 연다 · no-op · RAII) · `go/admin.go`
+- [x] `close-path-leaks` **[L/M · 닫힘 2026-12-14 #1428]** go 즉시 인증 실패의 풀 · python 파사드 close · 일곱은 결함 아님 — 서사: #1428 본문 · `go/admin.go`
 - [x] `node-nonsdk-error-escapes` **[L/S · 닫힘 2026-11-17 #1129]** 공개 경로 넷이 SDK 오류 — `public-path-nonsdk-errors.test.ts` · 동등성 시험의 `sdkConversionOf`
 - [x] `rust-admin-error-cause-flattened` **[L/M · 닫힘 2026-11-10 #1009]** 파사드는 공급자의 오류 그대로 — `raw()` 는 crate 의 401
 - [ ] `error-message-surface-unspecified` **[L/M]** 오류 메시지 표면에 규약이 없다 — 서버 본문 원문 삽입과 한글 메시지. 토큰 제시자가 고른 `kid` 도 줄바꿈째 실린다(.NET IDX10503, 실측) · `dotnet/src/Xzawed.Keycloak.Sdk/Admin/AdminClient.cs:95-101`
 <!-- 2026-10-03 #710 재스캔(.NET): JwtValidator.cs:122/127 이 ErrorCause.MessageOf(IdentityModel 예외)로 메시지를 만든다 — kid "k\nINJ-FORGED-LINE" → Message·ToString 에 INJ. kid 는 IdP 가 아니라 토큰을 내민 쪽이 고른다(로그 위조). alg·iss·aud 의 LF 는 메시지에 안 닿았다. admin 타입 경로 AdminClient.cs:66/74 (ErrorDescription 원문, LF 그대로)·raw 경로 :98-100 (본문 통째) 도 실측. 다른 여덟 언어의 kid 인용은 미측정. 2026-10-05 물결 4 레그: .NET admin 오류 본문이 KeycloakAdminException 메시지에 원문으로 실려, 받은 bearer 를 되울리는 admin 서버면 그것을 찍는다(SendRawAsync·IdFromLocationAsync 의 MapHttpError, raw·타입드 401·404 16/16 LEAK=bearer, 6f23931 도 같음 — 보낸 bearer 를 가릴지 php 처럼 본문을 버릴지 판정). go AdminError.Msg 도 apiErr.Message 를 그대로 싣는다(admin.go:178, 카나리아 1 히트 — cause.go 는 토큰·introspection 레인만 정화). · 2026-10-09 (secret-echo JVM 구현 레그): java getKeycloakError() 가 admin 리소스 오류 본문을 그대로 돌려준다 — 그 요청은 Bearer 를 실었다(되울리면 남는다). -->
-- [ ] `config-validation-gaps` **[L/M]** 설정 진입점이 값을 검증하지 않고 잘못된 기본값으로 대체한다 · `node/src/config.ts:74-87`
+- [x] `config-validation-gaps` **[L/M · 닫힘 2026-12-14 · 아홉 언어]** 설정이 serverUrl 공통 벡터 스물넷을 가르고 `expectedAudience` `""` 는 미설정(일곱은 그대로 aud 였다) · 실측: PR 본문 · 재판정: 시험 `config.?server.?url` · `expected.?audience.?empty`
+- [ ] `config-server-url-issuer-normalisation` **[L/S · 신규 2026-12-14]** issuer = serverUrl 문자열 + `/realms/…` — 대문자 scheme · host, `:80`, userinfo 가 Keycloak `iss` 와 어긋나는지 실 Keycloak 에서 잰다 · `node/src/oidc-metadata.ts:35`
 - [x] `token-provider-cache-invariants` **[L/S · 닫힘 2026-11-20 #1165]** go 비행이 소스 앞에서 캐시를 다시 본다(넷은 잠금 · 게이트가 이미 막았다) · 설정 무시는 다섯 다 없다 · 비행 시험은 결정적
 - [ ] `coverage-omit-hides-security-paths` **[L/L · 진행 2026-11-28 — 단위 미도달 장부 아홉(PR · 장부별 수는 `git show d5b9c2ce:docs/superpowers/plans/remaining-work.md` 의 이 줄) · 통합 장부 #1240 · 방어 넷 #1241]** "네트워크 경계"라는 이름의 파일 단위 커버리지 제외가 보안·오류분류 로직까지 무측정으로 만든다 · 아홉 장부가 다 섰고 단위 장부에 이 id 의 틈은 0 이다(`unit <lang>` 이 찍는다) · 통합 장부 소유 47 은 `unit:ledger`(단위 장부가 재는 만큼 다 닿는다 — `integration-coverage.mjs check` 의 OK 줄) · 남은 것은 admin 표면 일곱: php `*Resource::__debugInfo` 다섯 · rust `admin.rs` 의 `transport` · `unsendable`(표면 관문은 `unit:ledger` 를 안 받는다 — 통합이 돌면 낡은 소유자로 빠진다) · `dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:110`
 - [ ] `cross-language-surface-divergence` **[L/L]** 같은 개념의 공개 표면이 언어마다 갈린다 — 필드·타입명·메서드명·정규화 위치 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/IntrospectionResult.java:5-9`

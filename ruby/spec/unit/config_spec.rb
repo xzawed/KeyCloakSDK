@@ -124,6 +124,51 @@ RSpec.describe KeycloakSdk::Config do
     end
   end
 
+  # 아홉 언어 공유 벡터(config-validation-gaps) — 한 표로 둔다. 거부는 ConfigError · 메시지 접두 · 입력 미포함,
+  # 수락은 생성 성공 + 저장된 server_url 이 후행 슬래시를 뗀 입력이다.
+  describe "config server url vectors" do
+    [
+      [:refuse, "kc.example.com"],
+      [:refuse, "kc.example:8080"],
+      [:refuse, "http://kc example.com"],
+      [:refuse, "ftp://kc.example.com"],
+      [:refuse, "http:foo"],
+      [:refuse, "/relative"],
+      [:refuse, "http://"],
+      [:refuse, "http://[::1"],
+      [:refuse, "http://127.0.0.1:65536"],
+      [:refuse, "http://:8080"],
+      [:refuse, " http://kc.example.com"],
+      [:refuse, "http://kc.example.com "],
+      [:refuse, "http://kc.exa\tmple.com"],
+      [:refuse, "http://kc.example.com/?x=1"],
+      [:refuse, "http://kc.example.com#f"],
+      [:refuse, "http://kc.example.com:0"],
+      [:accept, "http://keycloak_server:8080"],
+      [:accept, "https://kc.example.com/auth"],
+      [:accept, "http://127.0.0.1:8080"],
+      [:accept, "HTTP://kc.example.com"],
+      [:accept, "https://kc.example.com////"],
+      [:accept, "http://127.0.0.1:65535"],
+      [:accept, "http://[::1]:8080"],
+      [:accept, "http://user@kc.example.com"]
+    ].each do |verdict, url|
+      if verdict == :refuse
+        it "refuses #{url.inspect} with a ConfigError that does not echo it" do
+          error = config_error_for(url)
+          expect(error).to be_a(KeycloakSdk::ConfigError)
+          expect(error.message).to start_with("server_url must be an absolute http(s) URL: ")
+          expect(error.message).not_to include(url)
+        end
+      else
+        it "accepts #{url.inspect} and stores it without trailing slashes" do
+          config = described_class.new(server_url: url, realm: "demo", client_id: "app")
+          expect(config.server_url).to eq(url.sub(%r{/+\z}, ""))
+        end
+      end
+    end
+  end
+
   # realm 은 경로 조각이다 — 정확히 "." · ".." 는 그대로 경로에 실려 나갔다(실측: realm ".." 의 client_credentials 가
   # `POST /realms/../protocol/openid-connect/token`). 생김새만 닮은 값은 그대로 받는다.
   describe "config realm dot segment" do

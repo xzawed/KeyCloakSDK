@@ -101,6 +101,16 @@ func NewAdminClient(ctx context.Context, cfg Config, tp TokenProvider) (*AdminCl
 	if tp == nil {
 		return nil, &ConfigError{Msg: "tokenProvider is required"}
 	}
+	// The same config checks as New (wording and order), minus the ClientID requirement — without them Realm ".." sent
+	// GET /admin/realms/../users/u1 and an ftp ServerURL failed only at the first call.
+	if err := cfg.check(false); err != nil {
+		return nil, err
+	}
+	return injectedAdmin(ctx, cfg, tp)
+}
+
+// injectedAdmin assembles and eagerly authenticates NewAdminClient's facade around a checked cfg.
+func injectedAdmin(ctx context.Context, cfg Config, tp TokenProvider) (*AdminClient, error) {
 	cfg = cfg.withDefaults()
 	gc, tr := newAdminTransport(cfg)
 	a := assembleAdmin(gc, tr, cfg, tp)

@@ -1075,6 +1075,19 @@ async def test_validate_uses_configured_expected_audience(ajwks):
         await client.validate(client_id_token)
 
 
+async def test_validate_expected_audience_empty_means_unset(ajwks):
+    """정확히 "" 인 `expected_audience` 는 미지정과 같다 — 기대 aud 는 client_id(sync 동형)."""
+    client, key, endpoints = _validate_client(_config(expected_audience=""), ajwks)
+    client_id_token = _signed_token(key, issuer=endpoints.issuer, audience="app")
+    api_token = _signed_token(key, issuer=endpoints.issuer, audience="some-api")
+
+    result = await client.validate(client_id_token)
+
+    assert "app" in result.audience
+    with pytest.raises(TokenValidationError):
+        await client.validate(api_token)
+
+
 async def test_validate_refetches_jwks_and_retries_once_on_signature_failure(ajwks):
     """키 회전 시나리오: sync와 동형 — 서명 실패(TokenSignatureError) 시 JWKS fetch를
     한 번 재조회한 뒤 재시도해 성공해야 한다."""

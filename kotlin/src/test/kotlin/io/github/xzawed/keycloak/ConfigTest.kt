@@ -222,6 +222,93 @@ internal class ConfigTest {
         }
     }
 
+    // 아홉 언어 공유 벡터(한 표) — 거부: 설정 오류 · 메시지 접두 · 메시지와 원인 사슬 어디에도 입력이 없다. 수락: 생성되고
+    // 저장값은 끝 슬래시를 뗀 입력이다. 실패를 모아 한 번에 보인다.
+    @Test
+    fun `config server url vectors`() {
+        val refuse =
+            listOf(
+                "kc.example.com",
+                "kc.example:8080",
+                "http://kc example.com",
+                "ftp://kc.example.com",
+                "http:foo",
+                "/relative",
+                "http://",
+                "http://[::1",
+                "http://127.0.0.1:65536",
+                "http://:8080",
+                " http://kc.example.com",
+                "http://kc.example.com ",
+                "http://kc.exa${Char(9)}mple.com",
+                "http://kc.example.com/?x=1",
+                "http://kc.example.com#f",
+                "http://kc.example.com:0",
+                "http://kc.example.com:+80",
+                "http://::1:80",
+                "http://kc.example.com:65536x",
+            )
+        // 사유는 고정 문자열뿐이다 — 입력 조각(따옴표로 인용된 파서 텍스트)이 실리면 안 된다. URI 사유(reason)는 입력을 싣지 않는다.
+        val reasons =
+            setOf(
+                "contains whitespace or a control character",
+                "not absolute",
+                "scheme must be http or https",
+                "missing authority",
+                "query or fragment not allowed",
+                "unparseable",
+                "missing host",
+                "port must be digits",
+                "port out of range",
+                "Expected scheme-specific part",
+                "Expected closing bracket for IPv6 address",
+            )
+        val prefix = "serverUrl must be an absolute http(s) URL: "
+        val accept =
+            listOf(
+                "http://keycloak_server:8080",
+                "https://kc.example.com/auth",
+                "http://127.0.0.1:8080",
+                "HTTP://kc.example.com",
+                "https://kc.example.com////",
+                "http://127.0.0.1:65535",
+                "http://[::1]:8080",
+                "http://user@kc.example.com",
+            )
+        val failures = mutableListOf<String>()
+        for (url in refuse) {
+            val built =
+                try {
+                    KeycloakConfig(serverUrl = url, realm = "r", clientId = "c")
+                } catch (e: KeycloakConfigException) {
+                    val message = e.message!!
+                    if (!message.startsWith(prefix) || '"' in message || message.removePrefix(prefix) !in reasons) {
+                        failures += "[$url] message: ${e.message}"
+                    }
+                    generateSequence<Throwable>(e) { it.cause }
+                        .filter { it.message.orEmpty().contains(url) }
+                        .forEach { failures += "[$url] echoed by ${it.javaClass.name}" }
+                    continue
+                }
+            failures += "[$url] accepted as ${built.serverUrl}"
+        }
+        for (url in accept) {
+            try {
+                val stored = KeycloakConfig(serverUrl = url, realm = "r", clientId = "c").serverUrl
+                if (stored != url.trimEnd('/')) failures += "[$url] stored as $stored"
+            } catch (e: KeycloakConfigException) {
+                failures += "[$url] refused: ${e.message}"
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    @Test
+    fun `expectedAudience empty string means unset, whitespace stays literal`() {
+        assertEquals("c", KeycloakConfig(serverUrl = "http://x", realm = "r", clientId = "c", expectedAudience = "").expectedAudience)
+        assertEquals(" ", KeycloakConfig(serverUrl = "http://x", realm = "r", clientId = "c", expectedAudience = " ").expectedAudience)
+    }
+
     @Test
     fun `serverUrl without an authority is rejected`() {
         // "http:foo" 는 스킴이 http 이고 toURL() 도 성공하지만 rawAuthority 가 null 이다.

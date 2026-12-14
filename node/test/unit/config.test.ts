@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { inspect } from 'node:util'
 import { defineConfig } from '../../src/config.js'
 import { KeycloakConfigError } from '../../src/errors.js'
+import { CONFIG_SERVER_URL_VECTORS } from './server-url-vectors.js'
 
 describe('defineConfig', () => {
   it('필수값 누락 → KeycloakConfigError', () => {
@@ -201,6 +202,40 @@ describe('defineConfig', () => {
   ])('절대 http(s) serverUrl(%s)은 받는다', (serverUrl) => {
     expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(serverUrl)
   })
+
+  // 아홉 언어 공유 벡터(config-validation-gaps) — 표는 `server-url-vectors.ts` 하나다. 수락은 생성 성공 + 저장된
+  // serverUrl 이 후행 슬래시를 뗀 입력이다.
+  it.each(CONFIG_SERVER_URL_VECTORS)('config server url vectors: %s %j', (verdict, serverUrl) => {
+    let caught: unknown
+    let built: ReturnType<typeof defineConfig> | undefined
+    try {
+      built = defineConfig({ serverUrl, realm: 'r', clientId: 'c' })
+    } catch (e) {
+      caught = e
+    }
+    if (verdict === 'accept') {
+      expect(caught).toBeUndefined()
+      expect(built?.serverUrl).toBe(serverUrl.replace(/\/+$/, ''))
+      return
+    }
+    expect(caught).toBeInstanceOf(KeycloakConfigError)
+    const message = (caught as Error).message
+    expect(message.startsWith('serverUrl must be an absolute http(s) URL: ')).toBe(true)
+    expect(message).not.toContain(serverUrl)
+  })
+
+  // WHATWG 는 특수 스킴의 백슬래시를 슬래시로 읽어 `http:\\kc` 를 http://kc/ 로 받지만 저장값은 쓰인 그대로라 issuer 가
+  // 틀린다 — 규칙 (b) 접두 검사가 막는다(.NET System.Uri 도 같은 입력을 받는다).
+  it.each(['http:\\\\kc.example.com', 'http:/\\kc.example.com'])(
+    'config server url backslash authority %j 는 거부한다',
+    (serverUrl) => {
+      expect(() => defineConfig({ serverUrl, realm: 'r', clientId: 'c' })).toThrow(
+        new KeycloakConfigError(
+          'serverUrl must be an absolute http(s) URL: must start with http:// or https://',
+        ),
+      )
+    },
+  )
 
   // realm 은 경로 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 다른 경로로 보냈다(실측: realm ".." 의
   // client_credentials 가 `POST /protocol/openid-connect/token` 으로 나갔다). 생김새만 닮은 값은 그대로 받는다.

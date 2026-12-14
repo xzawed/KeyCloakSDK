@@ -27,6 +27,9 @@ fn build_http(config: &KeycloakConfig) -> Result<reqwest::Client> {
 
 impl KeycloakClient {
     pub fn new(config: KeycloakConfig) -> Result<Self> {
+        // server_url 은 pub 필드라 KeycloakConfig::new 뒤에 바뀔 수 있다 — 같은 판정을 다시 건다(config.rs).
+        crate::config::check_server_url(&config.server_url)?;
+        crate::config::check_read_timeout(&config)?;
         let endpoints = OidcEndpoints::new(&config);
         let http = build_http(&config)?;
 

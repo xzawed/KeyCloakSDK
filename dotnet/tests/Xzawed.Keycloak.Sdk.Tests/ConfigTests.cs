@@ -55,6 +55,62 @@ public class ConfigTests
         Assert.Equal(serverUrl, c.ServerUrl);
     }
 
+    // 아홉 언어 공유 벡터(config-validation-gaps) — 한 표로 둔다. 거부는 KeycloakConfigException · 메시지 접두 · 입력 미포함,
+    // 수락은 생성 성공 + 저장된 ServerUrl 이 후행 슬래시를 뗀 입력이다.
+    public static TheoryData<bool, string> ServerUrlVectors => new()
+    {
+        { false, "kc.example.com" },
+        { false, "kc.example:8080" },
+        { false, "http://kc example.com" },
+        { false, "ftp://kc.example.com" },
+        { false, "http:foo" },
+        { false, "/relative" },
+        { false, "http://" },
+        { false, "http://[::1" },
+        { false, "http://127.0.0.1:65536" },
+        { false, "http://:8080" },
+        { false, " http://kc.example.com" },
+        { false, "http://kc.example.com " },
+        { false, "http://kc.exa\tmple.com" },
+        { false, "http://kc.example.com/?x=1" },
+        { false, "http://kc.example.com#f" },
+        { false, "http://kc.example.com:0" },
+        { true, "http://keycloak_server:8080" },
+        { true, "https://kc.example.com/auth" },
+        { true, "http://127.0.0.1:8080" },
+        { true, "HTTP://kc.example.com" },
+        { true, "https://kc.example.com////" },
+        { true, "http://127.0.0.1:65535" },
+        { true, "http://[::1]:8080" },
+        { true, "http://user@kc.example.com" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ServerUrlVectors))]
+    public void ConfigServerUrlVectors(bool accept, string serverUrl)
+    {
+        if (accept)
+        {
+            Assert.Equal(serverUrl.TrimEnd('/'), (Base() with { ServerUrl = serverUrl }).Normalized().ServerUrl);
+            return;
+        }
+        var ex = Assert.Throws<KeycloakConfigException>(() => (Base() with { ServerUrl = serverUrl }).Normalized());
+        Assert.StartsWith("ServerUrl must be an absolute http(s) URL: ", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(serverUrl, ex.Message, StringComparison.Ordinal);
+        Assert.Null(ex.InnerException);
+    }
+
+    // System.Uri reads a backslash authority as http://kc (measured on net8 and net10) while ServerUrl would keep the
+    // string as written, so the issuer would be wrong — rule (b) refuses what does not start with http:// or https://.
+    [Theory]
+    [InlineData(@"http:\\kc.example.com")]
+    [InlineData(@"http:/\kc.example.com")]
+    public void ConfigServerUrlBackslashAuthorityIsRefused(string serverUrl)
+    {
+        var ex = Assert.Throws<KeycloakConfigException>(() => (Base() with { ServerUrl = serverUrl }).Normalized());
+        Assert.Equal("ServerUrl must be an absolute http(s) URL: must start with http:// or https://", ex.Message);
+    }
+
     [Fact]
     public void SignatureAlgorithms_custom_values_are_preserved()
     {

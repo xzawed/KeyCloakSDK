@@ -123,11 +123,8 @@ impl JwtValidator {
         }
         Ok(Self {
             issuer: endpoints.issuer(),
-            // expected_audience가 설정되면 그 값을, 아니면 client_id를 기대한다(기존 동작).
-            audience: config
-                .expected_audience
-                .clone()
-                .unwrap_or_else(|| config.client_id.clone()),
+            // expected_audience가 설정되면 그 값을, 아니면(정확히 "" 포함) client_id를 기대한다.
+            audience: config.access_audience(),
             clock_skew: config.clock_skew,
             algorithms,
             jwks,
@@ -472,6 +469,36 @@ mod tests {
         c["aud"] = json!(["api://orders"]);
         assert!(matches!(
             v.validate(&sign(&fx, c, "test-kid")).await,
+            Err(KeycloakError::TokenValidation(_))
+        ));
+    }
+
+    /// expected_audience 를 정확히 `""` 로 두면 미설정과 같다 — 기대 aud 는 client_id 다(`with_expected_audience("")` 든
+    /// 필드 `Some("")` 든). 공백만(`" "`)은 그대로 값이라 client_id 토큰을 거부한다.
+    #[tokio::test]
+    async fn expected_audience_empty_falls_back_to_client_id() {
+        let fx = make_key();
+        let base = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+        let mut field = base.clone();
+        field.expected_audience = Some(String::new());
+        for cfg in [base.clone().with_expected_audience(""), field] {
+            let v = validator_for_config(&fx, cfg).await;
+            assert!(
+                v.validate(&sign(&fx, good_claims(), "test-kid"))
+                    .await
+                    .is_ok(),
+                "aud containing client_id must pass under expected_audience \"\""
+            );
+            let mut c = good_claims();
+            c["aud"] = json!(["api://orders"]);
+            assert!(matches!(
+                v.validate(&sign(&fx, c, "test-kid")).await,
+                Err(KeycloakError::TokenValidation(_))
+            ));
+        }
+        let v = validator_for_config(&fx, base.with_expected_audience(" ")).await;
+        assert!(matches!(
+            v.validate(&sign(&fx, good_claims(), "test-kid")).await,
             Err(KeycloakError::TokenValidation(_))
         ));
     }

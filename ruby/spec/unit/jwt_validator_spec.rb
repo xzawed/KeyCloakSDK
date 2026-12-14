@@ -117,6 +117,32 @@ RSpec.describe KeycloakSdk::JwtValidator do
         expect(a_request(:get, jwks_url)).to have_been_made.once
       end
     end
+
+    # 정확히 "" 는 미지정과 같다 — go · python 과 같이 client_id 를 기대한다(전에는 "" 가 truthy 라 aud 로 넘어가
+    # 생성자의 빈 audience 가드에 걸렸다). 공백만인 값은 리터럴 그대로라 그 가드가 계속 막는다(대조군 — 바뀌지 않는다).
+    context "when expected audience empty" do
+      let(:config) do
+        KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo",
+                                client_id: audience, clock_skew: 30, expected_audience: "")
+      end
+
+      it "expected audience empty: expects client_id as if unset" do
+        expect(validator.validate(sign(base_claims)).audience).to include(audience)
+        expect { validator.validate(sign(base_claims("aud" => api_audience))) }
+          .to raise_error(KeycloakSdk::TokenValidationError)
+      end
+    end
+
+    context "when expected audience empty control is whitespace only" do
+      let(:config) do
+        KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo",
+                                client_id: audience, clock_skew: 30, expected_audience: " ")
+      end
+
+      it "expected audience empty control: keeps \" \" literal, so the blank-audience guard still refuses it" do
+        expect { validator }.to raise_error(KeycloakSdk::ConfigError, "audience is required")
+      end
+    end
   end
 
   # ⚠️ ruby-jwt 는 `aud: nil` 이면 aud 검사를 **통째로 건너뛴다**(3.3.0 실측: 다른 aud 를 통과시킨다).

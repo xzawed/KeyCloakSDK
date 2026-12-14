@@ -176,11 +176,13 @@ describe('파사드의 요청 — admin-client 메서드를 거치지 않는다'
     expect(sent().body).toBeUndefined()
   })
 
-  it('읽기 기한이 0 이면(손으로 지은 설정) 기한을 싣지 않는다 — admin-client 와 같다', async () => {
-    const admin = await AdminClient.create({ ...cfg, readTimeoutMs: 0 }, provider)
-    expect(h.ctor).toHaveBeenCalledWith(expect.objectContaining({ timeout: 0 }))
-    await admin.users.delete('u-1')
-    expect(sent().init?.signal).toBeUndefined()
+  // 손으로 지은 설정의 읽기 기한 0 — 전에는 기한 없이(admin-client 처럼) 받았다. 이제 주입 경로도 defineConfig 와 같은
+  // 규칙을 타므로(admin-create-config.test.ts) 생성 단계에서 거부하고 아무것도 짓지 않는다 — .NET CreateAsync 와 같다.
+  it('읽기 기한이 0 이면(손으로 지은 설정) 생성 단계에서 거부한다', async () => {
+    await expect(AdminClient.create({ ...cfg, readTimeoutMs: 0 }, provider)).rejects.toEqual(
+      new KeycloakConfigError('readTimeoutMs must be > 0 and <= 2147483647'),
+    )
+    expect(h.ctor).not.toHaveBeenCalled()
   })
 
   it('본문 취소가 실패해도 결과는 그대로다 — 쓰기의 2xx · 상한보다 길다고 알린 오류 본문', async () => {

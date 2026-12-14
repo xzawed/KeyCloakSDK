@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python: `KeycloakConfig` 가 `server_url` 을 생성 때 검사합니다 — `http://`·`https://` 로 시작하고 host 가 있으며 포트가 1–65535 이고 `?`·`#`·공백·제어 문자가 없어야 하고, 아니면 입력을 싣지 않은 `KeycloakConfigError("server_url must be an absolute http(s) URL: …")` 입니다. 전에는 `ftp://`·스킴 없는 값·공백이 든 값이 생성을 지나 첫 호출에서 `KeycloakTransportError("Can't connect to server")` 가 됐습니다. `expected_audience=""` 가 미설정(client_id)이라는 기존 동작을 시험으로 고정했습니다.

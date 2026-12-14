@@ -60,7 +60,9 @@ module KeycloakSdk
       @jwks_min_refetch = non_negative("jwks_min_refetch", jwks_min_refetch)
       # The value that must be in the token's aud (default nil = client_id). A stock realm does not put client_id in
       # a client-credentials token's aud, so set the resource/audience the realm actually issues.
-      @expected_audience = expected_audience
+      # Exactly "" means unset (client_id), as in go and python — "" is truthy, so it used to reach the validator as
+      # the audience. A whitespace-only value stays literal.
+      @expected_audience = expected_audience == "" ? nil : expected_audience
       freeze
     end
 
@@ -88,11 +90,16 @@ module KeycloakSdk
     # URI::HTTP(HTTPS는 하위 클래스)이고 host가 비어 있지 않으며 port <= 65535.
     # 스킴 대소문자는 URI.parse가 가린다("HTTP://" → URI::HTTP). 언더스코어 host
     # ("keycloak_server")도 이 파서가 받으므로 따로 거부하지 않는다.
+    # 아홉 언어 공통 규칙 (a)–(f) 중 (a) 공백·제어 문자와 (b) `http://` 접두는 이 파서가 이미 지킨다 — RFC3986 파서는
+    # 0x00–0x20 · 0x7F 를 어디에 두어도 InvalidURIError 를 내고(실측: 33+1 문자 × 다섯 자리 = 170 개 전부), 비어 있지 않은
+    # host 를 가진 URI::HTTP 는 `//` 권한부가 있어야 한다(`http:foo` 는 host 가 nil 이라 "missing host"). 후행 슬래시만 뗀
+    # 값이라 원입력과 판정이 같다. 그래서 따로 보는 것은 포트 0(e)과 쿼리·조각(f) — URI.parse 가 받는 것들이다.
     def require_absolute_http_url!(url)
       uri = URI.parse(url)
       raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}scheme must be http or https" unless uri.is_a?(URI::HTTP)
       raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}missing host" if uri.host.to_s.empty?
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}port out of range" if uri.port > 65_535
+      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}port out of range" unless uri.port.between?(1, 65_535)
+      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}query and fragment are not allowed" if uri.query || uri.fragment
     rescue URI::InvalidURIError
       # cause를 끊지 않으면 InvalidURIError#message(입력 에코)가 예외 사슬에 남는다.
       raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}unparseable", cause: nil

@@ -103,6 +103,53 @@ def test_config_realm_dot_segment_rejected(realm):
         KeycloakConfig(server_url="https://kc", realm=realm, client_id="app")
 
 
+# 아홉 언어 공유 벡터 — 표 하나에 둔다(REFUSE 16 · ACCEPT 8).
+SERVER_URL_REFUSE = (
+    "kc.example.com",
+    "kc.example:8080",
+    "http://kc example.com",
+    "ftp://kc.example.com",
+    "http:foo",
+    "/relative",
+    "http://",
+    "http://[::1",
+    "http://127.0.0.1:65536",
+    "http://:8080",
+    " http://kc.example.com",
+    "http://kc.example.com ",
+    "http://kc.exa\tmple.com",
+    "http://kc.example.com/?x=1",
+    "http://kc.example.com#f",
+    "http://kc.example.com:0",
+)
+SERVER_URL_ACCEPT = (
+    "http://keycloak_server:8080",
+    "https://kc.example.com/auth",
+    "http://127.0.0.1:8080",
+    "HTTP://kc.example.com",
+    "https://kc.example.com////",
+    "http://127.0.0.1:65535",
+    "http://[::1]:8080",
+    "http://user@kc.example.com",
+)
+SERVER_URL_ERROR_PREFIX = "server_url must be an absolute http(s) URL: "
+
+
+def test_config_server_url_vectors():
+    for url in SERVER_URL_REFUSE:
+        with pytest.raises(KeycloakConfigError) as exc:
+            KeycloakConfig(server_url=url, realm="r", client_id="app")
+        message = str(exc.value)
+        assert message.startswith(SERVER_URL_ERROR_PREFIX), (url, message)
+        assert url not in message, url
+        # 원인 사슬에도 입력(파서 메시지)이 남지 않는다.
+        assert exc.value.__cause__ is None, url
+        assert exc.value.__suppress_context__ or exc.value.__context__ is None, url
+    for url in SERVER_URL_ACCEPT:
+        # Python 설정은 server_url 을 받은 그대로 저장한다(후행 슬래시는 oidc.py 가 조립 때 뗀다).
+        assert KeycloakConfig(server_url=url, realm="r", client_id="app").server_url == url
+
+
 @pytest.mark.parametrize("realm", ["%2e%2e", "a/b", "...", "myrealm", "a b"])
 def test_config_realm_dot_segment_lookalikes_accepted(realm):
     assert KeycloakConfig(server_url="https://kc", realm=realm, client_id="app").realm == realm
