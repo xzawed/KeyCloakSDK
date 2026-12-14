@@ -280,6 +280,11 @@ jobs:
         # 워크플로 `published-floor.yml` 이 지나간다(required 밖).
         run: sh scripts/test/test-check-published-jvm-floor.sh
 
+      - name: 게시본 출처 증명 오라클 자가테스트(dotnet · php · ruby · rust — 증명 없는 파일 · 고정값 · 공허 · 안내서 경계)
+        # JVM 밖 네 레인의 같은 칸. 레지스트리 URL 을 `<base>/<호스트>/<경로>` 픽스처로 흉내 내 네트워크가 필요 없다 —
+        # 실제 네트워크는 `published-floor.yml` 이 지나간다(required 밖).
+        run: sh scripts/test/test-check-published-provenance.sh
+
       - name: Central 번들 배치 가드 자가테스트(1.2.0·1.2.1 이 낸 장부를 잡는지 · 0개를 훑고 통과하지 않는지)
         # Portal 은 번들 배치를 업로드 뒤에야 검증한다 — 그 규칙을 태그 전에 재는 가드다. 자가테스트는
         # 번들 목록과 픽스처 pom 트리만 쓰므로 빌드·네트워크가 필요 없다. 실제 번들은 ci.yml 의

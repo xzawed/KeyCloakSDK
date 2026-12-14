@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=129598 max-raw-bytes=137097 -->
-<!-- max-raw-bytes 137211 → 137097 · max-bytes 그대로: 포트 글자 · forRealm · 매니페스트 주석 마감 — 닫힘 셋 · 진입점 후보 교체 · 옛 예산 이력 하나(물결 9 후속)는 git log 로. -->
+<!-- doc-budget: max-bytes=129233 max-raw-bytes=136526 -->
+<!-- max-bytes 129598 → 129233 · max-raw-bytes 137097 → 136526: 출처 증명 · 패키징 · admin 범위 · php 트레이스(#622 가 이미 닫음) 마감 — 닫힘 넷 · 진입점 후보 교체 · 옛 예산 이력 하나(포트 글자)는 git log 로. -->
 <!-- max-bytes 129307 → 129598 · max-raw-bytes 137211 그대로: issuer 정규형 · php 위임 드리프트 마감 — 닫힘 둘(시험 `config.?server.?url` · 아홉 실측) · 새 항목 둘 · 진입점 후보 교체 · 체크박스 411 → 413. 옛 예산 이력 둘(물결 9 · 묶음 v)은 git log 로. -->
 <!-- max-bytes 129104 → 129307 · max-raw-bytes 136922 → 137211: discovery-roundtrip-divergence 마감 — 닫힘 하나(아홉 실측 · 시험 `discovery.?document.?never.?fetched`) · 진입점 후보 교체 · issuer 정규화 항목에 한 구절. 옛 예산 이력 하나(묶음 z1)는 git log 로. -->
 <!-- max-bytes 128824 → 129104 · max-raw-bytes 137159 → 136922: config-validation-gaps 마감 — 닫힘 하나(아홉 언어 · 시험 `config.?server.?url` · `expected.?audience.?empty`) · 새 항목 하나 · close-path-leaks 줄을 #1428 포인터로 · rust-lowlevel-ctor-builder 에 config 재판정 한 구절. 옛 예산 이력 둘(묶음 t · u)은 git log 로. -->
@@ -76,7 +76,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-14 · 포트 글자 · 매니페스트 주석 반영)
+### 다음 세션 진입점 (2026-12-15 · 출처 증명 · 패키징 · admin 범위 반영)
 
 **지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
 
@@ -84,7 +84,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `packaging-surface-hygiene` → `php-exception-trace-third-party-args`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `coverage-threshold-parity` → `auth-surface-parity-unguarded`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -223,7 +223,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 241건 (열림 27)
+## C. 품질 부채 — 241건 (열림 26)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -295,7 +295,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `php-oauth2-delegation-drift` **[L/S · 닫힘 2026-12-14 · 아홉 실측]** 실 Keycloak 에 보인 것은 `logoutUrl` 의 `state` 되울림뿐 — 이제 조립 · 나머지는 26.6.4 가 200 · 되살릴 조건: 빈/모르는 파라미터 거부 · 실측: PR 본문
 - [x] `discovery-roundtrip-divergence` **[L/S · 닫힘 2026-12-14 · 아홉 실측]** node 그랜트 다섯 · .NET 검증기만 discovery 를 왕복해 그 문서의 엔드포인트를 썼다 — 이제 아홉 다 조립한 것만 · 실측: PR 본문 · 시험 `discovery.?document.?never.?fetched`
 - [x] `manifest-comment-drift` **[L/S · 닫힘 2026-12-14]** 주석에서 판 번호를 빼고 이유만 · 재스캔: 매니페스트 주석의 `\d+\.\d+` 를 옆 핀 · 부모 pom 과 대조 · 부류: `stale-comments-nobody-collates`
-- [ ] `packaging-surface-hygiene` **[L/M]** 게시되는 아티팩트에 불필요·깨진 것이 실리거나 재현되지 않는다 · `java/pom.xml:112-143`
+- [x] `packaging-surface-hygiene` **[L/M · 닫힘 2026-12-15]** 아홉 게시본 실측 — node 깨진 맵 44 · java 빌드 시각 · rust `.gitignore` · php `src/.gitkeep` · 가드: 각 CI 의 목록 대조 · ci.yml `reproducible-jars`
 - [x] `example-and-readme-publication-drift` **[L/S · 닫힘 2026-11-15 #1100]** 예제 아홉은 게시 상태 · 판을 말하지 않는다(kotlin 하나) · `test-publication-claims.sh`
 - [x] `dotnet-admin-path-escaping` **[L/S · 닫힘 2026-12-06 #1328 – #1332 — 아홉 언어 보안 수정으로 넓힘]** 여섯 레인이 `..` 를 realm 경로로 접어 `delete("..")` 가 realm 을 지웠다(실 Keycloak 26.6) · `security.md` 「Admin path」
 - [x] `python-admin-grant-guard-install-time` **[L/S · 닫힘 2026-10-03 #708]** 하드닝이 생성 때만 걸렸다 — 이제 `connection` 을 읽을 때마다 살아 있는 연결에 다시 건다. 남은 틈은 `python-admin-guard-send-time`
@@ -498,7 +498,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 107건 (열림 25)
+## D. 원장 밖 — 107건 (열림 22)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -539,7 +539,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `admin-client-roles-and-user-subresources` **[H/L]** roles 파사드는 realm role 전용 — client role·client secret·user credential/session이 0/9 · `node/src/admin/roles.ts:5`
 - [ ] `auth-ropc-password-grant` **[H/M]** ROPC(password) 그랜트가 SDK에 없어 9개 하네스 앱이 전부 raw HTTP로 손수 만든다 · `harness/apps/node/server.js:62`
 - [ ] `auth-surface-parity-unguarded` **[M/M]** auth·oidc 공개 표면에 가드가 없어 3곳이 이미 갈렸다 — PHP만 logoutUrl, Kotlin만 userinfo, Ruby만 access_token · `php/src/AuthClient.php:161`
-- [ ] `admin-family-scope-undeclared` **[M/S]** 파사드가 안 덮는 admin 리소스 패밀리 13종에 대한 '지원 범위' 선언이 어디에도 없다 · `docs/reference/admin-capability.md:12`
+- [x] `admin-family-scope-undeclared` **[M/S · 닫힘 2026-12-15]** admin-capability 의 Scope 절 — 가드 `check-admin-capability.mjs` 가 범위 밖 목록을 아홉 파사드와 대조
 - [ ] `tenth-language-registration-registry` **[M/M]** 10번째 언어를 넣으려면 38개 파일의 언어 목록을 손으로 고쳐야 한다 — 등록 지점 레지스트리가 없다 · `scripts/check-admin-capability.mjs:23`
 - [ ] `cross-cutting-http-capabilities` **[L/M]** User-Agent·프록시·재시도·로깅 훅이 9개 언어 전부 없다 — 횡단 HTTP 능력이 축에서 빠졌다 · `node/src/config.ts:7`
 - [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용) · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 536행
@@ -622,7 +622,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
   - ⏸ **열어 두는 절반 — dependabot 의 `docker` 생태계.** 이 저장소는 전부 `directory:` 단수를 쓰고 Dockerfile 이 20개 디렉터리에 흩어져 있다. 추가하면 **주간 봇 PR 양**이 바뀌고, 이 리포는 이미 dependabot 잡이 빨개지는 소음을 겪었다(ruby `parallel` 사례). **봇 설정은 사람 판단이 붙는 자리**라 측정만 남기고 연다.
 - [x] `release-artifact-verification-undocumented` **[M/M · 닫힘 2026-11-15 #1095]** 아홉 레지스트리의 검증 명령을 최신 게시본으로 재어 적었다 · `docs/guides/verifying-releases.md`
 - [x] `release-provenance-four-lanes` **[M/M · 신규 2026-11-15 · 닫힘 2026-11-16 #1105]** 네 레인이 게시한 바이트를 증명한다 · `scripts/test/test-release-attestation.sh` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
-- [ ] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 신규 2026-11-16]** 물결 9 에서 dotnet · php · ruby 가 처음 증명했다(rust 는 실패 — #1349) — 그 게시 바이트에 `gh attestation verify` 를 돌리기 전까지 검증 안내는 「증명 없음」 그대로이고 주간 `--attest` 도 JVM 만 · `docs/guides/verifying-releases.md:25`
+- [x] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 닫힘 2026-12-15]** 게시 바이트 55 파일 증명 일치(dotnet DLL 2 · php 52 · ruby 1 · rust 1.2.0 은 없음) · 주간 `check-published-provenance.mjs` · 경계 ↔ 안내서는 자가테스트
 - [ ] `dependency-license-claims-unverified` **[L/M]** CLAUDE.md가 아홉 스택 전부의 라이선스 호환을 단언하는데 CI에 라이선스 검사가 0건 · `CLAUDE.md:150`
 - [ ] `repo-topics-omit-four-languages` **[L/S]** 저장소 topics가 아홉 언어 중 다섯만 담고 20개 한도를 소진했다 — 그리고 topics는 SSOT 밖이다 · `.github/security-config.json:2`
 - [x] `java-short-code-verifier-leaks-iae` **[M/S · 신규·닫힘 2026-09-25 #585]** JVM 짝의 로컬 거부를 전부 SDK 타입으로(변이 22/22) · `AuthClientInputBoundaryTest.java` · 서사: `git show c3ceebba:docs/superpowers/plans/remaining-work.md` 의 이 항목
@@ -633,8 +633,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `go-facade-dump-leaks-secret` **[H/S · 닫힘 2026-09-26 #592]** fmt 동사가 시크릿 · 캐시된 토큰을 원문으로 찍었다 — 넷에 String · GoString + 도달 객체 걷기 시험 · `go/facade_dump_test.go` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `php-facade-dump-leaks-secret` **[M/S · 닫힘 2026-09-26 #593]** `var_dump`·`print_r` 가 시크릿 · PKCE verifier 를 찍었다 — 쥔 자리에만 `__debugInfo` · `php/tests/Unit/FacadeDumpTest.php` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `php-jwtvalidator-trace-arg` **[M/S · 신규·닫힘 2026-09-26 #593]** `JwtValidator::validate`·`decodeHeader` 에 `#[\SensitiveParameter]` — #467 의 파생 정규식에 이름 `jwt` 를 더했다(`$jwt` 선택이 대조군) · `php/src/JwtValidator.php`
-- [ ] `php-exception-trace-third-party-args` **[L/M · 신규 2026-09-26]** `introspect`·`logout` 이 Guzzle `request()` 옵션으로 넘긴 토큰·Basic 헤더·클라이언트 시크릿이 `previous` 예외의 **Guzzle 프레임 인자**로 `var_dump`·`print_r` 에 찍힌다(실측, `zend.exception_ignore_args=0` — 운영 php.ini 는 1). `#[\SensitiveParameter]` 는 제3자 프레임에 못 닿는다. PSR-7 요청 + `send()` 면 본문은 스트림이라 안 찍히나 introspect 의 Basic 헤더는 남는다 — `FacadeDumpTest` 의 `KNOWN_LEAKS` 넷이 고정한다(고치면 낡은 항목으로 실패) · `php/src/AuthClient.php`
-<!-- 2026-10-05(php 물결 4 검증 레그): admin()->raw() 도 같다 — raw() 가 내는 Guzzle 오류(401 대조군 ClientException)를 var_dump 하면 트레이스 인자에 클라이언트 시크릿이 있다(zend.exception_ignore_args=0). 물결 전부터다. -->
+- [x] `php-exception-trace-third-party-args` **[L/M · 닫힘 2026-12-15 — #622 가 고쳤고 등록부만 늦었다 · introspect `SanitizedCause` 를 빼는 변이 CAUGHT]** Guzzle 프레임 인자의 토큰 · 시크릿 — 가드 `FacadeDumpTest` · `MalformedTokenResponseTest` · `raw()` 의 하위 오류는 §4(b)(b) 설계 경계
 - [x] `go-nonstring-verb-bypasses-stringer` **[L/S · 신규 2026-09-26 · 닫힘 2026-11-17 #1127]** 일곱 타입의 `fmt.Formatter` — facade dump 가 fmt 의 동사 전부로 잰다(`%p` 는 메서드가 못 막는다 · `json.Marshal` 은 설계 경계 그대로)
 - [x] `dotnet-cached-record-tostring` **[L/S · 신규·닫힘 2026-09-26 #594]** `ClientCredentialsTokenProvider.Cached` 레코드의 컴파일러 `ToString` 이 캐시된 액세스 토큰을 찍었다 — `ToString` 만 덮었다 · `dotnet/src/Xzawed.Keycloak.Sdk/ITokenProvider.cs`
 - [x] `probe-new-file-mutation-dies-silent` **[M/S · 신규·닫힘 2026-09-26 #591]** 새 파일만 만드는 변이에서 `probe.sh` 가 판정 없이 1(SILENT 의 코드)로 죽었다 · 판정 줄을 보는 자가테스트 둘 · `scripts/probe.sh` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄

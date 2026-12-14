@@ -60,6 +60,8 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- 재현 가능한 jar — 엔트리 시각을 빌드 시각 대신 이 상수로 고정한다(릴리스마다 옮길 필요 없다). 가드: ci.yml 의 reproducible-jars 잡. -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <keycloak.adminclient.version>26.0.13</keycloak.adminclient.version>
     <nimbus.oidc.version>11.39.1</nimbus.oidc.version>
     <nimbus.jose.version>10.11</nimbus.jose.version>

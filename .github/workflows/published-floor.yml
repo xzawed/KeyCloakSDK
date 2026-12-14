@@ -6,7 +6,7 @@ name: published-floor
 #   문서 ↔ 태그          `check-docs.mjs` 의 `kind=runtime` 앵커 (doc-facts, required)
 #   태그 ↔ 소스 핀       `check-jvm-api-surface-pins.mjs`        (doc-facts, required)
 #   태그 ↔ **게시 바이트**  이 워크플로                            (예약·수동, required 아님)
-#   게시 바이트 ↔ **릴리스 빌드**  같은 잡의 `--attest` — 출처 증명을 서명자 · 태그 · 커밋 고정으로 대조
+#   게시 바이트 ↔ **릴리스 빌드**  같은 잡의 `--attest` — 출처 증명을 서명자 · 태그 · 커밋 고정으로 대조(JVM 밖 네 레인은 `check-published-provenance.mjs`)
 # 릴리스가 다른 JDK 로 빌드했거나 업로드가 부분 실패했으면 **소비자가 받는 것만 다르고 저장소는
 # 전부 초록**이다. 그 칸은 바이트를 받아야만 닫힌다.
 #
@@ -33,7 +33,8 @@ permissions:
 jobs:
   published-floor:
     name: 게시된 JVM 아티팩트의 클래스파일 하한 · 빌드 출처 증명
-    timeout-minutes: 10
+    # 증명 대조는 파일마다 gh 한 번이다 — php 는 판마다 50 여 파일이라 판이 쌓일수록 는다(실측 2026-12-15 로컬: 네 레인 55 파일 5분 22초).
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     # `attestations: read` — `gh attestation verify` 가 증명 API 를 읽는다. 쓰기 스코프는 없다.
     permissions:
@@ -55,8 +56,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-published-jvm-floor.mjs --attest
-
-  registry-truth:
+      - name: 게시본 출처 증명(dotnet · php · ruby · rust)
+        # 레지스트리에서 받은 바이트(nupkg 안 DLL · 미러 태그 zipball 의 소스 · gem · crate)를 레인의 릴리스 워크플로 · 태그 ·
+        # 커밋 고정으로 대조한다(무엇을 왜 재는지 · 증명 경계는 스크립트 머리). 앞 단계가 실패해도 돈다 — 두 판정은 독립이다.
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/check-published-provenance.mjs
     name: 게시 SSOT ↔ 살아 있는 레지스트리(아홉 언어)
     timeout-minutes: 5
     runs-on: ubuntu-latest

@@ -8,8 +8,9 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
+    // 맵은 끈다 — `files: ["dist"]` 라 맵이 가리키는 `../src/*.ts` 가 패키지에 없다(가드: node-ci 의 npm 패키지 목록 단계).
+    "declarationMap": false,
+    "sourceMap": false,
     "outDir": "dist",
     "rootDir": "src",
     "verbatimModuleSyntax": true,
