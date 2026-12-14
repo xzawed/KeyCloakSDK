@@ -68,10 +68,6 @@ public class AuthClient {
     return v;
   }
 
-  // 검증기가 받는 알고리즘 집합(JwtValidator.algorithmsOf) — 패키지 가시성: 시험이 이 클라이언트의 config 에서 직접 본다.
-  java.util.Set<com.nimbusds.jose.JWSAlgorithm> allowedAlgorithms() {
-    return JwtValidator.algorithmsOf(config);
-  }
   // Nimbus HTTPRequest에 KeycloakConfig 타임아웃 적용 후 전송 (3.4~3.7 공용 헬퍼)
   // ⚠️ 전송은 req.send() 가 아니라 CappedResponseSender 다 — Nimbus send() 는 응답 본문을 크기 제한 없이 담는다
   // (32 MiB 본문에 호출 하나가 약 235 MB 할당 — TokenResponseCapTest). 다섯 호출부 모두 그것을 지난다 — 토큰·introspection 은

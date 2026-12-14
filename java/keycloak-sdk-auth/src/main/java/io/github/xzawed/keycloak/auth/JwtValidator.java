@@ -141,6 +141,10 @@ public final class JwtValidator {
                                     Set<JWSAlgorithm> allowedAlgs, Duration skew) {
     return new JwtValidator(jwkSource, issuer, audience, allowedAlgs, skew, false);
   }
+  // 이 검증기가 받는 서명 알고리즘 — 패키지 전용(시험이 forRealm 의 설정 → 알고리즘 배선을 본다).
+  Set<JWSAlgorithm> allowedAlgorithms() {
+    return allowedAlgs;
+  }
   // 이 검증기의 키 원천 — 패키지 전용(시험이 forRealm 이 만든 체인을 꺼낸다).
   JWKSource<SecurityContext> jwkSource() {
     return jwkSource;
