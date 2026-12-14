@@ -245,7 +245,25 @@ internal class ConfigTest {
                 "http://kc.example.com#f",
                 "http://kc.example.com:0",
                 "http://kc.example.com:+80",
+                "http://::1:80",
+                "http://kc.example.com:65536x",
             )
+        // 사유는 고정 문자열뿐이다 — 입력 조각(따옴표로 인용된 파서 텍스트)이 실리면 안 된다. URI 사유(reason)는 입력을 싣지 않는다.
+        val reasons =
+            setOf(
+                "contains whitespace or a control character",
+                "not absolute",
+                "scheme must be http or https",
+                "missing authority",
+                "query or fragment not allowed",
+                "unparseable",
+                "missing host",
+                "port must be digits",
+                "port out of range",
+                "Expected scheme-specific part",
+                "Expected closing bracket for IPv6 address",
+            )
+        val prefix = "serverUrl must be an absolute http(s) URL: "
         val accept =
             listOf(
                 "http://keycloak_server:8080",
@@ -263,7 +281,8 @@ internal class ConfigTest {
                 try {
                     KeycloakConfig(serverUrl = url, realm = "r", clientId = "c")
                 } catch (e: KeycloakConfigException) {
-                    if (!e.message!!.startsWith("serverUrl must be an absolute http(s) URL: ")) {
+                    val message = e.message!!
+                    if (!message.startsWith(prefix) || '"' in message || message.removePrefix(prefix) !in reasons) {
                         failures += "[$url] message: ${e.message}"
                     }
                     generateSequence<Throwable>(e) { it.cause }
