@@ -10,7 +10,8 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=9700 -->
+<!-- doc-budget: max-bytes=9921 -->
+<!-- 9700 → 9921 (2026-12-14 · config-validation-gaps): 래칫 조건 (1) — 새 「Config serverUrl · expectedAudience」 줄은 아홉 언어 시험 `config.?server.?url` · `expected.?audience.?empty` 가 잰다(수정 전 RED: python · go · php 전부, rust 일부, node `http:foo`, java `http://:8080`). -->
 <!-- 9560 → 9700 (2026-12-12 · 묶음 y2 #1389–#1395): 래칫 조건 (1) — Admin path 줄에 UTF-8 거부를 넣었다; 시험 `admin.?path.?segment`(unencodable)가 잰다(수정 전 RED 언어별 30–210). 거부 문구: `admin request failed: a path segment has no valid UTF-8 encoding`. -->
 <!-- 9500 → 9560 (2026-12-11 · 묶음 y #1387): 래칫 조건 (1) — Admin path 줄에 php import 되읽기를 넣었다; 시험 `admin.?path.?segment` 가 잰다(수정 전 RED 10/16). -->
 <!-- 9267 → 9500 (2026-12-11 · 묶음 x #1380 – #1384): 래칫 조건 (1) — 새 「설정 realm」 줄은 여섯 언어 시험이 잰다(이름이
@@ -193,6 +194,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      (시험이 고정한다). get 의 `null` 은 배열도 객체도 아니다. -->
 
 ⚠️ **A configured realm exactly `.`/`..` fails config; else issuer = `{serverUrl}/realms/` + UTF-8, `A-Za-z0-9-._~'` kept, rest uppercase `%XX` (Keycloak's `iss`); OIDC URLs and admin grant/paths use it.** Tests: `config.?realm.?dot.?segment` · `realm.?issuer.?segment` · `admin.?self.?grant.?realm`.
+⚠️ **Config refuses a serverUrl but `http(s)://` + host, port 1–65535, no `?` `#` space or control, never echoing it; `expectedAudience` `""` is unset.** Tests: `config.?server.?url` · `expected.?audience.?empty`.
 <!-- 왜(묶음 z1 #1407 – #1414): Keycloak 26.6 은 공백 · % · ' · < > ^ ` { | } · 제어문자 · 비ASCII 가 든 realm 이름을 받고, 그 iss ·
      discovery issuer 는 위 형태다(docker 실측 — `'` 만 날것). 날것 realm 으로 issuer 를 만든 여덟 언어가 그런 realm 의 토큰을 전부 issuer
      불일치로 거부했다(.NET 은 discovery issuer 로 통과). admin 경로 조각(위 줄)은 `'` 도 %27 로 내고 그대로 둔다 — Keycloak 은 둘 다
