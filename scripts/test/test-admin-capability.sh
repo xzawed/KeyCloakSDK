@@ -125,6 +125,7 @@ assert_not_contains "$out" "× 0 facade files" "Scope 대조가 파사드 파일
 plant() { # $1=이름 $2=rel $3=줄 $4=기대 패밀리
   P="$TMP/plant-$1"
   cp -R "$BASE" "$P"
+  mkdir -p "$(dirname "$P/$2")"
   printf '%s\n' "$3" >> "$P/$2"
   _o="$(node "$GUARD" "$P" --doc="$DOC" 2>&1)" && _rc=0 || _rc=$?
   assert_eq "fail" "$([ "$_rc" -ne 0 ] && echo fail || echo pass)" "$1: 파사드가 범위 밖 패밀리를 감싸면 실패해야 한다"
@@ -136,6 +137,19 @@ plant node node/src/admin/users.ts '  async clientScopes() {}' "client scopes"
 plant dotnet dotnet/src/Xzawed.Keycloak.Sdk/Admin/UsersResource.cs '    public Task GetOrganizationsAsync() => null;' "organizations"
 plant python python/src/keycloak_sdk/aio/admin/users.py '    async def get_server_info(self): ...' "server info"
 plant ssf go/admin_users.go 'func (r *UsersResource) Ssf() {}' "shared signals (SSF)"
+# 독립 리뷰(Grok)가 찾은 거짓 초록 — 고치기 전에 전부 통과했다.
+# (1) 괄호 속 약어의 대문자 꼴: 소문자로 접어 `ssf` · `Ssf` 만 만들었다.
+plant acro-go go/admin_users.go 'func (r *UsersResource) GetSSF() {}' "shared signals (SSF)"
+plant acro-rust rust/src/admin.rs '    pub async fn list_SSF(&self) {}' "shared signals (SSF)"
+plant acro-dotnet dotnet/src/Xzawed.Keycloak.Sdk/Admin/UsersResource.cs '    private SSFClient _s;' "shared signals (SSF)"
+# (2) 케밥 경로 조각: Ruby · .NET · Rust · PHP 파사드는 Admin REST 경로를 문자열로 조립한다(여러 낱말 패밀리만).
+plant kebab-ruby ruby/lib/keycloak_sdk/admin/users.rb '    PATH = "/identity-provider/instances"' "identity providers"
+plant kebab-php php/src/Admin/UsersResource.php '    private const P = "identity-providers";' "identity providers"
+plant kebab-dotnet dotnet/src/Xzawed.Keycloak.Sdk/Admin/UsersResource.cs '    const string P = "admin/realms/x/shared-signals";' "shared signals (SSF)"
+# (3) 앞에 대문자 연속이 붙은 Pascal 꼴(여러 낱말 패밀리).
+plant upper-run kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Users.kt 'internal class HTTPIdentityProvider' "identity providers"
+# (4) Rust 하위 모듈 디렉터리 — `rust/src/admin/` 아래 새 파일.
+plant rust-nested rust/src/admin/identity.rs 'pub async fn list_identity_providers() {}' "identity providers"
 
 # 대조군: 같은 식별자가 주석 줄에만 있으면 감싼 것이 아니다 — 통과해야 한다.
 C="$TMP/plant-comment"

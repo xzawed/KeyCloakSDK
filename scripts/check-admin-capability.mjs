@@ -231,11 +231,15 @@ function sourceHasUpdate(lang, resource) {
 // 마커가 없거나 둘 이상이거나 목록이 비면 실패다(조용한 통과 = 공허).
 //
 // 어디를 보는가: U 프로브가 가리키는 파일들의 **디렉터리**(파일 하나가 아니라 — 새 패밀리는 새 파일로 오기 쉽다).
-// go · rust 는 그 디렉터리가 패키지 전체라 `admin` 으로 시작하는 파일만 본다(go 는 `_test.go` 제외). raw · 하위 라이브러리
-// 코드는 보지 않는다. 무엇을 「감쌌다」로 세는가: 구에서 파생한 식별자 꼴 — camelCase · snake_case(Rust 평평한
-// `list_identity_providers` 의 꼬리 포함) · PascalCase, 마지막 낱말은 단수형도 — 가 주석이 아닌 줄에 나오거나 파일
-// 이름이 그 꼴일 때. ⚠️ 못 가르는 것: 문자열 · 블록 주석 · 독스트링 속 한 낱말 패밀리(`components` 등)도 센다 —
-// 과잉 지목 쪽으로 틀린다(조용한 통과보다 낫다). 케밥 경로(`/identity-provider/instances`)는 보지 않는다.
+// go · rust 는 그 디렉터리가 패키지 전체라 `admin` 으로 시작하는 것만 본다 — go 는 `admin*` 파일(`_test.go` 제외),
+// rust 는 `rust/src` 를 재귀로 돌며 경로 조각 하나가 `admin` 으로 시작하는 `.rs`(미래의 `src/admin/<x>.rs` 포함).
+// raw · 하위 라이브러리 코드는 보지 않는다. 무엇을 「감쌌다」로 세는가: 구에서 파생한 꼴 — camelCase · snake_case(Rust
+// 평평한 `list_identity_providers` 의 꼬리 포함) · PascalCase · 여러 낱말이면 케밥 경로 조각(`/identity-provider/…` —
+// Ruby · .NET · Rust · PHP 는 Admin REST 경로를 문자열로 조립한다) · 괄호 속 약어면 대문자 꼴(`GetSSF` · `list_SSF`),
+// 마지막 낱말은 단수형도 — 가 주석이 아닌 줄에 나오거나 파일 이름이 그 꼴일 때.
+// ⚠️ 못 가르는 것: 문자열 · 블록 주석 · 독스트링 속 한 낱말 패밀리(`components` 등)도 센다 — 과잉 지목 쪽으로 틀린다.
+// ⚠️ 한 낱말 패밀리의 Pascal 꼴은 앞에 대문자가 오면 세지 않는다(`encodeURIComponent` 를 거르려고) — `HTTPComponent` 는 놓친다.
+// ⚠️ go 는 단일 패키지라 `admin*` 이 아닌 파일(예: `idp.go`)에 감싼 패밀리는 못 본다 — 넓히면 한 낱말 패밀리가 패키지 전역에서 과잉 지목된다.
 const SCOPE_OPEN = "<!-- admin-scope:out-of-facade -->";
 const SCOPE_CLOSE = "<!-- /admin-scope -->";
 
@@ -258,7 +262,7 @@ function parseOutOfScope(text) {
   return items.map((item) => {
     const m = item.match(/^([a-zA-Z ]+?)(?:\s*\(([a-zA-Z ]+)\))?$/);
     if (!m) fail(`${DOC}: out-of-scope item ${JSON.stringify(item)} is not "words" or "words (alias)"`);
-    return { item, phrases: [m[1], m[2]].filter(Boolean).map((p) => p.trim().toLowerCase().split(/\s+/)) };
+    return { item, phrases: [m[1], m[2]].filter(Boolean).map((p) => p.trim().split(/\s+/)) };
   });
 }
 
@@ -268,19 +272,29 @@ function singular(w) {
   return w;
 }
 
-// 한 구 → 식별자 꼴들. 앞뒤 경계: 소문자 시작 꼴(camel · snake)은 영숫자가 앞에 오면 안 된다(`_` 는 된다 — Rust
-// `list_identity_providers`). Pascal 꼴은 대문자가 앞에 오면 안 된다(`getIdentityProviders` 는 잡고 `encodeURIComponent` 는 거른다).
-// 뒤로는 소문자 · 숫자가 오면 안 된다(`IdentityProviderResource` · `identity_providers_list` 는 잡는다).
+// 한 구(문서 글자 그대로의 낱말들) → 꼴들. 앞뒤 경계: 소문자 시작 꼴(camel · snake · kebab)은 영숫자가 앞에 오면 안 된다
+// (`_` 는 된다 — Rust `list_identity_providers`). Pascal 꼴은 여러 낱말이면 앞을 묻지 않고(`HTTPIdentityProvider` ·
+// `getIdentityProviders`), 한 낱말이면 대문자가 앞에 오면 안 된다(`encodeURIComponent` 를 거른다). 약어(`SSF`)의 대문자 꼴도
+// 같은 규칙이다(`GetSSF` · `list_SSF` · `SSFClient`). 뒤로는 소문자 · 숫자가 오면 안 된다(`IdentityProviderResource` 는 잡는다).
 function familyRegexes(words) {
+  const isAcronym = (w) => /^[A-Z][A-Z0-9]+$/.test(w);
   const cap = (w) => w[0].toUpperCase() + w.slice(1);
-  const variants = [words, [...words.slice(0, -1), singular(words.at(-1))]];
+  const lw = words.map((w) => w.toLowerCase());
+  const multi = lw.length > 1;
+  const pascalBefore = multi ? "" : "(?<![A-Z])";
+  const lowerBefore = "(?<![A-Za-z0-9])";
+  const after = "(?![a-z0-9])";
   const res = [];
-  for (const ws of variants) {
+  for (const ws of [lw, [...lw.slice(0, -1), singular(lw.at(-1))]]) {
     const camel = ws[0] + ws.slice(1).map(cap).join("");
-    const snake = ws.join("_");
-    const pascal = ws.map(cap).join("");
-    for (const lower of new Set([camel, snake])) res.push(new RegExp(`(?<![A-Za-z0-9])${lower}(?![a-z0-9])`));
-    res.push(new RegExp(`(?<![A-Z])${pascal}(?![a-z0-9])`));
+    const lower = new Set([camel, ws.join("_")]);
+    if (multi) lower.add(ws.join("-"));
+    for (const f of lower) res.push(new RegExp(`${lowerBefore}${f}${after}`));
+    res.push(new RegExp(`${pascalBefore}${ws.map(cap).join("")}${after}`));
+  }
+  if (words.some(isAcronym)) {
+    const upper = words.map((w) => (isAcronym(w) ? w : cap(w.toLowerCase()))).join("");
+    res.push(new RegExp(`${pascalBefore}${upper}${after}`));
   }
   return res;
 }
@@ -298,6 +312,18 @@ function facadeFiles(lang) {
   const out = [];
   for (const [dir, ok] of dirs) {
     if (!existsSync(dir)) fail(`${lang}: facade directory missing: ${dir}`);
+    if (lang === "rust") {
+      // 하위 모듈(`src/admin/<x>.rs`)도 본다 — 경로 조각 하나가 `admin` 으로 시작하는 `.rs` 전부.
+      const walkRs = (d) =>
+        readdirSync(d, { withFileTypes: true })
+          .sort((x, y) => (x.name < y.name ? -1 : 1))
+          .flatMap((e) => (e.isDirectory() ? walkRs(join(d, e.name)) : [join(d, e.name)]));
+      for (const f of walkRs(dir)) {
+        const segs = relative(dir, f).split(/[\\/]/);
+        if (f.endsWith(".rs") && segs.some((s) => s.startsWith("admin"))) out.push(f);
+      }
+      continue;
+    }
     for (const n of readdirSync(dir).sort()) if (ok(n)) out.push(join(dir, n));
   }
   if (out.length === 0) fail(`${lang}: no facade source files found`);
