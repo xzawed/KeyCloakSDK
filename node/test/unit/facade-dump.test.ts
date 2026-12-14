@@ -170,7 +170,6 @@ beforeAll(async () => {
     'refresh error': KeycloakAuthError,
     'exchangeCode error': KeycloakAuthError,
     'validation error': KeycloakTokenValidationError,
-    'discovery transport error': KeycloakTransportError,
     'introspect transport error': KeycloakTransportError,
     'logout transport error': KeycloakTransportError,
     'config error': KeycloakConfigError,

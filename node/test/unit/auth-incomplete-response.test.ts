@@ -47,20 +47,8 @@ const held: Array<() => void> = []
 beforeAll(async () => {
   server = createServer((req, res) => {
     req.on('end', () => {
-      const path = new URL(req.url ?? '/', origin).pathname
       res.setHeader('content-type', 'application/json')
-      if (path.endsWith('/.well-known/openid-configuration')) {
-        const issuer = `${origin}/realms/r`
-        res.end(
-          JSON.stringify({
-            issuer,
-            token_endpoint: `${issuer}/protocol/openid-connect/token`,
-            introspection_endpoint: `${issuer}/protocol/openid-connect/token/introspect`,
-            jwks_uri: `${issuer}/protocol/openid-connect/certs`,
-            response_types_supported: ['code'],
-          }),
-        )
-      } else if (mode === 'reset') {
+      if (mode === 'reset') {
         req.socket.destroy()
       } else if (mode === 'stall') {
         held.push(() => res.destroy()) // 머리도 보내지 않는다 — 시험 끝에 풀어 준다
@@ -139,8 +127,6 @@ function client(): KeycloakClient {
 async function failure(run: (kc: KeycloakClient) => Promise<unknown>, at: Mode): Promise<Error> {
   const kc = client()
   try {
-    mode = 'ok'
-    await kc.auth.clientCredentialsToken() // discovery 를 먼저 끝낸다 — 재는 것은 그 뒤의 요청이다
     mode = at
     await run(kc)
     throw new Error('expected a failure')

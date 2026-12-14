@@ -17,7 +17,6 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { KeycloakAuthError, KeycloakClient, KeycloakTransportError } from '../../src/index.js'
-import { discoveryDocument } from './fake-idp.js'
 
 const ERR = '{"error":"invalid_client","error_description":"x"}'
 const ACTIVE = '{"active":true,"sub":"u1"}'
@@ -179,11 +178,6 @@ beforeAll(async () => {
     req.resume()
     req.on('end', () => {
       const path = new URL(req.url ?? '/', origin).pathname
-      if (path === '/realms/r/.well-known/openid-configuration') {
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify(discoveryDocument(`${origin}/realms/r`)))
-        return
-      }
       if (path.endsWith('/protocol/openid-connect/token/introspect')) {
         answer(res, introspectionCell)
         return

@@ -9,7 +9,7 @@
  *   - `exchangeCode` 의 `redirectUri` 가 URL 이 아니면 `new URL` 의 `TypeError: Invalid URL`(discovery 를 부른 뒤).
  *     rust · kotlin(· java 의 인가 요청)은 `invalid redirect_uri: …` 설정 오류로 낸다.
  * 넷 다 요청을 보낼 수 없는 것은 그대로다 — 바뀌는 것은 오류의 계급이다. 그리고 보낼 수 없는 요청은 **네트워크를 타기
- * 전에** 거부한다(토큰 · discovery 요청 0).
+ * 전에** 거부한다(요청 0).
  */
 import { describe, expect, it } from 'vitest'
 import { createServer, type Server } from 'node:http'
@@ -310,7 +310,7 @@ describe('admin 경로 인자 — 짝 없는 서로게이트', () => {
 
 describe('exchangeCode — URL 이 아닌 redirectUri', () => {
   for (const bad of ['not a url', '', '/callback']) {
-    it(`${JSON.stringify(bad)} 는 KeycloakConfigError 이고 discovery 도 부르지 않는다`, async () => {
+    it(`${JSON.stringify(bad)} 는 KeycloakConfigError 이고 요청을 보내지 않는다`, async () => {
       const srv = await fake()
       try {
         const auth = new AuthClient(

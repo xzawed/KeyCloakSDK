@@ -22,17 +22,7 @@ describe('형식이 틀린 토큰 응답의 오류', () => {
       req.on('end', () => {
         const path = new URL(req.url ?? '/', origin).pathname
         res.setHeader('content-type', 'application/json')
-        if (path.endsWith('/.well-known/openid-configuration')) {
-          const issuer = `${origin}/realms/r`
-          res.end(
-            JSON.stringify({
-              issuer,
-              token_endpoint: `${issuer}/protocol/openid-connect/token`,
-              jwks_uri: `${issuer}/protocol/openid-connect/certs`,
-              response_types_supported: ['code'],
-            }),
-          )
-        } else if (path.endsWith('/token')) {
+        if (path.endsWith('/token')) {
           res.end(typeof body === 'string' ? body : JSON.stringify(body))
         } else {
           res.statusCode = 404

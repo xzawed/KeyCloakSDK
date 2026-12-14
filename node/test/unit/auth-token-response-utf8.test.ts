@@ -31,20 +31,6 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     req.on('end', () => {
       const path = new URL(req.url ?? '/', origin).pathname
-      if (path.endsWith('/.well-known/openid-configuration')) {
-        const issuer = `${origin}/realms/r`
-        res.setHeader('content-type', json)
-        res.end(
-          JSON.stringify({
-            issuer,
-            token_endpoint: `${issuer}/protocol/openid-connect/token`,
-            introspection_endpoint: `${issuer}/protocol/openid-connect/token/introspect`,
-            jwks_uri: `${issuer}/protocol/openid-connect/certs`,
-            response_types_supported: ['code'],
-          }),
-        )
-        return
-      }
       const answer = path.endsWith('/token/introspect') ? introspection : token
       res.statusCode = answer.status
       res.setHeader('content-type', answer.type)
@@ -71,11 +57,8 @@ async function outcome(
     clientSecret: 's',
   })
   try {
-    token = { status: 200, type: json, body: GOOD_TOKEN }
-    introspection = { status: 200, type: json, body: GOOD_INTROSPECTION }
-    await kc.auth.clientCredentialsToken() // discovery 를 먼저 끝낸다 — 재는 것은 그 뒤의 요청이다
-    token = answers.token ?? token
-    introspection = answers.introspection ?? introspection
+    token = answers.token ?? { status: 200, type: json, body: GOOD_TOKEN }
+    introspection = answers.introspection ?? { status: 200, type: json, body: GOOD_INTROSPECTION }
     return await run(kc)
   } catch (e) {
     return e

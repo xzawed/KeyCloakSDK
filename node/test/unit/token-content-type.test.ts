@@ -14,7 +14,6 @@ import {
   KeycloakClient,
   KeycloakTransportError,
 } from '../../src/index.js'
-import { discoveryDocument } from './fake-idp.js'
 
 const ERR = '{"error":"invalid_grant","error_description":"x"}'
 const TOK = '{"access_token":"t","token_type":"Bearer","expires_in":60}'
@@ -199,11 +198,6 @@ beforeAll(async () => {
     req.on('data', (c: Buffer) => chunks.push(c))
     req.on('end', () => {
       const path = new URL(req.url ?? '/', origin).pathname
-      if (path === '/realms/r/.well-known/openid-configuration') {
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify(discoveryDocument(`${origin}/realms/r`)))
-        return
-      }
       if (!path.endsWith('/protocol/openid-connect/token')) {
         res.writeHead(404)
         res.end()

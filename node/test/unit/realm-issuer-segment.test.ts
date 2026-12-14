@@ -1,5 +1,5 @@
 /**
- * Realm issuer segment. Keycloak 26.6 writes the realm in `iss` (= discovery `issuer`) as its UTF-8 bytes with
+ * Realm issuer segment. Keycloak 26.6 writes the realm in `iss` (= its discovery `issuer`) as its UTF-8 bytes with
  * `A-Z a-z 0-9 - . _ ~ '` kept and every other byte as `%XX`, uppercase hex (measured). The issuer and every OIDC
  * URL derive from that segment; the validator compares `iss` with the same string. The realm is a NAME — a
  * pre-encoded value is encoded again.
@@ -10,7 +10,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { KeycloakClient, KeycloakTokenValidationError } from '../../src/index.js'
 import { oidcEndpoints } from '../../src/oidc-metadata.js'
-import { discoveryDocument, tokenResponse } from './fake-idp.js'
+import { tokenResponse } from './fake-idp.js'
 
 /** Built from code points so the source holds no non-ASCII or invisible character. */
 const E_ACUTE = String.fromCodePoint(0xe9)
@@ -59,13 +59,7 @@ describe('realm issuer segment — wire', () => {
       req.resume()
       req.on('end', () => {
         for (const seg of SEGS) {
-          const issuer = `${origin}/realms/${seg}`
           const base = `/realms/${seg}`
-          if (target === `${base}/.well-known/openid-configuration`) {
-            res.writeHead(200, { 'content-type': 'application/json' })
-            res.end(JSON.stringify(discoveryDocument(issuer)))
-            return
-          }
           if (target === `${base}/protocol/openid-connect/token`) {
             res.writeHead(200, { 'content-type': 'application/json' })
             res.end(tokenResponse(`tok-${seg}`))
@@ -96,7 +90,7 @@ describe('realm issuer segment — wire', () => {
     ['my realm', 'my%20realm'],
     ['%2e%2e', '%252e%252e'],
   ])(
-    'realm_issuer_segment client_credentials for %j discovers and posts under /realms/%s',
+    'realm_issuer_segment client_credentials for %j posts under /realms/%s',
     async (realm, seg) => {
       targets.length = 0
       const kc = client(realm)
@@ -106,10 +100,7 @@ describe('realm issuer segment — wire', () => {
       } finally {
         await kc.close()
       }
-      expect(targets).toEqual([
-        `/realms/${seg}/.well-known/openid-configuration`,
-        `/realms/${seg}/protocol/openid-connect/token`,
-      ])
+      expect(targets).toEqual([`/realms/${seg}/protocol/openid-connect/token`])
     },
   )
 

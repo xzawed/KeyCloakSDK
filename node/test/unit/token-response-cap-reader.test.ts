@@ -237,12 +237,12 @@ describe('errorStatusOAuthError — 3xx · 5xx 토큰 응답의 `error`', () => 
     },
   )
 
-  // 4xx 는 oauth4webapi 가 읽는다 · discovery 는 상태가 판정한다 — 남기지 않는다.
+  // 4xx 는 oauth4webapi 가 읽는다 · 토큰도 introspection 도 아닌 URL 은 상태가 판정한다 — 남기지 않는다.
   it.each([
     ['400', TOKEN, 400],
     ['401', TOKEN, 401],
     ['499', `${TOKEN}/introspect`, 499],
-    ['discovery 503', 'https://kc.example.com/realms/r/.well-known/openid-configuration', 503],
+    ['토큰이 아닌 URL 503', 'https://kc.example.com/realms/r/.well-known/openid-configuration', 503],
   ] as const)('%s — 남기지 않는다', async (_cell, url, status) => {
     expect(errorStatusOAuthError(await answered(url, status, B5))).toBeUndefined()
   })

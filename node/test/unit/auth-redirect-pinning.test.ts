@@ -25,28 +25,13 @@ import { KeycloakError } from '../../src/errors.js'
 
 const REALM = 'it'
 
-/** 유효한 discovery 메타데이터를 내주되 토큰 엔드포인트만 302로 돌려보내는 서버. */
+/** 토큰 엔드포인트를 302로 돌려보내는 서버. */
 function startTrapServer(): Promise<{ server: Server; port: number; paths: string[] }> {
   const paths: string[] = []
   let port = 0
   const server = createServer((req, res) => {
     paths.push(req.url ?? '')
     const origin = `http://127.0.0.1:${port}`
-    if (req.url === `/realms/${REALM}/.well-known/openid-configuration`) {
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(
-        JSON.stringify({
-          issuer: `${origin}/realms/${REALM}`,
-          token_endpoint: `${origin}/realms/${REALM}/protocol/openid-connect/token`,
-          authorization_endpoint: `${origin}/realms/${REALM}/protocol/openid-connect/auth`,
-          jwks_uri: `${origin}/realms/${REALM}/protocol/openid-connect/certs`,
-          introspection_endpoint: `${origin}/realms/${REALM}/protocol/openid-connect/token/introspect`,
-          response_types_supported: ['code'],
-          grant_types_supported: ['client_credentials', 'authorization_code', 'refresh_token'],
-        }),
-      )
-      return
-    }
     if (req.url === `/realms/${REALM}/protocol/openid-connect/token`) {
       res.writeHead(302, { location: `${origin}/moved-token` })
       res.end()
@@ -93,10 +78,9 @@ describe('SSRF 고정 — openid-client 기본값이 유일한 방어라 버전 
       // `toThrow()` 는 하위 라이브러리 오류가 그대로 새도 통과한다.
       await expect(auth.clientCredentialsToken()).rejects.toBeInstanceOf(KeycloakError)
 
-      // ⚠️ 비공허성 단언 — 이게 없으면 discovery 단계에서 먼저 죽어도 아래 not.toContain이
+      // ⚠️ 비공허성 단언 — 이게 없으면 토큰 요청 전에 먼저 죽어도 아래 not.toContain이
       // 통과해버려, 실제로는 토큰 요청이 일어난 적조차 없는데 "리다이렉트를 안 따라갔다"고
       // 보고하게 된다. 흐름이 진짜 토큰 엔드포인트까지 갔음을 먼저 못박는다.
-      expect(paths).toContain(`/realms/${REALM}/.well-known/openid-configuration`)
       expect(paths).toContain(`/realms/${REALM}/protocol/openid-connect/token`)
       expect(paths).not.toContain('/moved-token')
 

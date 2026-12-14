@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest'
 
 // openid-client는 네트워크 경계 — 함수형 API를 목킹해 매핑/PKCE/예외변환을 격리 검증한다.
 vi.mock('openid-client', () => ({
-  discovery: vi.fn(),
+  // `new` 로 부른다 — 인스턴스(`this`)에 SDK 가 timeout · customFetch 를 단다.
+  Configuration: vi.fn(function Configuration() {}),
   clientCredentialsGrant: vi.fn(),
   authorizationCodeGrant: vi.fn(),
   refreshTokenGrant: vi.fn(),
@@ -23,6 +24,7 @@ import {
   KeycloakTransportError,
 } from '../../src/errors.js'
 import { JwtValidator } from '../../src/jwt.js'
+import { fetchTokenEndpointBounded } from '../../src/token-response-cap.js'
 import { TokenSet } from '../../src/tokens.js'
 
 const cfg = defineConfig({
@@ -37,13 +39,22 @@ const LOGOUT_EP = 'https://kc.example.com/realms/demo/protocol/openid-connect/lo
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // 대부분의 토큰 연산은 discovery 결과(Configuration)를 필요로 한다. timeout은 setter 가능.
-  vi.mocked(oidc.discovery).mockResolvedValue({ timeout: 0 } as never)
 })
 
-describe('discovery 실패 경계 변환 (§4 — 원시 하위 오류 누출 금지)', () => {
+/** 이 테스트에서 SDK 가 지은 `Configuration` 인스턴스들(생성 순서). */
+function configurations(): Array<Record<PropertyKey, unknown>> {
+  return vi.mocked(oidc.Configuration).mock.instances as unknown as Array<
+    Record<PropertyKey, unknown>
+  >
+}
+
+/**
+ * 그랜트 · introspection 실패의 경계 변환(§4 — 원시 하위 오류 누출 금지). 전에는 discovery 실패로 쟀다 — discovery 가 없어진
+ * 지금 그 보장은 요청을 실제로 싣는 그랜트 · introspection 자리에 있다.
+ */
+describe('그랜트 · introspection 실패 경계 변환 (§4 — 원시 하위 오류 누출 금지)', () => {
   it('전송 실패(undici fetch failed)는 KeycloakTransportError로 변환한다', async () => {
-    vi.mocked(oidc.discovery).mockRejectedValue(
+    vi.mocked(oidc.clientCredentialsGrant).mockRejectedValue(
       new TypeError('fetch failed', {
         cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
       }),
@@ -54,18 +65,66 @@ describe('discovery 실패 경계 변환 (§4 — 원시 하위 오류 누출 �
   })
 
   it('타임아웃(AbortError)은 KeycloakTransportError로 변환한다', async () => {
-    vi.mocked(oidc.discovery).mockRejectedValue(
+    vi.mocked(oidc.refreshTokenGrant).mockRejectedValue(
       Object.assign(new Error('aborted'), { name: 'AbortError' }),
     )
     await expect(new AuthClient(cfg).refresh('rt')).rejects.toBeInstanceOf(KeycloakTransportError)
   })
 
-  it('비전송 실패(불량 메타데이터 등)는 KeycloakAuthError로 변환한다', async () => {
-    vi.mocked(oidc.discovery).mockRejectedValue(new Error('bad OIDC metadata'))
+  it('비전송 실패는 KeycloakAuthError로 변환한다', async () => {
+    vi.mocked(oidc.tokenIntrospection).mockRejectedValue(new Error('bad response'))
     await expect(new AuthClient(cfg).introspect('tok')).rejects.toBeInstanceOf(KeycloakAuthError)
   })
 
-  it('readTimeoutMs(초)를 discovery 옵션 timeout으로 전달한다(최초 well-known 페치에 적용)', async () => {
+  it('Configuration 생성자가 던진 오류도 원시로 새지 않는다 — 그랜트의 KeycloakAuthError 다', async () => {
+    vi.mocked(oidc.Configuration).mockImplementationOnce(function Configuration() {
+      throw new TypeError('"clientId" must be a non-empty string')
+    })
+    const refused = await new AuthClient(cfg).clientCredentialsToken().catch((e: unknown) => e)
+    expect(refused).toBeInstanceOf(KeycloakAuthError)
+    expect((refused as Error).message).toBe(
+      'Client credentials grant failed: "clientId" must be a non-empty string',
+    )
+  })
+})
+
+/**
+ * Configuration 은 조립한 엔드포인트로 네트워크 없이 짓는다 — discovery 문서는 읽지 않는다(`discovery-document-never-fetched`).
+ * 전에는 discovery 옵션으로 넘기던 timeout · customFetch · allowInsecureRequests 가 이제 Configuration 에 직접 걸린다.
+ */
+describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', () => {
+  it('조립한 엔드포인트와 서명 알고리즘 핀으로 짓는다(clientId · clientSecret 그대로)', async () => {
+    const c = defineConfig({
+      serverUrl: 'https://kc.example.com',
+      realm: 'demo',
+      clientId: 'app',
+      clientSecret: 'sekret',
+      signatureAlgorithms: ['ES256', 'PS256'],
+    })
+    vi.mocked(oidc.clientCredentialsGrant).mockResolvedValue({
+      access_token: 'x',
+      expires_in: 1,
+    } as never)
+    await new AuthClient(c).clientCredentialsToken()
+    const oc = 'https://kc.example.com/realms/demo/protocol/openid-connect'
+    expect(vi.mocked(oidc.Configuration).mock.calls).toEqual([
+      [
+        {
+          issuer: 'https://kc.example.com/realms/demo',
+          authorization_endpoint: `${oc}/auth`,
+          token_endpoint: `${oc}/token`,
+          introspection_endpoint: `${oc}/token/introspect`,
+          end_session_endpoint: `${oc}/logout`,
+          jwks_uri: `${oc}/certs`,
+          id_token_signing_alg_values_supported: ['ES256', 'PS256'],
+        },
+        'app',
+        'sekret',
+      ],
+    ])
+  })
+
+  it('readTimeoutMs(초) · 본문 상한 fetch 를 Configuration 에 달고, 그 Configuration 으로 그랜트를 보낸다', async () => {
     const c = defineConfig({
       serverUrl: 'https://kc',
       realm: 'r',
@@ -78,22 +137,27 @@ describe('discovery 실패 경계 변환 (§4 — 원시 하위 오류 누출 �
       expires_in: 1,
     } as never)
     await new AuthClient(c).clientCredentialsToken()
-    expect(vi.mocked(oidc.discovery).mock.calls.at(-1)?.[4]).toMatchObject({ timeout: 5 })
+    const [config] = configurations()
+    expect(config?.timeout).toBe(5)
+    expect(config?.[oidc.customFetch]).toBe(fetchTokenEndpointBounded)
+    expect(vi.mocked(oidc.clientCredentialsGrant).mock.calls[0]?.[0]).toBe(config)
+    // https 는 TLS 를 강제한다.
+    expect(oidc.allowInsecureRequests).not.toHaveBeenCalled()
   })
-})
 
-/**
- * `#discover` 의 single-flight — 진행 중인 discovery 가 있으면 뒤의 첫 호출은 새로 페치하지 않고 그 Promise 에 합류한다(단위
- * 미도달 장부의 합류 갈래 — coverage-omit-hides-security-paths). 합류가 없으면 동시에 시작한 첫 호출마다 well-known 을 따로 페치한다.
- */
-describe('discovery single-flight', () => {
-  it('discovery 가 끝나기 전에 시작한 두 번째 첫 호출은 그 discovery 에 합류한다 — discovery 는 한 번이다', async () => {
-    let finish!: (config: never) => void
-    vi.mocked(oidc.discovery).mockReturnValue(
-      new Promise<never>((resolve) => {
-        finish = resolve
-      }),
-    )
+  it('http:// serverUrl 이면 allowInsecureRequests 를 그 Configuration 에 건다', async () => {
+    const c = defineConfig({
+      serverUrl: 'http://localhost:8080',
+      realm: 'r',
+      clientId: 'c',
+      clientSecret: 's',
+    })
+    vi.mocked(oidc.tokenIntrospection).mockResolvedValue({ active: false } as never)
+    await new AuthClient(c).introspect('t')
+    expect(vi.mocked(oidc.allowInsecureRequests).mock.calls).toEqual([[configurations()[0]]])
+  })
+
+  it('한 번 짓고 둔다 — 동시에 시작한 첫 호출들도 같은 Configuration 을 쓴다', async () => {
     vi.mocked(oidc.clientCredentialsGrant).mockResolvedValue({
       access_token: 'AT-cc',
       expires_in: 60,
@@ -103,18 +167,22 @@ describe('discovery single-flight', () => {
       expires_in: 60,
     } as never)
     const auth = new AuthClient(cfg)
-    const first = auth.clientCredentialsToken()
-    const second = auth.refresh('rt')
-    // 둘 다 시작했고 discovery 는 아직 끝나지 않았다 — 두 번째는 새 discovery 를 부르지 않았다.
-    expect(oidc.discovery).toHaveBeenCalledTimes(1)
-    const config = { timeout: 0 }
-    finish(config as never)
-    await expect(first).resolves.toMatchObject({ accessToken: 'AT-cc' })
-    await expect(second).resolves.toMatchObject({ accessToken: 'AT-rt' })
-    expect(oidc.discovery).toHaveBeenCalledTimes(1)
-    // 둘 다 그 한 discovery 의 Configuration 으로 그랜트를 보냈다.
+    await expect(
+      Promise.all([auth.clientCredentialsToken(), auth.refresh('rt')]),
+    ).resolves.toMatchObject([{ accessToken: 'AT-cc' }, { accessToken: 'AT-rt' }])
+    await auth.refresh('rt2')
+    expect(oidc.Configuration).toHaveBeenCalledTimes(1)
+    const [config] = configurations()
     expect(vi.mocked(oidc.clientCredentialsGrant).mock.calls[0]?.[0]).toBe(config)
-    expect(vi.mocked(oidc.refreshTokenGrant).mock.calls[0]?.[0]).toBe(config)
+    expect(vi.mocked(oidc.refreshTokenGrant).mock.calls.map((call) => call[0])).toEqual([
+      config,
+      config,
+    ])
+  })
+
+  it('PKCE 인가 URL 은 Configuration 을 짓지 않는다(동기 · 네트워크 없음)', () => {
+    new AuthClient(cfg).createAuthorizationRequest('https://app.example.com/cb')
+    expect(oidc.Configuration).not.toHaveBeenCalled()
   })
 })
 

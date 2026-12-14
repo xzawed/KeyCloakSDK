@@ -1,6 +1,6 @@
 /**
  * Byte cap on the response bodies of the token endpoint (three grants — the auth lane, and the admin lane's grant of
- * its own token), introspection, discovery and logout's answer other than 204. What is counted is bytes **after
+ * its own token), introspection and logout's answer other than 204. What is counted is bytes **after
  * decompression** — it reads `response.body` after undici has undone the `content-encoding`.
  *
  * ⚠️ **Upstream has no cap.** oauth4webapi reads a 200 token or introspection response whole with `response.json()`
@@ -9,11 +9,10 @@
  * of JSON whitespace appended after a usable token, and the process peak grew by +100–123 MB per call (the same
  * with a 33 KB gzip).
  *
- * **Where it is hooked.** The `[customFetch]` of the `oidc.discovery` options (openid-client's symbol — **not** the
- * same as jose's). openid-client copies it into the Configuration, so discovery, the three grants and introspection
- * all pass through this fetch (`#runDiscovery` in `auth.ts`). Admin's token also goes through `AuthClient`, so the
- * same place covers it. Logout does not go through openid-client — its own `fetch` drains an answer other than 204
- * with {@link drainCapped}.
+ * **Where it is hooked.** The `[customFetch]` of the openid-client `Configuration` (openid-client's symbol — **not**
+ * the same as jose's), so the three grants and introspection all pass through this fetch (`#config` in `auth.ts`; no
+ * discovery document is fetched). Admin's token also goes through `AuthClient`, so the same place covers it. Logout
+ * does not go through openid-client — its own `fetch` drains an answer other than 204 with {@link drainCapped}.
  *
  * ⚠️ **It is not applied to admin REST responses** — user lists are legitimately large. The JWKS applies its own
  * cap (51,200, `JWKS_MAX_BYTES` in `jwt.ts`) separately.
@@ -169,9 +168,9 @@ function hex4(json: Uint8Array, at: number): number {
 /**
  * Whose body is judged — the token and introspection responses: a 200 body must carry no OAuth `error`, be labelled
  * application/json, be UTF-8, start with no BOM, hold no unpaired surrogate escape and name no member twice; at another
- * status a body that is not usable so carries no code; and no body's content coding may fail to decode. Discovery and
- * logout keep what they had: an error status is judged by its status, and logout only drains its body
- * ({@link drainCapped}).
+ * status a body that is not usable so carries no code; and no body's content coding may fail to decode. Any other URL
+ * (none is sent through this fetch today) and logout keep what they had: an error status is judged by its status, and
+ * logout only drains its body ({@link drainCapped}).
  */
 function utf8Kind(url: string): string | undefined {
   const path = new URL(url).pathname.replace(/\/+$/, '')
@@ -540,7 +539,7 @@ export async function fetchTokenEndpointBounded(
     statusText: response.statusText,
     headers: response.headers,
   })
-  // Discovery keeps what it had: its status and its media type judge it.
+  // Any other URL keeps what it had: its status and its media type judge it.
   if (kind === undefined) return bounded
   const unusable = unusableBody(body, kind)
   const ctype = response.headers.get('content-type')

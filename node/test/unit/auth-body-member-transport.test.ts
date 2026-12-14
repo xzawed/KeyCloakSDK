@@ -22,7 +22,7 @@ import {
   KeycloakAuthError,
   KeycloakClient,
 } from '../../src/index.js'
-import { discoveryDocument, tokenResponse } from './fake-idp.js'
+import { tokenResponse } from './fake-idp.js'
 
 // No value a request sends overlaps `invalid_grant`, so the control carries that code (`src/oauth-error-code.ts`).
 const SECRET = 'zebrasecretjk'
@@ -44,12 +44,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     req.on('end', () => {
       const path = new URL(req.url ?? '/', origin).pathname
-      const answer: Answer =
-        path === '/realms/r/.well-known/openid-configuration'
-          ? { status: 200, body: JSON.stringify(discoveryDocument(`${origin}/realms/r`)) }
-          : path.startsWith('/admin/')
-            ? admin
-            : token
+      const answer: Answer = path.startsWith('/admin/') ? admin : token
       res.writeHead(answer.status, { 'content-type': 'application/json' })
       res.end(answer.body)
     })

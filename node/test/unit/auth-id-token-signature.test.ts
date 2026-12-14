@@ -6,7 +6,7 @@
  * 검증을 건너뛰는 구현은 거기서 초록이다(python 파일럿의 Grok 레그가 찾은 틈) — 그래서 이 파일이 따로 있다.
  *
  * ⚠️ `auth.test.ts` 는 openid-client 를 **목킹**한다 — 그 파일로는 서명도 nonce 도 실제로 검사되지 않는다.
- * 이 파일은 목 없이 진짜 openid-client 를 로컬 가짜 IdP(discovery·token·certs)에 붙인다.
+ * 이 파일은 목 없이 진짜 openid-client 를 로컬 가짜 IdP(token·certs)에 붙인다.
  *
  * ⚠️ 이 파일이 처음 섰을 때 위조 토큰은 **수락됐다** — openid-client v6 는 토큰 엔드포인트가 준 id_token 의
  * 서명을 `enableNonRepudiationChecks` 없이는 보지 않는다(OIDC Core §3.1.3.7). `exchangeCode` 가 nonce 를 받으면
@@ -36,19 +36,7 @@ async function startIdp(jwks: unknown): Promise<Idp> {
     res.end(JSON.stringify(body))
   }
   const route = (req: IncomingMessage, res: ServerResponse): void => {
-    const issuer = `${idp.origin}/realms/r`
-    const base = `${issuer}/protocol/openid-connect`
     const path = new URL(req.url ?? '/', idp.origin).pathname
-    if (path === '/realms/r/.well-known/openid-configuration') {
-      return json(res, {
-        issuer,
-        authorization_endpoint: `${base}/auth`,
-        token_endpoint: `${base}/token`,
-        jwks_uri: `${base}/certs`,
-        response_types_supported: ['code'],
-        id_token_signing_alg_values_supported: ['RS256'],
-      })
-    }
     if (path === '/realms/r/protocol/openid-connect/token') {
       return json(res, {
         access_token: 'access',

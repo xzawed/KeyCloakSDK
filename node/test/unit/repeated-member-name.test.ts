@@ -23,7 +23,6 @@ import {
   KeycloakClient,
   KeycloakTransportError,
 } from '../../src/index.js'
-import { discoveryDocument } from './fake-idp.js'
 
 /** What the token and introspection endpoints answer next — raw bytes, never a serializer (it would drop the repeat). */
 interface Answer {
@@ -70,11 +69,6 @@ beforeAll(async () => {
     req.resume()
     req.on('end', () => {
       const path = new URL(req.url ?? '/', origin).pathname
-      if (path === '/realms/r/.well-known/openid-configuration') {
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify(discoveryDocument(`${origin}/realms/r`)))
-        return
-      }
       if (path.startsWith('/admin/')) {
         adminHits += 1
         res.writeHead(200, { 'content-type': 'application/json' })

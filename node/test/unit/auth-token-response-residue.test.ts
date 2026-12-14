@@ -40,8 +40,6 @@ const badCrc = (body: string): Buffer => {
 
 let token: Answer = ok(GOOD_TOKEN)
 let introspection: Answer = ok(GOOD_INTROSPECTION)
-/** 있으면 discovery 문서 대신 이것을 보낸다. */
-let discovery: Answer | undefined
 let server: Server
 let origin = ''
 
@@ -49,27 +47,6 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     req.on('end', () => {
       const path = new URL(req.url ?? '/', origin).pathname
-      const isDiscovery = path.endsWith('/.well-known/openid-configuration')
-      if (isDiscovery && discovery !== undefined) {
-        res.setHeader('content-type', json)
-        if (discovery.encoding !== undefined) res.setHeader('content-encoding', discovery.encoding)
-        res.end(discovery.body)
-        return
-      }
-      if (isDiscovery) {
-        const issuer = `${origin}/realms/r`
-        res.setHeader('content-type', json)
-        res.end(
-          JSON.stringify({
-            issuer,
-            token_endpoint: `${issuer}/protocol/openid-connect/token`,
-            introspection_endpoint: `${issuer}/protocol/openid-connect/token/introspect`,
-            jwks_uri: `${issuer}/protocol/openid-connect/certs`,
-            response_types_supported: ['code'],
-          }),
-        )
-        return
-      }
       if (path.startsWith('/admin/')) {
         res.setHeader('content-type', json)
         res.end('[]')
@@ -107,11 +84,8 @@ async function outcome(
     clientSecret: 's',
   })
   try {
-    token = ok(GOOD_TOKEN)
-    introspection = ok(GOOD_INTROSPECTION)
-    await kc.auth.clientCredentialsToken() // discovery 를 먼저 끝낸다 — 재는 것은 그 뒤의 요청이다
-    token = answers.token ?? token
-    introspection = answers.introspection ?? introspection
+    token = answers.token ?? ok(GOOD_TOKEN)
+    introspection = answers.introspection ?? ok(GOOD_INTROSPECTION)
     return await run(kc)
   } catch (e) {
     return e
@@ -230,7 +204,7 @@ describe('끝까지 온 토큰 응답을 쓸 수 없으면 KeycloakAuthError', (
   })
 })
 
-/** 판정 밖 — 해제기의 판정이 아닌 실패와 토큰 응답이 아닌 응답은 전과 같다. */
+/** 판정 밖 — 해제기의 판정이 아닌 실패는 전과 같다. */
 describe('대조군', () => {
   it.each([
     ['평문', Buffer.from('{"access_token":"a","token'), undefined],
@@ -245,52 +219,6 @@ describe('대조군', () => {
       expect((got as Error).message).not.toContain('could not be decoded')
     },
   )
-
-  it('discovery 문서의 짝 없는 서로게이트 — 토큰 응답이 아니라 판정 밖이다(받는다)', async () => {
-    const issuer = `${origin}/realms/r`
-    const doc = JSON.stringify({
-      issuer,
-      token_endpoint: `${issuer}/protocol/openid-connect/token`,
-      introspection_endpoint: `${issuer}/protocol/openid-connect/token/introspect`,
-      jwks_uri: `${issuer}/protocol/openid-connect/certs`,
-      response_types_supported: ['code'],
-    })
-    discovery = { status: 200, body: Buffer.from(withMember(doc, `"x":"${U}d800"`)) }
-    const kc = KeycloakClient.create({
-      serverUrl: origin,
-      realm: 'r',
-      clientId: 'c',
-      clientSecret: 's',
-    })
-    try {
-      token = ok(GOOD_TOKEN)
-      await expect(kc.auth.clientCredentialsToken()).resolves.toBeDefined()
-    } finally {
-      discovery = undefined
-      await kc.close()
-    }
-  })
-
-  it('discovery 문서의 깨진 gzip — 토큰 응답이 아니라 판정 밖이다(전처럼 transport)', async () => {
-    discovery = { status: 200, body: CORRUPT_DEFLATE, encoding: 'gzip' }
-    const kc = KeycloakClient.create({
-      serverUrl: origin,
-      realm: 'r',
-      clientId: 'c',
-      clientSecret: 's',
-    })
-    try {
-      const got = await kc.auth.clientCredentialsToken().then(
-        () => undefined,
-        (e: unknown) => e,
-      )
-      expect(got).toBeInstanceOf(KeycloakTransportError)
-      expect((got as Error).message).not.toContain('could not be decoded')
-    } finally {
-      discovery = undefined
-      await kc.close()
-    }
-  })
 })
 
 describe('끝까지 온 introspection 응답을 쓸 수 없으면 KeycloakAuthError', () => {

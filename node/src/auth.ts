@@ -13,7 +13,7 @@ import {
   responseTooLarge,
   responseUnusable,
 } from './token-response-cap.js'
-import { isTransportError, transportInChain } from './transport.js'
+import { transportInChain } from './transport.js'
 import {
   tokenSetFromResponse,
   type IntrospectionResult,
@@ -93,10 +93,10 @@ function reasonOf(e: unknown): string {
 }
 
 /**
- * 그랜트·introspection·logout·discovery 실패의 계급 — 응답이 **끝까지 오지 않았으면**(네트워크 · 타임아웃 · 본문
+ * 그랜트·introspection·logout 실패의 계급 — 응답이 **끝까지 오지 않았으면**(네트워크 · 타임아웃 · 본문
  * 상한 초과) `KeycloakTransportError`, 끝까지 왔지만 쓸 수 없으면 `KeycloakAuthError`(등록부
- * `token-response-class-divergent` — 아홉 언어의 규칙, rust #951 · go #952). 문구는 계급과 무관하게 같다.
- * 1.0.7 까지는 discovery 의 전송 실패 말고는 전부 auth 였다(`test/unit/auth-incomplete-response.test.ts`).
+ * `token-response-class-divergent` — 아홉 언어의 규칙, rust #951 · go #952). 문구는 계급과 무관하게 같다
+ * (`test/unit/auth-incomplete-response.test.ts`).
  *
  * auth 계급은 IdP 오류 본문의 OAuth `error` 를 `oauthError` 로 싣는다 — `sent` 는 그 요청이 실은 비밀 전부다(되울린
  * 비밀은 싣지 않는다). 판정은 측정되는 `oauth-error-code.ts` 에 있고, 감싸기(원인 정화) 전의 원본 `e` 를 읽는다.
@@ -122,13 +122,15 @@ function failure(
  * conversion logic is verified by `auth.test.ts` with openid-client mocked, and the real calls by the integration
  * tests (Task 10).
  *
- * The `Configuration` (the discovery result) is assembled once, on the first token operation, and cached. When
+ * No discovery document is fetched: every endpoint — authorization, token, introspection, end-session, JWKS — is
+ * the one assembled from the configured issuer ({@link oidcEndpoints}), as in the other eight languages, so a
+ * document naming other endpoints changes nothing and a discovery outage fails no grant. The openid-client
+ * `Configuration` is built from those endpoints, without network, on the first token operation and kept. When
  * `serverUrl` is `http://` (local/test) `allowInsecureRequests` is applied; otherwise (`https://`) TLS is enforced
  * — keeping the secure default and relaxing only an explicit http setting.
  */
 export class AuthClient {
   #configuration?: oidc.Configuration
-  #discovering?: Promise<oidc.Configuration>
   readonly #cfg: KeycloakConfig
   readonly #endpoints: OidcEndpoints
   readonly #validator: JwtValidator
@@ -180,11 +182,10 @@ export class AuthClient {
 
   /** Issues a service-account token with the `client_credentials` grant. The configured scopes are passed explicitly. */
   async clientCredentialsToken(): Promise<TokenSet> {
-    const config = await this.#discover()
     return this.#grant(
       () =>
         oidc.clientCredentialsGrant(
-          config,
+          this.#config(),
           this.#cfg.scopes.length > 0 ? { scope: this.#cfg.scopes.join(' ') } : undefined,
         ),
       'Client credentials grant failed',
@@ -216,19 +217,19 @@ export class AuthClient {
     nonce?: string,
   ): Promise<TokenSet> {
     const currentUrl = redirectUrl(redirectUri)
-    const config = await this.#discover()
     currentUrl.searchParams.set('code', code)
-    // ⚠️ RFC 9207 검증이 **아니다** — SDK 가 자기 issuer 를 넣는다. Keycloak 의 discovery 가
-    // `authorization_response_iss_parameter_supported` 를 알려 oauth4webapi(`validateAuthResponse`)는 콜백의 `iss` 가 없으면
-    // 거부하는데, exchangeCode 는 code 만 받아 인가 응답의 iss 가 없다(아홉 언어 다 그렇다). 그래서 이 대조는 늘 참이다 —
-    // 여러 발급자를 쓰는 앱의 mix-up 방어는 호출자가 콜백의 iss 를 직접 대조해야 한다(등록부 authcode-flow-verification-defeated).
+    // ⚠️ RFC 9207 검증이 **아니다** — SDK 가 자기 issuer 를 넣는다. 조립한 메타데이터는
+    // `authorization_response_iss_parameter_supported` 를 알리지 않으므로 oauth4webapi(`validateAuthResponse`)가 콜백의
+    // `iss` 를 요구하지는 않지만, 넣은 값은 메타데이터의 issuer 와 같은 문자열이라 알리든 말든 통과한다 — 그래서 둔다.
+    // exchangeCode 는 code 만 받아 인가 응답의 iss 가 없다(아홉 언어 다 그렇다). 이 대조는 늘 참이다 — 여러 발급자를 쓰는
+    // 앱의 mix-up 방어는 호출자가 콜백의 iss 를 직접 대조해야 한다(등록부 authcode-flow-verification-defeated).
     currentUrl.searchParams.set('iss', this.#endpoints.issuer)
     const checks: oidc.AuthorizationCodeGrantChecks = { pkceCodeVerifier: codeVerifier }
     if (nonce !== undefined) {
       checks.expectedNonce = nonce
     }
     const tokens = await this.#grant(
-      () => oidc.authorizationCodeGrant(config, currentUrl, checks),
+      () => oidc.authorizationCodeGrant(this.#config(), currentUrl, checks),
       'Authorization code exchange failed',
       [this.#cfg.clientSecret, code, codeVerifier],
     )
@@ -269,18 +270,17 @@ export class AuthClient {
 
   /** Renews the access token with the `refresh_token` grant. */
   async refresh(refreshToken: string): Promise<TokenSet> {
-    const config = await this.#discover()
-    return this.#grant(() => oidc.refreshTokenGrant(config, refreshToken), 'Token refresh failed', [
-      this.#cfg.clientSecret,
-      refreshToken,
-    ])
+    return this.#grant(
+      () => oidc.refreshTokenGrant(this.#config(), refreshToken),
+      'Token refresh failed',
+      [this.#cfg.clientSecret, refreshToken],
+    )
   }
 
   /** RFC 7662 token introspection. For an inactive token, claims other than `active` may be omitted. */
   async introspect(token: string): Promise<IntrospectionResult> {
-    const config = await this.#discover()
     try {
-      const response = await oidc.tokenIntrospection(config, token)
+      const response = await oidc.tokenIntrospection(this.#config(), token)
       return {
         active: response.active === true,
         username: typeof response.username === 'string' ? response.username : undefined,
@@ -387,57 +387,39 @@ export class AuthClient {
   }
 
   /**
-   * discovery로 `Configuration`을 한 번 조립해 캐시한다. read 타임아웃(초)을 주입한다.
-   * single-flight: 동시 최초 호출이 discovery를 중복 요청하지 않도록 진행중 Promise를 공유하고,
-   * 실패는 캐시하지 않는다(재시도 가능) — `ClientCredentialsTokenProvider`와 동일 패턴.
+   * openid-client `Configuration` — 조립한 엔드포인트(`oidcEndpoints`)로 네트워크 없이 처음 한 번 짓고 둔다. discovery 문서는
+   * 읽지 않는다(아홉 언어 계약 — `test/unit/discovery-document-never-fetched.test.ts`). 부르는 자리는 그랜트 · introspection
+   * 의 `try` 안이다 — 생성자가 던지는 openid-client 오류(빈 clientId 등)도 `failure` 를 지나 SDK 오류가 된다.
+   *
+   * - `id_token_signing_alg_values_supported` 는 설정한 서명 알고리즘 핀이다. oauth4webapi 는 토큰 응답 id_token 의 헤더
+   *   alg 를 이 목록과 대조하고, 없으면 RS256 만 받는다 — 빼면 ES256 · PS256 realm 의 코드 교환이 전부 실패한다.
+   * - `timeout` 은 read 타임아웃(**초**) — 이 Configuration 의 모든 HTTP 요청에 걸린다.
+   * - `[oidc.customFetch]` 는 응답 본문 상한이다(`token-response-cap.ts`) — 세 그랜트 · introspection 이 전부 이 한 자리를
+   *   지난다. ⚠️ jose 의 `customFetch` 심볼과 **다르다**(실측 `jose.customFetch === oidc.customFetch` → false) — 그것을
+   *   쓰면 조용히 무시된다.
    */
-  async #discover(): Promise<oidc.Configuration> {
+  #config(): oidc.Configuration {
     if (this.#configuration !== undefined) {
       return this.#configuration
     }
-    if (this.#discovering !== undefined) {
-      return this.#discovering
-    }
-    this.#discovering = this.#runDiscovery()
-    try {
-      return await this.#discovering
-    } finally {
-      this.#discovering = undefined
-    }
-  }
-
-  async #runDiscovery(): Promise<oidc.Configuration> {
-    const execute: Array<(config: oidc.Configuration) => void> = this.#cfg.serverUrl.startsWith(
-      'http://',
+    const ep = this.#endpoints
+    const config = new oidc.Configuration(
+      {
+        issuer: ep.issuer,
+        authorization_endpoint: ep.authorization,
+        token_endpoint: ep.token,
+        introspection_endpoint: ep.introspection,
+        end_session_endpoint: ep.endSession,
+        jwks_uri: ep.jwks,
+        id_token_signing_alg_values_supported: [...this.#cfg.signatureAlgorithms],
+      },
+      this.#cfg.clientId,
+      this.#cfg.clientSecret,
     )
-      ? [oidc.allowInsecureRequests]
-      : []
-    // read 타임아웃(초)을 discovery 옵션으로 주입한다. openid-client는 이 값을 최초 `.well-known`
-    // 페치와, resolve된 Configuration(이후 모든 HTTP 요청)에 함께 적용한다 — 옵션 미전달 시 최초
-    // 페치는 openid-client 기본 30초를 쓰고 readTimeoutMs를 무시했다(이후 요청만 적용되던 결함).
-    const timeout = Math.max(1, Math.round(this.#cfg.readTimeoutMs / 1000))
-    // openid-client `discovery`는 `{issuer}/.well-known/openid-configuration`를 네트워크 페치하므로
-    // 서버 다운(undici `TypeError: fetch failed` + cause)·타임아웃(AbortError)·불량 메타데이터
-    // (openid-client 자체 오류)를 던진다. 이들이 §4 계약을 뚫고 원시 하위 오류로 누출되지 않도록
-    // 경계에서 SDK 예외로 변환한다(전송 실패는 KeycloakTransportError, 그 외는 KeycloakAuthError).
-    //
-    // `[oidc.customFetch]` 는 응답 본문 상한이다(`token-response-cap.ts`). openid-client 가 이것을 Configuration 에
-    // 복사하므로 discovery 와 이후 세 그랜트·introspection 이 전부 이 한 자리를 지난다. ⚠️ jose 의 `customFetch`
-    // 심볼과 **다르다**(실측 `jose.customFetch === oidc.customFetch` → false) — 그것을 쓰면 조용히 무시된다.
-    let config: oidc.Configuration
-    try {
-      config = await oidc.discovery(
-        new URL(this.#endpoints.issuer),
-        this.#cfg.clientId,
-        this.#cfg.clientSecret,
-        undefined,
-        { execute, timeout, [oidc.customFetch]: fetchTokenEndpointBounded },
-      )
-    } catch (e) {
-      if (isTransportError(e)) {
-        throw new KeycloakTransportError('OIDC discovery transport failure', { cause: e })
-      }
-      throw failure('OIDC discovery failed', e, []) // discovery 는 비밀을 싣지 않는다(GET)
+    config.timeout = Math.max(1, Math.round(this.#cfg.readTimeoutMs / 1000))
+    config[oidc.customFetch] = fetchTokenEndpointBounded
+    if (this.#cfg.serverUrl.startsWith('http://')) {
+      oidc.allowInsecureRequests(config)
     }
     this.#configuration = config
     return config

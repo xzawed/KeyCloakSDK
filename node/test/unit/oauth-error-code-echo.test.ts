@@ -23,7 +23,6 @@ import {
   KeycloakClient,
   KeycloakTransportError,
 } from '../../src/index.js'
-import { discoveryDocument } from './fake-idp.js'
 
 // Code-shaped on purpose (the shape alone cannot withhold them), and no two share a piece — an echo of one value must
 // be withheld by comparing against THAT value, not a sibling's prefix.
@@ -44,11 +43,11 @@ let headers: Record<string, string> = {}
 let errorOf: (s: Sent) => unknown = () => 'invalid_request'
 /** Bytes of JSON whitespace after the error body — past the 1,048,576-byte cap the response never fully arrives. */
 let padding = 0
-/** The path of every request but discovery, in order — the token and admin hits are counted from it. */
+/** The path of every request, in order — the token and admin hits are counted from it. */
 const paths: string[] = []
 /** When set, each endpoint's whole body instead of `{"error": …}` — the success-status cases send more than that. */
 let bodies: { token: string; introspect: string; admin: string } | undefined
-/** Every request but discovery as `METHOD /path`, in order — the 3xx cells read which method reached {@link REDIRECT_TARGET}. */
+/** Every request as `METHOD /path`, in order — the 3xx cells read which method reached {@link REDIRECT_TARGET}. */
 const requests: string[] = []
 /** Where the 3xx cells point `Location` (this server, same origin) — a client that follows it shows up in {@link requests}. */
 const REDIRECT_TARGET = '/redirect-target'
@@ -60,11 +59,6 @@ beforeAll(async () => {
     req.on('data', (c: Buffer) => chunks.push(c))
     req.on('end', () => {
       const path = new URL(req.url ?? '/', origin).pathname
-      if (path === '/realms/r/.well-known/openid-configuration') {
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify(discoveryDocument(`${origin}/realms/r`)))
-        return
-      }
       requests.push(`${req.method ?? '?'} ${path}`)
       if (path === REDIRECT_TARGET) {
         res.writeHead(400, { 'content-type': 'application/json' })
@@ -823,11 +817,6 @@ describe('residual divergence cells', () => {
       req.resume()
       req.on('end', () => {
         const path = new URL(req.url ?? '/', cellOrigin).pathname
-        if (path === '/realms/r/.well-known/openid-configuration') {
-          res.writeHead(200, { 'content-type': 'application/json' })
-          res.end(JSON.stringify(discoveryDocument(`${cellOrigin}/realms/r`)))
-          return
-        }
         if (path.startsWith('/admin/')) {
           adminAuth.push(req.headers.authorization ?? '(none)')
           res.writeHead(200, { 'content-type': 'application/json' })
