@@ -83,6 +83,20 @@ def test_injected_close_delegates():
     admin.close.assert_called_once()
 
 
+def test_close_still_closes_admin_when_the_auth_close_raises():
+    """A failed auth release does not skip the admin release, and its error still propagates — the
+    same contract as `AdminClient.close` for its two sessions (a loud failure, no silent leak)."""
+    auth = MagicMock()
+    auth.close.side_effect = OSError("auth close failed")
+    admin = MagicMock()
+    kc = KeycloakClient._of(auth, admin)
+
+    with pytest.raises(OSError, match="auth close failed"):
+        kc.close()
+
+    admin.close.assert_called_once()
+
+
 def test_close_without_admin_access_is_noop():
     """admin이 한 번도 접근되지 않았으면 close()가 admin을 생성/호출하지 않는다."""
     config = _config()

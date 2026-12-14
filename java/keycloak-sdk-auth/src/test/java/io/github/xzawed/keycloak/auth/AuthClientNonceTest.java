@@ -106,15 +106,16 @@ class AuthClientNonceTest {
     KeycloakConfig cfg = KeycloakConfig.builder()
         .serverUrl("https://kc.example.com").realm("r").clientId("app")
         .signatureAlgorithms("ES256", "RS256").build();
-    AuthClient client = new AuthClient(cfg, OidcMetadata.forRealm(cfg));
-    assertEquals(Set.of(JWSAlgorithm.ES256, JWSAlgorithm.RS256), client.allowedAlgorithms());
+    // AuthClient 가 쓰는 그 팩토리(forRealm 3인자)를 거쳐 본다 — 변환만 보면 팩토리가 설정을 버려도 초록이다.
+    assertEquals(Set.of(JWSAlgorithm.ES256, JWSAlgorithm.RS256),
+        JwtValidator.forRealm(OidcMetadata.forRealm(cfg), cfg, "app").allowedAlgorithms());
   }
 
   @Test void allowedAlgorithms_defaultsToRs256() {
     KeycloakConfig cfg = KeycloakConfig.builder()
         .serverUrl("https://kc.example.com").realm("r").clientId("app").build();
-    AuthClient client = new AuthClient(cfg, OidcMetadata.forRealm(cfg));
-    assertEquals(Set.of(JWSAlgorithm.RS256), client.allowedAlgorithms());
+    assertEquals(Set.of(JWSAlgorithm.RS256),
+        JwtValidator.forRealm(OidcMetadata.forRealm(cfg), cfg, "app").allowedAlgorithms());
   }
 
   // ── exchangeCode 전체 경로 ── 거부 둘은 **메시지까지** 본다: 다른 인증 실패가 초록을 대신 채우지

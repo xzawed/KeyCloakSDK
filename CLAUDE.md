@@ -1,5 +1,8 @@
 # CLAUDE.md
-<!-- doc-budget: max-bytes=25314 max-lines=308 -->
+<!-- doc-budget: max-bytes=25467 max-lines=308 -->
+<!-- 25314 → 25467 (2026-12-14, +153B). 규약 (1) — 교환이다. 지운 거짓: §4(b) 「**네** 자리 … 이 넷 밖에는 없다」 — JVM 공개 `JwtValidator.forRealm` 이
+     Nimbus `Set<JWSAlgorithm>` 을 받아 넷 밖의 노출이 있었다(등록부 nimbus-type-on-public-surface). +153B 는 (e) 한 칸과 그것을 재는
+     가드 이름이고 `JwtValidatorPublicSurfaceTest`(java · kotlin — 폐기 안 된 공개 서명의 Nimbus 타입 0)가 대조한다. -->
 <!-- 25270 → 25314 (2026-12-11, +44B). 규약 (1) — 교환이다. 지운 거짓: 「`org.jetbrains.kotlin.jvm`」 — 플러그인의 실제 좌표는 마커 아티팩트라 그 이름은 ignore 에 일치하지 않았다(#1377 이 뚫고 올라왔다). +44B 는 정정한 좌표와 `Microsoft.Bcl.Cryptography` 한 이름이고 kind=ignores(min=13)가 대조한다. -->
 <!-- 25135 → 25270 (2026-12-11, +135B). 규약 (1) — 교환이다. 지운 거짓: 「핀 다섯 종류」 — ignore 가 셋 늘어 일곱이 됐다(스캐너 지원 상한 ·
      타깃 TFM 허용 판). +135B 는 새 두 종류의 이름과 좌표이고 kind=ignores(min=12)가 양방향으로 대조한다. 판정 방법은 그대로(dependabot.yml 주석이 소유). -->
@@ -173,7 +176,7 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
 
 ### §4(b) 문서화된 은닉성 예외
 
-완전 은닉이 아니다. **네** 자리가 하위 타입을 노출한다 — **(a)** admin 파사드의 representation 타입(Java/Kotlin `org.keycloak.representations.idm.*` · Node `defs/*` · Go `gocloak.*` · C# `*Representation` · PHP `Fschmtt\…\Representation\*` · Rust `keycloak::types` — Python·Ruby는 plain dict/Hash라 노출 없음), **(b)** `raw()` 탈출구가 돌려주는 하위 클라이언트**와 그것이 돌려주는 오류**(Rust `keycloak::KeycloakError`), **(c)** Rust 저수준 주입 생성자가 받는 `reqwest::Client`(`AdminClient`·`AuthClient`·`ClientCredentialsTokenProvider`·`JwksStore`의 `new`), **(d)** Rust `JwksStore::get_key()` 가 돌려주는 `jsonwebtoken::jwk::Jwk`. ⚠️ **「정상 소비 경로는 노출하지 않는다」고 쓰지 말 것 — (a)가 곧 admin 파사드이고 그것이 정상 경로다.** 참인 진술은 **이 넷 밖에는 없다**이고, **둘**이 기계 검증한다 — Node(`node scripts/check-node-public-surface.mjs` → 누출 0)와 Rust(`cargo test --test reexport_surface`).
+완전 은닉이 아니다. **다섯** 자리가 하위 타입을 노출한다 — **(a)** admin 파사드의 representation 타입(Java/Kotlin `org.keycloak.representations.idm.*` · Node `defs/*` · Go `gocloak.*` · C# `*Representation` · PHP `Fschmtt\…\Representation\*` · Rust `keycloak::types` — Python·Ruby는 plain dict/Hash라 노출 없음), **(b)** `raw()` 탈출구가 돌려주는 하위 클라이언트**와 그것이 돌려주는 오류**(Rust `keycloak::KeycloakError`), **(c)** Rust 저수준 주입 생성자가 받는 `reqwest::Client`(`AdminClient`·`AuthClient`·`ClientCredentialsTokenProvider`·`JwksStore`의 `new`), **(d)** Rust `JwksStore::get_key()` 가 돌려주는 `jsonwebtoken::jwk::Jwk`, **(e)** JVM 의 폐기된 `JwtValidator.forRealm` 4인자 꼴의 `Set<JWSAlgorithm>`(2.0 에서 뺀다 · 가드 `JwtValidatorPublicSurfaceTest`). ⚠️ **「정상 소비 경로는 노출하지 않는다」고 쓰지 말 것 — (a)가 곧 admin 파사드이고 그것이 정상 경로다.** 참인 진술은 **이 다섯 밖에는 없다**이고, **둘**이 기계 검증한다 — Node(`node scripts/check-node-public-surface.mjs` → 누출 0)와 Rust(`cargo test --test reexport_surface`).
 
 ⚠️ Rust는 그 넷을 `keycloak_sdk` 루트로 재노출한다 — 없으면 소비자가 `keycloak`·`jsonwebtoken` 을 직접 의존해야 해서 게시된 퀵스타트가 컴파일되지 않는다.
 

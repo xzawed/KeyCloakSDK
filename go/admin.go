@@ -107,6 +107,7 @@ func NewAdminClient(ctx context.Context, cfg Config, tp TokenProvider) (*AdminCl
 	// Eager authentication — same contract as the default path: a provider that cannot mint a token
 	// (or mints one that is not a bearer token — AdminClient.token) fails at construction, not at the first admin call.
 	if _, err := a.token(ctx); err != nil {
+		tr.CloseIdleConnections() // the failed client is dropped — release its pool (see newAdminClient)
 		return nil, err
 	}
 	return a, nil
@@ -148,6 +149,11 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 
 	// Eager authentication: fail fast on bad credentials (matches Java/Python/Node).
 	if _, err := a.token(ctx); err != nil {
+		// The refused grant went through tr and its keep-alive connection is back in tr's idle pool. Nobody gets this
+		// client, so nobody can Close it — release the pool here, or the socket stays open until IdleConnTimeout, one
+		// more per retry (Client.Admin does not cache a failure). Client.Admin's ctx is detached, so the grant's flight
+		// has ended by now and its connection is already idle.
+		tr.CloseIdleConnections()
 		return nil, err
 	}
 	return a, nil

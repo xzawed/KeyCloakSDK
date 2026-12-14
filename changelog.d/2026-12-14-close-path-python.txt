@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python: `KeycloakClient.close()` · `AsyncKeycloakClient.aclose()` 가 auth 정리에서 예외가 나도 만들어진 admin 을 정리합니다(오류는 그대로 올라갑니다). 전에는 auth 정리가 실패하면 admin 세션이 닫히지 않은 채 남았습니다.

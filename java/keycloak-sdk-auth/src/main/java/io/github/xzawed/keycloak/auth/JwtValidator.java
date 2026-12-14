@@ -59,8 +59,41 @@ public final class JwtValidator {
     p.setJWTClaimsSetVerifier(v);
     this.processor = p;
   }
+  /**
+   * Production validator for the realm {@code md} describes, querying its JWKS lazily. The accepted signature
+   * algorithms are {@link io.github.xzawed.keycloak.core.KeycloakConfig#getSignatureAlgorithms()}.
+   */
+  public static JwtValidator forRealm(OidcMetadata md, io.github.xzawed.keycloak.core.KeycloakConfig cfg,
+                                      String audience) {
+    return forRealmWith(md, cfg, algorithmsOf(cfg), audience);
+  }
+
+  /**
+   * Same as {@link #forRealm(OidcMetadata, io.github.xzawed.keycloak.core.KeycloakConfig, String)} with the algorithms
+   * given as a Nimbus type.
+   *
+   * @deprecated puts a Nimbus type on the public surface (§4) — set
+   *     {@link io.github.xzawed.keycloak.core.KeycloakConfig.Builder#signatureAlgorithms} and call
+   *     {@link #forRealm(OidcMetadata, io.github.xzawed.keycloak.core.KeycloakConfig, String)}. Removed in 2.0.
+   */
+  @Deprecated
   public static JwtValidator forRealm(OidcMetadata md, io.github.xzawed.keycloak.core.KeycloakConfig cfg,
                                       Set<JWSAlgorithm> allowedAlgs, String audience) {
+    return forRealmWith(md, cfg, allowedAlgs, audience);
+  }
+
+  // config의 서명 알고리즘 이름(List<String>)을 Nimbus JWSAlgorithm 집합으로 변환한다 — §4에 따라 Nimbus 타입은 공개 API(config)에
+  // 노출하지 않으므로 config는 문자열로 보유하고 경계에서만 변환한다. 패키지 가시성: 변환을 단위 테스트로 직접 검증한다.
+  static Set<JWSAlgorithm> algorithmsOf(io.github.xzawed.keycloak.core.KeycloakConfig cfg) {
+    Set<JWSAlgorithm> algs = new LinkedHashSet<>();
+    for (String name : cfg.getSignatureAlgorithms()) {
+      algs.add(JWSAlgorithm.parse(name));
+    }
+    return algs;
+  }
+
+  private static JwtValidator forRealmWith(OidcMetadata md, io.github.xzawed.keycloak.core.KeycloakConfig cfg,
+                                           Set<JWSAlgorithm> allowedAlgs, String audience) {
     try {
       // JWKS fetch도 KeycloakConfig의 connect/read 타임아웃을 따른다 (M.7): 기본
       // DefaultResourceRetriever는 자체 기본 타임아웃을 쓰므로 그대로 두면 설정이 무시된다.
@@ -107,6 +140,10 @@ public final class JwtValidator {
   static JwtValidator withJwkSource(JWKSource<SecurityContext> jwkSource, String issuer, String audience,
                                     Set<JWSAlgorithm> allowedAlgs, Duration skew) {
     return new JwtValidator(jwkSource, issuer, audience, allowedAlgs, skew, false);
+  }
+  // 이 검증기가 받는 서명 알고리즘 — 패키지 전용(시험이 forRealm 의 설정 → 알고리즘 배선을 본다).
+  Set<JWSAlgorithm> allowedAlgorithms() {
+    return allowedAlgs;
   }
   // 이 검증기의 키 원천 — 패키지 전용(시험이 forRealm 이 만든 체인을 꺼낸다).
   JWKSource<SecurityContext> jwkSource() {

@@ -79,12 +79,18 @@ class KeycloakClient:
         skipped — calling `close()` must not itself cause an unnecessary admin creation/network
         connection. It is guarded so that it stays safe even if `AdminClient` has no `close()`
         (a future implementation change).
+
+        A failed auth release does not skip the admin release (`finally`) — the contract
+        `AdminClient.close` keeps for its own two sessions. If only auth's release fails, its error
+        propagates; if both fail, admin's propagates with auth's as its `__context__`.
         """
-        self._auth.close()
-        if self._admin is not None:
-            close = getattr(self._admin, "close", None)
-            if callable(close):
-                close()
+        try:
+            self._auth.close()
+        finally:
+            if self._admin is not None:
+                close = getattr(self._admin, "close", None)
+                if callable(close):
+                    close()
 
     def __enter__(self) -> KeycloakClient:
         return self

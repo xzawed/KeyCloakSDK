@@ -198,13 +198,46 @@ public class JwtValidator private constructor(
     internal fun jwkSource(): JWKSource<SecurityContext> = jwkSource
 
     public companion object {
-        /** Production factory that queries the real JWKS endpoint lazily (non-suspend — the query happens at the first [validate] call). */
+        /**
+         * Production factory that queries the real JWKS endpoint lazily (non-suspend — the query happens at the first
+         * [validate] call). The accepted signature algorithms are [KeycloakConfig.signatureAlgorithms].
+         */
         public fun forRealm(
             endpoints: OidcEndpoints,
             config: KeycloakConfig,
             audience: String,
-            // §4: config는 String으로 서명 알고리즘을 보유하고(Nimbus 타입 미노출) 경계에서만 변환한다.
-            allowedAlgs: Set<JWSAlgorithm> = config.signatureAlgorithms.map { JWSAlgorithm.parse(it) }.toSet(),
+        ): JwtValidator = forRealmWith(endpoints, config, audience, algorithmsOf(config))
+
+        // ⚠️ Keep the default below — 1.1.0 callers link against the generated `forRealm$default`. A 3-argument call binds
+        // to the function above (Kotlin prefers the candidate that leaves no default parameter unspecified).
+
+        /**
+         * Same as `forRealm(endpoints, config, audience)` with the algorithms given as a Nimbus type.
+         *
+         * @deprecated Puts a Nimbus type on the public surface (§4). Set [KeycloakConfig.signatureAlgorithms] and call
+         * `forRealm(endpoints, config, audience)`. Removed in 2.0.
+         */
+        @Deprecated(
+            "Puts a Nimbus type on the public surface. Set KeycloakConfig.signatureAlgorithms and call " +
+                "forRealm(endpoints, config, audience). Removed in 2.0.",
+            ReplaceWith("forRealm(endpoints, config, audience)"),
+        )
+        public fun forRealm(
+            endpoints: OidcEndpoints,
+            config: KeycloakConfig,
+            audience: String,
+            allowedAlgs: Set<JWSAlgorithm> = algorithmsOf(config),
+        ): JwtValidator = forRealmWith(endpoints, config, audience, allowedAlgs)
+
+        // §4: config는 String으로 서명 알고리즘을 보유하고(Nimbus 타입 미노출) 경계에서만 변환한다.
+        private fun algorithmsOf(config: KeycloakConfig): Set<JWSAlgorithm> =
+            config.signatureAlgorithms.map { JWSAlgorithm.parse(it) }.toSet()
+
+        private fun forRealmWith(
+            endpoints: OidcEndpoints,
+            config: KeycloakConfig,
+            audience: String,
+            allowedAlgs: Set<JWSAlgorithm>,
         ): JwtValidator {
             // JWKS fetch도 KeycloakConfig의 connect/read 타임아웃을 따른다: 기본 DefaultResourceRetriever는
             // 자체 기본 타임아웃을 쓰므로 그대로 두면 설정이 무시된다.
