@@ -73,6 +73,21 @@ jobs:
       # 그려지는 문서(IDE 호버에 뜨는 방출 `.d.ts` 의 JSDoc)에 한글 0 — 등록부 korean-api-docs-in-published-packages.
       - name: 그려지는 문서(방출 .d.ts) 한글 0
         run: node ../scripts/check-rendered-docs-hangul.mjs dist --ext=.d.ts --min-files=10
+      # 게시될 tarball 의 파일 목록이 허용 목록 안인가 — 등록부 packaging-surface-hygiene. 1.1.0 은 `src/` 가 없는데
+      # 그것을 가리키는 `.map` 44개를 실었다. 위 단계의 build 뒤라야 dist 가 있다(index.js 부재는 공허 통과라 실패).
+      - name: npm 패키지 목록 — package.json · README.md · LICENSE · dist/**/*.js · dist/**/*.d.ts 만
+        run: |
+          set -euo pipefail
+          files=$(npm pack --dry-run --json | jq -r '.[0].files[].path' | sort)
+          printf '%s\n' "$files" | grep -qx 'dist/index.js' \
+            || { echo "::error::npm pack 목록에 dist/index.js 가 없다 — build 를 건너뛰었나?"; exit 1; }
+          bad=$(printf '%s\n' "$files" | grep -Ev '^(package\.json|README\.md|LICENSE|dist/.+\.js|dist/.+\.d\.ts)$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::npm 패키지에 허용 목록 밖 파일 $(printf '%s\n' "$bad" | wc -l)개 — 소비자에게 필요 없는 파일이면 node/tsconfig.json 이나 files 를 고친다"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+          echo "OK: npm 패키지 $(printf '%s\n' "$files" | wc -l)개 파일 전부 허용 목록 안"
       - name: npm audit (프로덕션 의존성 취약점 — high 이상)
         run: npm audit --audit-level=high --omit=dev
 
