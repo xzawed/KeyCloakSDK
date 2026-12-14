@@ -12,7 +12,7 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 
 /// <summary>
 /// After the SDK refuses a response it has not read to the end — a token, introspection or logout body over the 1 MiB cap,
-/// a discovery or JWKS document over its 51,200-byte cap — it reads no more of it: the connection is closed, not drained
+/// a JWKS document over its 51,200-byte cap — it reads no more of it: the connection is closed, not drained
 /// to be reused (registry <c>wave4-hardening-dotnet</c> (3)).
 /// </summary>
 /// <remarks>
@@ -65,17 +65,14 @@ public sealed class DrainAfterRejectionTests
         await AssertClosedAsync(idp, lane.Path, chunked);
     }
 
-    public static IEnumerable<object[]> DocumentsByFraming =>
-        from document in new[] { "discovery", "jwks" }
-        from chunked in new[] { true, false }
-        select new object[] { document, chunked };
-
-    /// <summary>Discovery and the JWKS are read as streams through their own cap; the body ends 256 KiB past it.</summary>
+    /// <summary>The JWKS — the one document the key store reads — is read as a stream through its own cap; the body ends
+    /// 256 KiB past it.</summary>
     [Theory]
-    [MemberData(nameof(DocumentsByFraming))]
-    public async Task A_document_over_its_cap_closes_its_connection_instead_of_being_read_to_the_end(string document, bool chunked)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_document_over_its_cap_closes_its_connection_instead_of_being_read_to_the_end(bool chunked)
     {
-        var big = document == "discovery" ? "/realms/r/.well-known/openid-configuration" : "/realms/r/protocol/openid-connect/certs";
+        const string big = "/realms/r/protocol/openid-connect/certs";
         KeepAliveIdp? self = null;
         using var idp = new KeepAliveIdp(req => req.Path == big
             ? new KeepAliveIdp.Resp(Encoding.UTF8.GetBytes("""{"keys":["""), DocumentCap + Tail, chunked)
@@ -89,7 +86,7 @@ public sealed class DrainAfterRejectionTests
         await AssertClosedAsync(idp, big, chunked);
     }
 
-    /// <summary>The control: a response read to its end still goes back to the pool — every auth lane, discovery, the JWKS
+    /// <summary>The control: a response read to its end still goes back to the pool — every auth lane, the JWKS
     /// and the admin client keep one connection each across many calls. It holds with or without the drain; a "fix" that
     /// closed every connection would fail it.</summary>
     [Fact]
@@ -135,7 +132,7 @@ public sealed class DrainAfterRejectionTests
             $"later — the handler read the rest of it ({conn.BodyBytesWritten} body bytes written, {conn.Requests} request(s) on it) to reuse it");
     }
 
-    /// <summary>Discovery, a JWKS with one RSA key, and the small answers the other endpoints give.</summary>
+    /// <summary>A JWKS with one RSA key, and the small answers the other endpoints give.</summary>
     private static class Documents
     {
         private static readonly RSA Rsa = RSA.Create(2048);
@@ -143,12 +140,9 @@ public sealed class DrainAfterRejectionTests
 
         public static KeepAliveIdp.Resp Answer(KeepAliveIdp idp, KeepAliveIdp.Req req)
         {
-            var issuer = $"{idp.Url}/realms/r";
             var p = Rsa.ExportParameters(false);
             return req switch
             {
-                { Path: var x } when x.EndsWith("/.well-known/openid-configuration", StringComparison.Ordinal) =>
-                    KeepAliveIdp.Resp.Json($$"""{"issuer":"{{issuer}}","jwks_uri":"{{issuer}}/protocol/openid-connect/certs"}"""),
                 { Path: var x } when x.EndsWith("/certs", StringComparison.Ordinal) =>
                     KeepAliveIdp.Resp.Json($$"""{"keys":[{"kty":"RSA","use":"sig","alg":"RS256","kid":"k1","n":"{{Base64UrlEncoder.Encode(p.Modulus)}}","e":"{{Base64UrlEncoder.Encode(p.Exponent)}}"}]}"""),
                 { Path: var x } when x.EndsWith("/token/introspect", StringComparison.Ordinal) => KeepAliveIdp.Resp.Json("""{"active":true,"sub":"u1"}"""),

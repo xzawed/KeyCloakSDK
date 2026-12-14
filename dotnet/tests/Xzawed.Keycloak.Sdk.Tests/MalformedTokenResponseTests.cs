@@ -191,8 +191,6 @@ public sealed class MalformedTokenResponseTests
         var issuer = $"{idp.Urls[0]}/realms/r";
         Stub(idp, Request.Create().WithPath($"{Oidc}/token").UsingPost(), v.Status, v.ContentType, v.Body);
         Stub(idp, Request.Create().WithPath($"{Oidc}/token/introspect").UsingPost(), v.Status, v.ContentType, v.Body);
-        Stub(idp, Request.Create().WithPath("/realms/r/.well-known/openid-configuration").UsingGet(), 200, "application/json",
-            $$"""{"issuer":"{{issuer}}","jwks_uri":"{{issuer}}/protocol/openid-connect/certs"}""");
         Stub(idp, Request.Create().WithPath($"{Oidc}/certs").UsingGet(), 200, "application/json",
             $$"""{"keys":[{"kty":"RSA","kid":"k1","use":"sig","alg":"RS256","n":"{{Base64UrlEncoder.Encode(p.Modulus)}}","e":"{{Base64UrlEncoder.Encode(p.Exponent)}}"}]}""");
 

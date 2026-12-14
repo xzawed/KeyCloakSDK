@@ -15,7 +15,8 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 [Trait("Category", "Unit")]
 public sealed class BackoffConfigurationRetrieverTests
 {
-    private const string Discovery = "http://idp.test/realms/r/.well-known/openid-configuration";
+    private const string Issuer = "http://idp.test/realms/r";
+    private const string Certs = Issuer + "/protocol/openid-connect/certs";
 
     private readonly Documents _idp = new();
     private readonly FakeClock _clock = new();
@@ -23,12 +24,12 @@ public sealed class BackoffConfigurationRetrieverTests
 
     public BackoffConfigurationRetrieverTests() =>
         _retriever = new BackoffConfigurationRetriever(
-            new OpenIdConnectConfigurationRetriever(),
+            new AssembledJwksConfigurationRetriever(Issuer),
             new Microsoft.IdentityModel.Protocols.OpenIdConnect.Configuration.OpenIdConnectConfigurationValidator { MinimumNumberOfKeys = 1 },
             _clock.Read,
             () => 1.0);
 
-    private Task<OpenIdConnectConfiguration> FetchAsync() => _retriever.GetConfigurationAsync(Discovery, _idp, CancellationToken.None);
+    private Task<OpenIdConnectConfiguration> FetchAsync() => _retriever.GetConfigurationAsync(Certs, _idp, CancellationToken.None);
 
     /// <summary>Inside the window a fetch is refused without touching the IdP — and a refusal is not a failure: had the ten
     /// refusals counted, the window would have reached the 5 s cap and the fetch after the base window would be refused.</summary>
@@ -59,7 +60,7 @@ public sealed class BackoffConfigurationRetrieverTests
     {
         _idp.WaitForCancellation = true;
         using var cts = new CancellationTokenSource();
-        var fetch = _retriever.GetConfigurationAsync(Discovery, _idp, cts.Token);
+        var fetch = _retriever.GetConfigurationAsync(Certs, _idp, cts.Token);
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch);
         Assert.Equal(1, _idp.Requests);
@@ -77,10 +78,10 @@ public sealed class BackoffConfigurationRetrieverTests
         _idp.Jwks = """{"keys":[]}""";
         var rejected = await Assert.ThrowsAsync<InvalidConfigurationException>(FetchAsync);
         Assert.Contains("IDX21817", rejected.Message, StringComparison.Ordinal);
-        Assert.Equal(2, _idp.Requests); // discovery + JWKS
+        Assert.Equal(1, _idp.Requests); // the JWKS — no discovery document
 
         await Assert.ThrowsAsync<KeycloakTransportException>(FetchAsync);
-        Assert.Equal(2, _idp.Requests);
+        Assert.Equal(1, _idp.Requests);
     }
 
     /// <summary>A success resets the counter: after three failures (window 0.8 s) and a recovery, the next failure opens the
@@ -140,7 +141,7 @@ public sealed class BackoffConfigurationRetrieverTests
         Assert.Equal(1, inner.Calls);
     }
 
-    /// <summary>Discovery and a JWKS, served from memory.</summary>
+    /// <summary>The JWKS at the assembled address, served from memory; any other address is a 404.</summary>
     private sealed class Documents : IDocumentRetriever
     {
         private static readonly RsaSecurityKey Key = new(RSA.Create(2048)) { KeyId = "k1" };
@@ -162,9 +163,7 @@ public sealed class BackoffConfigurationRetrieverTests
                 await Task.Delay(Timeout.Infinite, cancel);
             if (Down)
                 throw new IOException($"Unable to fetch '{address}': HTTP 503.");
-            return address == Discovery
-                ? """{"issuer":"http://idp.test/realms/r","jwks_uri":"http://idp.test/realms/r/protocol/openid-connect/certs"}"""
-                : Jwks;
+            return address == Certs ? Jwks : throw new IOException($"Unable to fetch '{address}': HTTP 404.");
         }
 
         private static string KeySet()

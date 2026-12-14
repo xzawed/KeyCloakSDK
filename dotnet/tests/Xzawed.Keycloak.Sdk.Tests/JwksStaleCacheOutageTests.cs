@@ -17,8 +17,8 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 /// during an outage — 5/5 valid kids accepted — because IdentityModel's manager hands back the stale configuration and
 /// refreshes it in the background; last-known-good would have accepted it for another hour after a failed fetch.</para>
 /// <para>The SDK's clock seam drives the lifetime, the failure backoff and the forced-refetch window, and stands still
-/// unless a test moves it, so "301 seconds" and "one window" are exact, not timing guesses. Every fetch is a discovery
-/// request and a JWKS request.</para>
+/// unless a test moves it, so "301 seconds" and "one window" are exact, not timing guesses. Every fetch is one JWKS
+/// request (no discovery document is read — <c>DiscoveryDocumentNeverFetchedTests</c>).</para>
 /// </remarks>
 [Trait("Category", "Unit")]
 public sealed class JwksStaleCacheOutageTests : IDisposable
@@ -27,7 +27,6 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
     public enum Outage
     {
         None,
-        Discovery503,
         Certs503,
         /// <summary>A 200 carrying <c>{"keys":[]}</c> — rejected by the configuration validator, so the refresh fails.</summary>
         EmptyKeys,
@@ -64,17 +63,17 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
         var v = Validator();
         var valid = Token(_k1, "u1");
         Assert.True(await AcceptsAsync(v, valid)); // the load — t0
-        Assert.Equal((1, 1), (_idp.Discovery, _idp.Certs));
+        Assert.Equal(1, _idp.Certs);
 
         _clock.Advance(TimeSpan.FromSeconds(299));
         Assert.True(await AcceptsAsync(v, valid));
-        Assert.Equal((1, 1), (_idp.Discovery, _idp.Certs));
+        Assert.Equal(1, _idp.Certs);
 
         _clock.Advance(TimeSpan.FromSeconds(2)); // t0 + 301
         Assert.True(await AcceptsAsync(v, valid));
-        Assert.Equal((2, 2), (_idp.Discovery, _idp.Certs)); // read as soon as the call returned: the fetch was in it
+        Assert.Equal(2, _idp.Certs); // read as soon as the call returned: the fetch was in it
         Assert.True(await AcceptsAsync(v, valid));
-        Assert.Equal((2, 2), (_idp.Discovery, _idp.Certs));
+        Assert.Equal(2, _idp.Certs);
     }
 
     /// <summary>T2. An outage once the key set has expired: a known kid is refused after exactly one attempt; inside the
@@ -83,7 +82,6 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
     /// <remarks>Flipped from "the stale keys keep validating" (10 validations, 5 valid kids accepted): keys older than
     /// 300 seconds are never used again, even during an outage.</remarks>
     [Theory]
-    [InlineData(Outage.Discovery503)]
     [InlineData(Outage.Certs503)]
     [InlineData(Outage.EmptyKeys)]
     public async Task T2_an_outage_after_the_lifetime_is_refused_one_attempt_per_window_and_recovers(Outage outage)
@@ -96,7 +94,7 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
 
         // Window 1: the first validation after the lifetime makes the one attempt, and is refused ...
         Assert.False(await AcceptsAsync(v, valid));
-        Assert.Equal(2, _idp.Discovery); // every attempt starts with discovery
+        Assert.Equal(2, _idp.Certs); // every attempt is one JWKS request
         // ... and with the backoff clock standing still nothing else reaches the IdP.
         var accepted = 0;
         for (var i = 0; i < 10; i++)
@@ -104,24 +102,24 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
             if (await AcceptsAsync(v, i % 2 == 0 ? valid : Forged(i)))
                 accepted++;
         }
-        Assert.Equal(2, _idp.Discovery);
+        Assert.Equal(2, _idp.Certs);
         Assert.Equal(0, accepted);
 
         // Window 2 opens once the first has passed (base 0.2 s × jitter 1.0): exactly one more attempt, refused too.
         _clock.Advance(BackoffConfigurationManager.BackoffBase);
         Assert.False(await AcceptsAsync(v, valid));
         Assert.False(await AcceptsAsync(v, valid));
-        Assert.Equal(3, _idp.Discovery);
+        Assert.Equal(3, _idp.Certs);
 
         // Recovery. The IdP rotated k2 in while it was down; the first fetch after the window brings it in.
         _idp.Outage = Outage.None;
         _idp.Jwks = KeySet(_k1, _k2);
         _clock.Advance(TimeSpan.FromSeconds(1)); // past the second window (0.4 s)
         Assert.True(await AcceptsAsync(v, Token(_k2, "u2")));
-        Assert.Equal(4, _idp.Discovery);
+        Assert.Equal(4, _idp.Certs);
         for (var i = 0; i < 5; i++)
             Assert.True(await AcceptsAsync(v, valid));
-        Assert.Equal(4, _idp.Discovery);
+        Assert.Equal(4, _idp.Certs);
     }
 
     /// <summary>T3. The IdP withdrew a key: at 301 seconds a token under it is refused after the refetch — the forced one its
@@ -137,9 +135,9 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
         _clock.Advance(TimeSpan.FromSeconds(301));
 
         Assert.False(await AcceptsAsync(v, Token(_k1, "u1")));
-        Assert.Equal(3, _idp.Discovery); // the reload, then the refetch its unknown kid asked for
+        Assert.Equal(3, _idp.Certs); // the reload, then the refetch its unknown kid asked for
         Assert.True(await AcceptsAsync(v, Token(_k2, "u2")));
-        Assert.Equal(3, _idp.Discovery);
+        Assert.Equal(3, _idp.Certs);
     }
 
     /// <summary>T4. A successful forced refetch replaces the key set and restarts its lifetime: after one at 100 seconds,
@@ -152,20 +150,20 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
         _idp.Jwks = KeySet(_k1, _k2); // k2 rotated in
         _clock.Advance(TimeSpan.FromSeconds(100));
         Assert.True(await AcceptsAsync(v, Token(_k2, "u2"))); // unknown kid: a forced refetch, in the call
-        Assert.Equal(2, _idp.Discovery);
+        Assert.Equal(2, _idp.Certs);
 
         _clock.Advance(TimeSpan.FromSeconds(250)); // t0 + 350 — 250 seconds after the refetch
         Assert.True(await AcceptsAsync(v, Token(_k1, "u1")));
         Assert.True(await AcceptsAsync(v, Token(_k2, "u2")));
-        Assert.Equal(2, _idp.Discovery);
+        Assert.Equal(2, _idp.Certs);
 
         _clock.Advance(TimeSpan.FromSeconds(51)); // 301 seconds after the refetch
         Assert.True(await AcceptsAsync(v, Token(_k2, "u2")));
-        Assert.Equal(3, _idp.Discovery);
+        Assert.Equal(3, _idp.Certs);
     }
 
     /// <summary>Validations that meet an expired key set together share one reload, as on a cold cache: each call runs
-    /// synchronously up to the held discovery request (the first) or the cold-load lock (the rest).</summary>
+    /// synchronously up to the held JWKS request (the first) or the cold-load lock (the rest).</summary>
     [Fact]
     public async Task Concurrent_validations_after_the_lifetime_share_one_reload()
     {
@@ -179,12 +177,11 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
         _idp.Release();
 
         Assert.All(await Task.WhenAll(calls), Assert.True);
-        Assert.Equal((2, 2), (_idp.Discovery, _idp.Certs));
+        Assert.Equal(2, _idp.Certs);
     }
 
     /// <summary>Control: the cold-load backoff is unchanged — no configuration yet, IdP down, one attempt per window.</summary>
     [Theory]
-    [InlineData(Outage.Discovery503)]
     [InlineData(Outage.Certs503)]
     [InlineData(Outage.EmptyKeys)]
     public async Task Control_a_cold_cache_during_an_outage_backs_off_as_before(Outage outage)
@@ -195,16 +192,16 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
 
         for (var i = 0; i < 10; i++)
             Assert.False(await AcceptsAsync(v, valid)); // no keys at all: nothing validates
-        Assert.Equal(1, _idp.Discovery);
+        Assert.Equal(1, _idp.Certs);
 
         _clock.Advance(BackoffConfigurationManager.BackoffBase);
         Assert.False(await AcceptsAsync(v, valid));
-        Assert.Equal(2, _idp.Discovery);
+        Assert.Equal(2, _idp.Certs);
 
         _idp.Outage = Outage.None;
         _clock.Advance(TimeSpan.FromSeconds(1));
         Assert.True(await AcceptsAsync(v, valid));
-        Assert.Equal(3, _idp.Discovery);
+        Assert.Equal(3, _idp.Certs);
     }
 
     /// <summary>
@@ -216,7 +213,7 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
     [Fact]
     public async Task Cold_cache_concurrent_validations_during_an_outage_reach_the_IdP_once()
     {
-        _idp.Outage = Outage.Discovery503;
+        _idp.Outage = Outage.Certs503;
         _idp.Hold();
         var v = Validator();
         var valid = Token(_k1, "u1");
@@ -226,11 +223,11 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
         _idp.Release();
 
         Assert.All(await Task.WhenAll(calls), Assert.False);
-        Assert.Equal(1, _idp.Discovery);
+        Assert.Equal(1, _idp.Certs);
 
         _clock.Advance(BackoffConfigurationManager.BackoffBase);
         Assert.False(await AcceptsAsync(v, valid));
-        Assert.Equal(2, _idp.Discovery);
+        Assert.Equal(2, _idp.Certs);
     }
 
     /// <summary>Control: forged kids against a fresh configuration — the bad-signature refresh documented in
@@ -250,10 +247,10 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
             Assert.False(await AcceptsAsync(v, Forged(i)));
             await Task.Delay(20);
         }
-        await WaitUntilAsync(() => _idp.Discovery >= 2);
+        await WaitUntilAsync(() => _idp.Certs >= 2);
         await Task.Delay(100);
 
-        Assert.Equal(2, _idp.Discovery);
+        Assert.Equal(2, _idp.Certs);
         Assert.True(await AcceptsAsync(v, valid));
     }
 
@@ -308,16 +305,13 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
         public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
     }
 
-    /// <summary>The IdP, in process: counts discovery and JWKS requests and fails where <see cref="Outage"/> says.</summary>
+    /// <summary>The IdP, in process: counts JWKS requests and fails where <see cref="Outage"/> says.</summary>
     private sealed class Idp(string jwks) : HttpMessageHandler
     {
-        private int _discovery;
         private int _certs;
         private volatile string _jwks = jwks;
         private volatile Outage _outage = Outage.None;
         private volatile TaskCompletionSource _held = Released();
-
-        public int Discovery => Volatile.Read(ref _discovery);
 
         public int Certs => Volatile.Read(ref _certs);
 
@@ -331,23 +325,16 @@ public sealed class JwksStaleCacheOutageTests : IDisposable
             set => _outage = value;
         }
 
-        /// <summary>Discovery requests wait until <see cref="Release"/>.</summary>
+        /// <summary>JWKS requests wait until <see cref="Release"/>.</summary>
         public void Hold() => _held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void Release() => _held.TrySetResult();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("/.well-known/openid-configuration", StringComparison.Ordinal))
-            {
-                Interlocked.Increment(ref _discovery);
-                await _held.Task;
-                return _outage == Outage.Discovery503
-                    ? Unavailable()
-                    : Json($$"""{"issuer":"{{Issuer}}","jwks_uri":"{{Issuer}}/protocol/openid-connect/certs"}""");
-            }
-
+            Assert.EndsWith("/protocol/openid-connect/certs", request.RequestUri!.AbsolutePath, StringComparison.Ordinal);
             Interlocked.Increment(ref _certs);
+            await _held.Task;
             return _outage switch
             {
                 Outage.Certs503 => Unavailable(),

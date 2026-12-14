@@ -48,7 +48,7 @@ internal sealed class ForcedRefetchConfigurationManager : BaseConfigurationManag
     private StrongBox<(BaseConfiguration Over, BaseConfiguration Fresh)>? _served;
 
     /// <param name="inner">Serves the cached configuration: the cold load, and the reload once a key set has expired.</param>
-    /// <param name="fetch">One discovery and JWKS fetch, through the retriever <paramref name="inner"/> uses.</param>
+    /// <param name="fetch">One JWKS fetch, through the retriever <paramref name="inner"/> uses.</param>
     /// <param name="now">Clock seam — tests must be able to cross the window without waiting for it.</param>
     /// <param name="coldStart">The cold-load manager under <paramref name="inner"/>, started over once the served key set
     /// has expired; <c>null</c> only in tests that do not cross a lifetime.</param>

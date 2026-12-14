@@ -6,7 +6,7 @@ using Microsoft.IdentityModel.Tokens;
 namespace Xzawed.Keycloak;
 
 /// <summary>
-/// Applies the <see cref="FailureBackoff"/> to every discovery/JWKS fetch: the cold load and the background refresh of a stale
+/// Applies the <see cref="FailureBackoff"/> to every JWKS fetch: the cold load and the background refresh of a stale
 /// configuration (IdentityModel's manager), and the refetch an unresolved key or a bad signature asks for
 /// (<see cref="ForcedRefetchConfigurationManager"/>).
 /// </summary>

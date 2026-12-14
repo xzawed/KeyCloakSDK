@@ -9,11 +9,15 @@ public sealed record OidcEndpoints(
     private const string Hex = "0123456789ABCDEF";
 
     /// <summary>The endpoints of <paramref name="realm"/> — a realm name, which enters the issuer as Keycloak itself writes
-    /// it in a token's <c>iss</c> and in the discovery <c>issuer</c> (<see cref="IssuerSegment"/>). Every endpoint, and the
-    /// discovery address the validator derives, follows from that issuer.</summary>
+    /// it in a token's <c>iss</c> (<see cref="IssuerSegment"/>). Every endpoint, the JWKS the validator loads included,
+    /// follows from that issuer; no discovery document is read.</summary>
     public static OidcEndpoints For(string serverUrl, string realm)
+        => FromIssuer($"{serverUrl.TrimEnd('/')}/realms/{IssuerSegment(realm)}");
+
+    /// <summary>The endpoints under <paramref name="issuer"/> — what <see cref="For"/> assembles, and where the
+    /// <c>JwtValidator</c> built from an issuer string loads its JWKS (<see cref="Jwks"/>).</summary>
+    internal static OidcEndpoints FromIssuer(string issuer)
     {
-        var issuer = $"{serverUrl.TrimEnd('/')}/realms/{IssuerSegment(realm)}";
         var b = $"{issuer}/protocol/openid-connect";
         return new OidcEndpoints(issuer, $"{b}/token", $"{b}/auth", $"{b}/token/introspect", $"{b}/logout", $"{b}/certs");
     }

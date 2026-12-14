@@ -18,7 +18,7 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 /// <para>What cancellation must not do is waste the JWKS refetch window — it cannot: IdentityModel runs the refetch as a
 /// detached task on <c>CancellationToken.None</c> (measured: it reached the IdP after an already-cancelled call returned).
 /// Cancelling stops the caller's wait; a fetch already started still lands in the cache.</para>
-/// <para>No wall clock decides these tests: the IdP is an in-process handler that holds discovery until the test releases
+/// <para>No wall clock decides these tests: the IdP is an in-process handler that holds the JWKS until the test releases
 /// it, and the cancellation is issued after the request has arrived. The 10-second bound only turns a hang into a
 /// failure.</para>
 /// </remarks>
@@ -60,7 +60,7 @@ public sealed class ValidationCancellationTests : IDisposable
     // The access-token shape — typ "Bearer": ValidateAsync accepts only Bearer or DPoP.
     private string AccessToken() => Token(""","typ":"Bearer" """);
 
-    /// <summary>An already-cancelled token ends the call before IdentityModel runs — no discovery, no JWKS, so the call
+    /// <summary>An already-cancelled token ends the call before IdentityModel runs — no JWKS request, so the call
     /// cannot start a refetch (or stamp the refetch window) for a caller that has gone.</summary>
     [Fact]
     public async Task An_already_cancelled_token_ends_validation_before_any_request()
@@ -83,7 +83,7 @@ public sealed class ValidationCancellationTests : IDisposable
     {
         using var cts = new CancellationTokenSource();
         var call = Validator().ValidateAsync(AccessToken(), cts.Token);
-        await _idp.DiscoveryArrived.WaitAsync(Hang);
+        await _idp.JwksArrived.WaitAsync(Hang);
 
         cts.Cancel();
 
@@ -99,7 +99,7 @@ public sealed class ValidationCancellationTests : IDisposable
         _idp.IdToken = Token(""","nonce":"n1" """);
         using var cts = new CancellationTokenSource();
         var call = Auth().ExchangeCodeAsync("code", "https://app/cb", new string('v', 43), "n1", cts.Token);
-        await _idp.DiscoveryArrived.WaitAsync(Hang);
+        await _idp.JwksArrived.WaitAsync(Hang);
 
         cts.Cancel();
 
@@ -113,7 +113,7 @@ public sealed class ValidationCancellationTests : IDisposable
     {
         using var cts = new CancellationTokenSource();
         var call = Validator().ValidateAsync(AccessToken(), cts.Token);
-        await _idp.DiscoveryArrived.WaitAsync(Hang);
+        await _idp.JwksArrived.WaitAsync(Hang);
 
         _idp.Release();
 
@@ -129,13 +129,13 @@ public sealed class ValidationCancellationTests : IDisposable
         var v = Validator();
         using var cts = new CancellationTokenSource();
         var call = v.ValidateAsync(AccessToken(), cts.Token);
-        await _idp.DiscoveryArrived.WaitAsync(Hang);
+        await _idp.JwksArrived.WaitAsync(Hang);
         cts.Cancel();
         Assert.IsAssignableFrom<OperationCanceledException>(await Ended(call));
 
         _idp.Release();
         Assert.Equal("u1", (await v.ValidateAsync(AccessToken()).WaitAsync(Hang)).Subject);
-        Assert.Equal(2, _idp.Requests); // the cancelled call's discovery and JWKS fetch, and nothing since
+        Assert.Equal(1, _idp.Requests); // the cancelled call's JWKS fetch, and nothing since
     }
 
     /// <summary>The exception the call ended with — failing the test if it is still running after <see cref="Hang"/>.</summary>
@@ -148,11 +148,11 @@ public sealed class ValidationCancellationTests : IDisposable
         return ex!;
     }
 
-    /// <summary>The IdP: discovery waits for <see cref="Release"/>; JWKS and the token endpoint answer at once.</summary>
+    /// <summary>The IdP: the JWKS waits for <see cref="Release"/>; the token endpoint answers at once.</summary>
     private sealed class Idp : HttpMessageHandler
     {
         private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource _discoveryArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _jwksArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly string _jwks;
         private int _requests;
         private int _tokenRequests;
@@ -169,7 +169,7 @@ public sealed class ValidationCancellationTests : IDisposable
 
         public int TokenRequests => Volatile.Read(ref _tokenRequests);
 
-        public Task DiscoveryArrived => _discoveryArrived.Task;
+        public Task JwksArrived => _jwksArrived.Task;
 
         public void Release() => _release.TrySetResult();
 
@@ -177,14 +177,12 @@ public sealed class ValidationCancellationTests : IDisposable
         {
             Interlocked.Increment(ref _requests);
             var path = request.RequestUri!.AbsolutePath;
-            if (path.EndsWith("/.well-known/openid-configuration", StringComparison.Ordinal))
-            {
-                _discoveryArrived.TrySetResult();
-                await _release.Task;
-                return Json($$"""{"issuer":"{{Issuer}}","jwks_uri":"{{Issuer}}/protocol/openid-connect/certs"}""");
-            }
             if (path.EndsWith("/certs", StringComparison.Ordinal))
+            {
+                _jwksArrived.TrySetResult();
+                await _release.Task;
                 return Json(_jwks);
+            }
             Interlocked.Increment(ref _tokenRequests);
             return Json($$"""{"access_token":"at","token_type":"Bearer","expires_in":300,"id_token":"{{IdToken}}"}""");
         }
