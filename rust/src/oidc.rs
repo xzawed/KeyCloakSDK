@@ -41,11 +41,13 @@ pub struct OidcEndpoints {
 }
 
 impl OidcEndpoints {
+    /// `server_url` is a pub field, so it is canonicalised here too (`config::canonical_server_url`) — every endpoint
+    /// derives from the canonical form whichever constructor built the config.
     pub fn new(config: &KeycloakConfig) -> Self {
         Self {
             base: format!(
                 "{}/realms/{}",
-                config.server_url,
+                crate::config::canonical_server_url(&config.server_url),
                 realm_issuer_segment(&config.realm)
             ),
         }
