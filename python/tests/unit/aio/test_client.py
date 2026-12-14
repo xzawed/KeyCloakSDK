@@ -62,6 +62,21 @@ async def test_of_aclose_delegates() -> None:
     admin.aclose.assert_awaited_once()
 
 
+async def test_aclose_still_closes_admin_when_the_auth_aclose_raises() -> None:
+    """A failed auth release does not skip the admin release, and its error still propagates — the
+    same contract as `AsyncAdminClient.aclose` for its two connections."""
+    auth = MagicMock()
+    auth.aclose = AsyncMock(side_effect=RuntimeError("Event loop is closed"))
+    admin = MagicMock()
+    admin.aclose = AsyncMock()
+    kc = AsyncKeycloakClient._of(auth, admin)
+
+    with pytest.raises(RuntimeError, match="Event loop is closed"):
+        await kc.aclose()
+
+    admin.aclose.assert_awaited_once()
+
+
 async def test_aclose_is_noop_when_admin_never_accessed() -> None:
     config = _config()
     kc = AsyncKeycloakClient.create(config)

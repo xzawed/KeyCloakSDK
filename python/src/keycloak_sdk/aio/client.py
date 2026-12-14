@@ -84,10 +84,16 @@ class AsyncKeycloakClient:
         released, async sockets/FDs leak → EMFILE). If `admin` was never accessed, the admin
         cleanup is skipped — calling `aclose()` must not itself cause an unnecessary admin
         creation/network connection.
+
+        A failed auth release does not skip the admin release (`finally`) — the contract
+        `AsyncAdminClient.aclose` keeps for its own two connections. If only auth's release fails,
+        its error propagates; if both fail, admin's propagates with auth's as its `__context__`.
         """
-        await self._auth.aclose()
-        if self._admin is not None:
-            await self._admin.aclose()
+        try:
+            await self._auth.aclose()
+        finally:
+            if self._admin is not None:
+                await self._admin.aclose()
 
     async def __aenter__(self) -> AsyncKeycloakClient:
         return self
