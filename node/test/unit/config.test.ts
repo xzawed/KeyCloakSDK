@@ -2,7 +2,13 @@ import { describe, it, expect } from 'vitest'
 import { inspect } from 'node:util'
 import { defineConfig } from '../../src/config.js'
 import { KeycloakConfigError } from '../../src/errors.js'
-import { CONFIG_SERVER_URL_VECTORS } from './server-url-vectors.js'
+import { oidcEndpoints } from '../../src/oidc-metadata.js'
+import {
+  CONFIG_SERVER_URL_CANONICAL_VECTORS,
+  CONFIG_SERVER_URL_REFUSAL_REASONS,
+  CONFIG_SERVER_URL_VECTORS,
+  canonicalServerUrlOf,
+} from './server-url-vectors.js'
 
 describe('defineConfig', () => {
   it('필수값 누락 → KeycloakConfigError', () => {
@@ -200,11 +206,13 @@ describe('defineConfig', () => {
     'HTTP://kc.example.com',
     'http://127.0.0.1:65535',
   ])('절대 http(s) serverUrl(%s)은 받는다', (serverUrl) => {
-    expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(serverUrl)
+    expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(
+      canonicalServerUrlOf(serverUrl),
+    )
   })
 
   // 아홉 언어 공유 벡터(config-validation-gaps) — 표는 `server-url-vectors.ts` 하나다. 수락은 생성 성공 + 저장된
-  // serverUrl 이 후행 슬래시를 뗀 입력이다.
+  // serverUrl 이 정규형(정규형 표에 없으면 후행 슬래시를 뗀 입력)이다.
   it.each(CONFIG_SERVER_URL_VECTORS)('config server url vectors: %s %j', (verdict, serverUrl) => {
     let caught: unknown
     let built: ReturnType<typeof defineConfig> | undefined
@@ -215,13 +223,65 @@ describe('defineConfig', () => {
     }
     if (verdict === 'accept') {
       expect(caught).toBeUndefined()
-      expect(built?.serverUrl).toBe(serverUrl.replace(/\/+$/, ''))
+      expect(built?.serverUrl).toBe(canonicalServerUrlOf(serverUrl))
       return
     }
     expect(caught).toBeInstanceOf(KeycloakConfigError)
     const message = (caught as Error).message
     expect(message.startsWith('serverUrl must be an absolute http(s) URL: ')).toBe(true)
     expect(message).not.toContain(serverUrl)
+  })
+
+  // 사유가 정해진 거부 — 메시지는 접두 + 사유 그대로다(입력의 어느 조각도 싣지 않는다: 사유 문장 자체가 `user` 를
+  // 품으므로 「user 미포함」 대신 정확한 일치와 `pw` · host 미포함으로 본다).
+  it.each(CONFIG_SERVER_URL_REFUSAL_REASONS)(
+    'config server url refusal reason %j → %s',
+    (serverUrl, reason) => {
+      let caught: unknown
+      try {
+        defineConfig({ serverUrl, realm: 'r', clientId: 'c' })
+      } catch (e) {
+        caught = e
+      }
+      expect(caught).toEqual(
+        new KeycloakConfigError(`serverUrl must be an absolute http(s) URL: ${reason}`),
+      )
+      const message = (caught as Error).message
+      expect(message).not.toContain('pw')
+      expect(message).not.toContain('kc.example')
+      expect(message).not.toContain('@')
+    },
+  )
+
+  // 정규형 — 스킴 소문자 · host 그대로 · 포트의 앞 0 과 기본 포트 제거 · 경로 그대로. issuer 와 토큰 엔드포인트가 그것을 쓴다.
+  it.each(CONFIG_SERVER_URL_CANONICAL_VECTORS)(
+    'config server url canonical %j → issuer %s',
+    (serverUrl, issuer) => {
+      const config = defineConfig({ serverUrl, realm: 'r', clientId: 'c' })
+      expect(config.serverUrl).toBe(issuer.slice(0, -'/realms/r'.length))
+      const endpoints = oidcEndpoints(config)
+      expect(endpoints.issuer).toBe(issuer)
+      expect(endpoints.token).toBe(`${issuer}/protocol/openid-connect/token`)
+      expect(endpoints.jwks).toBe(`${issuer}/protocol/openid-connect/certs`)
+    },
+  )
+
+  // 숫자만이 아닌 포트 글자는 손대지 않는다 — WHATWG 는 `\` 를 경로 구분자로 읽어 이 값을 받는다(포트 없음 · 경로 `/x`).
+  it('config server url canonical — non-digit port text stays verbatim', () => {
+    const serverUrl = 'HTTP://kc.example.com:80\\x'
+    expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(
+      'http://kc.example.com:80\\x',
+    )
+  })
+
+  it('config server url canonical — token endpoint of Https://KC.example.com:443/auth/', () => {
+    const endpoints = oidcEndpoints(
+      defineConfig({ serverUrl: 'Https://KC.example.com:443/auth/', realm: 'r', clientId: 'c' }),
+    )
+    expect(endpoints.issuer).toBe('https://KC.example.com/auth/realms/r')
+    expect(endpoints.token).toBe(
+      'https://KC.example.com/auth/realms/r/protocol/openid-connect/token',
+    )
   })
 
   // WHATWG 는 특수 스킴의 백슬래시를 슬래시로 읽어 `http:\\kc` 를 http://kc/ 로 받지만 저장값은 쓰인 그대로라 issuer 가

@@ -110,12 +110,68 @@ function requireAbsoluteHttpUrl(raw: string, value: string): void {
   if (!/^https?:\/\//i.test(value)) {
     throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}must start with http:// or https://`)
   }
-  if (url.port === '0') {
+  // 빈 포트(`host:`)는 1–65535 밖이다 — WHATWG 는 포트 없음으로 받지만 포트 0 과 같은 거부다.
+  if (url.port === '0' || splitServerUrl(value).port === '') {
     throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}port out of range`)
   }
   if (value.includes('?') || value.includes('#')) {
     throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}query and fragment are not allowed`)
   }
+  // userinfo 는 Keycloak 이 `iss` 에 쓰지 않는다 — 받으면 모든 토큰이 issuer 불일치다. 메시지에 입력을 싣지 않는다.
+  if (splitServerUrl(value).authority.includes('@')) {
+    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}userinfo not allowed`)
+  }
+}
+
+/**
+ * 검사를 지난 serverUrl 을 문자열로 가른다 — 스킴(`://` 앞), authority(`://` 뒤 첫 `/` 전까지), 그 뒤 경로. host 는
+ * authority 에서 포트를 뗀 것이고, 포트는 IPv6 리터럴이면 `]` 뒤, 아니면 마지막 `:` 뒤의 글자다(`undefined` = `:` 없음).
+ */
+function splitServerUrl(value: string): {
+  scheme: string
+  authority: string
+  host: string
+  port: string | undefined
+  path: string
+} {
+  const sep = value.indexOf('://')
+  const scheme = value.slice(0, sep)
+  const afterScheme = value.slice(sep + 3)
+  const slash = afterScheme.indexOf('/')
+  const authority = slash === -1 ? afterScheme : afterScheme.slice(0, slash)
+  const path = slash === -1 ? '' : afterScheme.slice(slash)
+  const hostEnd = authority.startsWith('[')
+    ? authority.indexOf(']') + 1
+    : authority.lastIndexOf(':')
+  if (hostEnd <= 0 || hostEnd >= authority.length || authority[hostEnd] !== ':') {
+    return { scheme, authority, host: authority, port: undefined, path }
+  }
+  return {
+    scheme,
+    authority,
+    host: authority.slice(0, hostEnd),
+    port: authority.slice(hostEnd + 1),
+    path,
+  }
+}
+
+/**
+ * 정규형 serverUrl(registry config-server-url-issuer-normalisation) — Keycloak 이 `iss` 에 쓰는 꼴이다: 스킴 소문자,
+ * host 는 그대로(Keycloak 은 host 대소문자를 지킨다), 포트는 앞 0 을 뗀 십진수이고 스킴 기본값(http 80 · https 443)이면
+ * 지운다, 경로는 그대로. URL 라이브러리의 재직렬화를 쓰지 않는다 — WHATWG 는 host 를 소문자로 바꾸고 경로를 다시
+ * 인코딩한다. 입력은 {@link requireAbsoluteHttpUrl} 를 지난 값이다(포트는 비지 않은 1–65535 의 숫자).
+ */
+function canonicalServerUrl(value: string): string {
+  const { scheme, host, port, path } = splitServerUrl(value)
+  const lower = scheme.toLowerCase()
+  let portText = ''
+  if (port !== undefined) {
+    // 숫자만이 아닌 포트 글자(WHATWG 가 `\` 를 경로 구분자로 읽는 `host:80\x` 꼴)는 손대지 않는다.
+    const n = /^\d+$/.test(port) ? String(Number(port)) : port
+    const isDefault = (lower === 'http' && n === '80') || (lower === 'https' && n === '443')
+    portText = isDefault ? '' : `:${n}`
+  }
+  return `${lower}://${host}${portText}${path}`
 }
 
 export function defineConfig(input: KeycloakConfigInput): KeycloakConfig {
@@ -181,7 +237,8 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     }
   }
   const config: KeycloakConfig = {
-    serverUrl: stripTrailingSlashes(input.serverUrl),
+    // 정규형 — issuer · OIDC 엔드포인트 · JWKS · admin baseUrl 이 모두 이 값에서 나온다.
+    serverUrl: canonicalServerUrl(stripTrailingSlashes(input.serverUrl)),
     realm: input.realm,
     clientId: input.clientId,
     clientSecret: input.clientSecret,
