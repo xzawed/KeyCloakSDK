@@ -144,6 +144,47 @@ func TestHTTPClientDoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
+// TestConfigServerURLVectors pins the shared serverUrl contract: New refuses a ServerURL that is not an absolute
+// http(s) URL with a host, a 1..65535 port if written, no query, no fragment and no character <= U+0020 or U+007F —
+// with a *ConfigError whose message never quotes the input — and accepts the rest, trailing '/' stripped.
+func TestConfigServerURLVectors(t *testing.T) {
+	const prefix = "keycloak: invalid config: ServerURL must be an absolute http(s) URL: "
+	refuse := []string{
+		"kc.example.com", "kc.example:8080", "http://kc example.com", "ftp://kc.example.com", "http:foo",
+		"/relative", "http://", "http://[::1", "http://127.0.0.1:65536", "http://:8080",
+		" http://kc.example.com", "http://kc.example.com ", "http://kc.exa\tmple.com",
+		"http://kc.example.com/?x=1", "http://kc.example.com#f", "http://kc.example.com:0",
+	}
+	for _, in := range refuse {
+		_, err := New(Config{ServerURL: in, Realm: "r", ClientID: "c"})
+		var ce *ConfigError
+		if !errors.As(err, &ce) {
+			t.Errorf("ServerURL %q: want *ConfigError, got %T: %v", in, err, err)
+			continue
+		}
+		if !strings.HasPrefix(err.Error(), prefix) {
+			t.Errorf("ServerURL %q: message %q lacks the prefix %q", in, err.Error(), prefix)
+		}
+		if strings.Contains(err.Error(), in) {
+			t.Errorf("ServerURL %q: message quotes the input: %q", in, err.Error())
+		}
+	}
+	accept := []string{
+		"http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080", "HTTP://kc.example.com",
+		"https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080", "http://user@kc.example.com",
+	}
+	for _, in := range accept {
+		c, err := New(Config{ServerURL: in, Realm: "r", ClientID: "c"})
+		if err != nil {
+			t.Errorf("ServerURL %q: want accepted, got %v", in, err)
+			continue
+		}
+		if want := strings.TrimRight(in, "/"); c.cfg.ServerURL != want {
+			t.Errorf("ServerURL %q: stored %q, want %q", in, c.cfg.ServerURL, want)
+		}
+	}
+}
+
 func TestConfigRealmDotSegment(t *testing.T) {
 	for _, realm := range []string{".", ".."} {
 		c := Config{ServerURL: "https://kc", Realm: realm, ClientID: "c"}

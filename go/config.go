@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,6 +68,9 @@ func (c Config) validate() error {
 	if c.Realm == "." || c.Realm == ".." {
 		return &ConfigError{Msg: `invalid config: Realm cannot be "." or ".."`}
 	}
+	if reason := serverURLProblem(c.ServerURL); reason != "" {
+		return &ConfigError{Msg: "invalid config: ServerURL must be an absolute http(s) URL: " + reason}
+	}
 	// Negative timeouts/skew are silently accepted by withDefaults (it only replaces
 	// zero), yielding a client that never dials — reject them up front.
 	for _, f := range []struct {
@@ -80,6 +85,37 @@ func (c Config) validate() error {
 		}
 	}
 	return nil
+}
+
+// serverURLProblem returns why ServerURL is not an absolute http(s) URL, or "" when it is. Without it a scheme-less,
+// spaced or ftp ServerURL constructed and failed only at the first call, as a TransportError quoting the URL. The
+// control/space rule reads the input as given; the rest read it trailing-'/'-stripped, as withDefaults stores it.
+// ⚠️ The reason never carries url.Parse's error text — that quotes the input.
+func serverURLProblem(raw string) string {
+	if strings.IndexFunc(raw, func(r rune) bool { return r <= 0x20 || r == 0x7f }) >= 0 {
+		return "contains a control or space character"
+	}
+	s := strings.TrimRight(raw, "/")
+	lower := strings.ToLower(s)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		return "scheme must be http or https"
+	}
+	u, err := url.Parse(s)
+	if err != nil || !u.IsAbs() {
+		return "not an absolute URI"
+	}
+	if u.Hostname() == "" {
+		return "missing host"
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return "port out of range"
+		}
+	}
+	if strings.ContainsAny(s, "?#") {
+		return "query or fragment not allowed"
+	}
+	return ""
 }
 
 func (c Config) withDefaults() Config {
