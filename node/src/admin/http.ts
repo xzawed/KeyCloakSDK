@@ -152,7 +152,8 @@ async function send(
     ...(json === undefined ? {} : { body: json }),
     headers,
     method,
-    ...(http.timeoutMs ? { signal: AbortSignal.timeout(http.timeoutMs) } : {}),
+    // 읽기 기한은 늘 있다 — `AdminClient.create` 가 설정을 다시 검사해 readTimeoutMs 는 1..2^31-1 이다.
+    signal: AbortSignal.timeout(http.timeoutMs),
   })
 }
 

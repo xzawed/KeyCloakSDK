@@ -1,5 +1,5 @@
 import KcAdminClient from '@keycloak/keycloak-admin-client'
-import type { KeycloakConfig } from '../config.js'
+import { revalidateForAdmin, type KeycloakConfig } from '../config.js'
 import { KeycloakConfigError } from '../errors.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
 import { call } from './call.js'
@@ -57,7 +57,10 @@ export class AdminClient {
   /**
    * Creates the admin-client, registers `tokenProvider` and then obtains the initial token. It injects the read
    * timeout of `config` so admin calls never wait forever (not injected = thread-exhaustion DoS). Without a
-   * clientSecret it fails with {@link KeycloakConfigError} before any network access.
+   * clientSecret it fails with {@link KeycloakConfigError} before any network access, and likewise when `config` fails
+   * the `defineConfig` checks (serverUrl, a realm of exactly "." or "..", timeouts) — clientId excepted, which this
+   * path never reads. A config that did not come from `defineConfig` is checked the same way; the client uses the
+   * normalised copy.
    *
    * It registers the SDK's caching {@link TokenProvider} instead of admin-client's built-in TokenManager. When the
    * access token expires, the built-in TokenManager only tries the refresh_token grant (`#refreshAccessToken`), and
@@ -71,11 +74,14 @@ export class AdminClient {
     if (config.clientSecret === undefined) {
       throw new KeycloakConfigError('clientSecret is required for admin client-credentials')
     }
+    // `defineConfig` 를 거치지 않은 객체(평범한 JS 객체 · 인터페이스를 채운 TS 리터럴)도 같은 규칙을 탄다 — 전에는
+    // realm ".." · serverUrl "ftp://…" 이 생성을 통과했다(실측: 첫 호출에서야 KeycloakTransportError). 정규화한 사본을 쓴다.
+    const cfg = revalidateForAdmin(config)
     const kc = new KcAdminClient({
-      baseUrl: config.serverUrl,
-      realmName: config.realm,
+      baseUrl: cfg.serverUrl,
+      realmName: cfg.realm,
       // ms 단위 — admin-client가 요청마다 AbortSignal.timeout(ms)로 적용한다.
-      timeout: config.readTimeoutMs,
+      timeout: cfg.readTimeoutMs,
       // SSRF 하드닝: admin REST도 3xx를 따라가지 않는다. 이 경로가 가장 위험하다 — 실측에서
       // admin 요청이 302를 따라가며 **Authorization 헤더를 리다이렉트 대상까지 들고 갔고**
       // 호출은 성공으로 resolve됐다. requestOptions는 admin-client가 모든 리소스 fetch에
@@ -96,11 +102,11 @@ export class AdminClient {
     await call(async () => sendableBearer(await tokenProvider.getAccessToken()))
     // 파사드의 목적지 — admin-client 에 준 것과 같은 값. `raw().setConfig()` 는 이것을 바꾸지 않는다.
     const http: AdminHttp = {
-      serverUrl: config.serverUrl,
-      timeoutMs: config.readTimeoutMs,
+      serverUrl: cfg.serverUrl,
+      timeoutMs: cfg.readTimeoutMs,
       tokenProvider,
     }
-    return new AdminClient(kc, http, config.realm)
+    return new AdminClient(kc, http, cfg.realm)
   }
 
   /**

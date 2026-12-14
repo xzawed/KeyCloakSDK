@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { inspect } from 'node:util'
 import { defineConfig } from '../../src/config.js'
 import { KeycloakConfigError } from '../../src/errors.js'
+import { CONFIG_SERVER_URL_VECTORS } from './server-url-vectors.js'
 
 describe('defineConfig', () => {
   it('필수값 누락 → KeycloakConfigError', () => {
@@ -202,35 +203,8 @@ describe('defineConfig', () => {
     expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(serverUrl)
   })
 
-  // 아홉 언어 공유 벡터(config-validation-gaps) — 한 표로 둔다. 거부는 KeycloakConfigError · 메시지 접두 · 입력 미포함,
-  // 수락은 생성 성공 + 저장된 serverUrl 이 후행 슬래시를 뗀 입력이다.
-  const CONFIG_SERVER_URL_VECTORS: ReadonlyArray<readonly ['refuse' | 'accept', string]> = [
-    ['refuse', 'kc.example.com'],
-    ['refuse', 'kc.example:8080'],
-    ['refuse', 'http://kc example.com'],
-    ['refuse', 'ftp://kc.example.com'],
-    ['refuse', 'http:foo'],
-    ['refuse', '/relative'],
-    ['refuse', 'http://'],
-    ['refuse', 'http://[::1'],
-    ['refuse', 'http://127.0.0.1:65536'],
-    ['refuse', 'http://:8080'],
-    ['refuse', ' http://kc.example.com'],
-    ['refuse', 'http://kc.example.com '],
-    ['refuse', 'http://kc.exa\tmple.com'],
-    ['refuse', 'http://kc.example.com/?x=1'],
-    ['refuse', 'http://kc.example.com#f'],
-    ['refuse', 'http://kc.example.com:0'],
-    ['accept', 'http://keycloak_server:8080'],
-    ['accept', 'https://kc.example.com/auth'],
-    ['accept', 'http://127.0.0.1:8080'],
-    ['accept', 'HTTP://kc.example.com'],
-    ['accept', 'https://kc.example.com////'],
-    ['accept', 'http://127.0.0.1:65535'],
-    ['accept', 'http://[::1]:8080'],
-    ['accept', 'http://user@kc.example.com'],
-  ]
-
+  // 아홉 언어 공유 벡터(config-validation-gaps) — 표는 `server-url-vectors.ts` 하나다. 수락은 생성 성공 + 저장된
+  // serverUrl 이 후행 슬래시를 뗀 입력이다.
   it.each(CONFIG_SERVER_URL_VECTORS)('config server url vectors: %s %j', (verdict, serverUrl) => {
     let caught: unknown
     let built: ReturnType<typeof defineConfig> | undefined

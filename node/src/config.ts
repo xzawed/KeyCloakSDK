@@ -119,7 +119,34 @@ function requireAbsoluteHttpUrl(raw: string, value: string): void {
 }
 
 export function defineConfig(input: KeycloakConfigInput): KeycloakConfig {
-  for (const key of ['serverUrl', 'realm', 'clientId'] as const) {
+  return buildConfig(input, true)
+}
+
+/**
+ * Re-runs the `defineConfig` checks on a config the caller hands to the injected admin path
+ * (`AdminClient.create`) and returns the normalised copy — a plain object typed as `KeycloakConfig` never went through
+ * `defineConfig`. clientId is not required there: nothing on that path reads it (the injected token provider
+ * authenticates), as on the go and .NET injected paths.
+ *
+ * @internal
+ */
+export function revalidateForAdmin(config: KeycloakConfig): KeycloakConfig {
+  const { scopes, signatureAlgorithms, ...rest } = config
+  return buildConfig(
+    {
+      ...rest,
+      scopes: scopes && [...scopes],
+      signatureAlgorithms: signatureAlgorithms && [...signatureAlgorithms],
+    },
+    false,
+  )
+}
+
+function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): KeycloakConfig {
+  const required = requireClientId
+    ? (['serverUrl', 'realm', 'clientId'] as const)
+    : (['serverUrl', 'realm'] as const)
+  for (const key of required) {
     if (!input[key] || input[key].trim().length === 0) {
       throw new KeycloakConfigError(`Missing required config: ${key}`)
     }
