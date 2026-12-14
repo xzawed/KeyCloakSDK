@@ -92,7 +92,8 @@
            Jackson 계열과 RESTEasy jackson2-provider 가 재선언하는 더 낮은 판(Jackson · jboss-logging)이 충돌한다. 각 아티팩트를
            더 높은 판으로 고정해 수렴시킨다("picked higher").
            🔒 보안: Jackson 계열은 keycloak-client-parent(admin-client 의 부모 pom)의 관리값보다 높게 잡는다 — 그 관리값이
-           CVE-2026-54512 – 54518 7건(GHSA-5jmj-h7xm-6q6v 는 취약범위 <2.21.5)의 범위에 있었다(issue #8).
+           CVE-2026-54512 – 54518 7건(다형성 검증 우회 · SSRF · @JsonView/@JsonIgnore(Properties) 우회 — GHSA-5jmj-h7xm-6q6v 는
+           취약범위 <2.21.5)의 범위에 있었다(issue #8).
            ⚠️ 판 번호는 이 주석에 적지 않는다 — 핀은 아래 `<version>`, 관리값은 부모 pom 의 `com.fasterxml.jackson.version` 이
            말한다(서사가 2.21.5 에 멈춘 채 핀만 올라가 거짓이 됐다). kotlin/build.gradle.kts 가 같은 값을 손으로 미러한다 — 둘을
            대조하는 가드는 없으니 함께 올린다. -->
@@ -162,7 +163,7 @@
             <exclude>**/*IT.class</exclude>
             <exclude>**/KeycloakContainerSupport.class</exclude>
             <!-- 라이브 네트워크 경계: 단위 게이트 밖 — 통합 커버리지 하한(scripts/integration-coverage.json)이 잰다(거버넌스 G3).
-                 단위가 닿지 않는 줄 · 가지는 함수마다 scripts/unit-unreached.json 의 장부와 대조된다
+                 단위로 못 재서 빼는 것이 아니다 — 단위가 닿지 않는 줄 · 가지는 함수마다 scripts/unit-unreached.json 의 장부와 대조된다
                  (`node scripts/integration-coverage.mjs unit java`). -->
             <exclude>**/AuthClient.class</exclude>
             <exclude>**/AdminClient.class</exclude>
