@@ -1,0 +1,4 @@
+langs: ruby
+section: Fixed
+---
+Ruby: `server_url` 의 포트 0, `?`·`#` 를 설정 단계에서 거부합니다. `expected_audience: ""` 는 미설정과 같아 client_id 를 기대합니다(전에는 검증기 생성이 `audience is required` 로 실패했습니다).
