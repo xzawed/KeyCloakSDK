@@ -209,6 +209,8 @@ impl AuthClient {
         http: reqwest::Client,
         validator: JwtValidator,
     ) -> Result<Self> {
+        // server_url 은 pub 필드라 KeycloakConfig::new 뒤에 바뀔 수 있다 — 같은 판정을 다시 건다(config.rs).
+        crate::config::check_server_url(&config.server_url)?;
         let base = endpoints.issuer();
         let core = CoreClient::new(
             ClientId::new(config.client_id.clone()),
@@ -1143,10 +1145,11 @@ mod tests {
     }
 
     /// redirect_uri 를 설정하지 않았는데 기본값(issuer)이 R2 · R3 에 걸리면 — 남는 원인은 server_url 뿐이다 — 오류는 그
-    /// 필드를 가리킨다(`issuer url: …`). 설정한 redirect_uri 의 거부 문구는 그대로다.
+    /// 필드를 가리킨다(`issuer url: …`). 설정한 redirect_uri 의 거부 문구는 그대로다. 공백은 server_url 판정(config.rs)이 먼저
+    /// 거부하므로 그 판정을 지나는 R3 문자(`<`)로 잰다.
     #[tokio::test]
     async fn realm_issuer_segment_default_redirect_error_names_the_issuer() {
-        let config = KeycloakConfig::new("http://kc:8080/a b", "it-realm", "it-client").unwrap();
+        let config = KeycloakConfig::new("http://kc:8080/a<b", "it-realm", "it-client").unwrap();
         match crate::client::KeycloakClient::new(config) {
             Err(KeycloakError::Config(m)) => {
                 assert_eq!(m, "issuer url: not a valid URI (RFC 3986 §2)")
@@ -1154,7 +1157,7 @@ mod tests {
             Err(e) => panic!("expected Config, got {e:?}"),
             Ok(_) => panic!("a server_url the issuer cannot carry was accepted"),
         }
-        let config = KeycloakConfig::new("http://kc:8080/a b", "it-realm", "it-client")
+        let config = KeycloakConfig::new("http://kc:8080/a<b", "it-realm", "it-client")
             .unwrap()
             .with_redirect_uri("https://app/c b");
         match crate::client::KeycloakClient::new(config) {
@@ -1200,16 +1203,19 @@ mod tests {
         assert_eq!(sent, vec!["HTTP://LOCALHOST/cb".to_string()], "{}", req.url);
     }
 
-    /// 생성 때 issuer(`{server_url}/realms/{realm 조각}`)가 URL 로 풀리지 않으면 `Config`(`issuer url: …`)다 — `KeycloakConfig::new`
-    /// 는 빈 server_url 만 거부하고 엔드포인트는 server_url 을 그대로 잇기만 해서(oidc.rs) 여기가 첫 판정이다. 스킴 없는 값 · 범위 밖 포트.
+    /// 생성 때 server_url 이 절대 http(s) URL 이 아니면 `Config`(`server_url must be an absolute http(s) URL: …`)다 —
+    /// `KeycloakConfig::new` 뒤에 pub 필드로 바꾼 값도 생성자가 다시 판정한다(config.rs). 스킴 없는 값 · 범위 밖 포트.
     #[tokio::test]
     async fn construction_refuses_a_server_url_that_does_not_parse() {
         for server_url in ["kc.example.com", "http://kc:99999"] {
-            let config = KeycloakConfig::new(server_url, "it-realm", "it-client").unwrap();
+            let mut config =
+                KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+            config.server_url = server_url.to_string();
             match crate::client::KeycloakClient::new(config) {
-                Err(KeycloakError::Config(m)) => {
-                    assert!(m.starts_with("issuer url: "), "{server_url:?}: {m}")
-                }
+                Err(KeycloakError::Config(m)) => assert!(
+                    m.starts_with("server_url must be an absolute http(s) URL: "),
+                    "{server_url:?}: {m}"
+                ),
                 Err(e) => panic!("{server_url:?}: expected Config, got {e:?}"),
                 Ok(_) => panic!("{server_url:?}: an unparsable server_url was accepted"),
             }

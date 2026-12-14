@@ -20,7 +20,7 @@ pub struct KeycloakConfig {
     /// DoS amplification cap.
     /// Even forged kids injected back to back cannot hit the IdP more often than this interval allows.
     pub jwks_min_refetch_secs: u64,
-    /// The value `validate()` looks for in the token's `aud`. `None` expects `client_id` (the existing behavior).
+    /// The value `validate()` looks for in the token's `aud`. `None` — or exactly `Some("")` — expects `client_id`.
     /// A stock realm does not put client_id in a client-credentials token's `aud` (it gets there only once an audience
     /// mapper is added), so when the aud is an API name, as for a resource server, set that value here.
     /// It does not apply to `exchange_code`'s id_token check — the id_token's `aud` is always checked against
@@ -30,7 +30,9 @@ pub struct KeycloakConfig {
 }
 
 impl KeycloakConfig {
-    /// Validates the required values + strips server_url's trailing slash. Defaults: scopes=["openid"], connect 5s,
+    /// Validates the required values + strips server_url's trailing slash. `server_url` must be an absolute http(s) URL
+    /// with a host, a 1..=65535 port if written, no query, no fragment and no space or control character — else
+    /// `Config("server_url must be an absolute http(s) URL: <reason>")`. Defaults: scopes=["openid"], connect 5s,
     /// read 30s, skew 30s.
     pub fn new(
         server_url: impl Into<String>,
@@ -56,6 +58,7 @@ impl KeycloakConfig {
                 r#"realm cannot be "." or "..""#.into(),
             ));
         }
+        check_server_url(&server_url)?;
         Ok(Self {
             server_url: server_url.trim_end_matches('/').to_string(),
             realm,
@@ -96,12 +99,70 @@ impl KeycloakConfig {
         self.jwks_min_refetch_secs = secs;
         self
     }
-    /// Sets the value `validate()` expects in the token's `aud` (`client_id` when unset).
+    /// Sets the value `validate()` expects in the token's `aud` (`client_id` when unset — and when set to `""`).
     #[must_use]
     pub fn with_expected_audience(mut self, audience: impl Into<String>) -> Self {
         self.expected_audience = Some(audience.into());
         self
     }
+
+    /// The audience `validate()` expects: `expected_audience`, unless it is unset or exactly `""` — then `client_id`.
+    /// `Some("")` reads as unset in all nine SDKs (a literal empty audience would refuse every real token);
+    /// whitespace-only stays a literal value.
+    pub(crate) fn access_audience(&self) -> String {
+        match self.expected_audience.as_deref() {
+            Some(aud) if !aud.is_empty() => aud.to_string(),
+            _ => self.client_id.clone(),
+        }
+    }
+}
+
+/// Refuses `read_timeout == Duration::ZERO` — `Config("read_timeout must be > 0")`. It is the shared client's whole-request
+/// deadline (`KeycloakClient::new`), and at zero every request fails before it is sent (measured: a wiremock token
+/// endpoint answering 200 at once got 0 of 5 grants, 0 hits, `Transport`). `connect_timeout` zero is left alone: the
+/// same measurement got 5 of 5 (a loopback connect completes on the first poll).
+pub(crate) fn check_read_timeout(config: &KeycloakConfig) -> Result<()> {
+    if config.read_timeout.is_zero() {
+        return Err(KeycloakError::Config("read_timeout must be > 0".into()));
+    }
+    Ok(())
+}
+
+/// Refuses a `server_url` that is not an absolute http(s) URL with a host, a 1..=65535 port if written, no query and
+/// no fragment, or that holds a character <= U+0020 or U+007F — `Config("server_url must be an absolute http(s) URL:
+/// <reason>")`. Rule (a) reads the input as given, the rest read it trailing-`/`-stripped (as `new` stores it).
+/// `KeycloakClient::new` and `AuthClient::new` call it again: `server_url` is a pub field, changeable after `new`.
+/// ⚠️ The message never carries the input (nor the parser's error text).
+pub(crate) fn check_server_url(raw: &str) -> Result<()> {
+    let refuse = |reason: &str| {
+        Err(KeycloakError::Config(format!(
+            "server_url must be an absolute http(s) URL: {reason}"
+        )))
+    };
+    if raw.chars().any(|c| c <= '\u{20}' || c == '\u{7f}') {
+        return refuse("contains a control or space character");
+    }
+    let s = raw.trim_end_matches('/');
+    let lower = s.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return refuse("scheme must be http or https");
+    }
+    let url = match url::Url::parse(s) {
+        Ok(url) => url,
+        Err(url::ParseError::EmptyHost) => return refuse("missing host"),
+        Err(url::ParseError::InvalidPort) => return refuse("port out of range"),
+        Err(_) => return refuse("not an absolute URI"),
+    };
+    if url.host_str().is_none_or(str::is_empty) {
+        return refuse("missing host");
+    }
+    if url.port() == Some(0) {
+        return refuse("port out of range");
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return refuse("query or fragment not allowed");
+    }
+    Ok(())
 }
 
 // 수동 Debug — 시크릿을 절대 노출하지 않는다.
@@ -189,6 +250,112 @@ mod tests {
                 "realm {realm:?} must stay accepted"
             );
         }
+    }
+
+    const SERVER_URL_PREFIX: &str = "server_url must be an absolute http(s) URL: ";
+    const SERVER_URL_REFUSE: [&str; 16] = [
+        "kc.example.com",
+        "kc.example:8080",
+        "http://kc example.com",
+        "ftp://kc.example.com",
+        "http:foo",
+        "/relative",
+        "http://",
+        "http://[::1",
+        "http://127.0.0.1:65536",
+        "http://:8080",
+        " http://kc.example.com",
+        "http://kc.example.com ",
+        "http://kc.exa\tmple.com",
+        "http://kc.example.com/?x=1",
+        "http://kc.example.com#f",
+        "http://kc.example.com:0",
+    ];
+    const SERVER_URL_ACCEPT: [&str; 8] = [
+        "http://keycloak_server:8080",
+        "https://kc.example.com/auth",
+        "http://127.0.0.1:8080",
+        "HTTP://kc.example.com",
+        "https://kc.example.com////",
+        "http://127.0.0.1:65535",
+        "http://[::1]:8080",
+        "http://user@kc.example.com",
+    ];
+
+    fn assert_server_url_refusal<T>(input: &str, got: Result<T>) {
+        match got {
+            Err(KeycloakError::Config(m)) => {
+                assert!(m.starts_with(SERVER_URL_PREFIX), "{input:?}: {m}");
+                assert!(
+                    !m.contains(input),
+                    "{input:?}: the message quotes the input: {m}"
+                );
+            }
+            Err(e) => panic!("{input:?}: expected Config, got {e:?}"),
+            Ok(_) => panic!("{input:?}: must be refused"),
+        }
+    }
+
+    /// 공유 serverUrl 계약 — `KeycloakConfig::new` 가 절대 http(s) URL 이 아닌 server_url 을 `Config` 로 거부하고(메시지는 입력을
+    /// 인용하지 않는다), 나머지는 후행 `/` 를 떼어 받는다.
+    #[test]
+    fn config_server_url_vectors() {
+        for input in SERVER_URL_REFUSE {
+            assert_server_url_refusal(input, KeycloakConfig::new(input, "r", "c"));
+        }
+        for input in SERVER_URL_ACCEPT {
+            let c = KeycloakConfig::new(input, "r", "c")
+                .unwrap_or_else(|e| panic!("{input:?}: must be accepted, got {e:?}"));
+            assert_eq!(c.server_url, input.trim_end_matches('/'), "{input:?}");
+        }
+    }
+
+    /// `server_url` 은 pub 필드라 `new` 뒤에 바뀔 수 있다 — `KeycloakClient::new` 와 `AuthClient::new` 가 같은 표를 다시 판정한다.
+    #[tokio::test]
+    async fn config_server_url_rechecked_by_client_and_auth_constructors() {
+        use crate::auth::AuthClient;
+        use crate::client::KeycloakClient;
+        use crate::jwks::JwksStore;
+        use crate::jwt::JwtValidator;
+        use crate::oidc::OidcEndpoints;
+        let auth_new = |config: KeycloakConfig| {
+            let http = keycloak::prelude::reqwest::Client::new();
+            let endpoints = OidcEndpoints::new(&config);
+            let jwks = JwksStore::new(endpoints.jwks(), http.clone(), 30);
+            let validator = JwtValidator::new(&config, &endpoints, jwks)?;
+            AuthClient::new(config.clone(), OidcEndpoints::new(&config), http, validator)
+        };
+        for input in SERVER_URL_REFUSE {
+            let mut config = KeycloakConfig::new("http://kc:8080", "r", "c").unwrap();
+            config.server_url = input.to_string();
+            assert_server_url_refusal(input, KeycloakClient::new(config.clone()));
+            assert_server_url_refusal(input, auth_new(config));
+        }
+        for input in SERVER_URL_ACCEPT {
+            let mut config = KeycloakConfig::new("http://kc:8080", "r", "c").unwrap();
+            config.server_url = input.trim_end_matches('/').to_string();
+            assert!(KeycloakClient::new(config.clone()).is_ok(), "{input:?}");
+            assert!(auth_new(config).is_ok(), "{input:?}");
+        }
+    }
+
+    /// `read_timeout` 0 은 공유 클라이언트의 요청 기한이 0 이라 모든 요청이 보내기 전에 실패한다(실측) — `KeycloakClient::new` 가
+    /// `Config` 로 거부한다. `connect_timeout` 0 은 같은 실측에서 성공해 그대로 받는다.
+    #[test]
+    fn config_zero_timeout_refused() {
+        let base = KeycloakConfig::new("http://kc:8080", "r", "c").unwrap();
+        let mut read = base.clone();
+        read.read_timeout = Duration::ZERO;
+        match crate::client::KeycloakClient::new(read.clone()) {
+            Err(KeycloakError::Config(m)) => assert_eq!(m, "read_timeout must be > 0"),
+            Err(e) => panic!("expected Config, got {e:?}"),
+            Ok(_) => panic!("read_timeout ZERO must be refused"),
+        }
+        assert!(check_read_timeout(&read).is_err());
+        assert!(check_read_timeout(&base).is_ok());
+        let mut connect = base;
+        connect.connect_timeout = Duration::ZERO;
+        assert!(crate::client::KeycloakClient::new(connect).is_ok());
     }
 
     #[test]
