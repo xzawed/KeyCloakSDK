@@ -1,7 +1,7 @@
 namespace Xzawed.Keycloak;
 
 /// <summary>
-/// The last discovery/JWKS fetch failure of one validator's key store — what <see cref="JwtValidator"/> attaches as the cause
+/// The last JWKS fetch failure of one validator's key store — what <see cref="JwtValidator"/> attaches as the cause
 /// when a validation found no signing keys at all (IDX10500). One instance is shared by the two backoffs that see the
 /// fetches — <see cref="BackoffConfigurationRetriever"/>, which every fetch passes through, and the cold-load gate
 /// <see cref="BackoffConfigurationManager"/> — and a successful fetch clears it.

@@ -10,7 +10,7 @@ using Xunit;
 namespace Xzawed.Keycloak.Sdk.Tests;
 
 /// <summary>
-/// A validation that fails because the discovery/JWKS fetch failed says so: <see cref="KeycloakTokenValidationException"/>
+/// A validation that fails because the JWKS fetch failed says so: <see cref="KeycloakTokenValidationException"/>
 /// (type unchanged) with the message <see cref="FetchFailed"/> and the fetch failure as its inner exception — a read timeout
 /// (J1), an HTTP status (J2), a body that is not JSON (J3), a refused connection (J4). Inside the failure backoff, where no
 /// request is made, the inner exception is the backoff's own refusal.
@@ -28,7 +28,7 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 [Trait("Category", "Unit")]
 public sealed class JwksFetchFailureSurfaceTests : IDisposable
 {
-    /// <summary>What the JWKS endpoint answers. Discovery always answers.</summary>
+    /// <summary>What the JWKS endpoint answers. A discovery document is served too, and never asked for.</summary>
     public enum Jwks
     {
         Ok,
@@ -88,7 +88,7 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
                 Assert.DoesNotContain(Canary, refused.ToString(), StringComparison.Ordinal);
                 break;
         }
-        Assert.Equal((1, 1), (_idp.Discovery, _idp.Certs)); // the fetch did reach the JWKS
+        Assert.Equal((0, 1), (_idp.Discovery, _idp.Certs)); // the fetch did reach the JWKS
     }
 
     /// <summary>J4: nothing listens — the refused (on Windows a loopback refusal can surface as a connect timeout) connection
@@ -134,14 +134,14 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
         var v = Validator(Issuer, _http);
         var first = await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => v.ValidateAsync(Token(_k1, Issuer)));
         Assert.IsType<IOException>(first.InnerException);
-        Assert.Equal((1, 1), (_idp.Discovery, _idp.Certs));
+        Assert.Equal((0, 1), (_idp.Discovery, _idp.Certs));
 
         var refused = await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => v.ValidateAsync(Token(_k1, Issuer)));
 
         Assert.Equal(FetchFailed, refused.Message);
         var backoff = Assert.IsType<KeycloakTransportException>(refused.InnerException);
         Assert.Contains("backing off after 1 consecutive failures", backoff.Message, StringComparison.Ordinal);
-        Assert.Equal((1, 1), (_idp.Discovery, _idp.Certs));
+        Assert.Equal((0, 1), (_idp.Discovery, _idp.Certs));
     }
 
     /// <summary>A fetch fails, then one succeeds: the valid token validates, and the next failure — a wrong signature, J0's —
@@ -158,7 +158,7 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
         _idp.Mode = Jwks.Ok;
         _clock.Advance(TimeSpan.FromSeconds(1)); // past the first window (0.2 s × jitter 1.0)
         Assert.Equal("u1", (await v.ValidateAsync(Token(_k1, Issuer))).Subject);
-        Assert.Equal((2, 2), (_idp.Discovery, _idp.Certs));
+        Assert.Equal((0, 2), (_idp.Discovery, _idp.Certs));
         Assert.Null(v.FetchFailure.Value); // the store is cleared by the successful fetch
 
         var forged = await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => v.ValidateAsync(Forged(Issuer)));
@@ -176,7 +176,7 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
         using var http = new HttpClient(_idp) { Timeout = TimeSpan.FromSeconds(10) }; // only the caller ends this fetch
         var store = new LastFetchFailure();
         var retriever = new BackoffConfigurationRetriever(
-            new Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfigurationRetriever(),
+            new AssembledJwksConfigurationRetriever(Issuer),
             new Microsoft.IdentityModel.Protocols.OpenIdConnect.Configuration.OpenIdConnectConfigurationValidator { MinimumNumberOfKeys = 1 },
             _clock.Read,
             () => 1.0,
@@ -184,7 +184,7 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
         using var cts = new CancellationTokenSource();
 
         var fetch = retriever.GetConfigurationAsync(
-            $"{Issuer}/.well-known/openid-configuration", new BoundedDocumentRetriever(http, requireHttps: false), cts.Token);
+            OidcEndpoints.FromIssuer(Issuer).Jwks, new BoundedDocumentRetriever(http, requireHttps: false), cts.Token);
         await WaitUntilAsync(() => _idp.Certs == 1);
         cts.Cancel();
 
@@ -235,7 +235,7 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
 
         var refused = await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => v.ValidateAsync(Forged(Issuer)));
 
-        Assert.Equal((2, 2), (_idp.Discovery, _idp.Certs)); // the refetch ran, in the call, and failed
+        Assert.Equal((0, 2), (_idp.Discovery, _idp.Certs)); // the refetch ran, in the call, and failed
         Assert.IsType<IOException>(v.FetchFailure.Value); // a failed fetch is remembered — and still not the cause
         Assert.StartsWith("IDX10511:", refused.Message, StringComparison.Ordinal);
         Assert.IsType<SecurityTokenInvalidSignatureException>(refused.InnerException);
@@ -296,7 +296,8 @@ public sealed class JwksFetchFailureSurfaceTests : IDisposable
         public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
     }
 
-    /// <summary>The IdP, in process: discovery always answers; the JWKS answers as <see cref="Mode"/> says.</summary>
+    /// <summary>The IdP, in process: discovery always answers (and is counted, to show it is never asked); the JWKS answers
+    /// as <see cref="Mode"/> says.</summary>
     private sealed class Idp(string jwks) : HttpMessageHandler
     {
         private int _discovery;

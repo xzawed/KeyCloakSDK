@@ -80,7 +80,7 @@ public class JwksOctKeyTests
     /// <remarks>
     /// Verification keys come only from the JWKS, a public document, so the only thing an HMAC secret could be is a published
     /// value. The refusal must not rest on the key store dropping oct keys plus IdentityModel's key/algorithm binding: no request
-    /// reaching the fake IdP (no discovery, no JWKS) is the evidence that it comes first. The kid names the RSA key in the set.
+    /// reaching the fake IdP (no JWKS request) is the evidence that it comes first. The kid names the RSA key in the set.
     /// The id_token path of a code exchange (<c>ValidateForAudienceAsync</c>) refuses the same way.
     /// </remarks>
     [Theory]
@@ -202,7 +202,7 @@ public class JwksOctKeyTests
 
     /// <summary>
     /// An HS alg the pin refuses keeps IdentityModel's path and wording — the SDK refuses only the HS algs the pin lets through.
-    /// Measured on 8.23.0: discovery and the JWKS are fetched, then IDX10511 with a
+    /// Measured on 8.23.0: the JWKS is fetched, then IDX10511 with a
     /// <see cref="SecurityTokenInvalidSignatureException"/> inside.
     /// </summary>
     [Fact]
@@ -304,9 +304,6 @@ public class JwksOctKeyTests
     {
         var server = WireMockServer.Start();
         issuer = $"{server.Urls[0]}{Realm}";
-        server.Given(Request.Create().WithPath($"{Realm}/.well-known/openid-configuration").UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
-                .WithBody($$"""{"issuer":"{{issuer}}","jwks_uri":"{{issuer}}/protocol/openid-connect/certs"}"""));
         server.Given(Request.Create().WithPath($"{Realm}/protocol/openid-connect/certs").UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json").WithBody(jwks));
         return server;

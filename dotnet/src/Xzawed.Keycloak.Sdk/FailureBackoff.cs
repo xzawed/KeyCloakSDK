@@ -1,7 +1,7 @@
 namespace Xzawed.Keycloak;
 
 /// <summary>
-/// The backoff on <b>failed</b> discovery/JWKS fetches: 0.2s doubling to a 5s cap, jitter ×[0.5, 1.0), a success resets
+/// The backoff on <b>failed</b> JWKS fetches: 0.2s doubling to a 5s cap, jitter ×[0.5, 1.0), a success resets
 /// it. One schedule wherever the SDK fetches — <see cref="BackoffConfigurationManager"/> applies it to the cold load,
 /// <see cref="BackoffConfigurationRetriever"/> to every fetch.
 /// </summary>

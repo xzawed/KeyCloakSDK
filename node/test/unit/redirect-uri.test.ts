@@ -25,7 +25,7 @@ interface Idp {
   close: () => Promise<void>
 }
 
-/** discovery 는 정상으로, 토큰 엔드포인트는 invalid_grant 로 답하고 그 요청 본문을 적는다. */
+/** 토큰 엔드포인트는 invalid_grant 로 답하고 그 요청 본문을 적는다. */
 async function idp(): Promise<Idp> {
   const f: Partial<Idp> = { seen: [], tokenBodies: [] }
   const server: Server = createServer((req, res) => {
@@ -33,22 +33,6 @@ async function idp(): Promise<Idp> {
     let body = ''
     req.on('data', (c: Buffer) => (body += c.toString('utf8')))
     req.on('end', () => {
-      const base = `${f.url}/realms/r`
-      if (req.url === '/realms/r/.well-known/openid-configuration') {
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(
-          JSON.stringify({
-            issuer: base,
-            authorization_endpoint: `${base}/protocol/openid-connect/auth`,
-            token_endpoint: `${base}/protocol/openid-connect/token`,
-            jwks_uri: `${base}/protocol/openid-connect/certs`,
-            response_types_supported: ['code'],
-            subject_types_supported: ['public'],
-            id_token_signing_alg_values_supported: ['RS256'],
-          }),
-        )
-        return
-      }
       if (req.url === '/realms/r/protocol/openid-connect/token') {
         f.tokenBodies!.push(body)
         res.writeHead(400, { 'content-type': 'application/json' })

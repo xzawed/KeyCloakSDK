@@ -711,17 +711,13 @@ public class AuthClientTests : IDisposable
     // ── A5: one key store. The id_token check must reuse the validator's ConfigurationManager — its JWKS cache,
     // 30s refresh gate, cold-cache backoff and last-known-good — never build a second one. ──
 
-    private const string DiscoveryPath = "/realms/r/.well-known/openid-configuration";
     private const string CertsPath = "/realms/r/protocol/openid-connect/certs";
 
     private int Hits(string path) => _mock.LogEntries.Count(e => e.RequestMessage?.Path == path);
 
-    private void StubKeyStore(string issuer, RsaSecurityKey key)
+    private void StubKeyStore(RsaSecurityKey key)
     {
         var p = key.Rsa!.ExportParameters(false);
-        _mock.Given(Request.Create().WithPath(DiscoveryPath).UsingGet())
-             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
-                 .WithBody($$"""{"issuer":"{{issuer}}","jwks_uri":"{{issuer}}/protocol/openid-connect/certs"}"""));
         _mock.Given(Request.Create().WithPath(CertsPath).UsingGet())
              .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
                  .WithBody($$"""{"keys":[{"kty":"RSA","kid":"{{key.KeyId}}","use":"sig","alg":"RS256","n":"{{Base64UrlEncoder.Encode(p.Modulus)}}","e":"{{Base64UrlEncoder.Encode(p.Exponent)}}"}]}"""));
@@ -735,7 +731,7 @@ public class AuthClientTests : IDisposable
         var key = NewKey();
         var cfg = OverrideConfig();
         var issuer = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm).Issuer;
-        StubKeyStore(issuer, key);
+        StubKeyStore(key);
         var idToken = SignClaims(IdClaims(issuer, "\"c\""), key);
         var accessToken = SignClaims(AccessClaims(issuer, "\"extra-api\""), key);
         StubToken(idToken);
@@ -746,7 +742,6 @@ public class AuthClientTests : IDisposable
             Assert.Equal(1, Hits(CertsPath));
             await kc.Auth.ValidateAsync(accessToken);
             Assert.Equal(1, Hits(CertsPath));
-            Assert.Equal(1, Hits(DiscoveryPath));
         }
 
         // Control: two key stores against the same IdP DO fetch twice — without it the counts above could not see a
@@ -762,14 +757,14 @@ public class AuthClientTests : IDisposable
     /// <summary>The id_token on a 200 token response meets <see cref="JwtValidator.MaxJwtBytes"/> before the exchange
     /// decodes it, nonce or not. Garbage one character over it is an auth error ending with the id_token sentence,
     /// not a token-validation error, and a client built by <c>KeycloakClient.Create</c> whose key store is still cold
-    /// makes no discovery or JWKS request.</summary>
+    /// makes no JWKS request.</summary>
     [Fact]
     public async Task ExchangeCode_refuses_an_over_cap_id_token_before_any_key_store_request()
     {
         var key = NewKey();
         var cfg = OverrideConfig();
         var issuer = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm).Issuer;
-        StubKeyStore(issuer, key);
+        StubKeyStore(key);
         StubToken(new string('a', JwtValidator.MaxJwtBytes - 1) + "..");
 
         using var kc = KeycloakClient.Create(cfg);
@@ -777,7 +772,6 @@ public class AuthClientTests : IDisposable
         Assert.EndsWith("token response id_token exceeds 256000 bytes", refused.Message);
         Assert.Null(refused.OAuthError);
         Assert.Null(refused.InnerException);
-        Assert.Equal(0, Hits(DiscoveryPath));
         Assert.Equal(0, Hits(CertsPath));
 
         // Control: the store is cold, not unreachable — a genuine access token on the same client loads it now.
@@ -794,7 +788,7 @@ public class AuthClientTests : IDisposable
         var attacker = NewKey(); // same kid, different key: a signature failure, not an unknown kid
         var cfg = OverrideConfig();
         var issuer = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm).Issuer;
-        StubKeyStore(issuer, key);
+        StubKeyStore(key);
         using var http = new HttpClient();
         var opts = KeycloakClient.ValidatorOptionsFor(cfg, issuer);
         var auth = new AuthClient(cfg, OidcEndpoints.For(cfg.ServerUrl, cfg.Realm), new JwtValidator(issuer, opts, http), http);
@@ -838,7 +832,7 @@ public class AuthClientTests : IDisposable
     {
         var cfg = OverrideConfig();
         var ep = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm);
-        _mock.Given(Request.Create().WithPath(DiscoveryPath).UsingGet())
+        _mock.Given(Request.Create().WithPath(CertsPath).UsingGet())
              .RespondWith(Response.Create().WithStatusCode(503));
         var key = NewKey();
         StubToken(SignClaims(IdClaims(ep.Issuer, "\"c\""), key));
@@ -850,14 +844,14 @@ public class AuthClientTests : IDisposable
         var auth = new AuthClient(cfg, ep, Store(), http);
 
         await Assert.ThrowsAsync<KeycloakAuthException>(() => Exchange(auth));
-        var afterExchange = Hits(DiscoveryPath);
+        var afterExchange = Hits(CertsPath);
         Assert.True(afterExchange > 0, "the exchange must have reached the failing IdP");
         await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => auth.ValidateAsync(accessToken));
-        Assert.Equal(afterExchange, Hits(DiscoveryPath));
+        Assert.Equal(afterExchange, Hits(CertsPath));
 
         // Control: a second store has no window yet and goes out.
         await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => Store().ValidateAsync(accessToken));
-        Assert.True(Hits(DiscoveryPath) > afterExchange, "control: a separate store must reach the IdP");
+        Assert.True(Hits(CertsPath) > afterExchange, "control: a separate store must reach the IdP");
     }
 
     // ── Public id_token validation (registry id-token-validator-not-public). ValidateIdTokenAsync is exactly the check the
@@ -1018,25 +1012,24 @@ public class AuthClientTests : IDisposable
     public async Task ValidateIdTokenAsync_refuses_a_token_over_the_cap_before_any_key_store_request()
     {
         var cfg = OverrideConfig();
-        StubKeyStore(OidcEndpoints.For(cfg.ServerUrl, cfg.Realm).Issuer, NewKey());
+        StubKeyStore(NewKey());
 
         using var kc = KeycloakClient.Create(cfg);
         var refused = await Assert.ThrowsAsync<KeycloakTokenValidationException>(
             () => kc.Auth.ValidateIdTokenAsync(new string('a', JwtValidator.MaxJwtBytes - 1) + ".."));
         Assert.Contains("exceeds 256000 bytes", refused.Message);
-        Assert.Equal(0, Hits(DiscoveryPath));
         Assert.Equal(0, Hits(CertsPath));
     }
 
     /// <summary>A5 for the public method, through the facade's own wiring (<c>KeycloakClient.Create</c>): ValidateIdTokenAsync and
-    /// ValidateAsync share the one key store — in either order, one discovery and one JWKS fetch.</summary>
+    /// ValidateAsync share the one key store — in either order, one JWKS fetch.</summary>
     [Fact]
     public async Task ValidateIdTokenAsync_and_ValidateAsync_fetch_the_jwks_once_under_the_override()
     {
         var key = NewKey();
         var cfg = OverrideConfig();
         var issuer = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm).Issuer;
-        StubKeyStore(issuer, key);
+        StubKeyStore(key);
         var idToken = SignClaims(Claims(issuer, "\"c\"", extra: ",\"typ\":\"ID\""), key);
         var accessToken = SignClaims(AccessClaims(issuer, "\"extra-api\""), key);
 
@@ -1045,7 +1038,6 @@ public class AuthClientTests : IDisposable
             Assert.Equal(new[] { "c" }, (await kc.Auth.ValidateIdTokenAsync(idToken)).Audience);
             Assert.Contains(Override, (await kc.Auth.ValidateAsync(accessToken)).Audience);
             Assert.Equal(1, Hits(CertsPath));
-            Assert.Equal(1, Hits(DiscoveryPath));
         }
 
         _mock.ResetLogEntries();
@@ -1054,7 +1046,6 @@ public class AuthClientTests : IDisposable
             Assert.Contains(Override, (await kc.Auth.ValidateAsync(accessToken)).Audience);
             Assert.Equal(new[] { "c" }, (await kc.Auth.ValidateIdTokenAsync(idToken)).Audience);
             Assert.Equal(1, Hits(CertsPath));
-            Assert.Equal(1, Hits(DiscoveryPath));
         }
 
         // Control: two clients are two key stores — the same two calls fetch twice.

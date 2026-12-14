@@ -24,9 +24,6 @@
  * 지목하고 실측이 SILENT 로 확인한 자리다(커밋 본문에 전후 판정).
  *
  * ⚠️ go 설계가 node 에 그대로 맞지 않은 자리(실측으로 갈랐다):
- *   - **discovery 는 분류에서 뺀다**(표에는 찍는다). openid-client 는 모든 토큰 연산 앞에서
- *     `/.well-known/openid-configuration` 를 GET 한다 — 세면 인자 합성이 틀려 토큰 요청 **전에** 실패한 교환
- *     메서드가 OTHER 로 조용히 읽힌다(빼면 UNDETERMINED 로 운다). go 는 엔드포인트를 규약으로 조립해 이 요청이 없다.
  *   - **URL 이름의 문자열 인자는 절대 URL 이다.** `exchangeCode` 는 `new URL(redirectUri)` 로 파싱하므로 JWS 를
  *     넣으면 토큰 요청 전에 TypeError 다. 타입이 둘 다 `string` 이라 이름(`…Uri`·`…Url`)으로 가른다. 다른 이름의
  *     URL 파라미터를 받는 새 교환 메서드는 위 규칙 덕에 OTHER 가 아니라 UNDETERMINED 로 드러난다.
@@ -126,7 +123,6 @@ const TOKEN_SUFFIX = `${OIDC}/token`
 const CERTS_SUFFIX = `${OIDC}/certs`
 const INTROSPECT_SUFFIX = `${OIDC}/token/introspect`
 const LOGOUT_SUFFIX = `${OIDC}/logout`
-const DISCOVERY_SUFFIX = '/.well-known/openid-configuration'
 const URL_ARG = 'https://app.example/cb'
 const CLIENT_ID = 'c'
 
@@ -202,7 +198,7 @@ interface OpenCell extends HpIdp {
 
 /**
  * 기록하는 가짜 IdP — **서버는 하나**이고 칸(행 × 변형)마다 realm 을 새로 연다(`r1`, `r2`, …). 클라이언트는 여전히
- * 칸마다 새것이라 SDK 캐시(discovery·JWKS·provider)는 칸을 넘지 않는다.
+ * 칸마다 새것이라 SDK 캐시(JWKS·provider)는 칸을 넘지 않는다.
  * ⚠️ 칸마다 서버를 새로 띄우면 한 번에 포트를 천 단위로 쓰고, 연달아 돌리면 Windows 의 동적 포트(16k)가 TIME_WAIT 로
  * 차 `connect EADDRINUSE` 로 칸이 거짓 실패한다(실측: TIME_WAIT 10k 에서 났다).
  *
@@ -219,23 +215,6 @@ interface IdpServer {
 
 /** 32 바이트 넘게 — W3b 의 `alg=HS256` id_token 을 이 비밀로 서명한다(openid-client 의 client_secret 과 같다). */
 const CLIENT_SECRET = 'hp-client-secret-0123456789abcdefghij'
-
-/** Keycloak 이 discovery 에 광고하는 id_token 서명 알고리즘(HMAC 포함). */
-const KEYCLOAK_ID_TOKEN_ALGS = [
-  'PS384',
-  'RS384',
-  'EdDSA',
-  'ES384',
-  'HS256',
-  'HS512',
-  'ES256',
-  'RS256',
-  'HS384',
-  'ES512',
-  'PS256',
-  'PS512',
-  'RS512',
-]
 
 /**
  * 요청 본문의 grant_type — 폼이든 JSON 이든 읽는다. ⚠️ 폼만 읽으면 JSON 본문으로 보낸 코드 교환이 grant 없는
@@ -279,28 +258,6 @@ async function startServer(keys: Keys): Promise<IdpServer> {
     grant: string,
     cell: OpenCell | undefined,
   ): void => {
-    if (path.endsWith(DISCOVERY_SUFFIX)) {
-      const issuer = origin + path.slice(0, -DISCOVERY_SUFFIX.length)
-      const base = `${issuer}${OIDC}`
-      return send(
-        res,
-        200,
-        JSON.stringify({
-          issuer,
-          authorization_endpoint: `${base}/auth`,
-          token_endpoint: `${base}/token`,
-          introspection_endpoint: `${base}/token/introspect`,
-          end_session_endpoint: `${base}/logout`,
-          jwks_uri: `${base}/certs`,
-          response_types_supported: ['code'],
-          grant_types_supported: ['client_credentials', 'authorization_code', 'refresh_token'],
-          // Keycloak 처럼 HMAC 도 광고한다 — openid-client 는 토큰 엔드포인트 id_token 의 alg 를 이 목록으로만
-          // 거르므로, RS256 만 적으면 HS256 id_token 을 라이브러리가 먼저 거절해 SDK 검증기의 alg 핀이 안 재진다
-          // (W3b 의 `alg=HS256` 칸 — Grok 레그 지목, 실측 SILENT).
-          id_token_signing_alg_values_supported: KEYCLOAK_ID_TOKEN_ALGS,
-        }),
-      )
-    }
     // grant_type 을 실은 POST 는 경로가 무엇이든 토큰 요청으로 답한다 — 적대 응답이 그 경로에도 닿게.
     if (method === 'POST' && (path.endsWith(TOKEN_SUFFIX) || grant !== '')) {
       const override = cell?.tokenResp
@@ -1012,7 +969,6 @@ async function invoke(
 
 // ---- 분류 ----
 
-const isDiscovery = (r: Req): boolean => r.method === 'GET' && r.path.endsWith(DISCOVERY_SUFFIX)
 /**
  * 토큰 요청 — 토큰 엔드포인트(꼬리)로 간 POST, 또는 **경로가 무엇이든** grant_type 을 실은 POST. ⚠️ 꼬리만 보면
  * 다른 경로로 보낸 교환이 OTHER 로 읽혀 W3 가 안 붙는다(Grok 레그 지목, 실측 SILENT).
@@ -1025,15 +981,13 @@ const count = (reqs: readonly Req[], pred: (r: Req) => boolean): number => reqs.
 /**
  * 요청으로 가른다. 앞 줄이 이긴다: 코드 교환 > 토큰 부여 > JWKS 조회 > 그 밖의 요청 > 요청 없음.
  * 토큰 요청은 grant_type 이 무엇이든 TOKEN_GRANT 다(새 grant 가 OTHER 로 새지 않게).
- * ⚠️ discovery GET 은 세지 않는다 — 머리 주석.
  */
 function classify(reqs: readonly Req[], failed: boolean): string {
-  const counted = reqs.filter((r) => !isDiscovery(r))
-  if (counted.some((r) => r.method === 'POST' && r.grant === 'authorization_code'))
+  if (reqs.some((r) => r.method === 'POST' && r.grant === 'authorization_code'))
     return CODE_EXCHANGE
-  if (counted.some(isTokenPost)) return TOKEN_GRANT
-  if (counted.some(isCertsGet)) return JWKS_FETCH
-  if (counted.length > 0) return OTHER
+  if (reqs.some(isTokenPost)) return TOKEN_GRANT
+  if (reqs.some(isCertsGet)) return JWKS_FETCH
+  if (reqs.length > 0) return OTHER
   return failed ? UNDETERMINED : NONE
 }
 
@@ -1447,8 +1401,8 @@ const NONCE_VARIANTS: ReadonlyArray<{
     reachJwks: false,
   },
   // 알고리즘 — 위 칸은 전부 RS256 이라, RS256 일 때만 서명을 보는 교환이 통과한다(Grok 레그 지목, 실측 SILENT).
-  // HS256 은 client_secret 으로 서명한다(Keycloak 이 광고하는 알고리즘이라 openid-client 는 통과시킨다 — 거절은
-  // SDK 검증기의 alg 핀 몫이다). 둘 다 alg 핀에서 키 조회 **전에** 거절되므로 JWKS 에 닿지 않는다.
+  // HS256 은 client_secret 으로 서명한다(SDK 가 조립하는 메타데이터가 HS256 을 openid-client 에 통과시킨다 — 거절은
+  // SDK 검증기의 alg 핀 몫이다, `ID_TOKEN_ALGS_PASSED_THROUGH`). 둘 다 alg 핀에서 키 조회 **전에** 거절되므로 JWKS 에 닿지 않는다.
   {
     code: 'alg=HS256',
     kid: '',
@@ -1958,7 +1912,7 @@ beforeAll(async () => {
   const called = rows.filter((r) => r.row.unreached !== true).length
   console.log(
     `[hp] 선언 집합 ${rows.length} 행(리플렉션으로 부른 것 ${called} + 소스에만 있는 것 ${rows.length - called}) — ` +
-      `경로의 /realms/r·${OIDC} 는 생략, {U} 는 보편 인자(서명된 JWS), discovery 는 찍되 세지 않는다`,
+      `경로의 /realms/r·${OIDC} 는 생략, {U} 는 보편 인자(서명된 JWS)`,
   )
   console.log(`[hp] 소스가 비공개로 적어 뺀 멤버: ${declared.excluded.join(', ')}`)
   hiddenRows = []

@@ -384,8 +384,6 @@ public sealed class FacadeDumpTests
             $$"""{"access_token":"{{Access}}","token_type":"Bearer","expires_in":300,"refresh_token":"{{Refresh}}","id_token":"{{Id}}"}""");
         Json(idp, Request.Create().WithPath($"{Oidc}/token/introspect").UsingPost(), 200,
             """{"active":true,"username":"svc","client_id":"c","sub":"u1"}""");
-        Json(idp, Request.Create().WithPath("/realms/r/.well-known/openid-configuration").UsingGet(), 200,
-            $$"""{"issuer":"{{issuer}}","jwks_uri":"{{issuer}}/protocol/openid-connect/certs"}""");
         Json(idp, Request.Create().WithPath($"{Oidc}/certs").UsingGet(), 200,
             $$"""{"keys":[{"kty":"RSA","kid":"k1","use":"sig","alg":"RS256","n":"{{Base64UrlEncoder.Encode(p.Modulus)}}","e":"{{Base64UrlEncoder.Encode(p.Exponent)}}"}]}""");
         Json(idp, Request.Create().WithPath("/realms/bad/protocol/openid-connect/token").UsingPost(), 401,

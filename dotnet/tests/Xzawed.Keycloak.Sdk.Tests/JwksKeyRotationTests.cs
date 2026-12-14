@@ -22,8 +22,8 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 /// configuration — and its manager runs the requested refresh in the background (<c>Task.Run</c>), so the call that asked
 /// for it still saw the old keys.</para>
 /// <para>The IdP is in process and counts its requests. The refetch window and the failure backoff both run on the SDK's
-/// clock seam, which stands still unless a test moves it, so "one per window" is exact, not a timing guess. A refetch is a
-/// discovery request and a JWKS request, as every IdentityModel fetch is.</para>
+/// clock seam, which stands still unless a test moves it, so "one per window" is exact, not a timing guess. A refetch is one
+/// JWKS request; the IdP also counts discovery requests, which stay at zero.</para>
 /// </remarks>
 [Trait("Category", "Unit")]
 public sealed class JwksKeyRotationTests : IDisposable
@@ -69,17 +69,17 @@ public sealed class JwksKeyRotationTests : IDisposable
     {
         var v = Validator();
         Assert.Equal("before", (await v.ValidateAsync(Token(_a, "before"))).Subject);
-        Assert.Equal((1, 1), (_idp.Discovery, _idp.Certs)); // the cold load
+        Assert.Equal((0, 1), (_idp.Discovery, _idp.Certs)); // the cold load
         _idp.Jwks = KeySet(_a, _b);
 
         var first = await Record.ExceptionAsync(() => v.ValidateAsync(Token(_b, "first")));
 
         Assert.True(first is null,
             $"the first token under the rotated-in key was rejected: {first?.GetType().Name} <- {first?.InnerException?.GetType().Name}: {first?.Message}");
-        Assert.Equal((2, 2), (_idp.Discovery, _idp.Certs)); // one refetch, inside that call
+        Assert.Equal((0, 2), (_idp.Discovery, _idp.Certs)); // one refetch, inside that call
         Assert.Equal("next", (await v.ValidateAsync(Token(_b, "next"))).Subject);
         Assert.Equal("old", (await v.ValidateAsync(Token(_a, "old"))).Subject);
-        Assert.Equal((2, 2), (_idp.Discovery, _idp.Certs)); // and nothing more
+        Assert.Equal((0, 2), (_idp.Discovery, _idp.Certs)); // and nothing more
     }
 
     /// <summary>Unknown kids cost one refetch per window however many arrive — the window is the options' interval, its

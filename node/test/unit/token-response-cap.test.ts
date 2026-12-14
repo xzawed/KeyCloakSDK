@@ -18,13 +18,7 @@ import type { ReadableStreamReadResult } from 'node:stream/web'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from 'jose'
 import { KeycloakAuthError, KeycloakTransportError, KeycloakClient } from '../../src/index.js'
-import {
-  discoveryDocument,
-  startFakeIdp,
-  tokenResponse,
-  type FakeIdp,
-  type Transfer,
-} from './fake-idp.js'
+import { startFakeIdp, tokenResponse, type FakeIdp, type Transfer } from './fake-idp.js'
 
 /**
  * 상한 — 소스 상수와 **따로** 적는다. 경계 시험이 상수를 읽으면 상수가 바뀔 때 시험도 함께 움직여 아무것도 잡지
@@ -54,7 +48,6 @@ afterAll(async () => {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  idp.discovery = undefined
   idp.logout = undefined
   idp.token = { head: tokenResponse('access') }
   idp.introspect = {
@@ -215,7 +208,7 @@ describe.each(Object.entries(LANES))('%s', (_name, lane) => {
     const token = bearerOf(KEYCLOAK_MAX_BEARER)
     await lane.arm(token, size, transfer)
     // 응답(리더)마다: 받은 바이트와, 청할 때마다 「받은 것 + 이번에 청한 길이」의 최댓값(청한 범위의 끝).
-    // discovery 도 같은 길로 읽히므로 리더별로 센다.
+    // 한 호출이 응답을 둘 이상 읽을 수 있으므로(코드 교환의 JWKS 등) 리더별로 센다.
     const perReader = new Map<object, { received: number; furthestRequested: number }>()
     const read = ReadableStreamBYOBReader.prototype.read
     vi.spyOn(ReadableStreamBYOBReader.prototype, 'read').mockImplementation(function (
@@ -279,26 +272,6 @@ describe('admin — 만료 뒤 다시 받는 토큰도 상한 안에서 판정�
     expect(refused).toBeInstanceOf(KeycloakTransportError)
     expect(refused.message).toBe(`Client credentials grant failed: ${EXCEEDS}`)
     expect(idp.counts.admin).toBe(before)
-  })
-})
-
-/**
- * discovery 도 같은 이음매(`discovery` 옵션의 `[customFetch]`)를 지나므로 같은 상수를 쓴다. 판정: JWKS 상한
- * (51,200)은 JWKS 문서용 Nimbus 값이고 discovery 에 대한 외부 근거가 없다 — realm 의 client scope 가 늘면
- * `scopes_supported` 가 함께 자라는데, discovery 거부는 그 realm 의 모든 auth 호출을 막는다. 1 MiB 는 메모리를
- * 묶는 데 충분하다.
- */
-describe('discovery 응답', () => {
-  it('정확히 1,048,576 바이트는 통과하고 1,048,577 바이트는 정확한 메시지로 실패한다', async () => {
-    const head = JSON.stringify(discoveryDocument(idp.issuer))
-    idp.discovery = { head, total: CAP, transfer: 'chunked' }
-    await expect(client().auth.clientCredentialsToken()).resolves.toMatchObject({
-      accessToken: 'access',
-    })
-    idp.discovery = { head, total: CAP + 1, transfer: 'chunked' }
-    const refused = await refusal(client().auth.clientCredentialsToken())
-    expect(refused).toBeInstanceOf(KeycloakTransportError)
-    expect(refused.message).toBe(`OIDC discovery failed: ${EXCEEDS}`)
   })
 })
 

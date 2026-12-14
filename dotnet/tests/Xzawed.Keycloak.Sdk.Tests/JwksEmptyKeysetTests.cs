@@ -33,9 +33,6 @@ public class JwksEmptyKeysetTests
         using var server = WireMockServer.Start();
         var issuer = $"{server.Urls[0]}/realms/it-realm";
         var jwksBody = JwksKeySet(Key, "k1");
-        server.Given(Request.Create().WithPath("/realms/it-realm/.well-known/openid-configuration").UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
-                .WithBody($$"""{"issuer":"{{issuer}}","jwks_uri":"{{issuer}}/protocol/openid-connect/certs"}"""));
         server.Given(Request.Create().WithPath(JwksPath).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
                 .WithBody(_ => jwksBody));

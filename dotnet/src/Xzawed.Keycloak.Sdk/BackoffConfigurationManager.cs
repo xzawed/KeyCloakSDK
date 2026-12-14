@@ -3,7 +3,7 @@ using Microsoft.IdentityModel.Tokens;
 namespace Xzawed.Keycloak;
 
 /// <summary>
-/// Wraps a <see cref="BaseConfigurationManager"/> with the <see cref="FailureBackoff"/> on <b>failed</b> discovery/JWKS
+/// Wraps a <see cref="BaseConfigurationManager"/> with the <see cref="FailureBackoff"/> on <b>failed</b> JWKS
 /// fetches — the cold load, and so the reload once a key set has expired, which starts over cold
 /// (<see cref="ColdStartConfigurationManager"/>).
 /// </summary>
@@ -69,7 +69,7 @@ internal sealed class BackoffConfigurationManager : BaseConfigurationManager
     /// <summary>A fetch a backoff refused never reached the IdP, so it is not a failure to count. The manager wraps what
     /// <see cref="BackoffConfigurationRetriever"/> throws once (IDX20803), so its refusal arrives as the inner exception —
     /// counting those would stretch this window on attempts that never happened (twenty queued callers, twenty doublings).
-    /// Nothing else on the discovery/JWKS path throws <see cref="KeycloakTransportException"/>.</summary>
+    /// Nothing else on the JWKS path throws <see cref="KeycloakTransportException"/>.</summary>
     private static bool RefusedByABackoff(Exception e) =>
         e is KeycloakTransportException || e.InnerException is KeycloakTransportException;
 }

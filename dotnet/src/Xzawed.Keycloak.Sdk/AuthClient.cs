@@ -18,7 +18,7 @@ public sealed class AuthClient : ITokenSource
     /// admin facade's own token fetch (which goes through this class). Above it the call fails with
     /// <see cref="KeycloakTransportException"/> and the body is not kept. An admin REST success body is not capped — the admin
     /// facade builds a separate client — while an admin error body is cut at this many bytes (<c>AdminResponseBody</c>).
-    /// Discovery and JWKS are read as streams with their own 51,200-byte cap.</para>
+    /// The JWKS is read as a stream with its own 51,200-byte cap.</para>
     /// <para>Sixteen times the longest bearer Keycloak 26.6 accepts with its default settings (65,459 bytes, measured), so
     /// the cap never refuses a token the server would take. The transport does not decode a content-encoding here
     /// (<c>AutomaticDecompression</c> is off), so the bytes counted are the bytes received.</para>
@@ -45,7 +45,7 @@ public sealed class AuthClient : ITokenSource
     /// 308 the form body is sent again — the authorization code and PKCE <c>code_verifier</c>, the <c>refresh_token</c>,
     /// the token being introspected, or the logout's <c>client_secret</c> and <c>refresh_token</c>. The
     /// <c>Authorization</c> header, which carries the client secret on the grants and introspection, is not sent again.
-    /// Build the handler with <c>AllowAutoRedirect = false</c>, as <c>KeycloakClient.Create</c> does. Discovery and the
+    /// Build the handler with <c>AllowAutoRedirect = false</c>, as <c>KeycloakClient.Create</c> does. The
     /// JWKS are fetched with the client given to <paramref name="validator"/>, where a followed redirect decides which keys
     /// are trusted — see <see cref="JwtValidator"/>.</para></param>
     public AuthClient(KeycloakConfig cfg, OidcEndpoints ep, JwtValidator validator, HttpClient http)

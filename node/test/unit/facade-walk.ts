@@ -271,9 +271,8 @@ export interface FakeIdp {
 
 /**
  * 가짜 IdP — 경로로 응답을 고른다(순서 큐가 아니라 호출 순서가 바뀌어도 안 깨진다).
- * realm `r` 정상 · `bad` 토큰 엔드포인트 401 · `badid` 토큰 응답의 id_token 이 JWT 가 아니다 · `down`
- * discovery 에서 소켓을 끊는다 · `drop` discovery 는 정상이고 그 뒤 모든 요청에서 소켓을 끊는다(비밀을 실은
- * 요청이 전송 실패하는 자리).
+ * realm `r` 정상 · `bad` 토큰 엔드포인트 401 · `badid` 토큰 응답의 id_token 이 JWT 가 아니다 · `drop` 모든
+ * 요청에서 소켓을 끊는다(비밀을 실은 요청이 전송 실패하는 자리). discovery 문서는 SDK 가 읽지 않으므로 두지 않는다.
  */
 async function startIdp(jwk: JWK): Promise<FakeIdp> {
   const json = (res: ServerResponse, status: number, body: unknown): void => {
@@ -284,23 +283,6 @@ async function startIdp(jwk: JWK): Promise<FakeIdp> {
   const route = (req: IncomingMessage, res: ServerResponse): void => {
     const { origin, adminAuth } = idp
     const path = new URL(req.url ?? '/', origin).pathname
-    const discovery = /^\/realms\/([^/]+)\/\.well-known\/openid-configuration$/.exec(path)
-    if (discovery !== null) {
-      const realm = discovery[1] as string
-      if (realm === 'down') return void req.socket.destroy()
-      const issuer = `${origin}/realms/${realm}`
-      const base = `${issuer}/protocol/openid-connect`
-      return json(res, 200, {
-        issuer,
-        token_endpoint: `${base}/token`,
-        authorization_endpoint: `${base}/auth`,
-        introspection_endpoint: `${base}/token/introspect`,
-        end_session_endpoint: `${base}/logout`,
-        jwks_uri: `${base}/certs`,
-        response_types_supported: ['code'],
-        grant_types_supported: ['client_credentials', 'authorization_code', 'refresh_token'],
-      })
-    }
     const oidc = /^\/realms\/([^/]+)\/protocol\/openid-connect\/(.+)$/.exec(path)
     if (oidc !== null) {
       const [, realm, endpoint] = oidc
@@ -458,9 +440,6 @@ export async function dumpRoots() {
       ),
     ),
     'validation error': await caught(() => kc.auth.validate(GARBAGE)),
-    'discovery transport error': await caught(() =>
-      KeycloakClient.create({ ...input, realm: 'down' }).auth.introspect(ACCESS),
-    ),
     'introspect transport error': await caught(() =>
       KeycloakClient.create({ ...input, realm: 'drop' }).auth.introspect(ACCESS),
     ),

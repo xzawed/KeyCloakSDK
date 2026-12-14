@@ -20,8 +20,8 @@ public sealed class JwtValidatorOptions
 public sealed class JwtValidator
 {
     /// <summary>The longest token either validation path accepts — an access token or the id_token of a code exchange.
-    /// It is checked before anything else touches the token: before IdentityModel reads it and before discovery or the
-    /// JWKS is loaded. 256,000 is IdentityModel's <c>TokenValidationParameters.DefaultMaximumTokenSizeInBytes</c>, which
+    /// It is checked before anything else touches the token: before IdentityModel reads it and before the JWKS is
+    /// loaded. 256,000 is IdentityModel's <c>TokenValidationParameters.DefaultMaximumTokenSizeInBytes</c>, which
     /// this lane already enforced without naming it; it is about 3.9 times the longest bearer Keycloak 26.6 accepts with
     /// default settings (65,459 bytes), so no token that server accepts is refused. The SDK checks it itself, with its
     /// own message, and sets the handler's limit to the same value so the two cannot drift apart.</summary>
@@ -29,7 +29,7 @@ public sealed class JwtValidator
     /// this line.</remarks>
     internal const int MaxJwtBytes = 256000;
 
-    /// <summary>The message of a validation that found no signing keys because the discovery/JWKS fetch failed; the fetch
+    /// <summary>The message of a validation that found no signing keys because the JWKS fetch failed; the fetch
     /// failure is its inner exception (<see cref="Refusal"/>).</summary>
     internal const string JwksFetchFailed = "JWKS fetch failed; no signing keys to validate the token";
 
@@ -39,26 +39,28 @@ public sealed class JwtValidator
     /// <summary>The key store's last fetch failure. Never written on a validator built from parameters — it fetches nothing.</summary>
     internal LastFetchFailure FetchFailure { get; } = new();
 
-    /// <summary>Production: JWKS via OIDC discovery; a key set is used for 300 seconds from the fetch that brought it and
-    /// never after — the next validation fetches again and fails if that fetch fails; rate-limited refetch.</summary>
-    /// <param name="issuer">Realm issuer URL; discovery hangs off it.</param>
+    /// <summary>Production: the JWKS at <c>{issuer}/protocol/openid-connect/certs</c> (<see cref="OidcEndpoints.Jwks"/>) — no
+    /// discovery document is read, so the keys never come from an endpoint a discovery document names; a key set is used for
+    /// 300 seconds from the fetch that brought it and never after — the next validation fetches again and fails if that
+    /// fetch fails; rate-limited refetch.</summary>
+    /// <param name="issuer">Realm issuer URL; the JWKS address is assembled from it.</param>
     /// <param name="opts">Hardened validation options.</param>
-    /// <param name="http">The client discovery and the JWKS are fetched with. They are read through a 51,200-byte cap
+    /// <param name="http">The client the JWKS is fetched with. It is read through a 51,200-byte cap
     /// whatever client is passed; every other limit — timeouts, redirects, <see cref="HttpClient.MaxResponseContentBufferSize"/>,
     /// how much of a refused document its handler drains to reuse the connection — is this client's own. Its
-    /// <see cref="HttpClient.Timeout"/> bounds each whole document, body included, from when the request is sent.
+    /// <see cref="HttpClient.Timeout"/> bounds the whole document, body included, from when the request is sent.
     /// <c>KeycloakClient.Create</c> passes the client it builds.
     /// <para>⚠️ <c>HttpClientHandler</c> and <c>SocketsHttpHandler</c> follow redirects by default (<c>AllowAutoRedirect</c>
-    /// is on, for up to 50 redirects — <c>MaxAutomaticRedirections</c>). A 302, 303, 307 or 308 on the discovery document
-    /// or the JWKS then makes the validator load the keys the new location serves, another origin included, and accept
+    /// is on, for up to 50 redirects — <c>MaxAutomaticRedirections</c>). A 302, 303, 307 or 308 on the JWKS then
+    /// makes the validator load the keys the new location serves, another origin included, and accept
     /// tokens signed with them. Build the handler with <c>AllowAutoRedirect = false</c>, as <c>KeycloakClient.Create</c>
     /// does.</para></param>
     public JwtValidator(string issuer, JwtValidatorOptions opts, HttpClient http)
         : this(issuer, opts, http, null, null) { }
 
-    /// <param name="issuer">Realm issuer URL; discovery hangs off it.</param>
+    /// <param name="issuer">Realm issuer URL; the JWKS address is assembled from it.</param>
     /// <param name="opts">Hardened validation options.</param>
-    /// <param name="http">The client discovery and the JWKS are fetched with, as its caller passed it (the public
+    /// <param name="http">The client the JWKS is fetched with, as its caller passed it (the public
     /// constructor, or a test).</param>
     /// <param name="now">Clock seam (tests only): the key set's lifetime, the failure backoff and the refetch window.</param>
     /// <param name="jitter">Jitter seam (tests only).</param>
@@ -73,7 +75,7 @@ public sealed class JwtValidator
         // ⚠️ Not HttpDocumentRetriever: it imposes no byte cap. The shared client's
         // MaxResponseContentBufferSize is the token-response cap (1 MiB, AuthClient.MaxTokenResponseBytes) and
         // does not reach a streamed read; set to 51,200 it would refuse large tokens. BoundedDocumentRetriever
-        // caps only discovery and JWKS.
+        // caps only the JWKS.
         var docRetriever = new BoundedDocumentRetriever(
             http,
             requireHttps: issuer.StartsWith("https", StringComparison.OrdinalIgnoreCase));
@@ -84,7 +86,9 @@ public sealed class JwtValidator
         {
             MinimumNumberOfKeys = 1,
         };
-        var metadataAddress = $"{issuer}/.well-known/openid-configuration";
+        // The JWKS at the endpoint assembled from the issuer — the same string OidcEndpoints gives every other lane. No
+        // discovery document is read (AssembledJwksConfigurationRetriever).
+        var jwksAddress = OidcEndpoints.FromIssuer(issuer).Jwks;
         // A key set is used for KeySetLifetime.JwksMaxAgeSeconds from the fetch that brought it, then never again.
         var lifetime = new KeySetLifetime(now);
         // Every fetch passes through here — cold load, reload, forced refetch — so a failed one is backed off here, and a
@@ -92,10 +96,10 @@ public sealed class JwtValidator
         // A failure is also remembered here (and cleared by a success): IdentityModel's handler swallows it, so a validation
         // left with no keys could not otherwise name it (Refusal).
         var retriever = new BackoffConfigurationRetriever(
-            new OpenIdConnectConfigurationRetriever(), keysRequired, now, jitter, lifetime, FetchFailure);
+            new AssembledJwksConfigurationRetriever(issuer), keysRequired, now, jitter, lifetime, FetchFailure);
         // The reload once a key set has expired is a cold load — on a new IdentityModel manager, the only cold one.
         var coldStart = new ColdStartConfigurationManager(
-            () => new ConfigurationManager<OpenIdConnectConfiguration>(metadataAddress, retriever, docRetriever, keysRequired)
+            () => new ConfigurationManager<OpenIdConnectConfiguration>(jwksAddress, retriever, docRetriever, keysRequired)
             {
                 // Not the lifetime (KeySetLifetime): past this the manager serves what it holds while refreshing in the background.
                 // A manager is started over once the key set served is JwksMaxAgeSeconds old, so this only comes due while forced
@@ -112,7 +116,7 @@ public sealed class JwtValidator
         // — measured 20 validations → 40 requests.
         _tvp.ConfigurationManager = new ForcedRefetchConfigurationManager(
             new BackoffConfigurationManager(coldStart, now, jitter, FetchFailure),
-            async () => await retriever.GetConfigurationAsync(metadataAddress, docRetriever, CancellationToken.None).ConfigureAwait(false),
+            async () => await retriever.GetConfigurationAsync(jwksAddress, docRetriever, CancellationToken.None).ConfigureAwait(false),
             now,
             coldStart)
         {
@@ -159,10 +163,10 @@ public sealed class JwtValidator
     /// <c>Logout</c>, <c>Serialized-ID</c>, …) is refused.</summary>
     /// <param name="token">The compact JWT.</param>
     /// <param name="ct">Ends the call with <see cref="OperationCanceledException"/>: at once when it is already cancelled
-    /// (nothing is fetched), or while validation waits on the IdP. A discovery or JWKS fetch already under way is not
+    /// (nothing is fetched), or while validation waits on the IdP. A JWKS fetch already under way is not
     /// cancelled with it — it completes and fills the cache.</param>
     /// <exception cref="KeycloakTokenValidationException">The token is refused. When no signing keys could be loaded because
-    /// the discovery or JWKS fetch failed, the message is "JWKS fetch failed; no signing keys to validate the token" and
+    /// the JWKS fetch failed, the message is "JWKS fetch failed; no signing keys to validate the token" and
     /// <see cref="Exception.InnerException"/> is that failure — or, inside the failure backoff, which makes no request, the
     /// backoff's <see cref="KeycloakTransportException"/>.</exception>
     public Task<ValidatedToken> ValidateAsync(string token, CancellationToken ct = default)
@@ -275,7 +279,7 @@ public sealed class JwtValidator
         // hs-refusal-rests-on-libraries): this SDK's keys come only from the JWKS, a public document, so the only thing an
         // HMAC secret could be is a published value. IdentityModel refused an allowed HS token only after loading the keys
         // (measured: discovery and the JWKS fetched twice, then IDX10511), so the SDK reads the header alg itself and refuses
-        // an HS one that the ValidAlgorithms pin lets through here, before any discovery, JWKS fetch or refetch. An alg the
+        // an HS one that the ValidAlgorithms pin lets through here, before any JWKS fetch or refetch. An alg the
         // pin refuses keeps IdentityModel's path and wording. Overlaps the oct drop (BackoffConfigurationRetriever).
         if (HeaderAlg(token) is { } alg && alg.StartsWith("HS", StringComparison.Ordinal) && PinAllows(tvp, alg))
             throw new KeycloakTokenValidationException($"algorithm not allowed: {alg} (a JWKS holds public keys only)");
@@ -296,7 +300,7 @@ public sealed class JwtValidator
     }
 
     /// <summary>The error for IdentityModel's negative verdict. IDX10500 — no signing keys at all — after a failed
-    /// discovery/JWKS fetch is that fetch's failure: <see cref="JwksFetchFailed"/>, caused by the key store's last fetch
+    /// JWKS fetch is that fetch's failure: <see cref="JwksFetchFailed"/>, caused by the key store's last fetch
     /// failure (a timeout, an HTTP status, a body that is not JSON, a refused connection — or, inside the failure backoff,
     /// the backoff's refusal). IdentityModel's handler swallows that failure and validates with no keys, so otherwise all of
     /// them read the same IDX10500. Every other verdict — IDX10500 with no failed fetch included — keeps IdentityModel's

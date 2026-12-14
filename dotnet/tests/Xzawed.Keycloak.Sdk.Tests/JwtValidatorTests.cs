@@ -44,7 +44,7 @@ public class JwtValidatorTests
         return $$"""{"iss":"{{iss}}","sub":"user-1","aud":{{aud}},"exp":{{DateTimeOffset.UtcNow.ToUnixTimeSeconds() + expOffset}},"iat":{{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}}{{typClaim}}{{extra}}}""";
     }
 
-    // 경계 변환(등록부 boundary-exception-conversion-incomplete) — 공개 생성자는 issuer 문자열을 받고 디스커버리 주소를 그 뒤에
+    // 경계 변환(등록부 boundary-exception-conversion-incomplete) — 공개 생성자는 issuer 문자열을 받고 JWKS 주소를 그 뒤에
     // 붙인다. 쓸 수 없는 주소의 예외(UriFormatException · 상대 주소의 InvalidOperationException)는 첫 검증 때 나고, 검증 경계가
     // SDK 예외로 바꾼다(§4) — 그 변환을 고정한다(Kotlin · Node 는 같은 자리에서 샜다).
     [Theory]
@@ -448,7 +448,6 @@ public class JwtValidatorTests
     {
         using var server = WireMockServer.Start();
         var issuer = $"{server.Urls[0]}/realms/it-realm";
-        StubDiscovery(server, issuer);
         server.Given(Request.Create().WithPath(JwksPath).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
                 .WithBody("""{"keys":[{"kty":"RSA","kid":"test-kid","use":"sig","alg":"RS256","n":"!!!not-base64!!!","e":"AQAB"}]}"""));
@@ -472,7 +471,6 @@ public class JwtValidatorTests
     {
         using var server = WireMockServer.Start();
         var issuer = $"{server.Urls[0]}/realms/it-realm";
-        StubDiscovery(server, issuer);
         server.Given(Request.Create().WithPath(JwksPath).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
                 .WithBody($$"""{"keys":[{{JwksKeyJson()}}]}"""));
@@ -503,7 +501,6 @@ public class JwtValidatorTests
     {
         using var server = WireMockServer.Start();
         var issuer = $"{server.Urls[0]}/realms/it-realm";
-        StubDiscovery(server, issuer);
         server.Given(Request.Create().WithPath(JwksPath).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
                 .WithBody($$"""{"keys":[{{JwksKeyJson("test-kid")}}]}"""));
@@ -532,20 +529,19 @@ public class JwtValidatorTests
     }
 
     // ── The inbound length cap (JwtValidator.MaxJwtBytes): T1 pins its message and its place — first, before IdentityModel
-    // reads the token and before discovery or the JWKS is loaded — T2 its bound (">", not ">="), T3 that genuine tokens up
+    // reads the token and before the JWKS is loaded — T2 its bound (">", not ">="), T3 that genuine tokens up
     // to it still validate. ──
 
     // T1. The input is garbage a decoder refuses as malformed, so the cap's own message proves the length was looked at
     // first. The validator is the production one and cold, and its IdP log stays empty — also for a genuine token over the
     // cap: garbage fails before any fetch with or without the cap, so only a token that would validate shows the cap runs
-    // before IdentityModel loads discovery and the JWKS (measured: with the check moved after the handler call and the
+    // before IdentityModel loads the JWKS (measured: with the check moved after the handler call and the
     // handler's own limit raised, the garbage half still passed and this half did not).
     [Fact]
     public async Task Token_over_the_cap_is_refused_before_decoding_and_before_any_request()
     {
         using var server = WireMockServer.Start();
         var issuer = $"{server.Urls[0]}/realms/it-realm";
-        StubDiscovery(server, issuer);
         server.Given(Request.Create().WithPath(JwksPath).UsingGet())
             .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
                 .WithBody($$"""{"keys":[{{JwksKeyJson("test-kid")}}]}"""));
@@ -560,7 +556,7 @@ public class JwtValidatorTests
         Assert.InRange(genuineOver.Length, JwtValidator.MaxJwtBytes + 1, JwtValidator.MaxJwtBytes + 9);
         refused = await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => v.ValidateAsync(genuineOver));
         Assert.Contains("exceeds 256000 bytes", refused.Message);
-        Assert.Empty(server.LogEntries); // no discovery, no JWKS
+        Assert.Empty(server.LogEntries); // no JWKS request
 
         // Control: the same cold validator does reach the IdP for a token under the cap — the empty log above is the
         // cap's doing, not a validator that never fetches.
@@ -611,11 +607,6 @@ public class JwtValidatorTests
     }
 
     private const string JwksPath = "/realms/it-realm/protocol/openid-connect/certs";
-
-    private static void StubDiscovery(WireMockServer server, string issuer)
-        => server.Given(Request.Create().WithPath("/realms/it-realm/.well-known/openid-configuration").UsingGet())
-            .RespondWith(Response.Create().WithStatusCode(200).WithHeader("Content-Type", "application/json")
-                .WithBody($$"""{"issuer":"{{issuer}}","jwks_uri":"{{issuer}}/protocol/openid-connect/certs"}"""));
 
     private static string JwksKeyJson(string kid = "served-kid")
     {

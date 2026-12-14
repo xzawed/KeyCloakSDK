@@ -87,12 +87,15 @@ public sealed class HostilePathMatrixTests
     private static readonly Dictionary<string, string> UndeterminedExempt = new(StringComparer.Ordinal)
     {
         ["BoundedDocumentRetriever.GetDocumentAsync(String, CancellationToken)"] =
-            "internal 문서 리트리버 — 주소는 ConfigurationManager 가 디스커버리에서 얻은 URL 이고 합성 문자열(JWS)은 URI 가 아니라 요청 전에 " +
-            "실패한다. 이것이 내는 요청은 전부 그것을 모는 공개 메서드(ValidateAsync → JWKS_FETCH)의 행에 이미 잡힌다",
+            "internal 문서 리트리버 — 주소는 ConfigurationManager 가 쥔 조립된 JWKS URL(issuer 에서 조립)이고 합성 문자열(JWS)은 URI 가 " +
+            "아니라 요청 전에 실패한다. 이것이 내는 요청은 전부 그것을 모는 공개 메서드(ValidateAsync → JWKS_FETCH)의 행에 이미 잡힌다",
         ["BackoffConfigurationRetriever.GetConfigurationAsync(String, IDocumentRetriever, CancellationToken)"] =
-            "internal 설정 리트리버 — 위 BoundedDocumentRetriever 를 감싸 실패한 조회를 백오프한다. 주소는 ConfigurationManager 가 쥔 " +
-            "디스커버리 URL 이고 합성 문자열(JWS)은 URI 가 아니라 요청 전에 실패한다. 이것이 내는 요청도 전부 그것을 모는 공개 메서드" +
-            "(ValidateAsync → JWKS_FETCH)의 행에 이미 잡힌다",
+            "internal 설정 리트리버 — 아래 AssembledJwksConfigurationRetriever 를 감싸 실패한 조회를 백오프한다. 주소는 ConfigurationManager " +
+            "가 쥔 조립된 JWKS URL 이고 합성 문자열(JWS)은 URI 가 아니라 요청 전에 실패한다. 이것이 내는 요청도 전부 그것을 모는 공개 " +
+            "메서드(ValidateAsync → JWKS_FETCH)의 행에 이미 잡힌다",
+        ["AssembledJwksConfigurationRetriever.GetConfigurationAsync(String, IDocumentRetriever, CancellationToken)"] =
+            "internal 설정 리트리버 — 위 BoundedDocumentRetriever 로 조립된 JWKS URL 하나만 GET 한다. 합성 문자열(JWS)은 URI 가 아니라 " +
+            "요청 전에 실패한다. 이것이 내는 요청도 전부 그것을 모는 공개 메서드(ValidateAsync → JWKS_FETCH)의 행에 이미 잡힌다",
         ["AuthClient.CreateAuthorizationRequest(String)"] =
             "합성 문자열(JWS)은 절대 URI 가 아니라 RedirectUri.Require(R1)가 아무것도 만들기 전에 KeycloakConfigException 으로 거부한다 — " +
             "동기 메서드이고 요청을 내지 않는다. 받는 값에도 요청이 0 인지는 AuthClientRedirectUriTests 가 기록하는 IdP(WireMock) 위에서 " +
@@ -1334,8 +1337,6 @@ public sealed class HostilePathMatrixTests
                     : Respond(200, "application/json",
                         $$"""{"access_token":"hp-access","token_type":"Bearer","expires_in":1,"refresh_token":"hp-refresh","id_token":"{{cell.IdToken}}","scope":"openid"}"""),
                 ("POST", Oidc + "/token/introspect") => Respond(200, "application/json", """{"active":true,"username":"svc","client_id":"c","sub":"u1"}"""),
-                ("GET", "/realms/r/.well-known/openid-configuration") => Respond(200, "application/json",
-                    $$"""{"issuer":"{{cell.Issuer}}","jwks_uri":"{{cell.Issuer}}/protocol/openid-connect/certs"}"""),
                 ("GET", Oidc + "/certs") => cell.CertsDown ? Respond(503, null, null) : Respond(200, "application/json", _jwks),
                 ("POST", Oidc + "/logout") => Respond(204, null, null),
                 _ => Respond(404, "application/json", """{"error":"not found"}"""),

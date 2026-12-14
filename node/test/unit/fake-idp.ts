@@ -1,5 +1,5 @@
 /**
- * 진짜 openid-client·admin-client 를 붙이는 프로세스 안 가짜 Keycloak realm — discovery·token·introspect·certs·admin
+ * 진짜 openid-client·admin-client 를 붙이는 프로세스 안 가짜 Keycloak realm — token·introspect·certs·logout·admin
  * (+ admin 리다이렉트의 `Location` 이 가리킬 수 있는 {@link REDIRECTED_PATH}). 응답 본문은 **정확한 바이트 수**로 덧댈 수 있다(`head` 뒤에 JSON 공백을 붙여 `total` 바이트를 만든다 — 공백은
  * JSON 값 뒤에 와도 유효하므로 덧댄 본문도 쓸 수 있는 응답이다). 전송은 청크·`Content-Length`·gzip 셋이다.
  *
@@ -30,15 +30,12 @@ export interface FakeIdp {
   readonly issuer: string
   token: BodyPlan
   introspect: BodyPlan
-  /** `undefined` 면 기본 discovery 문서. */
-  discovery: BodyPlan | undefined
   /** `undefined` 면 본문 없는 204(Keycloak 의 성공). */
   logout: BodyPlan | undefined
   admin: BodyPlan
   /** {@link REDIRECTED_PATH} 의 응답(메서드는 가리지 않는다). */
   redirected: BodyPlan
   readonly counts: {
-    discovery: number
     token: number
     introspect: number
     admin: number
@@ -112,10 +109,6 @@ export async function startFakeIdp(): Promise<FakeIdp> {
   const route = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = new URL(req.url ?? '/', idp.origin).pathname
     const oc = '/realms/r/protocol/openid-connect'
-    if (path === '/realms/r/.well-known/openid-configuration') {
-      idp.counts.discovery += 1
-      return send(res, idp.discovery ?? { head: JSON.stringify(discoveryDocument(idp.issuer)) })
-    }
     if (path === `${oc}/certs`) {
       idp.counts.certs += 1
       return send(res, { head: JSON.stringify(jwks) })
@@ -170,11 +163,10 @@ export async function startFakeIdp(): Promise<FakeIdp> {
     introspect: {
       head: JSON.stringify({ active: true, sub: 'u1', client_id: 'c', username: 'u1' }),
     },
-    discovery: undefined,
     logout: undefined,
     admin: { head: '[]' },
     redirected: { head: '{}' },
-    counts: { discovery: 0, token: 0, introspect: 0, admin: 0, certs: 0, redirected: 0 },
+    counts: { token: 0, introspect: 0, admin: 0, certs: 0, redirected: 0 },
     last: {},
     bytesWritten: 0,
     setJwks: (value) => {
@@ -187,21 +179,6 @@ export async function startFakeIdp(): Promise<FakeIdp> {
       }),
   }
   return idp
-}
-
-export function discoveryDocument(issuer: string): Record<string, unknown> {
-  const oc = `${issuer}/protocol/openid-connect`
-  return {
-    issuer,
-    authorization_endpoint: `${oc}/auth`,
-    token_endpoint: `${oc}/token`,
-    introspection_endpoint: `${oc}/token/introspect`,
-    end_session_endpoint: `${oc}/logout`,
-    jwks_uri: `${oc}/certs`,
-    response_types_supported: ['code'],
-    id_token_signing_alg_values_supported: ['RS256'],
-    authorization_response_iss_parameter_supported: true,
-  }
 }
 
 /** 토큰 엔드포인트의 200 본문 — `extra` 는 그대로 더한다(id_token 등). */

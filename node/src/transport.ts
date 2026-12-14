@@ -40,7 +40,8 @@ const TRANSPORT_CODES = new Set([
  * `node-body-code-member-transport` — `test/unit/auth-body-member-transport.test.ts`). The value given is judged
  * by its own `name` and `code` as before.
  *
- * A pure classification helper shared by the two network boundaries, auth (discovery) and admin (calls) — it
+ * A pure classification helper shared by the two network boundaries, auth (through {@link transportInChain}) and
+ * admin (calls) — it
  * removes per-boundary duplication and keeps the transport/auth (or status) classification consistent.
  *
  * ⚠️ **It does not touch the network, so do not exclude it from the coverage gate** (it was taken out of the

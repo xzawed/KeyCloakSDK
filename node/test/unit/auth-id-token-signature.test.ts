@@ -6,7 +6,7 @@
  * 검증을 건너뛰는 구현은 거기서 초록이다(python 파일럿의 Grok 레그가 찾은 틈) — 그래서 이 파일이 따로 있다.
  *
  * ⚠️ `auth.test.ts` 는 openid-client 를 **목킹**한다 — 그 파일로는 서명도 nonce 도 실제로 검사되지 않는다.
- * 이 파일은 목 없이 진짜 openid-client 를 로컬 가짜 IdP(discovery·token·certs)에 붙인다.
+ * 이 파일은 목 없이 진짜 openid-client 를 로컬 가짜 IdP(token·certs)에 붙인다.
  *
  * ⚠️ 이 파일이 처음 섰을 때 위조 토큰은 **수락됐다** — openid-client v6 는 토큰 엔드포인트가 준 id_token 의
  * 서명을 `enableNonRepudiationChecks` 없이는 보지 않는다(OIDC Core §3.1.3.7). `exchangeCode` 가 nonce 를 받으면
@@ -36,19 +36,7 @@ async function startIdp(jwks: unknown): Promise<Idp> {
     res.end(JSON.stringify(body))
   }
   const route = (req: IncomingMessage, res: ServerResponse): void => {
-    const issuer = `${idp.origin}/realms/r`
-    const base = `${issuer}/protocol/openid-connect`
     const path = new URL(req.url ?? '/', idp.origin).pathname
-    if (path === '/realms/r/.well-known/openid-configuration') {
-      return json(res, {
-        issuer,
-        authorization_endpoint: `${base}/auth`,
-        token_endpoint: `${base}/token`,
-        jwks_uri: `${base}/certs`,
-        response_types_supported: ['code'],
-        id_token_signing_alg_values_supported: ['RS256'],
-      })
-    }
     if (path === '/realms/r/protocol/openid-connect/token') {
       return json(res, {
         access_token: 'access',
@@ -187,6 +175,23 @@ describe('exchangeCode — 진짜 openid-client 로 id_token 을 잰다', () => 
 
   it('JWKS 밖 키로 서명된 RS256 id_token 은 nonce 가 맞아도 SDK 검증기에서 거부한다', async () => {
     idp.idToken = await idToken(forger, NONCE)
+    const refused = await refusal(exchange())
+    expect(refused).toBeInstanceOf(KeycloakAuthError)
+    expect(refused.message).toBe('Authorization code exchange failed: invalid id_token')
+  })
+
+  // 통합 `code-exchange.it.test.ts` 의 HS256 칸을 단위로 옮긴 것이다 — alg 의 판정자는 SDK 검증기 하나다. openid-client 는
+  // id_token 의 alg 를 서버 메타데이터의 목록으로 거르는데, 그 목록이 서명 알고리즘 핀이면 핀 밖 alg 를 라이브러리가 먼저
+  // `invalid response encountered` 로 거부한다(PR #1431 통합 실패 — 실 Keycloak 은 discovery 에 HS256 등을 광고했었다).
+  it('JWKS 밖 키(HS256)로 서명된 id_token 은 signatureAlgorithms=["RS256"] 에서 SDK 검증기가 거부한다', async () => {
+    idp.idToken = await new SignJWT({ nonce: NONCE, typ: 'ID' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer(`${idp.origin}/realms/r`)
+      .setSubject('u1')
+      .setAudience(CLIENT_ID)
+      .setIssuedAt()
+      .setExpirationTime('1m')
+      .sign(new Uint8Array(32).fill(7))
     const refused = await refusal(exchange())
     expect(refused).toBeInstanceOf(KeycloakAuthError)
     expect(refused.message).toBe('Authorization code exchange failed: invalid id_token')

@@ -12,7 +12,7 @@ using Xunit.Abstractions;
 namespace Xzawed.Keycloak.Sdk.Tests;
 
 /// <summary>
-/// The discovery document and the JWKS are read whole within the client's timeout, measured from when the request is sent
+/// The JWKS is read whole within the client's timeout, measured from when the request is sent
 /// (registry <c>response-read-deadline-divergent</c>, decided 2026-10-29) — on the cold load, and on the refetch a validation
 /// asks for.
 /// </summary>
@@ -45,7 +45,6 @@ public sealed class ResponseReadDeadlineTests
     /// <summary>Response bytes that must appear in no failure.</summary>
     private const string Marker = "ZdeadlineMARKER0123456789";
 
-    private const string Discovery = "/realms/r/.well-known/openid-configuration";
     private const string Jwks = "/realms/r/protocol/openid-connect/certs";
 
     private static readonly RsaSecurityKey K1 = new(RSA.Create(2048)) { KeyId = "k1" };
@@ -55,12 +54,11 @@ public sealed class ResponseReadDeadlineTests
 
     public ResponseReadDeadlineTests(ITestOutputHelper output) => _out = output;
 
-    public static TheoryData<string> Lanes => new() { Discovery, Jwks };
+    /// <summary>The documents the key store reads: the JWKS alone — no discovery document is fetched
+    /// (<c>DiscoveryDocumentNeverFetchedTests</c>).</summary>
+    public static TheoryData<string> Lanes => new() { Jwks };
 
     // ───────────── documents ─────────────
-
-    private static byte[] DiscoveryBody(PacedIdp idp) => Encoding.UTF8.GetBytes(
-        $$"""{"issuer":"{{idp.Url}}/realms/r","jwks_uri":"{{idp.Url}}{{Jwks}}","x":"{{Marker}}"}""");
 
     private static string Jwk(RsaSecurityKey key)
     {
@@ -71,7 +69,6 @@ public sealed class ResponseReadDeadlineTests
     private static byte[] JwksBody(params RsaSecurityKey[] keys) => Encoding.UTF8.GetBytes(
         $$"""{"keys":[{{string.Join(",", keys.Select(Jwk))}}],"x":"{{Marker}}"}""");
 
-    private static byte[] Body(PacedIdp idp, string lane) => lane == Discovery ? DiscoveryBody(idp) : JwksBody(K1);
 
     /// <summary><paramref name="body"/> followed by JSON whitespace up to <paramref name="total"/> bytes.</summary>
     private static byte[] Padded(byte[] body, int total)
@@ -154,16 +151,10 @@ public sealed class ResponseReadDeadlineTests
         KeycloakClient.Create(new KeycloakConfig { ServerUrl = idp.Url, Realm = "r", ClientId = "c", ClientSecret = "s", ReadTimeoutMs = TimeoutMs });
 
     /// <summary>One cold-cache validation through the public API, with <paramref name="lane"/> answered by <paramref name="shape"/>
-    /// and the other document whole.</summary>
+    /// and any other path whole.</summary>
     private static async Task<Outcome> ValidateAsync(string lane, Func<byte[], PacedIdp.Reply> shape)
     {
-        PacedIdp? self = null;
-        using var idp = new PacedIdp((path, _) =>
-        {
-            var body = Body(self!, path);
-            return path == lane ? shape(body) : Whole(body);
-        });
-        self = idp;
+        using var idp = new PacedIdp((path, _) => path == lane ? shape(JwksBody(K1)) : Whole(JwksBody(K1)));
         await using var kc = Facade(idp);
         var token = Sign(idp, K1);
         return await TimeAsync(async () => (await kc.Auth.ValidateAsync(token)).Subject);
@@ -229,11 +220,7 @@ public sealed class ResponseReadDeadlineTests
     [Fact]
     public async Task A_refetch_a_validation_asks_for_ends_at_the_deadline()
     {
-        PacedIdp? self = null;
-        using var idp = new PacedIdp((path, hit) => path == Jwks
-            ? (hit == 1 ? Whole(JwksBody(K1)) : TrickledBody(JwksBody(K1, K2)))
-            : Whole(DiscoveryBody(self!)));
-        self = idp;
+        using var idp = new PacedIdp((path, hit) => path == Jwks && hit == 1 ? Whole(JwksBody(K1)) : TrickledBody(JwksBody(K1, K2)));
         await using var kc = Facade(idp);
         Assert.Equal("u1", (await kc.Auth.ValidateAsync(Sign(idp, K1))).Subject); // the cold load: k1 only
         var rotated = Sign(idp, K2);
