@@ -297,3 +297,41 @@ jobs:
             mkdir -p "$D/html/$n" && unzip -q -o "$j" -d "$D/html/$n"
           done
           node scripts/check-rendered-docs-hangul.mjs "$D/html" --ext=.html --min-files=50
+
+  # 재현 가능한 jar — 등록부 packaging-surface-hygiene. 1.3.0 의 jar 엔트리는 빌드 시각을 실었다(java/pom.xml 에
+  # project.build.outputTimestamp 가 없었다). 같은 커밋을 두 번 빌드해 게시 형상(-Prelease: 본 jar · -sources · -javadoc)의
+  # sha256 이 하나라도 다르면 실패한다. ⚠️ maven-artifact-plugin 3.7.0 의 check-buildplan 은 속성이 없어도 [ERROR] 줄만
+  # 찍고 exit 0 이라(실측, -Dcheck.failOnNonReproducible=true 도 같다) 게이트가 못 된다 — 그래서 두 번 빌드한다.
+  reproducible-jars:
+    name: Reproducible jars (같은 커밋 두 번 빌드 → sha256 같음)
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: 'temurin', java-version: '21' }
+      - name: ~/.m2 캐시(이 잡의 키 — 위 jobs 머리)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ci-maven-${{ github.job }}-${{ runner.os }}-${{ hashFiles('java/**/pom.xml', '.github/workflows/ci.yml', 'scripts/integration-coverage.mjs') }}
+          restore-keys: ci-maven-${{ github.job }}-${{ runner.os }}-
+      - name: 두 번 빌드해 jar sha256 대조
+        run: |
+          set -euo pipefail
+          build() {
+            mvn -B -q -f java/pom.xml clean
+            mvn -B -q -f java/pom.xml -Prelease package -DskipTests -DskipITs=true -Dgpg.skip=true -Djapicmp.skip=true -Djacoco.skip=true
+            find java -path '*/target/*.jar' | sort | xargs sha256sum > "$1"
+          }
+          build "$RUNNER_TEMP/jars-1.sha"
+          build "$RUNNER_TEMP/jars-2.sha"
+          cat "$RUNNER_TEMP/jars-1.sha"
+          # 공허성 — jar 가 없으면 두 목록이 똑같이 비어 통과한다.
+          grep -q 'keycloak-sdk-core-.*-javadoc\.jar$' "$RUNNER_TEMP/jars-1.sha" \
+            || { echo "::error::빌드가 게시 형상 jar 를 만들지 않았다(keycloak-sdk-core -javadoc.jar 부재)"; exit 1; }
+          if ! diff "$RUNNER_TEMP/jars-1.sha" "$RUNNER_TEMP/jars-2.sha"; then
+            echo "::error::같은 커밋의 두 빌드가 다른 jar 를 냈다 — java/pom.xml 의 project.build.outputTimestamp 를 확인한다"
+            exit 1
+          fi
+          echo "OK: jar $(wc -l < "$RUNNER_TEMP/jars-1.sha")개 두 빌드 sha256 일치"
