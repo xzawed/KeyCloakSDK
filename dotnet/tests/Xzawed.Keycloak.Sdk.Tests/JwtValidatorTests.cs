@@ -141,6 +141,26 @@ public class JwtValidatorTests
             () => v.ValidateAsync(Sign(PayloadJson("\"it-client\""), Key)));
     }
 
+    // Exactly "" means unset — as in go and python, the facade (Create → Normalized → ValidatorOptionsFor) expects ClientId.
+    // Before, "" became the expected aud and every real token was refused. Whitespace-only stays literal (the control).
+    [Fact]
+    public async Task Expected_audience_empty_falls_back_to_client_id()
+    {
+        var v = ValidatorWith(KeycloakClient.ValidatorOptionsFor(ConfigWith("").Normalized(), Issuer));
+        var vt = await v.ValidateAsync(Sign(PayloadJson("\"it-client\""), Key));
+        Assert.Contains("it-client", vt.Audience);
+        await Assert.ThrowsAsync<KeycloakTokenValidationException>(
+            () => v.ValidateAsync(Sign(PayloadJson("\"my-api\""), Key)));
+    }
+
+    [Fact]
+    public async Task Expected_audience_empty_control_whitespace_stays_literal()
+    {
+        var v = ValidatorWith(KeycloakClient.ValidatorOptionsFor(ConfigWith(" ").Normalized(), Issuer));
+        await Assert.ThrowsAsync<KeycloakTokenValidationException>(
+            () => v.ValidateAsync(Sign(PayloadJson("\"it-client\""), Key)));
+    }
+
     // The id_token path (ValidateForAudienceAsync) holds aud to the audience it is given and nothing else: an audience
     // policy on the base parameters — a delegate, or the check switched off — must not carry over through Clone().
     // IdentityModel consults AudienceValidator INSTEAD of ValidAudiences when one is set (Grok leg; measured here). Both

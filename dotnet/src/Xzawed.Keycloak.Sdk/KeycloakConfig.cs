@@ -53,8 +53,9 @@ public sealed record KeycloakConfig
         // 실측: 공백이 섞인 ServerUrl("http://kc example.com")은 생성을 통과한 뒤
         // ClientCredentialsTokenAsync에서 System.UriFormatException으로 공개 API를 빠져나간다.
         // 후행 슬래시를 뗀 값이 절대 http(s) URL이 아니면 KeycloakConfigException으로 fail-fast한다.
-        RequireAbsoluteHttpUrl(serverUrl);
-        return this with { ServerUrl = serverUrl };
+        RequireAbsoluteHttpUrl(ServerUrl, serverUrl);
+        // 정확히 "" 는 미지정과 같다(go · python 과 같이 ClientId 를 기대한다). 공백만인 값은 리터럴 그대로다.
+        return this with { ServerUrl = serverUrl, ExpectedAudience = ExpectedAudience == "" ? null : ExpectedAudience };
     }
 
     private static void Require(string value, string name)
@@ -63,13 +64,26 @@ public sealed record KeycloakConfig
             throw new KeycloakConfigException($"Missing required config: {name}");
     }
 
-    private static void RequireAbsoluteHttpUrl(string value)
+    // 아홉 언어 공통 규칙 (a)–(f). 기존 두 사유가 먼저라 그 문구는 바뀌지 않는다. System.Uri 가 받아 주는 것을
+    // 뒤에서 막는다(net8 · net10 실측): (a) 앞뒤 공백을 떼고 받으므로 트림 전 원입력(raw)에서 본다 · (b) `http:\\kc` ·
+    // `http:/\kc` 를 http://kc 로 읽지만 저장값은 그대로라 issuer 가 틀리므로 접두를 문자열로 본다 · (e) 포트 0(`:00`
+    // 도) · (f) 쿼리·조각. (d) 빈 host(`http://:8080` · `http:///kc` · `http://@/`)는 TryCreate 가 이미 false 다.
+    private static void RequireAbsoluteHttpUrl(string raw, string value)
     {
         // 65536 처럼 범위 밖 포트도 여기서 거절된다 — net8 의 TryCreate 가 false 를 돌려준다(실측).
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
             throw InvalidServerUrl("not an absolute URI");
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
             throw InvalidServerUrl("scheme must be http or https");
+        if (raw.Any(c => c <= 0x20 || c == 0x7F))
+            throw InvalidServerUrl("contains whitespace or control characters");
+        if (!value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            && !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            throw InvalidServerUrl("must start with http:// or https://");
+        if (uri.Port == 0)
+            throw InvalidServerUrl("port out of range");
+        if (value.Contains('?') || value.Contains('#'))
+            throw InvalidServerUrl("query and fragment are not allowed");
     }
 
     private static KeycloakConfigException InvalidServerUrl(string reason) =>
