@@ -1,0 +1,4 @@
+langs: dotnet
+section: Security
+---
+.NET: `JwtValidator` 가 더는 OIDC discovery 문서를 받지 않고 issuer 에서 조립한 JWKS(`{issuer}/protocol/openid-connect/certs`)만 GET 합니다 — 전에는 그 문서의 `jwks_uri` 를 따랐고 문서의 `issuer` 를 설정과 대조하지 않았으며(그 값도 유효한 `iss` 로 받았다), discovery 가 실패하면 검증이 실패했습니다. 키 조회 실패의 원인 사슬은 이제 certs URL 을 가리킵니다.

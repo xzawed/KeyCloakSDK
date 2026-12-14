@@ -1,0 +1,4 @@
+langs: node
+section: Security
+---
+Node: client_credentials · `exchangeCode` · `refresh` · `introspect` · 토큰 프로바이더 · admin 토큰이 더는 OIDC discovery 문서를 받지 않고 issuer 에서 조립한 엔드포인트로만 갑니다 — 전에는 `.well-known/openid-configuration` 을 받아 그 문서가 이름 댄 token · introspection 엔드포인트로 `client_secret` 을 보냈고, discovery 가 실패하면 그랜트가 전부 실패했습니다(다른 여덟 언어는 이미 조립만 했다). id_token 의 허용 alg 는 설정한 서명 알고리즘 핀입니다. `OIDC discovery failed` 오류는 더 나지 않습니다.
