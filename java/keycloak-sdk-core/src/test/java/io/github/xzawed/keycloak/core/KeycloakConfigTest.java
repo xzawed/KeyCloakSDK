@@ -167,7 +167,14 @@ class KeycloakConfigTest {
     List<String> refuse = List.of("kc.example.com", "kc.example:8080", "http://kc example.com", "ftp://kc.example.com",
         "http:foo", "/relative", "http://", "http://[::1", "http://127.0.0.1:65536", "http://:8080",
         " http://kc.example.com", "http://kc.example.com ", tab, "http://kc.example.com/?x=1",
-        "http://kc.example.com#f", "http://kc.example.com:0", "http://kc.example.com:+80");
+        "http://kc.example.com#f", "http://kc.example.com:0", "http://kc.example.com:+80", "http://::1:80",
+        "http://kc.example.com:65536x");
+    // 사유는 고정 문자열뿐이다 — 입력 조각(따옴표로 인용된 파서 텍스트)이 실리면 안 된다. URI 사유(getReason)는 입력을 싣지 않는다.
+    java.util.Set<String> reasons = java.util.Set.of("contains whitespace or a control character", "not absolute",
+        "scheme must be http or https", "missing authority", "query or fragment not allowed", "unparseable",
+        "missing host", "port must be digits", "port out of range", "Expected authority",
+        "Expected closing bracket for IPv6 address");
+    String prefix = "serverUrl must be an absolute http(s) URL: ";
     List<String> accept = List.of("http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080",
         "HTTP://kc.example.com", "https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080",
         "http://user@kc.example.com");
@@ -177,7 +184,8 @@ class KeycloakConfigTest {
       try {
         built = base().serverUrl(url).build();
       } catch (KeycloakConfigException e) {
-        if (!e.getMessage().startsWith("serverUrl must be an absolute http(s) URL: "))
+        if (!e.getMessage().startsWith(prefix) || e.getMessage().contains("\"")
+            || !reasons.contains(e.getMessage().substring(Math.min(prefix.length(), e.getMessage().length()))))
           failures.add("[" + url + "] message: " + e.getMessage());
         for (Throwable t = e; t != null; t = t.getCause()) {
           if (String.valueOf(t.getMessage()).contains(url)) failures.add("[" + url + "] echoed by " + t.getClass().getName());

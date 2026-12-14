@@ -131,7 +131,9 @@ public final class KeycloakConfig {
       try {
         url = u.toURL();
       } catch (java.net.MalformedURLException e) {
-        throw badServerUrl(e.getMessage()); // 예: "http://::1" — URI 는 파싱되지만 URL 이 안 된다(실측).
+        // 예: "http://::1" — URI 는 파싱되지만 URL 이 안 된다(실측). ⚠️ 사유는 고정이다 — 이 예외의 메시지는 입력 조각을
+        // 인용한다(`Error at index 0 in: ":1:80"` · `in: "65536x"` — 실측).
+        throw badServerUrl("unparseable");
       }
       // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
       if (url.getHost().isEmpty()) throw badServerUrl("missing host");
