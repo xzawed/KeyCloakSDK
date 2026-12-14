@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Deprecated
+---
+Java · Kotlin: `JwtValidator.forRealm` 에 Nimbus 타입 없는 3인자 꼴(`forRealm(metadata/endpoints, config, audience)` — 알고리즘은 `KeycloakConfig` 의 서명 알고리즘)이 생겼고, `Set<JWSAlgorithm>` 을 받는 4인자 꼴은 폐기 표시됐습니다(2.0 에서 뺍니다). Kotlin 에서 3인자로 부르던 코드는 그대로 새 꼴에 묶이고, 이미 컴파일된 바이너리도 그대로 동작합니다.
