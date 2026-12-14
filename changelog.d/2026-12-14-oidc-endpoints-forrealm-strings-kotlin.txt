@@ -1,0 +1,4 @@
+langs: kotlin
+section: Fixed
+---
+Kotlin: `OidcEndpoints.forRealm(serverUrl, realm)` 이 이제 `KeycloakConfig` 와 같은 serverUrl · realm 검사와 정규형을 씁니다 — 설정이 거부하는 값은 같은 메시지의 `KeycloakConfigException` 으로 거부하고, 받는 값은 설정 경로와 같은 엔드포인트를 짓습니다. 전에는 끝 슬래시만 떼어 `HTTP://kc:080` 의 issuer 가 Keycloak 의 `iss`(`http://kc/realms/r`)와 어긋났고, `kc` · realm `..` 같은 값으로도 URL 을 지었습니다.
