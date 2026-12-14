@@ -167,7 +167,7 @@ class KeycloakConfigTest {
     List<String> refuse = List.of("kc.example.com", "kc.example:8080", "http://kc example.com", "ftp://kc.example.com",
         "http:foo", "/relative", "http://", "http://[::1", "http://127.0.0.1:65536", "http://:8080",
         " http://kc.example.com", "http://kc.example.com ", tab, "http://kc.example.com/?x=1",
-        "http://kc.example.com#f", "http://kc.example.com:0");
+        "http://kc.example.com#f", "http://kc.example.com:0", "http://kc.example.com:+80");
     List<String> accept = List.of("http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080",
         "HTTP://kc.example.com", "https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080",
         "http://user@kc.example.com");
