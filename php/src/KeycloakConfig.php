@@ -138,7 +138,8 @@ final readonly class KeycloakConfig implements \JsonSerializable
         } catch (MalformedUriException) {
             throw $refuse('unparseable');
         }
-        if ($uri->getHost() === '') {
+        // Guzzle 은 `http://[]` 를 host `[]` 로 받는다 — 괄호 안이 비면 host 가 없는 것이다.
+        if (trim($uri->getHost(), '[]') === '') {
             throw $refuse('missing host');
         }
         $port = $uri->getPort();

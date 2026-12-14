@@ -185,6 +185,14 @@ final class KeycloakConfigTest extends TestCase
         }
     }
 
+    /** 공유 표 밖 — Guzzle Uri 가 받는 빈 괄호 host 도 host 가 없는 것이다. */
+    public function testConfigServerUrlEmptyBracketedHostRefused(): void
+    {
+        $this->expectException(KeycloakConfigError::class);
+        $this->expectExceptionMessageMatches('/\AserverUrl must be an absolute http\(s\) URL: missing host\z/');
+        (static fn (): KeycloakConfig => new KeycloakConfig(serverUrl: 'http://[]:8080', realm: 'r', clientId: 'c'))();
+    }
+
     /** @return iterable<string, array{string}> */
     public static function dotSegmentRealms(): iterable
     {
