@@ -266,6 +266,14 @@ describe('defineConfig', () => {
     },
   )
 
+  // 포트를 쓰지 않았으면 지울 것이 없다 — 포트 없는 IPv6 리터럴과 host 는 쓴 그대로다.
+  it.each([
+    ['HTTP://[::1]', 'http://[::1]'],
+    ['https://KC.example.com/auth', 'https://KC.example.com/auth'],
+  ])('config server url canonical without port %j → %s', (serverUrl, canonical) => {
+    expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(canonical)
+  })
+
   // 숫자만이 아닌 포트 글자는 손대지 않는다 — WHATWG 는 `\` 를 경로 구분자로 읽어 이 값을 받는다(포트 없음 · 경로 `/x`).
   it('config server url canonical — non-digit port text stays verbatim', () => {
     const serverUrl = 'HTTP://kc.example.com:80\\x'
