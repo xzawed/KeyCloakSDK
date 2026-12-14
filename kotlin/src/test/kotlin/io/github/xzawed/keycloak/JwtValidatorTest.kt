@@ -350,6 +350,20 @@ internal class JwtValidatorTest {
             assertFailsWith<TokenValidationException> { validator.validate(token) }
         }
 
+    @Test
+    fun `expectedAudience empty means unset and validate expects the clientId`() =
+        runTest {
+            // 정확히 "" 는 미설정과 같다 — 전에는 "" 를 그대로 기대해 모든 정상 토큰이 거부됐다. 대조군: aud 에 clientId 가
+            // 없는 토큰은 여전히 거부된다. 운영 경로는 AuthClient 의 forRealm(…, config.expectedAudience) 다.
+            val config = KeycloakConfig(serverUrl = serverUrl, realm = "r", clientId = audience, expectedAudience = "")
+            val key = rsaKey()
+            val validator = JwtValidator.withStaticJwks(JWKSet(key.toPublicJWK()), issuer, config.expectedAudience)
+
+            val accepted = validator.validate(signedRs256(key, claims(aud = listOf(audience, "realm-management"))))
+            assertTrue(accepted.audience.contains(audience))
+            assertFailsWith<TokenValidationException> { validator.validate(signedRs256(key, claims(aud = listOf(apiAudience)))) }
+        }
+
     // ── withAudience — id_token 검증(`AuthClient.validateIdToken` · 코드 교환, OIDC Core §3.1.3.7: aud 는 client id)이 쓰는 파생
     // 검증기 ── 바뀌는 것은 기대 audience 와 종류뿐이다. iss · alg 핀 · skew 는 원본 것을 그대로 쓰고, 원본은 그대로 남는다.
     // (JWKS 저장소를 공유하는지는 요청 수로만 보인다 — `IdTokenAudienceJwksTest`.) 파생에 주는 토큰은 Keycloak 의 id_token 처럼

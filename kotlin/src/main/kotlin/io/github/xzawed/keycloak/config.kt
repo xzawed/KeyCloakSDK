@@ -12,7 +12,7 @@ public class KeycloakConfig(
     public val clientId: String,
     clientSecret: CharArray? = null,
     public val scopes: List<String> = emptyList(),
-    // JWT `aud` 포함검사에 기대할 값 — 미설정(null)이면 clientId로 대체된다(기존 동작). 기본 realm은
+    // JWT `aud` 포함검사에 기대할 값 — 미설정(null)이나 정확히 "" 이면 clientId로 대체된다. 기본 realm은
     // client-credentials 토큰의 aud에 client id를 넣지 않으므로(그러려면 audience 프로토콜 매퍼가 필요)
     // 리소스 서버 이름 등 실제로 발급되는 audience로 재정의할 수 있다. 액세스 토큰(validate) 전용이다 —
     // 코드 교환의 id_token aud는 재정의와 무관하게 언제나 clientId로 본다(OIDC Core §3.1.3.7).
@@ -28,7 +28,9 @@ public class KeycloakConfig(
     public val jwksMinRefetch: Duration = Duration.ofSeconds(30),
 ) {
     public val serverUrl: String = serverUrl.trimEnd('/')
-    public val expectedAudience: String = expectedAudience ?: clientId
+
+    // 정확히 "" 도 미설정과 같다(clientId) — 공백만 있는 값은 그대로 기대값이다.
+    public val expectedAudience: String = expectedAudience?.takeUnless { it.isEmpty() } ?: clientId
     private val secret: CharArray? = clientSecret?.copyOf()
     public val clientSecret: CharArray? get() = secret?.copyOf()
 
@@ -41,7 +43,11 @@ public class KeycloakConfig(
         if (signatureAlgorithms.isEmpty()) throw KeycloakConfigException("signatureAlgorithms must be non-empty")
         // ⚠️ 상대 serverUrl 은 첫 호출에서 Nimbus SerializeException, 공백이 섞인 값은 URISyntaxException
         // 으로 공개 API 에 샌다(실측). 절대 http(s) 와 authority 만 받고 입력 전체는 메시지에 넣지 않는다.
-        // 언더스코어 호스트는 registry-based authority 라 getHost() 가 null — host 를 요구하지 않는다.
+        // 언더스코어 호스트는 registry-based authority 라 getHost() 가 null — 호스트는 URL 쪽에서 본다.
+        // 공백 · 제어 문자는 끝 슬래시를 떼기 전 입력 그대로 본다 — 여기서 `serverUrl` 은 생성자 인자다.
+        if (serverUrl.any { it.code <= 0x20 || it.code == 0x7f }) {
+            throw badServerUrl("contains whitespace or a control character")
+        }
         validateServerUrl(this.serverUrl)
         // ⚠️ 음수·Int 초과는 Nimbus HTTPRequest 가 IllegalArgumentException, long 을 넘는 Duration 은
         // toMillis() 가 ArithmeticException 으로 샌다(실측). 1ms 미만은 0(=무한 대기)이 되므로 구성 시점에
@@ -58,34 +64,37 @@ public class KeycloakConfig(
         }
     }
 
-    // serverUrl 검증. 사유만 싣는다 — URISyntaxException.message 는 입력 전체를 되울린다.
+    // serverUrl 검증. 사유만 싣고 원인도 붙이지 않는다 — URISyntaxException.message 는 입력 전체를 되울리고, 원인
+    // 사슬은 printStackTrace 의 「Caused by:」 로 찍힌다. 아홉 언어 공유 규칙 (a)–(f), Java 자매와 동형.
     private fun validateServerUrl(serverUrl: String) {
         val uri =
             try {
                 URI(serverUrl)
             } catch (e: URISyntaxException) {
-                throw badServerUrl(e.reason, e)
+                throw badServerUrl(e.reason)
             }
         if (!uri.isAbsolute) throw badServerUrl("not absolute")
         if (!isHttpOrHttps(uri.scheme)) throw badServerUrl("scheme must be http or https")
         // "http:foo" 는 스킴이 http 인 불투명 URI 라 toURL() 도 성공한다 — authority 부재를 따로 본다.
         if (uri.rawAuthority == null) throw badServerUrl("missing authority")
+        if (uri.rawQuery != null || uri.rawFragment != null) throw badServerUrl("query or fragment not allowed")
         val url =
             try {
                 uri.toURL()
             } catch (e: MalformedURLException) {
                 // 예: "http://::1" — URI 는 파싱되지만 toURL() 이 MalformedURLException 으로 실패한다(실측).
-                throw badServerUrl(e.message, e)
+                throw badServerUrl(e.message)
             }
+        // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
+        if (url.host.isEmpty()) throw badServerUrl("missing host")
         // ⚠️ 포트 범위는 URI·URL 어느 쪽도 보지 않는다 — :65536 은 여기까지 통과하고 연결 시점에 IAE("port out
         // of range")로 샜다(독립 레그 실측, Java 자매). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 못 읽는다.
-        if (url.port > 65535) throw badServerUrl("port out of range")
+        // -1 은 생략이다.
+        if (url.port == 0 || url.port > 65535) throw badServerUrl("port out of range")
     }
 
-    private fun badServerUrl(
-        reason: String?,
-        cause: Throwable? = null,
-    ): KeycloakConfigException = KeycloakConfigException("serverUrl must be an absolute http(s) URL: $reason", cause)
+    private fun badServerUrl(reason: String?): KeycloakConfigException =
+        KeycloakConfigException("serverUrl must be an absolute http(s) URL: $reason")
 
     // 절대 URI 만 여기 온다 — 스킴은 null 이 아니다.
     private fun isHttpOrHttps(scheme: String): Boolean =
