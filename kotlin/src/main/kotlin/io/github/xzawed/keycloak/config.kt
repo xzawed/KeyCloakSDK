@@ -87,6 +87,12 @@ public class KeycloakConfig(
             }
         // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
         if (url.host.isEmpty()) throw badServerUrl("missing host")
+        // ⚠️ URL 은 포트를 Integer.parseInt 로 읽어 부호를 받는다 — `:+80` · `:-1` 이 통과했다(실측, Java 자매). 밑줄
+        // 호스트는 URI 가 registry-based 라 포트 문법을 보지 않는다. 적힌 포트는 ASCII 숫자만이다(빈 포트는 지금처럼 둔다).
+        val hostPort = url.authority.substringAfterLast('@')
+        val colon = hostPort.indexOf(':', hostPort.lastIndexOf(']') + 1)
+        val port = if (colon < 0) "" else hostPort.substring(colon + 1)
+        if (port.any { it !in "0123456789" }) throw badServerUrl("port must be digits")
         // ⚠️ 포트 범위는 URI·URL 어느 쪽도 보지 않는다 — :65536 은 여기까지 통과하고 연결 시점에 IAE("port out
         // of range")로 샜다(독립 레그 실측, Java 자매). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 못 읽는다.
         // -1 은 생략이다.

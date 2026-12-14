@@ -244,6 +244,7 @@ internal class ConfigTest {
                 "http://kc.example.com/?x=1",
                 "http://kc.example.com#f",
                 "http://kc.example.com:0",
+                "http://kc.example.com:+80",
             )
         val accept =
             listOf(
