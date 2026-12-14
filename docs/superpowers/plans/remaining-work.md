@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=129018 max-raw-bytes=136774 -->
-<!-- max-bytes 128824 → 129018 · max-raw-bytes 137159 → 136774: config-validation-gaps 마감 — 닫힘 하나(아홉 언어 · 시험 `config.?server.?url` · `expected.?audience.?empty`) · 새 항목 하나 · close-path-leaks 줄을 #1428 포인터로. 옛 예산 이력 둘(묶음 t · u)은 git log 로. -->
+<!-- doc-budget: max-bytes=129104 max-raw-bytes=136922 -->
+<!-- max-bytes 128824 → 129104 · max-raw-bytes 137159 → 136922: config-validation-gaps 마감 — 닫힘 하나(아홉 언어 · 시험 `config.?server.?url` · `expected.?audience.?empty`) · 새 항목 하나 · close-path-leaks 줄을 #1428 포인터로 · rust-lowlevel-ctor-builder 에 config 재판정 한 구절. 옛 예산 이력 둘(묶음 t · u)은 git log 로. -->
 <!-- max-bytes 128654 → 128824 · max-raw-bytes 137159 그대로: 묶음 z1 마감 — 닫힘 둘(#1407 – #1414 · 실측) · 새 항목 하나. 옛 예산 이력 둘(묶음 p · #1177 – #1181 마감)은 git log 로. -->
 <!-- max-bytes 128362 → 128654 · max-raw-bytes 136895 → 137159: 묶음 x 마감 — admin-path-value-outside-argument 닫힘(#1380 – #1384) · 새 항목 둘 · 거짓이 된 후보 줄을 교환. -->
 <!-- max-bytes 128261 → 128362 · max-raw-bytes 136895 그대로: 물결 9 후속 마감 — 넷 닫음(#1347 – #1350) · four-lanes 의 거짓 구절(「다음 릴리스에서 처음 돈다」)을 물결 9 attest 단계 결과로 교환. 옛 예산 이력 둘(묶음 n · o)은 git log 로. -->
@@ -271,7 +271,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 298행 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
 - [x] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 — 접음]** 참이고 더 넓었다 → `token-error-content-type-divergent`
 - [x] `rust-lowlevel-ctor-redirect-policy` **[L/S · 닫힘 2026-11-27 #1221 · 길 A]** rustdoc 으로 닫음 · 길 B `rust-lowlevel-ctor-builder` · 서사: #1221 본문
-- [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
+- [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 새 생성자는 config 도 다시 본다(`AdminClient::new` 는 못 거부한다) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
 - [x] `consumer-http-client-redirect-unmeasured` **[L/M · 닫힘 2026-11-27 #1239 · 길 A]** 문서로 닫음 · 길 B `consumer-http-client-redirect-enforce` · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [ ] `consumer-http-client-redirect-enforce` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** 위 항목의 길 B — .NET 두 생성자 · PHP `AuthClient` · admin 리소스가 받은 클라이언트의 리다이렉트를 SDK 가 막는다 · .NET `RequestUri` 는 A→B→A 를 못 본다(DETECT 줄) · 안 잰 자리: Guzzle 밖 PSR-18 둘 · php admin 넷 · php README:86 의 「timeouts are always applied」도 받은 클라이언트엔 거짓(코드 읽기) · 공개 API · semver 판정이다 · `php/src/AuthClient.php:53`
 - [x] `admin-create-relative-location` **[L/M · 닫힘 2026-11-21 #1185 · 아홉 언어]** 요청 URL 에 대해 푼 Location 의 마지막 조각(앞 조각 = 컬렉션) · roles · realms 는 그대로 · kotlin 1.0.9 생성자는 실서버 IT 가 돈다
