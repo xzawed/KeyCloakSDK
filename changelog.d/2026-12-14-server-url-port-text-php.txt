@@ -1,0 +1,4 @@
+langs: php
+section: Fixed
+---
+PHP: `KeycloakConfig` now accepts a zero-padded `serverUrl` port of any length and canonicalises it like the other eight SDKs (`http://kc:018090` → `http://kc:18090`, `http://kc:0000080` → `http://kc`); before, `parse_url` refused port text longer than five characters as `unparseable`. Port text that is not ASCII digits (`http://kc:8a`, which was accepted as port 8, `:+80`, fullwidth digits) or whose value is outside 1–65535 is refused at construction with `serverUrl must be an absolute http(s) URL: port out of range`.
