@@ -118,15 +118,60 @@ func serverURLProblem(raw string) string {
 		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
 			return "port out of range"
 		}
+	} else if strings.HasSuffix(u.Host, ":") { // "host:" — an empty port is outside 1–65535 like port 0
+		return "port out of range"
 	}
 	if strings.ContainsAny(s, "?#") {
 		return "query or fragment not allowed"
 	}
+	if _, authority, _, _ := serverURLParts(s); strings.Contains(authority, "@") {
+		return "userinfo not allowed"
+	}
 	return ""
 }
 
+// serverURLParts splits s at its "://" and the first '/' after it: scheme, authority, path ("" or from that '/').
+// ok is false when s has no "://".
+func serverURLParts(s string) (scheme, authority, path string, ok bool) {
+	scheme, rest, ok := strings.Cut(s, "://")
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		return scheme, rest[:i], rest[i:], ok
+	}
+	return scheme, rest, "", ok
+}
+
+// canonicalServerURL is the form every URL derived from ServerURL uses — Keycloak writes `iss` this way (measured on
+// 26.6): the scheme lowercased, the host verbatim (never lowercased), the port as its decimal value without leading
+// zeros and dropped when it is the scheme default (http 80, https 443), the path verbatim, trailing '/' stripped.
+// Plain string operations, no URL re-serialisation (that would lowercase the host or re-encode the path). A value the
+// check never saw keeps whatever part it cannot read.
+func canonicalServerURL(raw string) string {
+	s := strings.TrimRight(raw, "/")
+	scheme, authority, path, ok := serverURLParts(s)
+	if !ok {
+		return s
+	}
+	scheme = strings.ToLower(scheme)
+	host, port := authority, ""
+	// The port colon is the last ':' after an IPv6 literal's ']' (or of the whole authority).
+	if i := strings.LastIndexByte(authority, ':'); i > strings.LastIndexByte(authority, ']') {
+		host, port = authority[:i], authority[i+1:]
+		if port != "" && strings.Trim(port, "0123456789") == "" {
+			port = strings.TrimLeft(port, "0")
+			if port == "" {
+				port = "0"
+			}
+			if scheme == "http" && port == "80" || scheme == "https" && port == "443" {
+				return scheme + "://" + host + path
+			}
+		}
+		host += ":" + port
+	}
+	return scheme + "://" + host + path
+}
+
 func (c Config) withDefaults() Config {
-	c.ServerURL = strings.TrimRight(c.ServerURL, "/")
+	c.ServerURL = canonicalServerURL(c.ServerURL)
 	if c.ConnectTimeout == 0 {
 		c.ConnectTimeout = 10000
 	}
