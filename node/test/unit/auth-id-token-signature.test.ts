@@ -180,6 +180,23 @@ describe('exchangeCode — 진짜 openid-client 로 id_token 을 잰다', () => 
     expect(refused.message).toBe('Authorization code exchange failed: invalid id_token')
   })
 
+  // 통합 `code-exchange.it.test.ts` 의 HS256 칸을 단위로 옮긴 것이다 — alg 의 판정자는 SDK 검증기 하나다. openid-client 는
+  // id_token 의 alg 를 서버 메타데이터의 목록으로 거르는데, 그 목록이 서명 알고리즘 핀이면 핀 밖 alg 를 라이브러리가 먼저
+  // `invalid response encountered` 로 거부한다(PR #1431 통합 실패 — 실 Keycloak 은 discovery 에 HS256 등을 광고했었다).
+  it('JWKS 밖 키(HS256)로 서명된 id_token 은 signatureAlgorithms=["RS256"] 에서 SDK 검증기가 거부한다', async () => {
+    idp.idToken = await new SignJWT({ nonce: NONCE, typ: 'ID' })
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setIssuer(`${idp.origin}/realms/r`)
+      .setSubject('u1')
+      .setAudience(CLIENT_ID)
+      .setIssuedAt()
+      .setExpirationTime('1m')
+      .sign(new Uint8Array(32).fill(7))
+    const refused = await refusal(exchange())
+    expect(refused).toBeInstanceOf(KeycloakAuthError)
+    expect(refused.message).toBe('Authorization code exchange failed: invalid id_token')
+  })
+
   it('nonce 를 기대하는데 id_token 이 없으면 거부한다(fail-closed)', async () => {
     idp.idToken = ''
     const refused = await refusal(exchange())
