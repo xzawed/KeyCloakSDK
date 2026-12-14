@@ -1222,6 +1222,34 @@ mod tests {
         }
     }
 
+    /// 저수준 `AuthClient::new` 는 `endpoints` 를 `config` 와 따로 받는다 — config 의 server_url 이 판정을 지나도 다른 server_url
+    /// 로 만든 endpoints 의 issuer 가 URL 로 풀리지 않으면 `Config`(`issuer url: …`)다(범위 밖 포트 · 공백 호스트).
+    #[tokio::test]
+    async fn construction_refuses_mismatched_endpoints_whose_issuer_does_not_parse() {
+        for bad in ["http://kc:99999", "http://kc example.com"] {
+            let config = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+            let mut other = config.clone();
+            other.server_url = bad.to_string();
+            let endpoints = OidcEndpoints::new(&config);
+            let jwks = JwksStore::new(endpoints.jwks(), reqwest::Client::new(), 30);
+            let validator = JwtValidator::new(&config, &endpoints, jwks).unwrap();
+            match AuthClient::new(
+                config,
+                OidcEndpoints::new(&other),
+                reqwest::Client::new(),
+                validator,
+            ) {
+                // IssuerUrl::new 의 map_err 다 — 기본 redirect(issuer)의 R3 갈래가 내는 같은 접두의 문구가 아니다.
+                Err(KeycloakError::Config(m)) => {
+                    assert!(m.starts_with("issuer url: "), "{bad:?}: {m}");
+                    assert_ne!(m, "issuer url: not a valid URI (RFC 3986 §2)", "{bad:?}");
+                }
+                Err(e) => panic!("{bad:?}: expected Config, got {e:?}"),
+                Ok(_) => panic!("{bad:?}: an issuer that does not parse was accepted"),
+            }
+        }
+    }
+
     /// 생성 때 config 의 redirect_uri 가 절대 URL 로 풀리지 않으면 `Config`(`redirect uri: …`)다 — `with_redirect_uri` 는
     /// 아무 문자열이나 받는다. 파싱이 R2 · R3 보다 먼저다(`cb#f` 도 이 문구 — 호출당 판의 R1 과 같은 순서).
     #[tokio::test]
