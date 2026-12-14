@@ -250,6 +250,19 @@ describe('defineConfig', () => {
     expect(message).not.toContain(serverUrl)
   })
 
+  // WHATWG 는 특수 스킴의 백슬래시를 슬래시로 읽어 `http:\\kc` 를 http://kc/ 로 받지만 저장값은 쓰인 그대로라 issuer 가
+  // 틀린다 — 규칙 (b) 접두 검사가 막는다(.NET System.Uri 도 같은 입력을 받는다).
+  it.each(['http:\\\\kc.example.com', 'http:/\\kc.example.com'])(
+    'config server url backslash authority %j 는 거부한다',
+    (serverUrl) => {
+      expect(() => defineConfig({ serverUrl, realm: 'r', clientId: 'c' })).toThrow(
+        new KeycloakConfigError(
+          'serverUrl must be an absolute http(s) URL: must start with http:// or https://',
+        ),
+      )
+    },
+  )
+
   // realm 은 경로 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 다른 경로로 보냈다(실측: realm ".." 의
   // client_credentials 가 `POST /protocol/openid-connect/token` 으로 나갔다). 생김새만 닮은 값은 그대로 받는다.
   it.each(['.', '..'])('config realm dot segment %j 는 설정 단계에서 거부한다', (realm) => {
