@@ -31,7 +31,7 @@ kotlin {
     sourceSets.named("test") { kotlin.srcDir("examples") }
 
     // ⚠️ 소비자 Kotlin 하한선 — 게시 아티팩트의 바이너리 메타데이터 버전을 결정한다.
-    // KGP 2.4.10로 그냥 빌드하면 @Metadata(mv=[2,4,…])가 박혀 **Kotlin 2.4 미만 소비자는
+    // KGP 2.4 로 그냥 빌드하면(실측 판 2.4.10) @Metadata(mv=[2,4,…])가 박혀 **Kotlin 2.4 미만 소비자는
     // "compiled with an incompatible version of Kotlin"으로 컴파일 자체가 불가능**하다
     // (하네스 install 소비자앱이 2.2.20이라 7일 연속 CI RED였던 실제 원인).
     // languageVersion/apiVersion을 내리면 그만큼 낮은 mv가 방출돼 더 넓은 소비자가 쓸 수 있다
@@ -66,10 +66,10 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 // 🔒 Jackson 보안 핀 — java/pom.xml의 dependencyManagement와 동일한 불변식을 Kotlin에도 건다.
-// keycloak-admin-client 26.0.11은 Jackson 2.21.2를 끌어오는데, Java SDK는 CVE 대응으로 그 계열을
-// 2.22.1로 올려두었다(CVE-2026-54512~54518 6건 + CVE-2026-54515 — 취약범위 <2.21.5). Kotlin은 같은
-// admin-client를 재사용하면서 이 핀만 미러링하지 않아, runtimeClasspath가 취약한 2.21.2로 해석되고
-// 있었다(kotlin-ci.yml의 OSV `dependency-audit` 잡이 실측으로 검출). 전이 의존성이라 `implementation`
+// keycloak-admin-client 는 부모 pom 이 관리하는 Jackson 판을 끌어오는데, Java SDK는 CVE 대응으로 그 계열을
+// 관리값보다 높게 잡는다(CVE-2026-54512 – 54518 7건 — 그때 관리값 2.21.2 가 취약범위 <2.21.5 에 있었다). Kotlin은 같은
+// admin-client를 재사용하면서 이 핀만 미러링하지 않아, runtimeClasspath가 취약한 관리값으로 해석되고
+// 있었다(kotlin-ci.yml의 OSV `dependency-audit` 잡이 실측으로 검출). 판 번호는 아래 constraints 가 말한다. 전이 의존성이라 `implementation`
 // 선언이 아니라 constraints로 하한을 걸어야 admin-client의 관리값을 이긴다.
 // ⚠️ java/pom.xml의 Jackson 버전을 올릴 때는 여기도 함께 올린다 — 두 JVM SDK가 같은 트리를 쓴다.
 dependencies {

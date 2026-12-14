@@ -41,22 +41,13 @@ public class KeycloakConfig(
     public val clientSecret: CharArray? get() = secret?.copyOf()
 
     init {
-        val trimmed = serverUrl.trimEnd('/')
-        if (trimmed.isBlank()) throw KeycloakConfigException("Missing required config: serverUrl")
-        if (realm.isBlank()) throw KeycloakConfigException("Missing required config: realm")
-        // ⚠️ 정확히 "." · ".." 는 /admin/realms/{realm} · /realms/{realm}/… 경로를 접는다(admin 인자 쪽 규칙과 동형).
-        if (realm == "." || realm == "..") throw KeycloakConfigException("realm cannot be \".\" or \"..\"")
+        // 검사 순서(serverUrl 비었음 · realm · clientId · 알고리즘 · serverUrl 문법)는 그대로다 — 규칙 자체는 ConfigRules 가
+        // 소유하고 공개 `OidcEndpoints.forRealm(serverUrl, realm)` 도 같은 것을 부른다.
+        ConfigRules.requireServerUrlPresent(serverUrl)
+        ConfigRules.requireRealm(realm)
         if (clientId.isBlank()) throw KeycloakConfigException("Missing required config: clientId")
         if (signatureAlgorithms.isEmpty()) throw KeycloakConfigException("signatureAlgorithms must be non-empty")
-        // ⚠️ 상대 serverUrl 은 첫 호출에서 Nimbus SerializeException, 공백이 섞인 값은 URISyntaxException
-        // 으로 공개 API 에 샌다(실측). 절대 http(s) 와 authority 만 받고 입력 전체는 메시지에 넣지 않는다.
-        // 언더스코어 호스트는 registry-based authority 라 getHost() 가 null — 호스트는 URL 쪽에서 본다.
-        // 공백 · 제어 문자는 끝 슬래시를 떼기 전 입력 그대로 본다 — 여기서 `serverUrl` 은 생성자 인자다.
-        if (serverUrl.any { it.code <= 0x20 || it.code == 0x7f }) {
-            throw badServerUrl("contains whitespace or a control character")
-        }
-        validateServerUrl(trimmed)
-        this.serverUrl = canonicalServerUrl(trimmed)
+        this.serverUrl = ConfigRules.canonicalServerUrl(serverUrl)
         // ⚠️ 음수·Int 초과는 Nimbus HTTPRequest 가 IllegalArgumentException, long 을 넘는 Duration 은
         // toMillis() 가 ArithmeticException 으로 샌다(실측). 1ms 미만은 0(=무한 대기)이 되므로 구성 시점에
         // 필드 이름으로 거부한다.
@@ -70,6 +61,52 @@ public class KeycloakConfig(
         if (jwksMinRefetch > Duration.ofMillis(Long.MAX_VALUE)) {
             throw KeycloakConfigException("jwksMinRefetch is too large")
         }
+    }
+
+    private fun requireTimeoutMillis(
+        field: String,
+        timeout: Duration,
+    ) {
+        val millis =
+            try {
+                timeout.toMillis()
+            } catch (e: ArithmeticException) {
+                throw KeycloakConfigException("$field must be between 1 ms and ${Int.MAX_VALUE} ms", e)
+            }
+        if (millis < 1L || millis > Int.MAX_VALUE.toLong()) {
+            throw KeycloakConfigException("$field must be between 1 ms and ${Int.MAX_VALUE} ms")
+        }
+    }
+
+    override fun toString(): String = "KeycloakConfig(serverUrl=$serverUrl, realm=$realm, clientId=$clientId, clientSecret=${mask(secret)})"
+}
+
+// serverUrl · realm 규칙의 유일한 구현 — KeycloakConfig 와 공개 `OidcEndpoints.forRealm(serverUrl, realm)` 이 같이 쓴다. 같은 입력이면
+// 같은 KeycloakConfigException(같은 메시지)이거나 같은 정규형이다. ⚠️ 공개 클래스에 companion 을 달면 공개 `Companion` 필드가
+// 생기므로 internal object 로 둔다.
+internal object ConfigRules {
+    fun requireServerUrlPresent(serverUrl: String) {
+        if (serverUrl.trimEnd('/').isBlank()) throw KeycloakConfigException("Missing required config: serverUrl")
+    }
+
+    fun requireRealm(realm: String) {
+        if (realm.isBlank()) throw KeycloakConfigException("Missing required config: realm")
+        // ⚠️ 정확히 "." · ".." 는 /admin/realms/{realm} · /realms/{realm}/… 경로를 접는다(admin 인자 쪽 규칙과 동형).
+        if (realm == "." || realm == "..") throw KeycloakConfigException("realm cannot be \".\" or \"..\"")
+    }
+
+    // 비어 있지 않은 serverUrl(requireServerUrlPresent 를 지난 값)을 검사하고 정규형을 돌려준다.
+    fun canonicalServerUrl(serverUrl: String): String {
+        // ⚠️ 상대 serverUrl 은 첫 호출에서 Nimbus SerializeException, 공백이 섞인 값은 URISyntaxException
+        // 으로 공개 API 에 샌다(실측). 절대 http(s) 와 authority 만 받고 입력 전체는 메시지에 넣지 않는다.
+        // 언더스코어 호스트는 registry-based authority 라 getHost() 가 null — 호스트는 URL 쪽에서 본다.
+        // 공백 · 제어 문자는 끝 슬래시를 떼기 전 입력 그대로 본다 — 여기서 `serverUrl` 은 호출자가 준 날 값이다.
+        if (serverUrl.any { it.code <= 0x20 || it.code == 0x7f }) {
+            throw badServerUrl("contains whitespace or a control character")
+        }
+        val trimmed = serverUrl.trimEnd('/')
+        validateServerUrl(trimmed)
+        return canonicalForm(trimmed)
     }
 
     // serverUrl 검증. 사유만 싣고 원인도 붙이지 않는다 — URISyntaxException.message 는 입력 전체를 되울리고, 원인
@@ -116,7 +153,7 @@ public class KeycloakConfig(
     // 검증을 지난 serverUrl 의 정규형 — 스킴 소문자 · host 그대로 · 포트는 앞자리 0 을 떼고 스킴 기본값(http 80 · https 443)이면
     // 생략 · 경로 그대로. Keycloak 26.6.4 의 iss 가 이 모양이다(host 대소문자는 유지한다). URL 라이브러리의 재직렬화가 아니라
     // 문자열 연산이다 — 라이브러리는 host 를 소문자로 바꾸거나 경로를 다시 인코딩한다. Java 자매와 동형.
-    private fun canonicalServerUrl(serverUrl: String): String {
+    private fun canonicalForm(serverUrl: String): String {
         val scheme = serverUrl.substringBefore("://").lowercase(Locale.ROOT)
         val authority = authorityOf(serverUrl)
         val path = serverUrl.substring(serverUrl.indexOf("://") + 3 + authority.length)
@@ -134,21 +171,4 @@ public class KeycloakConfig(
     // 절대 URI 만 여기 온다 — 스킴은 null 이 아니다.
     private fun isHttpOrHttps(scheme: String): Boolean =
         scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)
-
-    private fun requireTimeoutMillis(
-        field: String,
-        timeout: Duration,
-    ) {
-        val millis =
-            try {
-                timeout.toMillis()
-            } catch (e: ArithmeticException) {
-                throw KeycloakConfigException("$field must be between 1 ms and ${Int.MAX_VALUE} ms", e)
-            }
-        if (millis < 1L || millis > Int.MAX_VALUE.toLong()) {
-            throw KeycloakConfigException("$field must be between 1 ms and ${Int.MAX_VALUE} ms")
-        }
-    }
-
-    override fun toString(): String = "KeycloakConfig(serverUrl=$serverUrl, realm=$realm, clientId=$clientId, clientSecret=${mask(secret)})"
 }

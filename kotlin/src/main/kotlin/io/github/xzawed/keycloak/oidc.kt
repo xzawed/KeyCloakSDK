@@ -12,13 +12,22 @@ public data class OidcEndpoints(
     public val jwks: String,
 ) {
     public companion object {
+        // 설정의 serverUrl 은 이미 정규형이고 정규형은 멱등이라 다시 지나도 같은 값이다.
         public fun forRealm(config: KeycloakConfig): OidcEndpoints = forRealm(config.serverUrl, config.realm)
 
+        /**
+         * Builds the endpoints from a raw server URL and realm, applying exactly the checks and the canonical form of
+         * [KeycloakConfig]: a value [KeycloakConfig] refuses throws the same [KeycloakConfigException] here.
+         */
         public fun forRealm(
             serverUrl: String,
             realm: String,
         ): OidcEndpoints {
-            val root = serverUrl.trimEnd('/')
+            // ⚠️ 설정과 같은 순서 · 같은 규칙(ConfigRules) — 전에는 끝 슬래시만 떼어 `HTTP://kc:080` 의 issuer 가 Keycloak 의
+            // `iss` 와 어긋났고 `kc` · `..` 로도 URL 을 지었다(ConfigServerUrlForRealmTest).
+            ConfigRules.requireServerUrlPresent(serverUrl)
+            ConfigRules.requireRealm(realm)
+            val root = ConfigRules.canonicalServerUrl(serverUrl)
             // ⚠️ issuer 는 Keycloak 이 토큰 iss · 디스커버리 issuer 에 쓰는 형태 그대로다 — `/realms/` + realm 의
             // issuer 조각(Keycloak 26.6 실측: `my realm` → `my%20realm`). 날것 realm 으로 지으면 그런 realm 의 토큰이
             // 전부 iss 불일치로 거부됐다(RealmIssuerSegmentTest). 모든 엔드포인트는 그 issuer 에서 파생한다.
