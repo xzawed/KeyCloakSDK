@@ -31,8 +31,8 @@ export interface KeycloakConfig {
    */
   readonly jwksMinRefetchSeconds: number
   /**
-   * The value `validate()` looks for in the token's `aud`. When unset, {@link clientId} is expected (the existing
-   * behavior). A stock realm does not put the client_id in a client-credentials token's `aud` (it only gets there
+   * The value `validate()` looks for in the token's `aud`. When unset or exactly `""`, {@link clientId} is expected
+   * (the existing behavior); a whitespace-only value is used literally. A stock realm does not put the client_id in a client-credentials token's `aud` (it only gets there
    * once an audience mapper is added), so when the API name is the aud, as for a resource server, set that value
    * here.
    */
@@ -78,17 +78,43 @@ function stripTrailingSlashes(s: string): string {
 // TypeError 로 공개 API 에 샜다(실측 2026-09-25). JVM 짝·ruby·dotnet 과 같은 분류(KeycloakConfigError)다.
 // 범위 밖 포트는 URL 파서가 거절하고, 밑줄 호스트(docker compose 서비스 이름)는 받는다. 메시지에는 사유만
 // 싣는다 — TypeError 의 message 는 입력을 되울린다.
-function requireAbsoluteHttpUrl(value: string): void {
+// 아홉 언어 공통 규칙(a)–(f). WHATWG 파서가 관대해서 따로 보는 것이 셋이다: 앞뒤 공백을 떼고 안쪽 TAB 을 지워
+// 받으므로 (a) 는 **트림 전 원입력**에서 본다 · `http:foo` 를 `http://foo/` 로 읽지만 저장값은 "http:foo" 로 남아 issuer
+// 문자열이 틀리므로 (b) 접두를 문자열로 본다 · 포트 0 을 받는다. (d) 빈 host 는 http(s) 특수 스킴에서 파서가 이미 거절한다.
+const SERVER_URL_ERROR_PREFIX = 'serverUrl must be an absolute http(s) URL: '
+
+// 코드 단위 0x00–0x20 · 0x7F 가 하나라도 있으면 참(규칙 (a)).
+function hasSpaceOrControl(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    if (c <= 0x20 || c === 0x7f) return true
+  }
+  return false
+}
+
+function requireAbsoluteHttpUrl(raw: string, value: string): void {
+  if (hasSpaceOrControl(raw)) {
+    throw new KeycloakConfigError(
+      `${SERVER_URL_ERROR_PREFIX}contains whitespace or control characters`,
+    )
+  }
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new KeycloakConfigError('serverUrl must be an absolute http(s) URL: unparseable')
+    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}unparseable`)
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new KeycloakConfigError(
-      'serverUrl must be an absolute http(s) URL: scheme must be http or https',
-    )
+    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}scheme must be http or https`)
+  }
+  if (!/^https?:\/\//i.test(value)) {
+    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}must start with http:// or https://`)
+  }
+  if (url.port === '0') {
+    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}port out of range`)
+  }
+  if (value.includes('?') || value.includes('#')) {
+    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}query and fragment are not allowed`)
   }
 }
 
@@ -103,7 +129,7 @@ export function defineConfig(input: KeycloakConfigInput): KeycloakConfig {
   if (input.realm === '.' || input.realm === '..') {
     throw new KeycloakConfigError('realm cannot be "." or ".."')
   }
-  requireAbsoluteHttpUrl(stripTrailingSlashes(input.serverUrl))
+  requireAbsoluteHttpUrl(input.serverUrl, stripTrailingSlashes(input.serverUrl))
   if (input.signatureAlgorithms && input.signatureAlgorithms.length === 0) {
     // 빈 집합은 알고리즘 핀을 무력화한다(핀 없이는 alg 혼동 공격에 노출).
     throw new KeycloakConfigError('signatureAlgorithms must be non-empty')
@@ -138,7 +164,8 @@ export function defineConfig(input: KeycloakConfigInput): KeycloakConfig {
     clockSkewSeconds: input.clockSkewSeconds ?? 30,
     signatureAlgorithms: input.signatureAlgorithms ?? ['RS256'],
     jwksMinRefetchSeconds: input.jwksMinRefetchSeconds ?? 30,
-    expectedAudience: input.expectedAudience,
+    // 정확히 "" 는 미지정과 같다(go · python 과 같이 clientId 를 기대한다). 공백만인 값은 리터럴 그대로다.
+    expectedAudience: input.expectedAudience === '' ? undefined : input.expectedAudience,
   }
   const masked = (): Record<string, unknown> => ({
     ...config,

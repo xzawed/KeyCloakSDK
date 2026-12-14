@@ -472,6 +472,23 @@ describe('validate — expectedAudience', () => {
       KeycloakTokenValidationError,
     )
   })
+
+  // 정확히 "" 는 미지정과 같다 — go · python 과 같이 clientId 를 기대한다(전에는 "" 를 aud 로 기대해 모든 실토큰을 거부했다).
+  it('expected audience empty — "" 는 미지정처럼 clientId 를 기대한다', async () => {
+    const auth = authWithLocalJwks({ ...base, expectedAudience: '' })
+    await expect(auth.validate(await sign('app'))).resolves.toMatchObject({ audience: ['app'] })
+    await expect(auth.validate(await sign('some-api'))).rejects.toBeInstanceOf(
+      KeycloakTokenValidationError,
+    )
+  })
+
+  // 대조군 — 공백만인 값은 리터럴 그대로다(바뀌지 않는다).
+  it('expected audience empty 대조군 — " " 는 리터럴이라 clientId 토큰을 거부한다', async () => {
+    const auth = authWithLocalJwks({ ...base, expectedAudience: ' ' })
+    await expect(auth.validate(await sign('app'))).rejects.toBeInstanceOf(
+      KeycloakTokenValidationError,
+    )
+  })
 })
 
 /**

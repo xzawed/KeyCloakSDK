@@ -202,6 +202,54 @@ describe('defineConfig', () => {
     expect(defineConfig({ serverUrl, realm: 'r', clientId: 'c' }).serverUrl).toBe(serverUrl)
   })
 
+  // 아홉 언어 공유 벡터(config-validation-gaps) — 한 표로 둔다. 거부는 KeycloakConfigError · 메시지 접두 · 입력 미포함,
+  // 수락은 생성 성공 + 저장된 serverUrl 이 후행 슬래시를 뗀 입력이다.
+  const CONFIG_SERVER_URL_VECTORS: ReadonlyArray<readonly ['refuse' | 'accept', string]> = [
+    ['refuse', 'kc.example.com'],
+    ['refuse', 'kc.example:8080'],
+    ['refuse', 'http://kc example.com'],
+    ['refuse', 'ftp://kc.example.com'],
+    ['refuse', 'http:foo'],
+    ['refuse', '/relative'],
+    ['refuse', 'http://'],
+    ['refuse', 'http://[::1'],
+    ['refuse', 'http://127.0.0.1:65536'],
+    ['refuse', 'http://:8080'],
+    ['refuse', ' http://kc.example.com'],
+    ['refuse', 'http://kc.example.com '],
+    ['refuse', 'http://kc.exa\tmple.com'],
+    ['refuse', 'http://kc.example.com/?x=1'],
+    ['refuse', 'http://kc.example.com#f'],
+    ['refuse', 'http://kc.example.com:0'],
+    ['accept', 'http://keycloak_server:8080'],
+    ['accept', 'https://kc.example.com/auth'],
+    ['accept', 'http://127.0.0.1:8080'],
+    ['accept', 'HTTP://kc.example.com'],
+    ['accept', 'https://kc.example.com////'],
+    ['accept', 'http://127.0.0.1:65535'],
+    ['accept', 'http://[::1]:8080'],
+    ['accept', 'http://user@kc.example.com'],
+  ]
+
+  it.each(CONFIG_SERVER_URL_VECTORS)('config server url vectors: %s %j', (verdict, serverUrl) => {
+    let caught: unknown
+    let built: ReturnType<typeof defineConfig> | undefined
+    try {
+      built = defineConfig({ serverUrl, realm: 'r', clientId: 'c' })
+    } catch (e) {
+      caught = e
+    }
+    if (verdict === 'accept') {
+      expect(caught).toBeUndefined()
+      expect(built?.serverUrl).toBe(serverUrl.replace(/\/+$/, ''))
+      return
+    }
+    expect(caught).toBeInstanceOf(KeycloakConfigError)
+    const message = (caught as Error).message
+    expect(message.startsWith('serverUrl must be an absolute http(s) URL: ')).toBe(true)
+    expect(message).not.toContain(serverUrl)
+  })
+
   // realm 은 경로 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 다른 경로로 보냈다(실측: realm ".." 의
   // client_credentials 가 `POST /protocol/openid-connect/token` 으로 나갔다). 생김새만 닮은 값은 그대로 받는다.
   it.each(['.', '..'])('config realm dot segment %j 는 설정 단계에서 거부한다', (realm) => {
