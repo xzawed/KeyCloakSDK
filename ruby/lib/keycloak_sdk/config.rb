@@ -40,6 +40,8 @@ module KeycloakSdk
       # is a ConfigError — both are exceptions leaking out of the public API — so they are closed off at construction.
       # InvalidURIError#message echoes the input verbatim, so only the reason is kept.
       require_absolute_http_url!(@server_url)
+      # The canonical form — issuer, OIDC endpoints, JWKS, the admin base URL and its self-grant all derive from it.
+      @server_url = canonical_server_url(@server_url)
       @realm = normalize_required("realm", realm)
       # The realm is a path segment — exactly "." or ".." went out raw (realm ".." → `POST /realms/../protocol/…`)
       # and a normalizing hop folds it onto another path. Refused here with the java · kotlin · go · python · php ·
@@ -98,11 +100,62 @@ module KeycloakSdk
       uri = URI.parse(url)
       raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}scheme must be http or https" unless uri.is_a?(URI::HTTP)
       raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}missing host" if uri.host.to_s.empty?
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}port out of range" unless uri.port.between?(1, 65_535)
+
+      require_port_in_range!(uri, url)
       raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}query and fragment are not allowed" if uri.query || uri.fragment
+      # Keycloak never writes userinfo into `iss` — accepting it made every token fail the issuer check. A plain
+      # string test: URI.parse reports `http://@kc` as userinfo nil.
+      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}userinfo not allowed" if split_authority(url)[1].include?("@")
     rescue URI::InvalidURIError
       # cause를 끊지 않으면 InvalidURIError#message(입력 에코)가 예외 사슬에 남는다.
       raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}unparseable", cause: nil
+    end
+
+    # Port 1–65535. An empty port (`host:`) is outside it too — URI.parse reads that as the scheme default (80/443).
+    def require_port_in_range!(uri, url)
+      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}port out of range" unless uri.port.between?(1, 65_535)
+      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}port out of range" if split_port(host_port(url))[1] == ""
+    end
+
+    DEFAULT_PORTS = { "http" => "80", "https" => "443" }.freeze
+    private_constant :DEFAULT_PORTS
+
+    # `scheme://authority/rest` → [scheme, authority, rest]; the authority runs from after `://` to the first `/`
+    # (or the end). Plain string operations — no URL library re-serialisation (those lowercase hosts or re-encode).
+    def split_authority(url)
+      scheme, after = url.split("://", 2)
+      slash = after.index("/")
+      slash ? [scheme, after[0, slash], after[slash..]] : [scheme, after, ""]
+    end
+
+    # The authority past any userinfo (`@`), as the URI parser reads the host and port.
+    def host_port(url)
+      split_authority(url)[1].rpartition("@")[2]
+    end
+
+    # host[:port] → [host, port text] — port nil without a separator, "" for `host:`. An IPv6 literal's port
+    # follows `]` (URI.parse already refused anything else there).
+    def split_port(hostport)
+      if hostport.start_with?("[")
+        host, _, tail = hostport.partition("]")
+        return ["#{host}]", tail.empty? ? nil : tail[1..]]
+      end
+      host, sep, port = hostport.rpartition(":")
+      sep.empty? ? [hostport, nil] : [host, port]
+    end
+
+    # The canonical form of an already-validated server_url — what Keycloak writes in `iss`: scheme lowercased,
+    # host verbatim (case kept), the port without leading zeros and dropped when it is the scheme default, the
+    # path verbatim.
+    def canonical_server_url(url)
+      scheme, authority, rest = split_authority(url)
+      scheme = scheme.downcase
+      host, port = split_port(authority)
+      if port
+        digits = port.to_i.to_s # not Integer(port) — that reads a leading 0 as octal
+        host = "#{host}:#{digits}" unless digits == DEFAULT_PORTS[scheme]
+      end
+      "#{scheme}://#{host}#{rest}"
     end
 
     def normalize_required(name, value)
