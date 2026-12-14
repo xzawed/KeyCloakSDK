@@ -552,6 +552,61 @@ func TestNewAdminClientRejectsNilProvider(t *testing.T) {
 	}
 }
 
+// TestNewAdminClientConfigRealmDotSegment — the injected path runs validate()'s realm rule: "." / ".." fail config
+// before any request (they used to construct and send GET /admin/realms/../users/u1).
+func TestNewAdminClientConfigRealmDotSegment(t *testing.T) {
+	for _, realm := range []string{".", ".."} {
+		_, err := NewAdminClient(context.Background(), Config{ServerURL: "https://kc.example", Realm: realm}, staticToken("t"))
+		var ce *ConfigError
+		if !errors.As(err, &ce) || !strings.Contains(err.Error(), `invalid config: Realm cannot be "." or ".."`) {
+			t.Errorf("realm %q: want the realm dot-segment *ConfigError, got %T: %v", realm, err, err)
+		}
+	}
+}
+
+// TestNewAdminClientConfigServerURLVectors — the shared serverUrl table through the injected constructor.
+func TestNewAdminClientConfigServerURLVectors(t *testing.T) {
+	for _, in := range serverURLRefuse {
+		_, err := NewAdminClient(context.Background(), Config{ServerURL: in, Realm: "r"}, staticToken("t"))
+		checkServerURLRefusal(t, in, err)
+	}
+	for _, in := range serverURLAccept {
+		a, err := NewAdminClient(context.Background(), Config{ServerURL: in, Realm: "r"}, staticToken("t"))
+		if err != nil {
+			t.Errorf("ServerURL %q: want accepted, got %v", in, err)
+			continue
+		}
+		_ = a.Close()
+	}
+}
+
+// TestNewAdminClientConfigMissingRequired — ServerURL and Realm are required on the injected path too (Realm "" used
+// to send /admin/realms//users/u1); ClientID is not — the control constructs without one, and without a secret.
+func TestNewAdminClientConfigMissingRequired(t *testing.T) {
+	for _, tc := range []struct {
+		cfg  Config
+		want string
+	}{
+		{Config{ServerURL: "", Realm: "r"}, "missing required config: ServerURL"},
+		{Config{ServerURL: "https://kc.example", Realm: " "}, "missing required config: Realm"},
+	} {
+		_, err := NewAdminClient(context.Background(), tc.cfg, staticToken("t"))
+		var ce *ConfigError
+		if !errors.As(err, &ce) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: want *ConfigError %q, got %T: %v", tc.cfg, tc.want, err, err)
+		}
+	}
+	a, err := NewAdminClient(context.Background(), Config{ServerURL: "https://kc.example", Realm: "r"}, staticToken("t"))
+	if err != nil {
+		t.Fatalf("an injected config without ClientID must construct: %v", err)
+	}
+	_ = a.Close()
+	// tp == nil stays the first refusal — it names the missing argument even when the config is also unusable.
+	if _, err := NewAdminClient(context.Background(), Config{}, nil); err == nil || !strings.Contains(err.Error(), "tokenProvider is required") {
+		t.Errorf("nil provider with an empty config: want the tokenProvider refusal first, got %v", err)
+	}
+}
+
 func TestNewAdminClientFailsFastWhenProviderErrors(t *testing.T) {
 	// 기본 경로의 eager 인증(admin.go)이 주입 경로에도 있어야 한다 — 없으면 나쁜 자격증명이
 	// 첫 admin 호출까지 미뤄져, 생성 성공을 인증 성공으로 오독한다.

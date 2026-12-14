@@ -267,10 +267,13 @@ func TestUnbuildableRequestIsTransportOnEveryLane(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1) }))
 	defer srv.Close()
 	cfg := Config{ServerURL: srv.URL + "/%zz", Realm: "r", ClientID: "c", ClientSecret: "s"}
-	// New 은 이제 이 ServerURL 을 거부한다(config.go serverURLProblem) — 그래서 레인의 분류는 방어 경로다. 그 경로를 계속
-	// 재려고 파사드를 패키지 안에서 그 Config 로 조립한다(validate 를 지나지 않은 Config). NewAdminClient 는 validate 하지 않는다.
+	// New · NewAdminClient 는 이제 이 ServerURL 을 거부한다(config.go serverURLProblem) — 그래서 레인의 분류는 방어 경로다.
+	// 그 경로를 계속 재려고 파사드를 패키지 안에서 그 Config 로 조립한다(검사를 지나지 않은 Config — 주입 레인은 injectedAdmin).
 	if _, err := New(cfg); err == nil {
 		t.Fatal("New must refuse a ServerURL url.Parse cannot read")
+	}
+	if _, err := NewAdminClient(context.Background(), cfg, staticToken("t")); err == nil {
+		t.Fatal("NewAdminClient must refuse a ServerURL url.Parse cannot read")
 	}
 	c, err := New(Config{ServerURL: srv.URL, Realm: "r", ClientID: "c", ClientSecret: "s"})
 	if err != nil {
@@ -285,7 +288,7 @@ func TestUnbuildableRequestIsTransportOnEveryLane(t *testing.T) {
 	_, rf := c.Auth.Refresh(ctx, "rt")
 	_, in := c.Auth.Introspect(ctx, "at")
 	_, ad := c.Admin(ctx)
-	_, inj := NewAdminClient(ctx, cfg, NewClientCredentialsTokenProvider(c.Auth.ClientCredentialsToken, 30))
+	_, inj := injectedAdmin(ctx, cfg, NewClientCredentialsTokenProvider(c.Auth.ClientCredentialsToken, 30))
 	for i, err := range []error{cc, ex, rf, in, ad, inj} {
 		if got := classKind(err); got != "Transport" {
 			t.Errorf("%s: %s 여야 하는데 %s — %v", classCalls[i], "Transport", got, err)

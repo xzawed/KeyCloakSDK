@@ -55,10 +55,17 @@ type Config struct {
 	ExpectedAudience string
 }
 
-func (c Config) validate() error {
+func (c Config) validate() error { return c.check(true) }
+
+// check is validate's body. NewAdminClient runs it with requireClientID false: the injected path needs no client id
+// (the provider replaces client credentials), but it builds the same admin URLs from ServerURL and Realm.
+func (c Config) check(requireClientID bool) error {
 	for _, f := range []struct{ name, val string }{
 		{"ServerURL", c.ServerURL}, {"Realm", c.Realm}, {"ClientID", c.ClientID},
 	} {
+		if f.name == "ClientID" && !requireClientID {
+			continue
+		}
 		if strings.TrimSpace(f.val) == "" {
 			return &ConfigError{Msg: "missing required config: " + f.name}
 		}
