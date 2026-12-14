@@ -220,6 +220,33 @@ class JwtValidatorTest {
         () -> v.validate(jwt.serialize()));
   }
 
+  // expectedAudience 를 정확히 "" 로 두면 미설정과 같다 — 액세스 토큰 validate 는 clientId 를 기대한다(전에는 "" 를 그대로
+  // 기대해 모든 정상 토큰이 거부됐다). 대조군: aud 에 clientId 가 없는 토큰은 여전히 거부된다. 운영 경로는
+  // AuthClient 의 forRealm(…, config.getExpectedAudience()) 이고 이 시험은 같은 값을 주입 검증기에 넘긴다.
+  @Test void expectedAudienceEmpty_validateExpectsClientId() throws Exception {
+    RSAKey key = new RSAKeyGenerator(2048).keyID("k1").generate();
+    String issuer = "https://kc.example.com/realms/r";
+    io.github.xzawed.keycloak.core.KeycloakConfig cfg =
+        io.github.xzawed.keycloak.core.KeycloakConfig.builder()
+            .serverUrl(SERVER_URL).realm("r").clientId("app").expectedAudience("").build();
+    JwtValidator v = JwtValidator.withStaticJwks(
+        new JWKSet(key.toPublicJWK()), issuer, cfg.getExpectedAudience(),
+        Set.of(JWSAlgorithm.RS256), java.time.Duration.ofSeconds(30));
+    SignedJWT withClientId = new SignedJWT(
+        new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("k1").build(),
+        new JWTClaimsSet.Builder().claim("typ", "Bearer").issuer(issuer).audience(List.of("app", "realm-management"))
+            .expirationTime(new Date(System.currentTimeMillis() + 60_000)).build());
+    withClientId.sign(new RSASSASigner(key));
+    SignedJWT withoutClientId = new SignedJWT(
+        new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("k1").build(),
+        new JWTClaimsSet.Builder().claim("typ", "Bearer").issuer(issuer).audience(API_AUDIENCE)
+            .expirationTime(new Date(System.currentTimeMillis() + 60_000)).build());
+    withoutClientId.sign(new RSASSASigner(key));
+
+    assertTrue(v.validate(withClientId.serialize()).getAudience().contains("app"));
+    assertThrows(TokenValidationException.class, () -> v.validate(withoutClientId.serialize()));
+  }
+
   // 부정 테스트(PR6): 만료된 토큰은 서명이 유효해도 거부돼야 한다 — 이 테스트가 없으면 exp
   // 검증(DefaultJWTClaimsVerifier)이 사라져도 나머지 테스트가 전부 통과한다(감사 test-quality).
   @Test void expiredToken_rejected() throws Exception {

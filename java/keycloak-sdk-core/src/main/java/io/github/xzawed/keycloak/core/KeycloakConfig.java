@@ -7,7 +7,7 @@ public final class KeycloakConfig {
   private final String serverUrl, realm, clientId;
   private final char[] clientSecret;               // nullable (public client)
   private final List<String> scopes;
-  private final String expectedAudience;           // nullable — 미설정이면 clientId로 대체
+  private final String expectedAudience;           // nullable — 미설정 · 정확히 "" 이면 clientId로 대체
   private final List<String> signatureAlgorithms;  // JWT 서명 검증 허용 알고리즘 핀
   private final Duration connectTimeout, readTimeout, clockSkew;
   private final Duration jwksMinRefetch;           // 미해결 kid 재조회 최소 간격(DoS 증폭 상한)
@@ -27,13 +27,16 @@ public final class KeycloakConfig {
   public char[] getClientSecret() { return clientSecret == null ? null : clientSecret.clone(); }
   public List<String> getScopes() { return scopes; }
   /**
-   * The value the JWT `aud` containment check expects — clientId if unset (the existing behavior). The default
+   * The value the JWT `aud` containment check expects — clientId if unset or set to exactly "" (a whitespace-only
+   * value is kept as given). The default
    * realm does not put the client id in the aud of client-credentials tokens (that needs an audience protocol
    * mapper), so this can be overridden with the audience actually issued, such as a resource server name. It is
    * the expected value for access tokens (`validate`) — the aud of the id_token that `exchangeCode` verifies along
    * with the nonce is checked against clientId regardless of this value (OIDC Core §3.1.3.7).
    */
-  public String getExpectedAudience() { return expectedAudience == null ? clientId : expectedAudience; }
+  public String getExpectedAudience() {
+    return expectedAudience == null || expectedAudience.isEmpty() ? clientId : expectedAudience;
+  }
   /**
    * Pinned algorithms allowed when verifying JWT signatures (default ["RS256"]). Configurable for ES256/PS256
    * realms.
@@ -104,32 +107,40 @@ public final class KeycloakConfig {
     // ⚠️ 형식이 틀린 serverUrl 은 여기서 거부한다 — 안 그러면 첫 호출에서 하위 예외가 공개 API 로 샜다(상대 URL
     // 은 Nimbus SerializeException 자체, 공백은 URI.create 의 IAE, `http://::1` 은 SerializeException — 실측
     // 2026-09-25). Rust 는 같은 값을 `KeycloakError::Config` 로 거부한다. ⚠️ host 는 요구하지 않는다 — 밑줄
-    // 호스트(docker compose 서비스 이름)는 registry-based authority 라 getHost() 가 null 이다. 메시지에는
-    // 사유만 싣는다(URISyntaxException 의 message 는 입력 전체를 되울린다). Kotlin 자매와 동형.
+    // 호스트(docker compose 서비스 이름)는 registry-based authority 라 getHost() 가 null 이다 — 호스트는 URL 쪽에서
+    // 본다. 메시지에는 사유만 싣고 원인도 붙이지 않는다(URISyntaxException 의 message 는 입력 전체를 되울리고,
+    // 원인 사슬은 printStackTrace 의 「Caused by:」 로 찍힌다). 아홉 언어 공유 규칙 (a)–(f), Kotlin 자매와 동형.
     private static void requireHttpUrl(String v) {
+      for (int i = 0; i < v.length(); i++) {
+        char ch = v.charAt(i);
+        if (ch <= 0x20 || ch == 0x7f) throw badServerUrl("contains whitespace or a control character");
+      }
       java.net.URI u;
       try {
         u = new java.net.URI(v);
       } catch (java.net.URISyntaxException e) {
-        throw badServerUrl(e.getReason(), e);
+        throw badServerUrl(e.getReason());
       }
-      if (!u.isAbsolute()) throw badServerUrl("not absolute", null);
+      if (!u.isAbsolute()) throw badServerUrl("not absolute");
       if (!"http".equalsIgnoreCase(u.getScheme()) && !"https".equalsIgnoreCase(u.getScheme()))
-        throw badServerUrl("scheme must be http or https", null);
+        throw badServerUrl("scheme must be http or https");
       // "http:foo" 는 스킴이 http 인 불투명 URI 라 toURL() 도 성공한다 — authority 부재를 따로 본다.
-      if (u.getRawAuthority() == null) throw badServerUrl("missing authority", null);
+      if (u.getRawAuthority() == null) throw badServerUrl("missing authority");
+      if (u.getRawQuery() != null || u.getRawFragment() != null) throw badServerUrl("query or fragment not allowed");
       java.net.URL url;
       try {
         url = u.toURL();
       } catch (java.net.MalformedURLException e) {
-        throw badServerUrl(e.getMessage(), e); // 예: "http://::1" — URI 는 파싱되지만 URL 이 안 된다(실측).
+        throw badServerUrl(e.getMessage()); // 예: "http://::1" — URI 는 파싱되지만 URL 이 안 된다(실측).
       }
+      // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
+      if (url.getHost().isEmpty()) throw badServerUrl("missing host");
       // ⚠️ 포트 범위는 URI·URL 어느 쪽도 보지 않는다 — :65536 은 여기까지 통과하고 연결 시점에 IAE("port out of
-      // range")로 샜다(독립 레그 실측). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 읽지 못한다.
-      if (url.getPort() > 65535) throw badServerUrl("port out of range", null);
+      // range")로 샜다(독립 레그 실측). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 읽지 못한다. -1 은 생략이다.
+      if (url.getPort() == 0 || url.getPort() > 65535) throw badServerUrl("port out of range");
     }
-    private static KeycloakConfigException badServerUrl(String reason, Throwable cause) {
-      return new KeycloakConfigException("serverUrl must be an absolute http(s) URL: " + reason, cause);
+    private static KeycloakConfigException badServerUrl(String reason) {
+      return new KeycloakConfigException("serverUrl must be an absolute http(s) URL: " + reason, null);
     }
     // ⚠️ 1ms 미만·int 밀리초 초과·null 은 여기서 거부한다 — Nimbus HTTPRequest 가 사용 시점에 IAE·
     // ArithmeticException(Long 오버플로)·NPE 로 거부해 공개 API 로 샜다(실측). 1ms 미만은 0 이 되어 무한 대기다.
