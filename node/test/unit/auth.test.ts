@@ -93,13 +93,14 @@ describe('그랜트 · introspection 실패 경계 변환 (§4 — 원시 하위
  * 전에는 discovery 옵션으로 넘기던 timeout · customFetch · allowInsecureRequests 가 이제 Configuration 에 직접 걸린다.
  */
 describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', () => {
-  it('조립한 엔드포인트와 서명 알고리즘 핀으로 짓는다(clientId · clientSecret 그대로)', async () => {
+  it('조립한 엔드포인트로 짓는다 — id_token alg 목록은 핀이 아니라 통과 목록 + 핀이다(clientId · clientSecret 그대로)', async () => {
     const c = defineConfig({
       serverUrl: 'https://kc.example.com',
       realm: 'demo',
       clientId: 'app',
       clientSecret: 'sekret',
-      signatureAlgorithms: ['ES256', 'PS256'],
+      // 목록 밖의 alg 하나 — 핀은 openid-client 의 목록에 더해진다(라이브러리가 핀의 alg 를 먼저 막지 않는다).
+      signatureAlgorithms: ['ES256', 'X-PINNED'],
     })
     vi.mocked(oidc.clientCredentialsGrant).mockResolvedValue({
       access_token: 'x',
@@ -107,6 +108,19 @@ describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', (
     } as never)
     await new AuthClient(c).clientCredentialsToken()
     const oc = 'https://kc.example.com/realms/demo/protocol/openid-connect'
+    // 핀이 아니다 — alg 의 판정은 SDK 검증기가 한다. HS 도 지나간다(검증기가 거부한다).
+    const passedThrough = [
+      ...['RS', 'PS', 'ES'].flatMap((f) => [`${f}256`, `${f}384`, `${f}512`]),
+      'Ed25519',
+      'EdDSA',
+      'ML-DSA-44',
+      'ML-DSA-65',
+      'ML-DSA-87',
+      'HS256',
+      'HS384',
+      'HS512',
+      'X-PINNED',
+    ]
     expect(vi.mocked(oidc.Configuration).mock.calls).toEqual([
       [
         {
@@ -116,7 +130,7 @@ describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', (
           introspection_endpoint: `${oc}/token/introspect`,
           end_session_endpoint: `${oc}/logout`,
           jwks_uri: `${oc}/certs`,
-          id_token_signing_alg_values_supported: ['ES256', 'PS256'],
+          id_token_signing_alg_values_supported: passedThrough,
         },
         'app',
         'sekret',

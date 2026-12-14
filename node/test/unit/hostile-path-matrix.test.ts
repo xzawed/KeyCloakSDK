@@ -338,11 +338,6 @@ async function startServer(keys: Keys): Promise<IdpServer> {
           realm,
           clientId: CLIENT_ID,
           clientSecret: CLIENT_SECRET,
-          // HS256 도 핀에 넣는다 — openid-client 는 토큰 엔드포인트 id_token 의 alg 를 서버 메타데이터의
-          // `id_token_signing_alg_values_supported`(SDK 가 이 핀으로 조립한다)로만 거르므로, RS256 만이면 HS256 id_token 을
-          // 라이브러리가 먼저 거절해 SDK 검증기의 HS 거부가 안 재진다(W3b 의 `alg=HS256` 칸 — Grok 레그 지목, 실측 SILENT).
-          // 검증기는 핀이 HS 를 허용해도 거부한다(JWKS 는 공개 키뿐이다).
-          signatureAlgorithms: ['RS256', 'HS256'],
         }),
         validatorOpts: () => ({
           issuer: iss,
@@ -1406,8 +1401,8 @@ const NONCE_VARIANTS: ReadonlyArray<{
     reachJwks: false,
   },
   // 알고리즘 — 위 칸은 전부 RS256 이라, RS256 일 때만 서명을 보는 교환이 통과한다(Grok 레그 지목, 실측 SILENT).
-  // HS256 은 client_secret 으로 서명한다(칸의 설정이 HS256 을 핀에 넣어 openid-client 는 통과시킨다 — 거절은
-  // SDK 검증기의 HS 거부 몫이다). 둘 다 alg 핀에서 키 조회 **전에** 거절되므로 JWKS 에 닿지 않는다.
+  // HS256 은 client_secret 으로 서명한다(SDK 가 조립하는 메타데이터가 HS256 을 openid-client 에 통과시킨다 — 거절은
+  // SDK 검증기의 alg 핀 몫이다, `ID_TOKEN_ALGS_PASSED_THROUGH`). 둘 다 alg 핀에서 키 조회 **전에** 거절되므로 JWKS 에 닿지 않는다.
   {
     code: 'alg=HS256',
     kid: '',

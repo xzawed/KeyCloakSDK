@@ -10,7 +10,7 @@
  *
  * The id_token here is ES256 under an ES256 `signatureAlgorithms` pin — openid-client checks the id_token header alg
  * against the server metadata's `id_token_signing_alg_values_supported` (RS256 when absent), so the assembled
- * metadata must carry the configured pin or a non-RS256 realm cannot exchange a code.
+ * metadata must let ES256 through or a non-RS256 realm cannot exchange a code.
  */
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'

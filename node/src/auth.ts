@@ -75,6 +75,35 @@ class MaskedAuthorizationRequest implements AuthorizationRequest {
   }
 }
 
+/**
+ * openid-client 가 토큰 응답 id_token 의 헤더 alg 를 걸러 볼 목록(`id_token_signing_alg_values_supported`) — 설정한 서명
+ * 알고리즘 핀이 **아니다.** alg 의 판정자는 SDK 검증기 하나다: 핀은 `#verifyIdToken`(`JwtValidator`)이 서명 · iss · aud ·
+ * exp 와 함께 강제하고, openid-client v6 는 토큰 엔드포인트 id_token 의 서명을 보지 않는다. 이 목록을 핀으로 좁히면 핀 밖
+ * alg(예: JWKS 밖 키의 HS256)를 라이브러리가 먼저 `invalid response encountered` 로 거부해 SDK 의 `invalid id_token` 이
+ * 사라진다(PR #1431 통합 · `auth-id-token-signature.test.ts`). 값은 oauth4webapi 3 의 JWS 서명 alg(`supported()` — RS · PS
+ * · ES 256–512, Ed25519, EdDSA, ML-DSA-44/65/87)에 Keycloak 이 광고하던 HS256/384/512 를 더한 것이고, `#config` 가 핀을 또
+ * 더한다(핀의 어느 alg 도 라이브러리에서 막히지 않게). `none` 은 넣지 않는다 — Keycloak 도 광고하지 않았다.
+ */
+const ID_TOKEN_ALGS_PASSED_THROUGH: readonly string[] = [
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
+  'Ed25519',
+  'EdDSA',
+  'ML-DSA-44',
+  'ML-DSA-65',
+  'ML-DSA-87',
+  'HS256',
+  'HS384',
+  'HS512',
+]
+
 /** openid-client 그랜트 함수의 토큰 응답 형태(snake_case). */
 type GrantResponse = Awaited<ReturnType<typeof oidc.clientCredentialsGrant>>
 
@@ -391,8 +420,8 @@ export class AuthClient {
    * 읽지 않는다(아홉 언어 계약 — `test/unit/discovery-document-never-fetched.test.ts`). 부르는 자리는 그랜트 · introspection
    * 의 `try` 안이다 — 생성자가 던지는 openid-client 오류(빈 clientId 등)도 `failure` 를 지나 SDK 오류가 된다.
    *
-   * - `id_token_signing_alg_values_supported` 는 설정한 서명 알고리즘 핀이다. oauth4webapi 는 토큰 응답 id_token 의 헤더
-   *   alg 를 이 목록과 대조하고, 없으면 RS256 만 받는다 — 빼면 ES256 · PS256 realm 의 코드 교환이 전부 실패한다.
+   * - `id_token_signing_alg_values_supported` 는 {@link ID_TOKEN_ALGS_PASSED_THROUGH} 에 설정한 핀을 더한 것이다 — 핀이
+   *   아니다. alg 의 판정은 SDK 검증기 하나가 한다(그 상수의 주석).
    * - `timeout` 은 read 타임아웃(**초**) — 이 Configuration 의 모든 HTTP 요청에 걸린다.
    * - `[oidc.customFetch]` 는 응답 본문 상한이다(`token-response-cap.ts`) — 세 그랜트 · introspection 이 전부 이 한 자리를
    *   지난다. ⚠️ jose 의 `customFetch` 심볼과 **다르다**(실측 `jose.customFetch === oidc.customFetch` → false) — 그것을
@@ -411,7 +440,9 @@ export class AuthClient {
         introspection_endpoint: ep.introspection,
         end_session_endpoint: ep.endSession,
         jwks_uri: ep.jwks,
-        id_token_signing_alg_values_supported: [...this.#cfg.signatureAlgorithms],
+        id_token_signing_alg_values_supported: [
+          ...new Set([...ID_TOKEN_ALGS_PASSED_THROUGH, ...this.#cfg.signatureAlgorithms]),
+        ],
       },
       this.#cfg.clientId,
       this.#cfg.clientSecret,
