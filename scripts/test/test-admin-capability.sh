@@ -113,4 +113,58 @@ fs.writeFileSync(process.argv[2], head + rest);
 " "$DOC" "$TMP/no-php.md"
 assert_fails node "$GUARD" "$ROOT" --doc="$TMP/no-php.md"
 
+# ---------------------------------------------------------------------------
+# Scope 선언 — 문서의 admin-scope 마커 사이 「파사드 밖」 패밀리를 어느 언어 파사드도 감싸지 않는다
+# (등록부 admin-family-scope-undeclared). 공허 방지: 실제 트리가 몇 패밀리 × 몇 파일을 봤는지 보고해야 한다.
+# ---------------------------------------------------------------------------
+assert_contains "$out" "0 wrapped" "가드가 Scope 대조를 돌렸다고 보고해야 한다"
+assert_not_contains "$out" "× 0 facade files" "Scope 대조가 파사드 파일 0 개를 보면 공허하다"
+
+# 심은 접근자 하나 → 실패(종료 코드 + 그 패밀리 · 그 파일을 지목). 언어마다 그 언어의 꼴로 하나씩 —
+# Rust 평평한 `list_<family>` · node camel · .NET Pascal · python snake. BASE 를 복제해 한 줄만 덧붙인다.
+plant() { # $1=이름 $2=rel $3=줄 $4=기대 패밀리
+  P="$TMP/plant-$1"
+  cp -R "$BASE" "$P"
+  printf '%s\n' "$3" >> "$P/$2"
+  _o="$(node "$GUARD" "$P" --doc="$DOC" 2>&1)" && _rc=0 || _rc=$?
+  assert_eq "fail" "$([ "$_rc" -ne 0 ] && echo fail || echo pass)" "$1: 파사드가 범위 밖 패밀리를 감싸면 실패해야 한다"
+  assert_contains "$_o" "out-of-scope family \"$4\"" "$1: 실패가 그 패밀리를 지목해야 한다"
+  assert_contains "$_o" "$2" "$1: 실패가 그 파일을 지목해야 한다"
+}
+plant rust rust/src/admin.rs '    pub async fn list_identity_providers(&self) {}' "identity providers"
+plant node node/src/admin/users.ts '  async clientScopes() {}' "client scopes"
+plant dotnet dotnet/src/Xzawed.Keycloak.Sdk/Admin/UsersResource.cs '    public Task GetOrganizationsAsync() => null;' "organizations"
+plant python python/src/keycloak_sdk/aio/admin/users.py '    async def get_server_info(self): ...' "server info"
+plant ssf go/admin_users.go 'func (r *UsersResource) Ssf() {}' "shared signals (SSF)"
+
+# 대조군: 같은 식별자가 주석 줄에만 있으면 감싼 것이 아니다 — 통과해야 한다.
+C="$TMP/plant-comment"
+cp -R "$BASE" "$C"
+printf '%s\n' '// use raw().identityProviders for identity providers' >> "$C/node/src/admin/users.ts"
+assert_ok node "$GUARD" "$C" --doc="$DOC"
+
+# 대조군: 경계 — `encodeURIComponent` 는 `components` 패밀리가 아니다(앞이 대문자인 Pascal 꼴은 거른다).
+C="$TMP/plant-boundary"
+cp -R "$BASE" "$C"
+printf '%s\n' 'const x = encodeURIComponent("a")' >> "$C/node/src/admin/users.ts"
+assert_ok node "$GUARD" "$C" --doc="$DOC"
+
+# 새 파일로 온 패밀리도 잡는다(디렉터리를 보지 파일 목록을 보지 않는다).
+C="$TMP/plant-newfile"
+cp -R "$BASE" "$C"
+printf '%s\n' 'export {}' > "$C/node/src/admin/identityProviders.ts"
+assert_fails node "$GUARD" "$C" --doc="$DOC"
+
+# 마커를 지우면 침묵 통과가 아니라 실패.
+sed 's#<!-- admin-scope:out-of-facade -->##' "$DOC" > "$TMP/no-scope-marker.md"
+_o="$(node "$GUARD" "$ROOT" --doc="$TMP/no-scope-marker.md" 2>&1)" && _rc=0 || _rc=$?
+assert_eq "fail" "$([ "$_rc" -ne 0 ] && echo fail || echo pass)" "Scope 마커가 없으면 실패해야 한다"
+assert_contains "$_o" "admin-scope" "마커 실패가 마커를 지목해야 한다"
+
+# 목록이 비면 실패(공허한 선언).
+awk '/<!-- admin-scope:out-of-facade -->/{print;skip=1;next} /<!-- \/admin-scope -->/{skip=0} !skip' "$DOC" > "$TMP/empty-scope.md"
+_o="$(node "$GUARD" "$ROOT" --doc="$TMP/empty-scope.md" 2>&1)" && _rc=0 || _rc=$?
+assert_eq "fail" "$([ "$_rc" -ne 0 ] && echo fail || echo pass)" "Scope 목록이 비면 실패해야 한다"
+assert_contains "$_o" "is empty" "빈 목록 실패가 그 이유를 말해야 한다"
+
 assert_report
