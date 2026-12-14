@@ -267,10 +267,17 @@ func TestUnbuildableRequestIsTransportOnEveryLane(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { hits.Add(1) }))
 	defer srv.Close()
 	cfg := Config{ServerURL: srv.URL + "/%zz", Realm: "r", ClientID: "c", ClientSecret: "s"}
-	c, err := New(cfg)
-	if err != nil {
-		t.Skipf("Config 가 이 ServerURL 을 거부한다(그러면 이 시험의 전제가 사라진다): %v", err)
+	// New 은 이제 이 ServerURL 을 거부한다(config.go serverURLProblem) — 그래서 레인의 분류는 방어 경로다. 그 경로를 계속
+	// 재려고 파사드를 패키지 안에서 그 Config 로 조립한다(validate 를 지나지 않은 Config). NewAdminClient 는 validate 하지 않는다.
+	if _, err := New(cfg); err == nil {
+		t.Fatal("New must refuse a ServerURL url.Parse cannot read")
 	}
+	c, err := New(Config{ServerURL: srv.URL, Realm: "r", ClientID: "c", ClientSecret: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.cfg = cfg.withDefaults()
+	c.Auth = newAuthClient(c.cfg, c.Auth.val)
 	defer func() { _ = c.Close() }()
 	ctx := context.Background()
 	_, cc := c.Auth.ClientCredentialsToken(ctx)
