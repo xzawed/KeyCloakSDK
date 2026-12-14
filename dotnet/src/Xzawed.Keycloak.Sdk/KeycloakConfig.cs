@@ -32,14 +32,22 @@ public sealed record KeycloakConfig
 
     /// <summary>Validates required fields and ServerUrl, and returns a normalized copy
     /// (trailing '/' stripped from ServerUrl).</summary>
-    public KeycloakConfig Normalized()
+    public KeycloakConfig Normalized() => NormalizedCore(requireClientId: true);
+
+    /// <summary>The same checks and copy as <see cref="Normalized"/> for the injected admin path
+    /// (<c>AdminClient.CreateAsync</c>), minus ClientId: nothing on that path reads it — the injected token provider
+    /// authenticates.</summary>
+    internal KeycloakConfig NormalizedForAdmin() => NormalizedCore(requireClientId: false);
+
+    private KeycloakConfig NormalizedCore(bool requireClientId)
     {
         Require(ServerUrl, nameof(ServerUrl));
         Require(Realm, nameof(Realm));
         // 점 조각은 경로 조립 시 realm 을 접어 없앤다(/admin/users/u1). 정확히 "." / ".." 만 거부 — 서수 비교.
         if (Realm is "." or "..")
             throw new KeycloakConfigException($"{nameof(Realm)} cannot be \".\" or \"..\"");
-        Require(ClientId, nameof(ClientId));
+        if (requireClientId)
+            Require(ClientId, nameof(ClientId));
         if (SignatureAlgorithms.Count == 0)
             throw new KeycloakConfigException("SignatureAlgorithms must be non-empty");
         // 타임아웃은 HttpClient.Timeout / SocketsHttpHandler.ConnectTimeout에 배선되며 ≤0이면

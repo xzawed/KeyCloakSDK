@@ -48,11 +48,16 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>Builds a bearer-authed admin client and authenticates eagerly (client-credentials).
-    /// Faults before any network if clientSecret is absent.</summary>
+    /// Faults before any network if clientSecret is absent, or if the config fails the checks
+    /// <see cref="KeycloakConfig.Normalized"/> applies (ServerUrl, a realm of exactly "." or "..", timeouts) — ClientId
+    /// excepted, which this path never reads. The client is built from the normalized copy.</summary>
     public static async Task<AdminClient> CreateAsync(KeycloakConfig cfg, ITokenProvider tokenProvider, CancellationToken ct = default)
     {
         if (cfg.ClientSecret is null)
             throw new KeycloakConfigException("clientSecret is required for the admin client (client-credentials).");
+        // 주입 경로도 파사드와 같은 설정 규칙을 탄다 — 전에는 Realm ".." 이 GET /admin/users/u1 로, ftp:// 가 날것의
+        // NotSupportedException 으로 나갔다(net8 · net10 실측).
+        cfg = cfg.NormalizedForAdmin();
         var http = new HttpClient(new BearerHandler(tokenProvider)
         {
             // Shared with the facade HttpClient so pool lifetime / connect timeout / SSRF
