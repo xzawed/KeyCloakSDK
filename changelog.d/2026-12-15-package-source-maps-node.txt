@@ -1,0 +1,4 @@
+langs: node
+section: Changed
+---
+Node: the npm package no longer ships source maps. The 44 `dist/**/*.js.map` and `dist/**/*.d.ts.map` files pointed at `../src/*.ts`, which is not in the package (`files: ["dist"]`), and carried no `sourcesContent`, so every one of them was broken; the package now holds only `package.json`, `README.md`, `LICENSE` and the emitted `.js` and `.d.ts` files.
