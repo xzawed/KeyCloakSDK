@@ -10,7 +10,8 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=9921 -->
+<!-- doc-budget: max-bytes=10016 -->
+<!-- 9921 → 10016 (2026-12-14 · discovery-roundtrip-divergence): 래칫 조건 (1) — realm/issuer 줄에 「JWKS 포함 · discovery 문서를 읽지 않는다」를 넣었다; 시험 `discovery.?document.?never.?fetched`(node · .NET — 수정 전 RED: node 그랜트 다섯이 discovery 의 /ALT 로, .NET 검증기가 discovery 의 jwks_uri 로)가 잰다. 일곱은 스텁 실측 0 건(PR 본문). -->
 <!-- 9700 → 9921 (2026-12-14 · config-validation-gaps): 래칫 조건 (1) — 새 「Config serverUrl · expectedAudience」 줄은 아홉 언어 시험 `config.?server.?url` · `expected.?audience.?empty` 가 잰다(수정 전 RED: python · go · php 전부, rust 일부, node `http:foo`, java `http://:8080`). -->
 <!-- 9560 → 9700 (2026-12-12 · 묶음 y2 #1389–#1395): 래칫 조건 (1) — Admin path 줄에 UTF-8 거부를 넣었다; 시험 `admin.?path.?segment`(unencodable)가 잰다(수정 전 RED 언어별 30–210). 거부 문구: `admin request failed: a path segment has no valid UTF-8 encoding`. -->
 <!-- 9500 → 9560 (2026-12-11 · 묶음 y #1387): 래칫 조건 (1) — Admin path 줄에 php import 되읽기를 넣었다; 시험 `admin.?path.?segment` 가 잰다(수정 전 RED 10/16). -->
@@ -193,12 +194,15 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      `/` · `..` 로 읽는다. %XX 는 대문자 16진, 거부 문구는 아홉이 같다: `admin request failed: a path segment cannot be "." or ".."`
      (시험이 고정한다). get 의 `null` 은 배열도 객체도 아니다. -->
 
-⚠️ **A configured realm exactly `.`/`..` fails config; else issuer = `{serverUrl}/realms/` + UTF-8, `A-Za-z0-9-._~'` kept, rest uppercase `%XX` (Keycloak's `iss`); OIDC URLs and admin grant/paths use it.** Tests: `config.?realm.?dot.?segment` · `realm.?issuer.?segment` · `admin.?self.?grant.?realm`.
-⚠️ **Config refuses a serverUrl but `http(s)://` + host, port 1–65535, no `?` `#` space or control, never echoing it; `expectedAudience` `""` is unset.** Tests: `config.?server.?url` · `expected.?audience.?empty`.
+⚠️ **A configured realm exactly `.`/`..` fails config; else issuer = `{serverUrl}/realms/` + UTF-8, `A-Za-z0-9-._~'` kept, rest uppercase `%XX` (Keycloak's `iss`); OIDC URLs, JWKS included, and admin grant/paths use it — no SDK reads a discovery document.** Tests: `config.?realm.?dot.?segment` · `realm.?issuer.?segment` · `admin.?self.?grant.?realm` · `discovery.?document.?never.?fetched`.
 <!-- 왜(묶음 z1 #1407 – #1414): Keycloak 26.6 은 공백 · % · ' · < > ^ ` { | } · 제어문자 · 비ASCII 가 든 realm 이름을 받고, 그 iss ·
      discovery issuer 는 위 형태다(docker 실측 — `'` 만 날것). 날것 realm 으로 issuer 를 만든 여덟 언어가 그런 realm 의 토큰을 전부 issuer
      불일치로 거부했다(.NET 은 discovery issuer 로 통과). admin 경로 조각(위 줄)은 `'` 도 %27 로 내고 그대로 둔다 — Keycloak 은 둘 다
-     받는다. python 은 UTF-8 이 없는 realm(짝 없는 서로게이트)을 클라이언트 생성 때 KeycloakConfigError 로 거부한다. -->
+     받는다. python 은 UTF-8 이 없는 realm(짝 없는 서로게이트)을 클라이언트 생성 때 KeycloakConfigError 로 거부한다.
+     discovery(2026-12-14 · discovery-roundtrip-divergence): node 그랜트 · introspection 이 discovery 가 이름 댄 엔드포인트로
+     client_secret 을 보냈고(discovery 500 이면 그랜트 전부 실패), .NET 검증기가 discovery 의 jwks_uri 를 issuer 대조 없이 따랐다 —
+     일곱은 이미 조립만 했다(스텁 실측). -->
+⚠️ **Config refuses a serverUrl but `http(s)://` + host, port 1–65535, no `?` `#` space or control, never echoing it; `expectedAudience` `""` is unset.** Tests: `config.?server.?url` · `expected.?audience.?empty`.
 
 ## OAuth error code
 

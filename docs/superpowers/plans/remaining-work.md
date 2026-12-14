@@ -1,7 +1,7 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=129104 max-raw-bytes=136922 -->
+<!-- doc-budget: max-bytes=129221 max-raw-bytes=137084 -->
+<!-- max-bytes 129104 → 129221 · max-raw-bytes 136922 → 137084: discovery-roundtrip-divergence 마감 — 닫힘 하나(아홉 실측 · 시험 `discovery.?document.?never.?fetched`) · 진입점 후보 교체. 옛 예산 이력 하나(묶음 z1)는 git log 로. -->
 <!-- max-bytes 128824 → 129104 · max-raw-bytes 137159 → 136922: config-validation-gaps 마감 — 닫힘 하나(아홉 언어 · 시험 `config.?server.?url` · `expected.?audience.?empty`) · 새 항목 하나 · close-path-leaks 줄을 #1428 포인터로 · rust-lowlevel-ctor-builder 에 config 재판정 한 구절. 옛 예산 이력 둘(묶음 t · u)은 git log 로. -->
-<!-- max-bytes 128654 → 128824 · max-raw-bytes 137159 그대로: 묶음 z1 마감 — 닫힘 둘(#1407 – #1414 · 실측) · 새 항목 하나. 옛 예산 이력 둘(묶음 p · #1177 – #1181 마감)은 git log 로. -->
 <!-- max-bytes 128362 → 128654 · max-raw-bytes 136895 → 137159: 묶음 x 마감 — admin-path-value-outside-argument 닫힘(#1380 – #1384) · 새 항목 둘 · 거짓이 된 후보 줄을 교환. -->
 <!-- max-bytes 128261 → 128362 · max-raw-bytes 136895 그대로: 물결 9 후속 마감 — 넷 닫음(#1347 – #1350) · four-lanes 의 거짓 구절(「다음 릴리스에서 처음 돈다」)을 물결 9 attest 단계 결과로 교환. 옛 예산 이력 둘(묶음 n · o)은 git log 로. -->
 <!-- max-bytes 127992 → 128261 · max-raw-bytes 136810 → 136895: 물결 9 마감 — 지금 상태 · 새 항목 넷 · 거짓이 된 문장 셋을 지웠다. 옛 예산 이력 둘(126343 → 126448 · 128598 → 128332)은 git log 로. -->
@@ -77,7 +77,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-14 · config 반영)
+### 다음 세션 진입점 (2026-12-14 · discovery 반영)
 
 **지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
 
@@ -85,7 +85,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `discovery-roundtrip-divergence`(먼저 아홉 실측 — 함정 (jj)) → `config-server-url-issuer-normalisation`(실 Keycloak). ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `config-server-url-issuer-normalisation`(실 Keycloak) → `php-oauth2-delegation-drift`(먼저 아홉 실측 — 함정 (jj)). ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -224,7 +224,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 239건 (열림 31)
+## C. 품질 부채 — 239건 (열림 30)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -292,7 +292,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `coverage-omit-hides-security-paths` **[L/L · 진행 2026-11-28 — 단위 미도달 장부 아홉(PR · 장부별 수는 `git show d5b9c2ce:docs/superpowers/plans/remaining-work.md` 의 이 줄) · 통합 장부 #1240 · 방어 넷 #1241]** "네트워크 경계"라는 이름의 파일 단위 커버리지 제외가 보안·오류분류 로직까지 무측정으로 만든다 · 아홉 장부가 다 섰고 단위 장부에 이 id 의 틈은 0 이다(`unit <lang>` 이 찍는다) · 통합 장부 소유 47 은 `unit:ledger`(단위 장부가 재는 만큼 다 닿는다 — `integration-coverage.mjs check` 의 OK 줄) · 남은 것은 admin 표면 일곱: php `*Resource::__debugInfo` 다섯 · rust `admin.rs` 의 `transport` · `unsendable`(표면 관문은 `unit:ledger` 를 안 받는다 — 통합이 돌면 낡은 소유자로 빠진다) · `dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:110`
 - [ ] `cross-language-surface-divergence` **[L/L]** 같은 개념의 공개 표면이 언어마다 갈린다 — 필드·타입명·메서드명·정규화 위치 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/IntrospectionResult.java:5-9`
 - [ ] `php-oauth2-delegation-drift` **[L/S]** PHP가 league 프로바이더에 위임하면서 요청 모양이 다른 SDK와 갈린다 · `php/src/AuthClient.php:161-166`
-- [ ] `discovery-roundtrip-divergence` **[L/S]** 엔드포인트를 조립하지 않고 discovery로 왕복하는 자리가 남아 있고 문서에 없다 · `node/src/auth.ts:227-258`
+- [x] `discovery-roundtrip-divergence` **[L/S · 닫힘 2026-12-14 · 아홉 실측]** node 그랜트 다섯 · .NET 검증기만 discovery 를 왕복해 그 문서의 엔드포인트를 썼다 — 이제 아홉 다 조립한 것만 · 실측: PR 본문 · 시험 `discovery.?document.?never.?fetched`
 - [ ] `manifest-comment-drift` **[L/S]** 빌드 매니페스트의 주석이 바로 옆 줄의 실제 핀과 다른 값을 말한다 · 경계 주석의 「AdminClient 100 %」도 낡았다(#1162) · `java/pom.xml:84-104`
 - [ ] `packaging-surface-hygiene` **[L/M]** 게시되는 아티팩트에 불필요·깨진 것이 실리거나 재현되지 않는다 · `java/pom.xml:112-143`
 - [x] `example-and-readme-publication-drift` **[L/S · 닫힘 2026-11-15 #1100]** 예제 아홉은 게시 상태 · 판을 말하지 않는다(kotlin 하나) · `test-publication-claims.sh`
