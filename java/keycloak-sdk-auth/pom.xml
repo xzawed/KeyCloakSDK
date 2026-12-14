@@ -14,7 +14,7 @@
     <dependency>
       <groupId>com.nimbusds</groupId><artifactId>oauth2-oidc-sdk</artifactId><version>${nimbus.oidc.version}</version>
       <exclusions>
-        <!-- pin nimbus-jose-jwt to ${nimbus.jose.version} explicitly (transitive brings 10.9) to satisfy enforcer dependencyConvergence -->
+        <!-- pin nimbus-jose-jwt to ${nimbus.jose.version} explicitly so enforcer dependencyConvergence holds whichever version oauth2-oidc-sdk declares (they can differ between bumps) -->
         <exclusion><groupId>com.nimbusds</groupId><artifactId>nimbus-jose-jwt</artifactId></exclusion>
       </exclusions>
     </dependency>
