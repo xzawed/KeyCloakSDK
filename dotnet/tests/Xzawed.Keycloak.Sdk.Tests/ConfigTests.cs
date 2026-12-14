@@ -52,11 +52,11 @@ public class ConfigTests
     public void Normalized_accepts_absolute_http_server_url(string serverUrl)
     {
         var c = (Base() with { ServerUrl = serverUrl }).Normalized();
-        Assert.Equal(serverUrl, c.ServerUrl);
+        Assert.Equal(CanonicalServerUrlOf(serverUrl), c.ServerUrl);
     }
 
     // 아홉 언어 공유 벡터(config-validation-gaps) — 한 표로 둔다. 거부는 KeycloakConfigException · 메시지 접두 · 입력 미포함,
-    // 수락은 생성 성공 + 저장된 ServerUrl 이 후행 슬래시를 뗀 입력이다.
+    // 수락은 생성 성공 + 저장된 ServerUrl 이 정규형(정규형 표에 없으면 후행 슬래시를 뗀 입력)이다.
     public static TheoryData<bool, string> ServerUrlVectors => new()
     {
         { false, "kc.example.com" },
@@ -75,6 +75,11 @@ public class ConfigTests
         { false, "http://kc.example.com/?x=1" },
         { false, "http://kc.example.com#f" },
         { false, "http://kc.example.com:0" },
+        { false, "http://kc.example.com:" },
+        { false, "http://[::1]:" },
+        { false, "http://user@kc.example.com" },
+        { false, "http://user:pw@kc.example.com:8080" },
+        { false, "http://@kc.example.com" },
         { true, "http://keycloak_server:8080" },
         { true, "https://kc.example.com/auth" },
         { true, "http://127.0.0.1:8080" },
@@ -82,7 +87,6 @@ public class ConfigTests
         { true, "https://kc.example.com////" },
         { true, "http://127.0.0.1:65535" },
         { true, "http://[::1]:8080" },
-        { true, "http://user@kc.example.com" },
     };
 
     [Theory]
@@ -91,13 +95,97 @@ public class ConfigTests
     {
         if (accept)
         {
-            Assert.Equal(serverUrl.TrimEnd('/'), (Base() with { ServerUrl = serverUrl }).Normalized().ServerUrl);
+            Assert.Equal(CanonicalServerUrlOf(serverUrl), (Base() with { ServerUrl = serverUrl }).Normalized().ServerUrl);
             return;
         }
         var ex = Assert.Throws<KeycloakConfigException>(() => (Base() with { ServerUrl = serverUrl }).Normalized());
         Assert.StartsWith("ServerUrl must be an absolute http(s) URL: ", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(serverUrl, ex.Message, StringComparison.Ordinal);
         Assert.Null(ex.InnerException);
+    }
+
+    // 사유가 정해진 거부(아홉 언어 공통 정규형 계약) — userinfo 는 입력을 싣지 않는 고정 문장, 빈 포트(`host:`)는 포트 0 과
+    // 같은 거부다. 사유 문장 자체가 `user` 를 품으므로 「user 미포함」 대신 정확한 일치와 `pw` · host · `@` 미포함으로 본다.
+    public static TheoryData<string, string> ServerUrlRefusalReasons => new()
+    {
+        { "http://user@kc.example.com", "userinfo not allowed" },
+        { "http://user:pw@kc.example.com:8080", "userinfo not allowed" },
+        { "http://@kc.example.com", "userinfo not allowed" },
+        { "http://kc.example.com:", "port out of range" },
+        { "http://[::1]:", "port out of range" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ServerUrlRefusalReasons))]
+    public void ConfigServerUrlRefusalReason(string serverUrl, string reason)
+    {
+        var ex = Assert.Throws<KeycloakConfigException>(() => (Base() with { ServerUrl = serverUrl }).Normalized());
+        Assert.Equal($"ServerUrl must be an absolute http(s) URL: {reason}", ex.Message);
+        Assert.DoesNotContain("pw", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("kc.example", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("@", ex.Message, StringComparison.Ordinal);
+    }
+
+    // 정규형(registry config-server-url-issuer-normalisation) — ServerUrl → realm `r` 의 issuer. Keycloak 26.6.4 는 `iss` 에
+    // 대문자 스킴 · 기본 포트 · 0 으로 채운 포트를 쓰지 않고 host 대소문자는 지킨다. 정규 ServerUrl 은 issuer 에서 `/realms/r` 을
+    // 뗀 값이다.
+    public static TheoryData<string, string> ServerUrlCanonicalVectors => new()
+    {
+        { "HTTP://kc.example.com", "http://kc.example.com/realms/r" },
+        { "Https://KC.example.com:443/auth/", "https://KC.example.com/auth/realms/r" },
+        { "http://kc.example.com:80", "http://kc.example.com/realms/r" },
+        { "https://kc.example.com:443", "https://kc.example.com/realms/r" },
+        { "http://kc.example.com:443", "http://kc.example.com:443/realms/r" },
+        { "https://kc.example.com:80", "https://kc.example.com:80/realms/r" },
+        { "http://kc.example.com:080", "http://kc.example.com/realms/r" },
+        { "http://kc.example.com:08080", "http://kc.example.com:8080/realms/r" },
+        { "http://KC.Example.COM:8080", "http://KC.Example.COM:8080/realms/r" },
+        { "http://[::1]:80", "http://[::1]/realms/r" },
+        { "http://[::1]:8080/", "http://[::1]:8080/realms/r" },
+        { "HTTP://kc.example.com:80/auth", "http://kc.example.com/auth/realms/r" },
+        { "http://kc.example.com:8080/Auth", "http://kc.example.com:8080/Auth/realms/r" },
+    };
+
+    /// <summary>The canonical ServerUrl of an input — from the canonical table when it is there, else the input minus its
+    /// trailing slashes.</summary>
+    internal static string CanonicalServerUrlOf(string serverUrl)
+    {
+        foreach (var row in ServerUrlCanonicalVectors)
+        {
+            if ((string)row[0] == serverUrl)
+                return ((string)row[1])[..^"/realms/r".Length];
+        }
+        return serverUrl.TrimEnd('/');
+    }
+
+    [Theory]
+    [MemberData(nameof(ServerUrlCanonicalVectors))]
+    public void ConfigServerUrlCanonical(string serverUrl, string issuer)
+    {
+        var c = (Base() with { ServerUrl = serverUrl }).Normalized();
+        Assert.Equal(issuer[..^"/realms/r".Length], c.ServerUrl);
+        var ep = OidcEndpoints.For(c.ServerUrl, c.Realm);
+        Assert.Equal(issuer, ep.Issuer);
+        Assert.Equal($"{issuer}/protocol/openid-connect/token", ep.Token);
+        Assert.Equal($"{issuer}/protocol/openid-connect/certs", ep.Jwks);
+    }
+
+    // No port written: nothing to drop — an IPv6 literal without a port and a host without one stay as written.
+    [Theory]
+    [InlineData("HTTP://[::1]", "http://[::1]")]
+    [InlineData("https://KC.example.com/auth", "https://KC.example.com/auth")]
+    public void ConfigServerUrlCanonicalWithoutPort(string serverUrl, string canonical)
+    {
+        Assert.Equal(canonical, (Base() with { ServerUrl = serverUrl }).Normalized().ServerUrl);
+    }
+
+    [Fact]
+    public void ConfigServerUrlCanonicalTokenEndpointKeepsHostCase()
+    {
+        var c = (Base() with { ServerUrl = "Https://KC.example.com:443/auth/" }).Normalized();
+        var ep = OidcEndpoints.For(c.ServerUrl, c.Realm);
+        Assert.Equal("https://KC.example.com/auth/realms/r", ep.Issuer);
+        Assert.Equal("https://KC.example.com/auth/realms/r/protocol/openid-connect/token", ep.Token);
     }
 
     // System.Uri reads a backslash authority as http://kc (measured on net8 and net10) while ServerUrl would keep the

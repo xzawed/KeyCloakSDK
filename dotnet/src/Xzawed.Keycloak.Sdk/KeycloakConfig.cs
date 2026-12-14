@@ -62,8 +62,13 @@ public sealed record KeycloakConfig
         // ClientCredentialsTokenAsync에서 System.UriFormatException으로 공개 API를 빠져나간다.
         // 후행 슬래시를 뗀 값이 절대 http(s) URL이 아니면 KeycloakConfigException으로 fail-fast한다.
         RequireAbsoluteHttpUrl(ServerUrl, serverUrl);
+        // 정규형 — issuer · OIDC 엔드포인트 · JWKS · admin BaseAddress 가 모두 이 값에서 나온다.
         // 정확히 "" 는 미지정과 같다(go · python 과 같이 ClientId 를 기대한다). 공백만인 값은 리터럴 그대로다.
-        return this with { ServerUrl = serverUrl, ExpectedAudience = ExpectedAudience == "" ? null : ExpectedAudience };
+        return this with
+        {
+            ServerUrl = CanonicalServerUrl(serverUrl),
+            ExpectedAudience = ExpectedAudience == "" ? null : ExpectedAudience,
+        };
     }
 
     private static void Require(string value, string name)
@@ -88,10 +93,53 @@ public sealed record KeycloakConfig
         if (!value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             && !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             throw InvalidServerUrl("must start with http:// or https://");
-        if (uri.Port == 0)
+        // 빈 포트(`host:`)는 1–65535 밖이다 — System.Uri 는 스킴 기본 포트로 받지만 포트 0 과 같은 거부다.
+        if (uri.Port == 0 || SplitServerUrl(value).Port is "")
             throw InvalidServerUrl("port out of range");
         if (value.Contains('?') || value.Contains('#'))
             throw InvalidServerUrl("query and fragment are not allowed");
+        // userinfo 는 Keycloak 이 `iss` 에 쓰지 않는다 — 받으면 모든 토큰이 issuer 불일치다. 메시지에 입력을 싣지 않는다.
+        if (SplitServerUrl(value).Authority.Contains('@'))
+            throw InvalidServerUrl("userinfo not allowed");
+    }
+
+    /// <summary>Splits a checked ServerUrl with string operations: the scheme (before <c>://</c>), the authority (after it,
+    /// up to the first <c>/</c>), the host (the authority minus the port) and the port text — after <c>]</c> for an IPv6
+    /// literal, else after the authority's last <c>:</c>; <c>null</c> when there is no <c>:</c> — and the path.</summary>
+    private static (string Scheme, string Authority, string Host, string? Port, string Path) SplitServerUrl(string value)
+    {
+        var sep = value.IndexOf("://", StringComparison.Ordinal);
+        var scheme = value[..sep];
+        var afterScheme = value[(sep + 3)..];
+        var slash = afterScheme.IndexOf('/');
+        var authority = slash < 0 ? afterScheme : afterScheme[..slash];
+        var path = slash < 0 ? "" : afterScheme[slash..];
+        // Uri has validated it: after an IPv6 literal's `]` comes either nothing or `:`, and a host is never empty.
+        var portSep = authority.StartsWith('[')
+            ? (authority.IndexOf(']') + 1 is var end && end < authority.Length ? end : -1)
+            : authority.LastIndexOf(':');
+        if (portSep < 0)
+            return (scheme, authority, authority, null, path);
+        return (scheme, authority, authority[..portSep], authority[(portSep + 1)..], path);
+    }
+
+    /// <summary>The canonical ServerUrl (registry <c>config-server-url-issuer-normalisation</c>) — the form Keycloak writes
+    /// in <c>iss</c>: scheme lowercased, host verbatim (Keycloak keeps host case), port without leading zeros and dropped
+    /// when it is the scheme default (http 80 · https 443), path verbatim. Plain string operations, not
+    /// <see cref="Uri"/>'s re-serialisation — that lowercases the host. The input has passed
+    /// <see cref="RequireAbsoluteHttpUrl"/>: its port, when written, is non-empty digits that are not all zero.</summary>
+    private static string CanonicalServerUrl(string value)
+    {
+        var (scheme, _, host, port, path) = SplitServerUrl(value);
+        var lower = scheme.ToLowerInvariant();
+        var portText = "";
+        if (port is not null)
+        {
+            var digits = port.TrimStart('0');
+            var isDefault = (lower == "http" && digits == "80") || (lower == "https" && digits == "443");
+            portText = isDefault ? "" : ":" + digits;
+        }
+        return $"{lower}://{host}{portText}{path}";
     }
 
     private static KeycloakConfigException InvalidServerUrl(string reason) =>
