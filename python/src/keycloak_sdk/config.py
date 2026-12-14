@@ -17,6 +17,46 @@ def _server_url_error(reason: str) -> KeycloakConfigError:
     return KeycloakConfigError(_SERVER_URL_ERROR_PREFIX + reason)
 
 
+_DEFAULT_PORTS = {"http": "80", "https": "443"}
+
+
+def _split_authority(url: str) -> tuple[str, str, str]:
+    """`scheme://authority/rest` → (scheme, authority, rest) — 문자열 조작만.
+
+    URL 라이브러리의 재직렬화는 쓰지 않는다(host 를 소문자로 바꾸거나 경로를 다시 인코딩한다).
+    authority 는 `://` 뒤부터 첫 `/`(없으면 끝)까지다."""
+    scheme, _, after = url.partition("://")
+    slash = after.find("/")
+    if slash < 0:
+        return scheme, after, ""
+    return scheme, after[:slash], after[slash:]
+
+
+def _split_port(hostport: str) -> tuple[str, str | None]:
+    """host[:port] → (host, 포트 글자 — 구분자가 없으면 None, `host:` 면 "")."""
+    if hostport.startswith("["):
+        # IPv6 리터럴 — 포트는 `]` 뒤다(urlsplit 이 `]` 뒤의 다른 글자를 이미 거부했다).
+        host, _, tail = hostport.partition("]")
+        return host + "]", tail[1:] if tail else None
+    host, sep, port = hostport.rpartition(":")
+    return (host, port) if sep else (hostport, None)
+
+
+def _canonical_server_url(url: str) -> str:
+    """검사를 마친 server_url 의 정규형 — Keycloak 이 iss 에 쓰는 꼴.
+
+    스킴 소문자 · host 그대로(대소문자 보존) · 포트는 앞 0 없이, 스킴 기본값이면 뺀다 ·
+    경로 그대로."""
+    scheme, authority, rest = _split_authority(url)
+    scheme = scheme.lower()
+    host, port = _split_port(authority)
+    if port is not None:
+        digits = str(int(port))
+        if digits != _DEFAULT_PORTS[scheme]:
+            host += ":" + digits
+    return scheme + "://" + host + rest
+
+
 def _require_absolute_http_url(url: str) -> None:
     """깨진 server_url 은 첫 호출의 전송 오류가 아니라 생성 시 설정 오류다(아홉 언어 계약)."""
     if any(ch <= " " or ch == "\x7f" for ch in url):
@@ -37,8 +77,14 @@ def _require_absolute_http_url(url: str) -> None:
         raise _server_url_error("port out of range") from None
     if port is not None and not 1 <= port <= 65535:
         raise _server_url_error("port out of range")
+    # 빈 포트(`host:`)도 1..65535 밖이다 — urlsplit 은 그것을 "포트 없음"(None)으로 읽는다.
+    if _split_port(_split_authority(url)[1].rpartition("@")[2])[1] == "":
+        raise _server_url_error("port out of range")
     if "?" in url or "#" in url:
         raise _server_url_error("query or fragment not allowed")
+    # userinfo 는 Keycloak 이 iss 에 쓰지 않는다 — 받으면 모든 토큰이 issuer 불일치로 거부된다.
+    if "@" in _split_authority(url)[1]:
+        raise _server_url_error("userinfo not allowed")
 
 
 @dataclass(frozen=True)
@@ -68,6 +114,9 @@ class KeycloakConfig:
             if not v or not str(v).strip():
                 raise KeycloakConfigError(f"Missing required config: {name}")
         _require_absolute_http_url(self.server_url)
+        # 정규형으로 바꿔 둔다 — issuer · OIDC 엔드포인트 · JWKS · admin(기반 URL · 자기 그랜트)이
+        # 전부 이 값에서 나온다(sync · aio 공통). frozen 이라 object.__setattr__ 로만 쓸 수 있다.
+        object.__setattr__(self, "server_url", _canonical_server_url(self.server_url))
         # realm 은 관리자 경로 조각이다 — 정확히 "." / ".." 는 URL 정규화에서 다른 경로로 접힌다.
         if self.realm in (".", ".."):
             raise KeycloakConfigError('realm cannot be "." or ".."')

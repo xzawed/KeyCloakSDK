@@ -1,9 +1,15 @@
 import math
+from typing import Any
 
 import pytest
 
+from keycloak_sdk import KeycloakClient
+from keycloak_sdk.aio import AsyncKeycloakClient
 from keycloak_sdk.config import KeycloakConfig
 from keycloak_sdk.exceptions import KeycloakConfigError
+from keycloak_sdk.oidc import OidcEndpoints
+
+from .test_realm_issuer_segment import LANES, _call, _fake_idp, _token
 
 
 def test_defaults():
@@ -103,7 +109,30 @@ def test_config_realm_dot_segment_rejected(realm):
         KeycloakConfig(server_url="https://kc", realm=realm, client_id="app")
 
 
-# 아홉 언어 공유 벡터 — 표 하나에 둔다(REFUSE 16 · ACCEPT 8).
+SERVER_URL_USERINFO = (
+    "http://user@kc.example.com",
+    "http://user:pw@kc.example.com:8080",
+    "http://@kc.example.com",
+)
+SERVER_URL_EMPTY_PORT = ("http://kc.example.com:", "http://[::1]:")
+#: 정규형 — Keycloak 26.6 의 iss 는 스킴을 소문자로 · 기본 포트 없이 · 앞 0 없이 쓰고
+#: host 대소문자는 지킨다(실측). realm `r` 의 issuer.
+SERVER_URL_CANONICAL = {
+    "HTTP://kc.example.com": "http://kc.example.com/realms/r",
+    "Https://KC.example.com:443/auth/": "https://KC.example.com/auth/realms/r",
+    "http://kc.example.com:80": "http://kc.example.com/realms/r",
+    "https://kc.example.com:443": "https://kc.example.com/realms/r",
+    "http://kc.example.com:443": "http://kc.example.com:443/realms/r",
+    "https://kc.example.com:80": "https://kc.example.com:80/realms/r",
+    "http://kc.example.com:080": "http://kc.example.com/realms/r",
+    "http://kc.example.com:08080": "http://kc.example.com:8080/realms/r",
+    "http://KC.Example.COM:8080": "http://KC.Example.COM:8080/realms/r",
+    "http://[::1]:80": "http://[::1]/realms/r",
+    "http://[::1]:8080/": "http://[::1]:8080/realms/r",
+    "HTTP://kc.example.com:80/auth": "http://kc.example.com/auth/realms/r",
+    "http://kc.example.com:8080/Auth": "http://kc.example.com:8080/Auth/realms/r",
+}
+# 아홉 언어 공유 벡터 — 표 하나에 둔다(REFUSE 16 + userinfo 3 + 빈 포트 2 · ACCEPT 7).
 SERVER_URL_REFUSE = (
     "kc.example.com",
     "kc.example:8080",
@@ -121,17 +150,19 @@ SERVER_URL_REFUSE = (
     "http://kc.example.com/?x=1",
     "http://kc.example.com#f",
     "http://kc.example.com:0",
+    *SERVER_URL_USERINFO,
+    *SERVER_URL_EMPTY_PORT,
 )
-SERVER_URL_ACCEPT = (
-    "http://keycloak_server:8080",
-    "https://kc.example.com/auth",
-    "http://127.0.0.1:8080",
-    "HTTP://kc.example.com",
-    "https://kc.example.com////",
-    "http://127.0.0.1:65535",
-    "http://[::1]:8080",
-    "http://user@kc.example.com",
-)
+#: 받는 값 → 설정이 내놓는 server_url(정규형 — 스킴만 소문자로, 나머지는 그대로).
+SERVER_URL_ACCEPT = {
+    "http://keycloak_server:8080": "http://keycloak_server:8080",
+    "https://kc.example.com/auth": "https://kc.example.com/auth",
+    "http://127.0.0.1:8080": "http://127.0.0.1:8080",
+    "HTTP://kc.example.com": "http://kc.example.com",
+    "https://kc.example.com////": "https://kc.example.com////",
+    "http://127.0.0.1:65535": "http://127.0.0.1:65535",
+    "http://[::1]:8080": "http://[::1]:8080",
+}
 SERVER_URL_ERROR_PREFIX = "server_url must be an absolute http(s) URL: "
 
 
@@ -145,9 +176,72 @@ def test_config_server_url_vectors():
         # 원인 사슬에도 입력(파서 메시지)이 남지 않는다.
         assert exc.value.__cause__ is None, url
         assert exc.value.__suppress_context__ or exc.value.__context__ is None, url
-    for url in SERVER_URL_ACCEPT:
-        # Python 설정은 server_url 을 받은 그대로 저장한다(후행 슬래시는 oidc.py 가 조립 때 뗀다).
-        assert KeycloakConfig(server_url=url, realm="r", client_id="app").server_url == url
+    for url, exposed in SERVER_URL_ACCEPT.items():
+        # 설정은 정규형을 내놓는다(후행 슬래시는 oidc.py 가 조립 때 뗀다).
+        assert KeycloakConfig(server_url=url, realm="r", client_id="app").server_url == exposed
+
+
+@pytest.mark.parametrize("url", SERVER_URL_USERINFO)
+def test_config_server_url_canonical_userinfo_refused(url: str) -> None:
+    with pytest.raises(KeycloakConfigError) as exc:
+        KeycloakConfig(server_url=url, realm="r", client_id="app")
+    message = str(exc.value)
+    assert message == SERVER_URL_ERROR_PREFIX + "userinfo not allowed"
+    # 정해진 사유 낱말 `userinfo` 자체가 `user` 를 품으므로 그것을 뺀 나머지에서 입력 조각을 찾는다.
+    rest = message.replace("userinfo", "")
+    assert "user" not in rest
+    assert "pw" not in rest
+
+
+@pytest.mark.parametrize("url", SERVER_URL_EMPTY_PORT)
+def test_config_server_url_canonical_empty_port_refused_like_port_zero(url: str) -> None:
+    with pytest.raises(KeycloakConfigError) as zero:
+        KeycloakConfig(server_url="http://kc.example.com:0", realm="r", client_id="app")
+    with pytest.raises(KeycloakConfigError) as exc:
+        KeycloakConfig(server_url=url, realm="r", client_id="app")
+    assert str(exc.value) == str(zero.value) == SERVER_URL_ERROR_PREFIX + "port out of range"
+
+
+@pytest.mark.parametrize(("url", "issuer"), SERVER_URL_CANONICAL.items())
+def test_config_server_url_canonical_issuer(url: str, issuer: str) -> None:
+    ep = OidcEndpoints.for_realm(KeycloakConfig(server_url=url, realm="r", client_id="app"))
+    assert ep.issuer == issuer
+    assert ep.token == issuer + "/protocol/openid-connect/token"
+    assert ep.jwks == issuer + "/protocol/openid-connect/certs"
+
+
+def test_config_server_url_canonical_token_endpoint_and_exposed_value() -> None:
+    cfg = KeycloakConfig(server_url="Https://KC.example.com:443/auth/", realm="r", client_id="app")
+    ep = OidcEndpoints.for_realm(cfg)
+    assert cfg.server_url == "https://KC.example.com/auth/"
+    assert ep.issuer == "https://KC.example.com/auth/realms/r"
+    assert ep.token == "https://KC.example.com/auth/realms/r/protocol/openid-connect/token"
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_config_server_url_canonical_lanes_derive_every_url(lane: str) -> None:
+    # sync · aio 둘 다 — auth 하위 클라이언트 · admin 기반 URL · admin 자기 그랜트가 정규형을 쓰고,
+    # 대문자 스킴 + 0 채운 포트로 설정한 클라이언트가 Keycloak 이 내는 iss 를 받는다.
+    with _fake_idp() as idp:
+        port = idp.url.rpartition(":")[2]
+        url = "HTTP://127.0.0.1:0" + port
+        cfg = KeycloakConfig(server_url=url, realm="r", client_id="c", client_secret="s")
+        assert cfg.server_url == idp.url
+        kc: Any = KeycloakClient.create(cfg) if lane == "sync" else AsyncKeycloakClient.create(cfg)
+        try:
+            assert kc.auth._endpoints.token == idp.url + "/realms/r/protocol/openid-connect/token"
+            assert kc.auth._openid.connection.base_url == idp.url
+            raw = kc.admin.raw
+            assert raw.connection.server_url == idp.url
+            assert raw.connection.keycloak_openid.connection.base_url == idp.url
+            ok = await _call(lane, lambda: kc.auth.validate(_token(f"{idp.url}/realms/r")))
+        finally:
+            closed = kc.close() if lane == "sync" else kc.aclose()
+            if lane == "aio":
+                await closed
+        sent = idp.seen()
+    assert ok.issuer == f"{idp.url}/realms/r"
+    assert sent == [("GET", "/realms/r/protocol/openid-connect/certs")]
 
 
 @pytest.mark.parametrize("realm", ["%2e%2e", "a/b", "...", "myrealm", "a b"])
