@@ -4,9 +4,41 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from ._internal.secrets import mask
 from .exceptions import KeycloakConfigError
+
+_SERVER_URL_ERROR_PREFIX = "server_url must be an absolute http(s) URL: "
+
+
+def _server_url_error(reason: str) -> KeycloakConfigError:
+    # 사유만 붙인다 — 입력·파서 메시지는 싣지 않는다(파서 메시지가 입력을 인용할 수 있다).
+    return KeycloakConfigError(_SERVER_URL_ERROR_PREFIX + reason)
+
+
+def _require_absolute_http_url(url: str) -> None:
+    """깨진 server_url 은 첫 호출의 전송 오류가 아니라 생성 시 설정 오류다(아홉 언어 계약)."""
+    if any(ch <= " " or ch == "\x7f" for ch in url):
+        # urlsplit 은 TAB·CR·LF 를 조용히 지우고 앞뒤 공백을 떼므로 파싱 전에 본다.
+        raise _server_url_error("contains whitespace or control characters")
+    if not url[:8].lower().startswith(("http://", "https://")):
+        raise _server_url_error("scheme must be http or https")
+    # from None — ValueError 가 원인 사슬에 남지 않게 끊는다.
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        raise _server_url_error("unparseable") from None
+    if not parts.hostname:
+        raise _server_url_error("missing host")
+    try:
+        port = parts.port  # 숫자가 아니거나 0..65535 밖이면 ValueError
+    except ValueError:
+        raise _server_url_error("port out of range") from None
+    if port is not None and not 1 <= port <= 65535:
+        raise _server_url_error("port out of range")
+    if "?" in url or "#" in url:
+        raise _server_url_error("query or fragment not allowed")
 
 
 @dataclass(frozen=True)
@@ -35,6 +67,7 @@ class KeycloakConfig:
             v = getattr(self, name)
             if not v or not str(v).strip():
                 raise KeycloakConfigError(f"Missing required config: {name}")
+        _require_absolute_http_url(self.server_url)
         # realm 은 관리자 경로 조각이다 — 정확히 "." / ".." 는 URL 정규화에서 다른 경로로 접힌다.
         if self.realm in (".", ".."):
             raise KeycloakConfigError('realm cannot be "." or ".."')

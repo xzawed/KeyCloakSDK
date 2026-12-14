@@ -167,6 +167,11 @@ _UNDETERMINED_EXEMPT: dict[str, str] = {
         "합성 수신자의 issuer·allowed_algs 가 IdP 것이 아니라 거부한다. JWKS 를 치는 "
         "경로는 AuthClient.validate 행(JWKS_FETCH)이다"
     ),
+    "keycloak_sdk.config.KeycloakConfig.__init__": (
+        "네트워크 없는 설정(config.py) — 합성 인자(서명한 JWS)는 절대 http(s) URL 이 아니라 "
+        "계약대로 server_url 에서 KeycloakConfigError 다. 거부 · 수용 벡터는 "
+        "test_config.py 의 test_config_server_url_vectors 가 잰다"
+    ),
     "keycloak_sdk.auth.AuthClient.authorization_url": (
         "네트워크 없는 URL 조립(auth.py) — 합성 인자(서명한 JWS)는 절대 URI 가 아니라 "
         "계약대로 무엇을 만들기 전에 KeycloakConfigError 다(RFC 6749 §3.1.2, "
