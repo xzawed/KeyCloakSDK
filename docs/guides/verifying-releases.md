@@ -1,11 +1,11 @@
 # Verifying a release
-<!-- doc-budget: max-bytes=8432 -->
+<!-- doc-budget: max-bytes=8719 -->
+<!-- 8432 → 8719 (2026-12-15, +287B · check-docs 가 잰 적재): 규약 (1) — 교환이다. 지운 거짓: .NET · PHP · Ruby 「증명 없음」(1.1.0 · 1.6.0 · 1.5.0 부터 있다 — 등록부 four-lanes-provenance-unproven-on-published-bytes); 증가분은 레인별 검증 대상 · 서명자 · 태그이고 그 경계를 test-check-published-provenance.sh 가 가드의 FIRST_ATTESTED 와 대조한다. -->
+
 
 Every SDK in this repository is built and published by a GitHub Actions workflow from a release tag.
-What you can check afterwards depends on the registry: four SDKs (Java, Kotlin, Python, Node.js)
-carry signed provenance, Go has a checksum database, and the other four rest on what their registry
-offers — a repository signature, a locked commit or a checksum — plus, for Rust and Ruby, a
-byte-identical rebuild. This page gives the command for each and says what it does **not** prove.
+What you can check depends on the registry and, for some SDKs, the version. This page gives the
+command for each and says what it does **not** prove.
 
 Replace `<version>` with the version you use. `<commit>` is the commit of that release's tag —
 release tags are lightweight, so this prints it directly:
@@ -22,18 +22,17 @@ git ls-remote https://github.com/xzawed/KeyCloakSDK refs/tags/<tag>
 | Python | PyPI | PEP 740 attestations on wheel and sdist | publisher: this repository, `python-release.yml`, the tag |
 | Node.js | npm | SLSA provenance | registry signature · provenance |
 | Go | proxy.golang.org | — | checksum database: everyone gets the same bytes, equal to the tag |
-| .NET | NuGet | — | NuGet.org repository signature (not an author signature) |
-| PHP | Packagist | — | the locked commit equals the mirror tag, whose tree equals the monorepo tag |
-| Rust | crates.io | — | registry checksum · byte-identical rebuild from the tag |
-| Ruby | RubyGems | — | registry checksum · byte-identical rebuild from the tag |
+| .NET | NuGet | on the DLLs since 1.1.0 | NuGet.org repository signature (not an author signature) |
+| PHP | Packagist | on the source files since 1.6.0 | the locked commit equals the mirror tag, whose tree equals the monorepo tag |
+| Rust | crates.io | — (after 1.2.0) | registry checksum · byte-identical rebuild from the tag |
+| Ruby | RubyGems | on the gem since 1.5.0 | registry checksum · byte-identical rebuild from the tag |
 
 ## Java and Kotlin — Maven Central
 
 **PGP.** Every file on Central has a detached `.asc` signature. The signing key is Ed25519,
 fingerprint `95FC 7381 2A90 3BAA D9DD  45B8 4D4C 8A03 F0C7 4216`, expiring 2029-08-07. It is on
-keyserver.ubuntu.com (not on keys.openpgp.org). Nobody else has certified it, so `gpg` warns that the
-key is not certified: the keyserver does not vouch for its owner — compare the fingerprint with this
-page, which is served from the repository.
+keyserver.ubuntu.com (not keys.openpgp.org) and certified by nobody else, so `gpg` warns: the keyserver
+does not vouch for its owner — compare the fingerprint with this page, served from the repository.
 
 ```sh
 gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys 95FC73812A903BAAD9DD45B84D4C8A03F0C74216
@@ -137,8 +136,10 @@ dotnet nuget verify --all Xzawed.Keycloak.Sdk.<version>.nupkg
 ```
 
 It reports `Signature type: Repository`: NuGet.org's signature that it received the package under
-the owner `xzawed`. Not covered: there is no author signature and no build provenance; the `commit`
-in the nuspec's `repository` element is self-reported.
+the owner `xzawed`. Since 1.1.0 each `lib/<tfm>/*.dll` inside carries build provenance (not the
+`.nupkg`: that signature changes its bytes) — the Java command, `dotnet-release.yml`,
+`refs/tags/dotnet-v<version>`. Not covered: no author signature; the `commit` in the nuspec's
+`repository` element is self-reported.
 
 ## PHP — Packagist
 
@@ -150,7 +151,9 @@ git ls-remote https://github.com/xzawed/keycloak-sdk-php refs/tags/v<version>
 ```
 
 and that commit's tree equals the `php/` directory of this repository's tag — in a clone,
-`git rev-parse php-v<version>:php`. Not covered: nothing is signed, the mirror commit included, and
+`git rev-parse php-v<version>:php`. Since 1.6.0 `composer.json` and each `src/**/*.php` in the mirror
+tag's zipball carry build provenance (the Java command, `php-release.yml`,
+`refs/tags/php-v<version>`). Not covered: the other files and the mirror commit are unsigned, and
 Packagist publishes no archive checksum (`dist.shasum` is empty).
 
 ## Rust — crates.io
@@ -166,7 +169,8 @@ sha256sum target/package/keycloak-sdk-<version>.crate
 ```
 
 The hash equals the index `cksum`. Another cargo version writes different timestamps into the
-archive, and a CRLF checkout changes the files. Not covered: no signature and no provenance.
+archive, and a CRLF checkout changes the files. Not covered: no signature; provenance only
+after 1.2.0 (`rust-release.yml`, `refs/tags/rust-v<version>`).
 
 ## Ruby — RubyGems
 
@@ -178,5 +182,6 @@ sha256sum keycloak-sdk-<version>.gem
 The hash equals the `sha` that `https://rubygems.org/api/v1/versions/keycloak-sdk.json` lists for that
 version. To tie it to the tag, `git archive ruby-v<version> ruby` and run `gem build keycloak-sdk.gemspec`
 in the extracted `ruby/` with the RubyGems version recorded in the gem's metadata
-(`rubygems_version`): the result is byte-identical. Not covered: the gem is unsigned
-(`gem install --trust-policy HighSecurity` refuses it) and has no attestation.
+(`rubygems_version`): the result is byte-identical. Since 1.5.0 the gem carries build provenance (the
+Java command, `ruby-release.yml`, `refs/tags/ruby-v<version>`). Not covered: the gem is
+unsigned (`gem install --trust-policy HighSecurity` refuses it).
