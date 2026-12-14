@@ -72,6 +72,21 @@ jobs:
       - name: 보안 카나리아 — 이 실행에서 돌아 통과했는가(scripts/check-canaries-ran.mjs)
         working-directory: .
         run: node scripts/check-canaries-ran.mjs --lang rust --report "$RUNNER_TEMP/canaries/rust.txt"
+      # .crate 에 실리는 파일 — 등록부 packaging-surface-hygiene. 1.2.0 은 `.gitignore` 를 실었다. 점 파일(cargo 가 넣는
+      # `.cargo_vcs_info.json` 만 허용)과 `tests/` 는 소비자가 컴파일하지 않으니 Cargo.toml 의 `exclude` 로 뺀다.
+      - name: .crate 목록 — 점 파일 · tests/ 없음
+        run: |
+          set -euo pipefail
+          files=$(cargo package --list --locked)
+          printf '%s\n' "$files" | grep -qx 'src/lib.rs' \
+            || { echo "::error::cargo package --list 에 src/lib.rs 가 없다 — 목록이 비었나?"; exit 1; }
+          bad=$(printf '%s\n' "$files" | grep -E '^(\.|tests/)' | grep -vx '\.cargo_vcs_info\.json' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::.crate 에 소비자가 쓰지 않는 파일 — rust/Cargo.toml 의 exclude 에 더한다"
+            printf '%s\n' "$bad"
+            exit 1
+          fi
+          echo "OK: .crate $(printf '%s\n' "$files" | wc -l)개 파일"
 
   coverage:
     name: Coverage gate (logic modules ≥90% lines)

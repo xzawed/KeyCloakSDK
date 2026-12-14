@@ -24,7 +24,7 @@ keywords = ["keycloak", "oidc", "oauth2", "jwt", "sso"]
 categories = ["authentication", "web-programming::http-client", "api-bindings"]
 # .crate 아카이브에는 소비자가 컴파일하거나 읽는 것만 담는다(src/·examples/·README·LICENSE).
 # tests/는 Docker/Testcontainers E2E 스위트와 realm 픽스처라 다운스트림·docs.rs에서 빌드되지 않는다.
-exclude = ["/tests", "/rustfmt.toml"]
+exclude = ["/tests", "/rustfmt.toml", "/.gitignore"]
 
 [dependencies]
 # ⚠️ reqwest 0.12 everywhere: openidconnect 4.x pins reqwest 0.12; keycloak uses its reqwest12 feature to match.
