@@ -4,6 +4,7 @@ import java.net.MalformedURLException
 import java.net.URI
 import java.net.URISyntaxException
 import java.time.Duration
+import java.util.Locale
 
 // config = 일반 class(⚠️ data class 금지: CharArray identity + 시크릿 누출)·named-arg·init 검증·trimEnd·방어복사
 public class KeycloakConfig(
@@ -27,7 +28,12 @@ public class KeycloakConfig(
     // 동형) — DoS 증폭 상한. 위조 kid를 연속 주입해도 이 간격보다 자주 IdP를 때리지 못한다.
     public val jwksMinRefetch: Duration = Duration.ofSeconds(30),
 ) {
-    public val serverUrl: String = serverUrl.trimEnd('/')
+    /**
+     * The server URL in canonical form — trailing slashes removed, the scheme lowercased, the port without leading zeros
+     * and dropped when it is the scheme default (http 80, https 443); host and path exactly as given. Keycloak writes its
+     * `iss` that way, and every URL the SDK derives (issuer, OIDC endpoints, JWKS, admin) starts from this value.
+     */
+    public val serverUrl: String
 
     // 정확히 "" 도 미설정과 같다(clientId) — 공백만 있는 값은 그대로 기대값이다.
     public val expectedAudience: String = expectedAudience?.takeUnless { it.isEmpty() } ?: clientId
@@ -35,7 +41,8 @@ public class KeycloakConfig(
     public val clientSecret: CharArray? get() = secret?.copyOf()
 
     init {
-        if (this.serverUrl.isBlank()) throw KeycloakConfigException("Missing required config: serverUrl")
+        val trimmed = serverUrl.trimEnd('/')
+        if (trimmed.isBlank()) throw KeycloakConfigException("Missing required config: serverUrl")
         if (realm.isBlank()) throw KeycloakConfigException("Missing required config: realm")
         // ⚠️ 정확히 "." · ".." 는 /admin/realms/{realm} · /realms/{realm}/… 경로를 접는다(admin 인자 쪽 규칙과 동형).
         if (realm == "." || realm == "..") throw KeycloakConfigException("realm cannot be \".\" or \"..\"")
@@ -48,7 +55,8 @@ public class KeycloakConfig(
         if (serverUrl.any { it.code <= 0x20 || it.code == 0x7f }) {
             throw badServerUrl("contains whitespace or a control character")
         }
-        validateServerUrl(this.serverUrl)
+        validateServerUrl(trimmed)
+        this.serverUrl = canonicalServerUrl(trimmed)
         // ⚠️ 음수·Int 초과는 Nimbus HTTPRequest 가 IllegalArgumentException, long 을 넘는 Duration 은
         // toMillis() 가 ArithmeticException 으로 샌다(실측). 1ms 미만은 0(=무한 대기)이 되므로 구성 시점에
         // 필드 이름으로 거부한다.
@@ -89,15 +97,35 @@ public class KeycloakConfig(
         // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
         if (url.host.isEmpty()) throw badServerUrl("missing host")
         // ⚠️ URL 은 포트를 Integer.parseInt 로 읽어 부호를 받는다 — `:+80` · `:-1` 이 통과했다(실측, Java 자매). 밑줄
-        // 호스트는 URI 가 registry-based 라 포트 문법을 보지 않는다. 적힌 포트는 ASCII 숫자만이다(빈 포트는 지금처럼 둔다).
+        // 호스트는 URI 가 registry-based 라 포트 문법을 보지 않는다. 적힌 포트는 ASCII 숫자만이다.
         val hostPort = url.authority.substringAfterLast('@')
         val colon = hostPort.indexOf(':', hostPort.lastIndexOf(']') + 1)
         val port = if (colon < 0) "" else hostPort.substring(colon + 1)
         if (port.any { it !in "0123456789" }) throw badServerUrl("port must be digits")
         // ⚠️ 포트 범위는 URI·URL 어느 쪽도 보지 않는다 — :65536 은 여기까지 통과하고 연결 시점에 IAE("port out
         // of range")로 샜다(독립 레그 실측, Java 자매). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 못 읽는다.
-        // -1 은 생략이다.
-        if (url.port == 0 || url.port > 65535) throw badServerUrl("port out of range")
+        // -1 은 생략이다. 빈 포트(`host:`)도 1–65535 밖이다 — URL 은 그것을 생략(-1)으로 읽는다(실측).
+        if (url.port == 0 || url.port > 65535 || (colon >= 0 && port.isEmpty())) throw badServerUrl("port out of range")
+        // ⚠️ userinfo 는 받지 않는다 — Keycloak 의 iss 에는 없어 모든 토큰이 거부됐다. 사유는 고정이다(입력 조각을 싣지 않는다).
+        if ('@' in authorityOf(serverUrl)) throw badServerUrl("userinfo not allowed")
+    }
+
+    // `://` 뒤부터 첫 `/` 앞(없으면 끝)까지 — 검증을 지난 값에만 쓴다(?·# 는 이미 거부됐다).
+    private fun authorityOf(serverUrl: String): String = serverUrl.substringAfter("://").substringBefore('/')
+
+    // 검증을 지난 serverUrl 의 정규형 — 스킴 소문자 · host 그대로 · 포트는 앞자리 0 을 떼고 스킴 기본값(http 80 · https 443)이면
+    // 생략 · 경로 그대로. Keycloak 26.6.4 의 iss 가 이 모양이다(host 대소문자는 유지한다). URL 라이브러리의 재직렬화가 아니라
+    // 문자열 연산이다 — 라이브러리는 host 를 소문자로 바꾸거나 경로를 다시 인코딩한다. Java 자매와 동형.
+    private fun canonicalServerUrl(serverUrl: String): String {
+        val scheme = serverUrl.substringBefore("://").lowercase(Locale.ROOT)
+        val authority = authorityOf(serverUrl)
+        val path = serverUrl.substring(serverUrl.indexOf("://") + 3 + authority.length)
+        val colon = authority.lastIndexOf(':')
+        if (colon < authority.lastIndexOf(']') + 1) return "$scheme://$authority$path" // 포트 없음
+        // 검증이 같은 글자열을 1–65535 의 ASCII 숫자로 확인했다 — 십진 값으로 다시 쓰면 앞자리 0 이 떨어진다.
+        val port = authority.substring(colon + 1).toInt().toString()
+        val isDefault = (scheme == "http" && port == "80") || (scheme == "https" && port == "443")
+        return "$scheme://${authority.substring(0, colon)}${if (isDefault) "" else ":$port"}$path"
     }
 
     private fun badServerUrl(reason: String?): KeycloakConfigException =

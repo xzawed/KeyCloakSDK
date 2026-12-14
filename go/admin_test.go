@@ -580,6 +580,26 @@ func TestNewAdminClientConfigServerURLVectors(t *testing.T) {
 	}
 }
 
+// TestNewAdminClientConfigServerURLCanonical — the injected path builds its admin base URL from the canonical form and
+// refuses userinfo with the same reason as New.
+func TestNewAdminClientConfigServerURLCanonical(t *testing.T) {
+	for _, v := range serverURLCanonical {
+		a, err := NewAdminClient(context.Background(), Config{ServerURL: v.in, Realm: "r"}, staticToken("t"))
+		if err != nil {
+			t.Errorf("ServerURL %q: want accepted, got %v", v.in, err)
+			continue
+		}
+		if want := strings.TrimSuffix(v.issuer, "/realms/r"); a.baseURL != want {
+			t.Errorf("ServerURL %q: admin base %q, want %q", v.in, a.baseURL, want)
+		}
+		_ = a.Close()
+	}
+	for _, in := range serverURLUserinfo {
+		_, err := NewAdminClient(context.Background(), Config{ServerURL: in, Realm: "r"}, staticToken("t"))
+		checkServerURLReason(t, in, "userinfo not allowed", err)
+	}
+}
+
 // TestNewAdminClientConfigMissingRequired — ServerURL and Realm are required on the injected path too (Realm "" used
 // to send /admin/realms//users/u1); ClientID is not — the control constructs without one, and without a secret.
 func TestNewAdminClientConfigMissingRequired(t *testing.T) {

@@ -154,14 +154,101 @@ var (
 		"/relative", "http://", "http://[::1", "http://127.0.0.1:65536", "http://:8080",
 		" http://kc.example.com", "http://kc.example.com ", "http://kc.exa\tmple.com",
 		"http://kc.example.com/?x=1", "http://kc.example.com#f", "http://kc.example.com:0",
+		"http://kc.example.com:", "http://[::1]:",
+		"http://user@kc.example.com", "http://user:pw@kc.example.com:8080", "http://@kc.example.com",
 	}
 	serverURLAccept = []string{
 		"http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080", "HTTP://kc.example.com",
-		"https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080", "http://user@kc.example.com",
+		"https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080",
 	}
+	// serverURLCanonical — serverUrl → the issuer for realm "r" (Keycloak 26.6 never writes an uppercase scheme, a
+	// default or zero-padded port in `iss`, and keeps host case).
+	serverURLCanonical = []struct{ in, issuer string }{
+		{"HTTP://kc.example.com", "http://kc.example.com/realms/r"},
+		{"Https://KC.example.com:443/auth/", "https://KC.example.com/auth/realms/r"},
+		{"http://kc.example.com:80", "http://kc.example.com/realms/r"},
+		{"https://kc.example.com:443", "https://kc.example.com/realms/r"},
+		{"http://kc.example.com:443", "http://kc.example.com:443/realms/r"},
+		{"https://kc.example.com:80", "https://kc.example.com:80/realms/r"},
+		{"http://kc.example.com:080", "http://kc.example.com/realms/r"},
+		{"http://kc.example.com:08080", "http://kc.example.com:8080/realms/r"},
+		{"http://KC.Example.COM:8080", "http://KC.Example.COM:8080/realms/r"},
+		{"http://[::1]:80", "http://[::1]/realms/r"},
+		{"http://[::1]:8080/", "http://[::1]:8080/realms/r"},
+		{"HTTP://kc.example.com:80/auth", "http://kc.example.com/auth/realms/r"},
+		{"http://kc.example.com:8080/Auth", "http://kc.example.com:8080/Auth/realms/r"},
+	}
+	// The exact reasons a serverUrl carrying userinfo / an empty port is refused with (the latter is port 0's).
+	serverURLUserinfo  = []string{"http://user@kc.example.com", "http://user:pw@kc.example.com:8080", "http://@kc.example.com"}
+	serverURLEmptyPort = []string{"http://kc.example.com:", "http://[::1]:"}
 )
 
 const serverURLPrefix = "keycloak: invalid config: ServerURL must be an absolute http(s) URL: "
+
+// checkServerURLReason reports unless err's message is exactly the serverUrl prefix + reason. A userinfo refusal
+// must carry no part of the input — its reason names "userinfo", so "user" is looked for outside that word.
+func checkServerURLReason(t *testing.T, in, reason string, err error) {
+	t.Helper()
+	checkServerURLRefusal(t, in, err)
+	if err == nil || err.Error() != serverURLPrefix+reason {
+		t.Errorf("ServerURL %q: want %q, got %v", in, serverURLPrefix+reason, err)
+		return
+	}
+	if rest := strings.ReplaceAll(err.Error(), "userinfo", ""); strings.Contains(rest, "user") || strings.Contains(rest, "pw") {
+		t.Errorf("ServerURL %q: message carries the userinfo: %q", in, err.Error())
+	}
+}
+
+// TestConfigServerURLCanonicalVectors — the issuer, the token endpoint and the stored ServerURL all come from the
+// canonical form; userinfo and an empty port are refused with their exact reasons.
+func TestConfigServerURLCanonicalVectors(t *testing.T) {
+	for _, v := range serverURLCanonical {
+		c, err := New(Config{ServerURL: v.in, Realm: "r", ClientID: "c"})
+		if err != nil {
+			t.Errorf("ServerURL %q: want accepted, got %v", v.in, err)
+			continue
+		}
+		if got := c.Auth.ep.issuer; got != v.issuer {
+			t.Errorf("ServerURL %q: issuer %q, want %q", v.in, got, v.issuer)
+		}
+		if want := strings.TrimSuffix(v.issuer, "/realms/r"); c.cfg.ServerURL != want {
+			t.Errorf("ServerURL %q: stored %q, want %q", v.in, c.cfg.ServerURL, want)
+		}
+		if got, want := c.Auth.ep.jwks, v.issuer+"/protocol/openid-connect/certs"; got != want {
+			t.Errorf("ServerURL %q: jwks %q, want %q", v.in, got, want)
+		}
+	}
+	c, err := New(Config{ServerURL: "Https://KC.example.com:443/auth/", Realm: "r", ClientID: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.Auth.ep.token, "https://KC.example.com/auth/realms/r/protocol/openid-connect/token"; got != want {
+		t.Errorf("token endpoint %q, want %q", got, want)
+	}
+	for _, in := range serverURLUserinfo {
+		_, err := New(Config{ServerURL: in, Realm: "r", ClientID: "c"})
+		checkServerURLReason(t, in, "userinfo not allowed", err)
+	}
+	_, zero := New(Config{ServerURL: "http://kc.example.com:0", Realm: "r", ClientID: "c"})
+	portZero := strings.TrimPrefix(zero.Error(), serverURLPrefix)
+	for _, in := range serverURLEmptyPort {
+		_, err := New(Config{ServerURL: in, Realm: "r", ClientID: "c"})
+		checkServerURLReason(t, in, portZero, err)
+	}
+}
+
+// TestConfigServerURLCanonicalLenient — canonicalServerURL on a value the check never saw (withDefaults on an
+// unchecked Config) changes nothing it cannot parse.
+func TestConfigServerURLCanonicalLenient(t *testing.T) {
+	for in, want := range map[string]string{
+		"kc.example.com/": "kc.example.com", "HTTP://kc:x8/a": "http://kc:x8/a", "http://kc:0": "http://kc:0",
+		"https://kc:0443": "https://kc",
+	} {
+		if got := canonicalServerURL(in); got != want {
+			t.Errorf("canonicalServerURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
 
 // checkServerURLRefusal reports unless err is a *ConfigError with the serverUrl prefix that does not quote in.
 func checkServerURLRefusal(t *testing.T, in string, err error) {
@@ -190,7 +277,11 @@ func TestConfigServerURLVectors(t *testing.T) {
 			t.Errorf("ServerURL %q: want accepted, got %v", in, err)
 			continue
 		}
-		if want := strings.TrimRight(in, "/"); c.cfg.ServerURL != want {
+		want := strings.TrimRight(in, "/")
+		if strings.HasPrefix(want, "HTTP://") { // the scheme is lowercased (TestConfigServerURLCanonicalVectors)
+			want = "http://" + want[len("HTTP://"):]
+		}
+		if c.cfg.ServerURL != want {
 			t.Errorf("ServerURL %q: stored %q, want %q", in, c.cfg.ServerURL, want)
 		}
 	}

@@ -4,6 +4,7 @@ import io.github.xzawed.keycloak.core.exception.KeycloakConfigException;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class KeycloakConfigTest {
@@ -155,9 +156,11 @@ class KeycloakConfigTest {
   // compose 서비스 이름이 흔히 그 모양이라 받아야 한다(host 를 요구하면 회귀다).
   @Test void absoluteHttpServerUrl_isAccepted_includingUnderscoreHost() {
     for (String url : List.of("http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080",
-        "HTTP://kc.example.com", "https://kc.example.com////", "http://127.0.0.1:65535")) {
+        "https://kc.example.com////", "http://127.0.0.1:65535")) {
       assertEquals(url, base().serverUrl(url).build().getServerUrl());
     }
+    // 스킴은 정규형(소문자)으로 저장한다 — Keycloak 의 iss 가 그 모양이다.
+    assertEquals("http://kc.example.com", base().serverUrl("HTTP://kc.example.com").build().getServerUrl());
   }
 
   // 아홉 언어 공유 벡터(한 표) — 거부: 설정 오류 · 메시지 접두 · 메시지와 원인 사슬 어디에도 입력이 없다. 수락: 생성되고
@@ -168,16 +171,21 @@ class KeycloakConfigTest {
         "http:foo", "/relative", "http://", "http://[::1", "http://127.0.0.1:65536", "http://:8080",
         " http://kc.example.com", "http://kc.example.com ", tab, "http://kc.example.com/?x=1",
         "http://kc.example.com#f", "http://kc.example.com:0", "http://kc.example.com:+80", "http://::1:80",
-        "http://kc.example.com:65536x");
+        "http://kc.example.com:65536x", "http://user@kc.example.com", "http://user:pw@kc.example.com:8080",
+        "http://@kc.example.com", "http://kc.example.com:", "http://[::1]:");
     // 사유는 고정 문자열뿐이다 — 입력 조각(따옴표로 인용된 파서 텍스트)이 실리면 안 된다. URI 사유(getReason)는 입력을 싣지 않는다.
     java.util.Set<String> reasons = java.util.Set.of("contains whitespace or a control character", "not absolute",
         "scheme must be http or https", "missing authority", "query or fragment not allowed", "unparseable",
         "missing host", "port must be digits", "port out of range", "Expected authority",
-        "Expected closing bracket for IPv6 address");
+        "Expected closing bracket for IPv6 address", "userinfo not allowed");
     String prefix = "serverUrl must be an absolute http(s) URL: ";
-    List<String> accept = List.of("http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080",
-        "HTTP://kc.example.com", "https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080",
-        "http://user@kc.example.com");
+    // 수락 → 저장값(정규형: 스킴 소문자 · 기본 포트 생략 — 끝 슬래시는 그대로).
+    Map<String, String> accept = new java.util.LinkedHashMap<>();
+    for (String same : List.of("http://keycloak_server:8080", "https://kc.example.com/auth", "http://127.0.0.1:8080",
+        "https://kc.example.com////", "http://127.0.0.1:65535", "http://[::1]:8080")) {
+      accept.put(same, same);
+    }
+    accept.put("HTTP://kc.example.com", "http://kc.example.com");
     List<String> failures = new java.util.ArrayList<>();
     for (String url : refuse) {
       KeycloakConfig built;
@@ -194,15 +202,62 @@ class KeycloakConfigTest {
       }
       failures.add("[" + url + "] accepted as " + built.getServerUrl());
     }
-    for (String url : accept) {
+    accept.forEach((url, want) -> {
       try {
         String stored = base().serverUrl(url).build().getServerUrl();
-        if (!url.equals(stored)) failures.add("[" + url + "] stored as " + stored);
+        if (!want.equals(stored)) failures.add("[" + url + "] stored as " + stored);
       } catch (KeycloakConfigException e) {
         failures.add("[" + url + "] refused: " + e.getMessage());
       }
+    });
+    assertEquals(List.of(), failures);
+  }
+
+  // 아홉 언어 공유 정규형 벡터 — serverUrl → realm `r` 의 issuer. Keycloak 26.6.4 의 iss 는 스킴 소문자 · 기본 포트 없음 ·
+  // 0 으로 채운 포트 없음 · userinfo 없음이고 host 대소문자는 그대로다. 설정이 노출하는 serverUrl 이 그 정규형이다(Java 는 끝
+  // 슬래시를 떼지 않는다 — 떼는 자리는 OidcMetadata). issuer 대조는 auth 모듈 ConfigServerUrlCanonicalTest.
+  static final String[][] CANONICAL = {
+      {"HTTP://kc.example.com", "http://kc.example.com/realms/r"},
+      {"Https://KC.example.com:443/auth/", "https://KC.example.com/auth/realms/r"},
+      {"http://kc.example.com:80", "http://kc.example.com/realms/r"},
+      {"https://kc.example.com:443", "https://kc.example.com/realms/r"},
+      {"http://kc.example.com:443", "http://kc.example.com:443/realms/r"},
+      {"https://kc.example.com:80", "https://kc.example.com:80/realms/r"},
+      {"http://kc.example.com:080", "http://kc.example.com/realms/r"},
+      {"http://kc.example.com:08080", "http://kc.example.com:8080/realms/r"},
+      {"http://KC.Example.COM:8080", "http://KC.Example.COM:8080/realms/r"},
+      {"http://[::1]:80", "http://[::1]/realms/r"},
+      {"http://[::1]:8080/", "http://[::1]:8080/realms/r"},
+      {"HTTP://kc.example.com:80/auth", "http://kc.example.com/auth/realms/r"},
+      {"http://kc.example.com:8080/Auth", "http://kc.example.com:8080/Auth/realms/r"},
+  };
+
+  @Test void configServerUrlCanonical_storedValueIsTheCanonicalForm() {
+    List<String> failures = new java.util.ArrayList<>();
+    for (String[] v : CANONICAL) {
+      String want = v[1].substring(0, v[1].length() - "/realms/r".length()) + (v[0].endsWith("/") ? "/" : "");
+      String got = base().serverUrl(v[0]).build().getServerUrl();
+      if (!want.equals(got)) failures.add("[" + v[0] + "] want " + want + " got " + got);
     }
     assertEquals(List.of(), failures);
+  }
+
+  // userinfo 는 거부한다 — 메시지는 고정이고 입력의 어느 조각(user · pw)도 싣지 않는다. 빈 포트(`host:`)는 포트 0 과 같은 거부다.
+  @Test void configServerUrlCanonical_userinfoAndEmptyPortRefused() {
+    for (String url : List.of("http://user@kc.example.com", "http://user:pw@kc.example.com:8080", "http://@kc.example.com")) {
+      KeycloakConfigException e = assertThrows(KeycloakConfigException.class, () -> base().serverUrl(url).build(), url);
+      assertEquals("serverUrl must be an absolute http(s) URL: userinfo not allowed", e.getMessage(), url);
+      // 고정 사유 「userinfo not allowed」 자체가 `user` 를 품으므로 그것을 뺀 나머지에서 입력 조각을 찾는다.
+      String rest = e.getMessage().replace("userinfo not allowed", "");
+      assertFalse(rest.contains("user") || rest.contains("pw"), url);
+      assertNull(e.getCause(), url);
+    }
+    String portZero = assertThrows(KeycloakConfigException.class,
+        () -> base().serverUrl("http://kc.example.com:0").build()).getMessage();
+    for (String url : List.of("http://kc.example.com:", "http://[::1]:")) {
+      assertEquals(portZero, assertThrows(KeycloakConfigException.class, () -> base().serverUrl(url).build(), url)
+          .getMessage(), url);
+    }
   }
 
   // expectedAudience 가 정확히 "" 이면 미설정과 같다(clientId). 공백만 있는 값은 그대로 기대값이다.

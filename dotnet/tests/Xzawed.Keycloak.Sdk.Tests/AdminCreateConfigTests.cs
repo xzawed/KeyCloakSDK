@@ -59,6 +59,26 @@ public class AdminCreateConfigTests
         Assert.Equal(0, token.Calls);
     }
 
+    [Theory]
+    [MemberData(nameof(ConfigTests.ServerUrlRefusalReasons), MemberType = typeof(ConfigTests))]
+    public async Task ConfigServerUrlRefusalReasonThroughAdminCreate(string serverUrl, string reason)
+    {
+        var token = new CountingToken();
+        var ex = await Assert.ThrowsAsync<KeycloakConfigException>(() => AdminClient.CreateAsync(Config(serverUrl), token));
+        Assert.Equal($"ServerUrl must be an absolute http(s) URL: {reason}", ex.Message);
+        Assert.Equal(0, token.Calls);
+    }
+
+    // The injected path derives its base address from the canonical ServerUrl — the string it hands to Uri (OriginalString)
+    // is the canonical one, host case kept.
+    [Theory]
+    [MemberData(nameof(ConfigTests.ServerUrlCanonicalVectors), MemberType = typeof(ConfigTests))]
+    public async Task ConfigServerUrlCanonicalThroughAdminCreate(string serverUrl, string issuer)
+    {
+        await using var admin = await AdminClient.CreateAsync(Config(serverUrl), new CountingToken());
+        Assert.Equal(issuer[..^"realms/r".Length], admin.BaseAddress.OriginalString);
+    }
+
     // The client the path builds uses the normalized copy: trailing slashes go, the realm segment stays in the path.
     [Fact]
     public async Task ConfigServerUrlNormalizedCopyIsWhatAdminCreateUses()

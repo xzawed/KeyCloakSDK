@@ -30,9 +30,10 @@ pub struct KeycloakConfig {
 }
 
 impl KeycloakConfig {
-    /// Validates the required values + strips server_url's trailing slash. `server_url` must be an absolute http(s) URL
-    /// with a host, a 1..=65535 port if written, no query, no fragment and no space or control character — else
-    /// `Config("server_url must be an absolute http(s) URL: <reason>")`. Defaults: scopes=["openid"], connect 5s,
+    /// Validates the required values and stores `server_url` in its canonical form (lowercase scheme, host verbatim,
+    /// default or zero-padded port normalised, trailing slash stripped). `server_url` must be an absolute http(s) URL
+    /// with a host, a 1..=65535 port if written, no query, no fragment, no userinfo and no space or control character —
+    /// else `Config("server_url must be an absolute http(s) URL: <reason>")`. Defaults: scopes=["openid"], connect 5s,
     /// read 30s, skew 30s.
     pub fn new(
         server_url: impl Into<String>,
@@ -60,7 +61,7 @@ impl KeycloakConfig {
         }
         check_server_url(&server_url)?;
         Ok(Self {
-            server_url: server_url.trim_end_matches('/').to_string(),
+            server_url: canonical_server_url(&server_url),
             realm,
             client_id,
             client_secret: None,
@@ -128,9 +129,10 @@ pub(crate) fn check_read_timeout(config: &KeycloakConfig) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a `server_url` that is not an absolute http(s) URL with a host, a 1..=65535 port if written, no query and
-/// no fragment, or that holds a character <= U+0020 or U+007F — `Config("server_url must be an absolute http(s) URL:
-/// <reason>")`. Rule (a) reads the input as given, the rest read it trailing-`/`-stripped (as `new` stores it).
+/// Refuses a `server_url` that is not an absolute http(s) URL with a host, a 1..=65535 port if written (an empty one is
+/// not), no query, no fragment and no userinfo (`@` in the authority), or that holds a character <= U+0020 or U+007F —
+/// `Config("server_url must be an absolute http(s) URL: <reason>")`. Rule (a) reads the input as given, the rest read
+/// it trailing-`/`-stripped (as `new` stores it).
 /// `KeycloakClient::new` and `AuthClient::new` call it again: `server_url` is a pub field, changeable after `new`.
 /// ⚠️ The message never carries the input (nor the parser's error text).
 pub(crate) fn check_server_url(raw: &str) -> Result<()> {
@@ -156,13 +158,58 @@ pub(crate) fn check_server_url(raw: &str) -> Result<()> {
     if url.host_str().is_none_or(str::is_empty) {
         return refuse("missing host");
     }
-    if url.port() == Some(0) {
+    let authority = server_url_parts(s).map_or("", |(_, authority, _)| authority);
+    // `host:` — the parser reads an empty port as no port; it is outside 1..=65535 like port 0.
+    if url.port() == Some(0) || authority.ends_with(':') {
         return refuse("port out of range");
     }
     if url.query().is_some() || url.fragment().is_some() {
         return refuse("query or fragment not allowed");
     }
+    if authority.contains('@') {
+        return refuse("userinfo not allowed");
+    }
     Ok(())
+}
+
+/// `s` split at its `://` and the first `/` after it: scheme, authority, path (`""` or from that `/`).
+fn server_url_parts(s: &str) -> Option<(&str, &str, &str)> {
+    let (scheme, rest) = s.split_once("://")?;
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    Some((scheme, authority, path))
+}
+
+/// The form every URL derived from `server_url` uses — Keycloak writes `iss` this way (measured on 26.6): the scheme
+/// lowercased, the host verbatim (never lowercased), the port as its decimal value without leading zeros and dropped
+/// when it is the scheme default (http 80, https 443), the path verbatim, trailing `/` stripped. Plain string
+/// operations, no URL re-serialisation (`url::Url` lowercases the host and re-encodes the path). `KeycloakConfig::new`
+/// stores it, and `OidcEndpoints::new`, `KeycloakClient::new` and `AuthClient::new` apply it again (`server_url` is a
+/// pub field). A value the check never saw keeps whatever part it cannot read.
+pub(crate) fn canonical_server_url(raw: &str) -> String {
+    let s = raw.trim_end_matches('/');
+    let Some((scheme, authority, path)) = server_url_parts(s) else {
+        return s.to_string();
+    };
+    let scheme = scheme.to_ascii_lowercase();
+    // The port colon is the last `:` after an IPv6 literal's `]` (or of the whole authority).
+    let port_colon = authority
+        .rfind(':')
+        .filter(|&i| authority.rfind(']').is_none_or(|b| i > b));
+    let authority = match port_colon.map(|i| (&authority[..i], &authority[i + 1..])) {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => {
+            let port = match port.trim_start_matches('0') {
+                "" => "0",
+                value => value,
+            };
+            if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+                host.to_string()
+            } else {
+                format!("{host}:{port}")
+            }
+        }
+        _ => authority.to_string(),
+    };
+    format!("{scheme}://{authority}{path}")
 }
 
 // 수동 Debug — 시크릿을 절대 노출하지 않는다.
@@ -253,7 +300,7 @@ mod tests {
     }
 
     const SERVER_URL_PREFIX: &str = "server_url must be an absolute http(s) URL: ";
-    const SERVER_URL_REFUSE: [&str; 16] = [
+    const SERVER_URL_REFUSE: [&str; 21] = [
         "kc.example.com",
         "kc.example:8080",
         "http://kc example.com",
@@ -270,8 +317,13 @@ mod tests {
         "http://kc.example.com/?x=1",
         "http://kc.example.com#f",
         "http://kc.example.com:0",
+        "http://kc.example.com:",
+        "http://[::1]:",
+        "http://user@kc.example.com",
+        "http://user:pw@kc.example.com:8080",
+        "http://@kc.example.com",
     ];
-    const SERVER_URL_ACCEPT: [&str; 8] = [
+    const SERVER_URL_ACCEPT: [&str; 7] = [
         "http://keycloak_server:8080",
         "https://kc.example.com/auth",
         "http://127.0.0.1:8080",
@@ -279,8 +331,182 @@ mod tests {
         "https://kc.example.com////",
         "http://127.0.0.1:65535",
         "http://[::1]:8080",
-        "http://user@kc.example.com",
     ];
+    /// server_url → the issuer for realm `r` (Keycloak 26.6 never writes an uppercase scheme, a default or zero-padded
+    /// port in `iss`, and keeps host case).
+    const SERVER_URL_CANONICAL: [(&str, &str); 13] = [
+        ("HTTP://kc.example.com", "http://kc.example.com/realms/r"),
+        (
+            "Https://KC.example.com:443/auth/",
+            "https://KC.example.com/auth/realms/r",
+        ),
+        ("http://kc.example.com:80", "http://kc.example.com/realms/r"),
+        (
+            "https://kc.example.com:443",
+            "https://kc.example.com/realms/r",
+        ),
+        (
+            "http://kc.example.com:443",
+            "http://kc.example.com:443/realms/r",
+        ),
+        (
+            "https://kc.example.com:80",
+            "https://kc.example.com:80/realms/r",
+        ),
+        (
+            "http://kc.example.com:080",
+            "http://kc.example.com/realms/r",
+        ),
+        (
+            "http://kc.example.com:08080",
+            "http://kc.example.com:8080/realms/r",
+        ),
+        (
+            "http://KC.Example.COM:8080",
+            "http://KC.Example.COM:8080/realms/r",
+        ),
+        ("http://[::1]:80", "http://[::1]/realms/r"),
+        ("http://[::1]:8080/", "http://[::1]:8080/realms/r"),
+        (
+            "HTTP://kc.example.com:80/auth",
+            "http://kc.example.com/auth/realms/r",
+        ),
+        (
+            "http://kc.example.com:8080/Auth",
+            "http://kc.example.com:8080/Auth/realms/r",
+        ),
+    ];
+    const SERVER_URL_USERINFO: [&str; 3] = [
+        "http://user@kc.example.com",
+        "http://user:pw@kc.example.com:8080",
+        "http://@kc.example.com",
+    ];
+    const SERVER_URL_EMPTY_PORT: [&str; 2] = ["http://kc.example.com:", "http://[::1]:"];
+
+    /// The refusal is exactly the prefix + `reason`. A userinfo refusal carries no part of the input — its reason names
+    /// `userinfo`, so `user` is looked for outside that word.
+    fn assert_server_url_reason<T>(input: &str, reason: &str, got: Result<T>) {
+        match got {
+            Err(KeycloakError::Config(m)) => {
+                assert_eq!(m, format!("{SERVER_URL_PREFIX}{reason}"), "{input:?}");
+                let rest = m.replace("userinfo", "");
+                assert!(
+                    !rest.contains("user") && !rest.contains("pw"),
+                    "{input:?}: {m}"
+                );
+            }
+            Err(e) => panic!("{input:?}: expected Config, got {e:?}"),
+            Ok(_) => panic!("{input:?}: must be refused"),
+        }
+    }
+
+    /// The issuer, the token endpoint and the stored `server_url` all come from the canonical form; userinfo and an
+    /// empty port are refused with their exact reasons (an empty port with port 0's).
+    #[test]
+    fn config_server_url_canonical_vectors() {
+        use crate::oidc::OidcEndpoints;
+        for (input, issuer) in SERVER_URL_CANONICAL {
+            let c = KeycloakConfig::new(input, "r", "c")
+                .unwrap_or_else(|e| panic!("{input:?}: must be accepted, got {e:?}"));
+            assert_eq!(
+                c.server_url,
+                issuer.strip_suffix("/realms/r").unwrap(),
+                "{input:?}"
+            );
+            let endpoints = OidcEndpoints::new(&c);
+            assert_eq!(endpoints.issuer(), issuer, "{input:?}");
+            assert_eq!(
+                endpoints.jwks(),
+                format!("{issuer}/protocol/openid-connect/certs"),
+                "{input:?}"
+            );
+        }
+        let c = KeycloakConfig::new("Https://KC.example.com:443/auth/", "r", "c").unwrap();
+        assert_eq!(
+            OidcEndpoints::new(&c).token(),
+            "https://KC.example.com/auth/realms/r/protocol/openid-connect/token"
+        );
+        for input in SERVER_URL_USERINFO {
+            assert_server_url_reason(
+                input,
+                "userinfo not allowed",
+                KeycloakConfig::new(input, "r", "c"),
+            );
+        }
+        let Err(KeycloakError::Config(zero)) =
+            KeycloakConfig::new("http://kc.example.com:0", "r", "c")
+        else {
+            panic!("port 0 must be refused");
+        };
+        let zero = zero.strip_prefix(SERVER_URL_PREFIX).unwrap();
+        for input in SERVER_URL_EMPTY_PORT {
+            assert_server_url_reason(input, zero, KeycloakConfig::new(input, "r", "c"));
+        }
+    }
+
+    /// `server_url` is a pub field: a value set after `new` reaches `KeycloakClient::new` and the low-level
+    /// `AuthClient::new` (endpoints from `OidcEndpoints::new`) un-canonicalised — the issuer both carry (the default
+    /// redirect_uri the authorization request sends verbatim) is still the canonical one, and userinfo is refused.
+    #[tokio::test]
+    async fn config_server_url_canonical_rechecked_by_client_and_auth_constructors() {
+        use crate::auth::AuthClient;
+        use crate::client::KeycloakClient;
+        use crate::jwks::JwksStore;
+        use crate::jwt::JwtValidator;
+        use crate::oidc::OidcEndpoints;
+        let auth_new = |config: KeycloakConfig| {
+            let http = keycloak::prelude::reqwest::Client::new();
+            let endpoints = OidcEndpoints::new(&config);
+            let jwks = JwksStore::new(endpoints.jwks(), http.clone(), 30);
+            let validator = JwtValidator::new(&config, &endpoints, jwks)?;
+            AuthClient::new(config.clone(), OidcEndpoints::new(&config), http, validator)
+        };
+        let redirect_uri = |auth: &AuthClient| {
+            let req = auth.create_authorization_request();
+            url::Url::parse(&req.url)
+                .unwrap()
+                .query_pairs()
+                .find(|(k, _)| k == "redirect_uri")
+                .map(|(_, v)| v.into_owned())
+                .unwrap()
+        };
+        for (input, issuer) in SERVER_URL_CANONICAL {
+            let mut config = KeycloakConfig::new("http://kc:8080", "r", "c").unwrap();
+            config.server_url = input.to_string();
+            let client =
+                KeycloakClient::new(config.clone()).unwrap_or_else(|e| panic!("{input:?}: {e:?}"));
+            assert_eq!(redirect_uri(client.auth()), issuer, "{input:?}");
+            let auth = auth_new(config).unwrap_or_else(|e| panic!("{input:?}: {e:?}"));
+            assert_eq!(redirect_uri(&auth), issuer, "{input:?}");
+        }
+        for input in SERVER_URL_USERINFO {
+            let mut config = KeycloakConfig::new("http://kc:8080", "r", "c").unwrap();
+            config.server_url = input.to_string();
+            assert_server_url_reason(
+                input,
+                "userinfo not allowed",
+                KeycloakClient::new(config.clone()),
+            );
+            assert_server_url_reason(input, "userinfo not allowed", auth_new(config));
+        }
+    }
+
+    /// `OidcEndpoints::new` is infallible and takes any config — a pub-field value the check never saw keeps whatever
+    /// part the canonical form cannot read.
+    #[test]
+    fn config_server_url_canonical_lenient_on_unchecked_values() {
+        use crate::oidc::OidcEndpoints;
+        for (input, issuer) in [
+            ("kc.example.com/", "kc.example.com/realms/r"),
+            ("HTTP://kc:x8/a", "http://kc:x8/a/realms/r"),
+            ("http://kc:0", "http://kc:0/realms/r"),
+            ("https://kc:0443", "https://kc/realms/r"),
+        ] {
+            let mut config = KeycloakConfig::new("http://kc:8080", "r", "c").unwrap();
+            config.server_url = input.to_string();
+            assert_eq!(OidcEndpoints::new(&config).issuer(), issuer, "{input:?}");
+        }
+    }
 
     fn assert_server_url_refusal<T>(input: &str, got: Result<T>) {
         match got {
@@ -306,7 +532,11 @@ mod tests {
         for input in SERVER_URL_ACCEPT {
             let c = KeycloakConfig::new(input, "r", "c")
                 .unwrap_or_else(|e| panic!("{input:?}: must be accepted, got {e:?}"));
-            assert_eq!(c.server_url, input.trim_end_matches('/'), "{input:?}");
+            // The scheme is lowercased (config_server_url_canonical_vectors).
+            let want = input
+                .trim_end_matches('/')
+                .replacen("HTTP://", "http://", 1);
+            assert_eq!(c.server_url, want, "{input:?}");
         }
     }
 

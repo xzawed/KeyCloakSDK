@@ -13,7 +13,7 @@ public final class KeycloakConfig {
   private final Duration jwksMinRefetch;           // 미해결 kid 재조회 최소 간격(DoS 증폭 상한)
 
   private KeycloakConfig(Builder b) {
-    this.serverUrl = b.serverUrl; this.realm = b.realm; this.clientId = b.clientId;
+    this.serverUrl = Builder.canonicalServerUrl(b.serverUrl); this.realm = b.realm; this.clientId = b.clientId;
     this.clientSecret = b.clientSecret == null ? null : b.clientSecret.clone();
     this.scopes = List.copyOf(b.scopes);
     this.expectedAudience = b.expectedAudience;
@@ -21,6 +21,11 @@ public final class KeycloakConfig {
     this.connectTimeout = b.connectTimeout; this.readTimeout = b.readTimeout;
     this.clockSkew = b.clockSkew; this.jwksMinRefetch = b.jwksMinRefetch;
   }
+  /**
+   * The server URL in canonical form — the scheme lowercased, the port without leading zeros and dropped when it is the
+   * scheme default (http 80, https 443); host and path exactly as given (a trailing slash is kept). Keycloak writes its
+   * {@code iss} that way, and every URL the SDK derives (issuer, OIDC endpoints, JWKS, admin) starts from this value.
+   */
   public String getServerUrl() { return serverUrl; }
   public String getRealm() { return realm; }
   public String getClientId() { return clientId; }
@@ -138,7 +143,7 @@ public final class KeycloakConfig {
       // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
       if (url.getHost().isEmpty()) throw badServerUrl("missing host");
       // ⚠️ URL 은 포트를 Integer.parseInt 로 읽어 부호를 받는다 — `:+80` · `:-1` 이 통과했다(실측). 밑줄 호스트는 URI 가
-      // registry-based 라 포트 문법을 보지 않는다. 적힌 포트는 ASCII 숫자만이다(빈 포트 `host:` 는 지금처럼 둔다).
+      // registry-based 라 포트 문법을 보지 않는다. 적힌 포트는 ASCII 숫자만이다.
       String hostPort = url.getAuthority().substring(url.getAuthority().lastIndexOf('@') + 1);
       int colon = hostPort.indexOf(':', hostPort.lastIndexOf(']') + 1);
       String port = colon < 0 ? "" : hostPort.substring(colon + 1);
@@ -147,7 +152,34 @@ public final class KeycloakConfig {
       }
       // ⚠️ 포트 범위는 URI·URL 어느 쪽도 보지 않는다 — :65536 은 여기까지 통과하고 연결 시점에 IAE("port out of
       // range")로 샜다(독립 레그 실측). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 읽지 못한다. -1 은 생략이다.
-      if (url.getPort() == 0 || url.getPort() > 65535) throw badServerUrl("port out of range");
+      // 빈 포트(`host:`)도 1–65535 밖이다 — URL 은 그것을 생략(-1)으로 읽는다(실측).
+      if (url.getPort() == 0 || url.getPort() > 65535 || (colon >= 0 && port.isEmpty()))
+        throw badServerUrl("port out of range");
+      // ⚠️ userinfo 는 받지 않는다 — Keycloak 의 iss 에는 없어 모든 토큰이 거부됐다. 사유는 고정이다(입력 조각을 싣지 않는다).
+      if (authorityOf(v).indexOf('@') >= 0) throw badServerUrl("userinfo not allowed");
+    }
+    /** {@code ://} 뒤부터 첫 {@code /} 앞(없으면 끝)까지 — 검증을 지난 값에만 쓴다(?·# 는 이미 거부됐다). */
+    private static String authorityOf(String v) {
+      int start = v.indexOf("://") + 3;
+      int slash = v.indexOf('/', start);
+      return slash < 0 ? v.substring(start) : v.substring(start, slash);
+    }
+    /**
+     * 검증을 지난 serverUrl 의 정규형 — 스킴 소문자 · host 그대로 · 포트는 앞자리 0 을 떼고 스킴 기본값(http 80 · https
+     * 443)이면 생략 · 경로 그대로(끝 슬래시 처리는 바꾸지 않는다). Keycloak 26.6.4 의 iss 가 이 모양이다(host 대소문자는
+     * 유지한다). URL 라이브러리의 재직렬화가 아니라 문자열 연산이다 — 라이브러리는 host 를 소문자로 바꾸거나 경로를 다시 인코딩한다.
+     */
+    static String canonicalServerUrl(String v) {
+      int sep = v.indexOf("://");
+      String scheme = v.substring(0, sep).toLowerCase(Locale.ROOT);
+      String authority = authorityOf(v);
+      String path = v.substring(sep + 3 + authority.length());
+      int colon = authority.lastIndexOf(':');
+      if (colon < authority.lastIndexOf(']') + 1) return scheme + "://" + authority + path;  // 포트 없음
+      // 검증이 같은 글자열을 1–65535 의 ASCII 숫자로 확인했다 — 십진 값으로 다시 쓰면 앞자리 0 이 떨어진다.
+      String port = Integer.toString(Integer.parseInt(authority.substring(colon + 1)));
+      boolean isDefault = ("http".equals(scheme) && "80".equals(port)) || ("https".equals(scheme) && "443".equals(port));
+      return scheme + "://" + authority.substring(0, colon) + (isDefault ? "" : ":" + port) + path;
     }
     private static KeycloakConfigException badServerUrl(String reason) {
       return new KeycloakConfigException("serverUrl must be an absolute http(s) URL: " + reason, null);

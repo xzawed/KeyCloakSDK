@@ -11,7 +11,12 @@ import type { AddressInfo } from 'node:net'
 import { AdminClient } from '../../src/admin/index.js'
 import { defineConfig, type KeycloakConfig } from '../../src/config.js'
 import { KeycloakConfigError } from '../../src/errors.js'
-import { CONFIG_SERVER_URL_VECTORS, SERVER_URL_REFUSAL_PREFIX } from './server-url-vectors.js'
+import {
+  CONFIG_SERVER_URL_CANONICAL_VECTORS,
+  CONFIG_SERVER_URL_REFUSAL_REASONS,
+  CONFIG_SERVER_URL_VECTORS,
+  SERVER_URL_REFUSAL_PREFIX,
+} from './server-url-vectors.js'
 
 /** `defineConfig` 를 거치지 않은 설정 — 인터페이스를 채운 리터럴. */
 function fabricated(over: Partial<Record<keyof KeycloakConfig, unknown>> = {}): KeycloakConfig {
@@ -78,6 +83,24 @@ describe('AdminClient.create — config checks on the injected path', () => {
       expect(message).not.toContain(serverUrl)
       expect((error as Error).cause).toBeUndefined()
       expect(calls).toBe(0)
+    },
+  )
+
+  it.each(CONFIG_SERVER_URL_REFUSAL_REASONS)(
+    'config server url refusal reason through AdminClient.create %j → %s',
+    async (serverUrl, reason) => {
+      const { error, calls } = await refusal(fabricated({ serverUrl }))
+      expect(error).toEqual(new KeycloakConfigError(`${SERVER_URL_REFUSAL_PREFIX}${reason}`))
+      expect(calls).toBe(0)
+    },
+  )
+
+  // 주입 경로도 정규형을 쓴다 — admin-client 의 baseUrl 이 정규 serverUrl 이다(host 대소문자는 그대로).
+  it.each(CONFIG_SERVER_URL_CANONICAL_VECTORS)(
+    'config server url canonical through AdminClient.create %j → %s',
+    async (serverUrl, issuer) => {
+      const admin = await AdminClient.create(fabricated({ serverUrl }), countingProvider())
+      expect(admin.raw().baseUrl).toBe(issuer.slice(0, -'/realms/r'.length))
     },
   )
 

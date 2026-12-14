@@ -10,7 +10,8 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=10016 -->
+<!-- doc-budget: max-bytes=10164 -->
+<!-- 10016 → 10164 (2026-12-14 · config-server-url-issuer-normalisation): 래칫 조건 (1) — serverUrl 줄에 빈 포트 · userinfo 거부와 정규형(scheme 소문자 · 포트 앞 0 · 80/443 제거 · host 그대로)을 넣었다; 아홉 언어 시험 `config.?server.?url`(정규형 시험 이름은 `canonical` 도 맞는다 — 수정 전 RED: go 5 · node 42 · rust 5 · java 7 · kotlin 6 · .NET 39 · python 17 · ruby 21 · php 15)이 잰다. 실 Keycloak 26.6.4 실측: iss 는 scheme 소문자 · 기본/앞 0 포트 제거, host 대소문자는 보존(`--hostname=http://LocalHost:…` 도). -->
 <!-- 9921 → 10016 (2026-12-14 · discovery-roundtrip-divergence): 래칫 조건 (1) — realm/issuer 줄에 「JWKS 포함 · discovery 문서를 읽지 않는다」를 넣었다; 시험 `discovery.?document.?never.?fetched`(node · .NET — 수정 전 RED: node 그랜트 다섯이 discovery 의 /ALT 로, .NET 검증기가 discovery 의 jwks_uri 로)가 잰다. 일곱은 스텁 실측 0 건(PR 본문). -->
 <!-- 9700 → 9921 (2026-12-14 · config-validation-gaps): 래칫 조건 (1) — 새 「Config serverUrl · expectedAudience」 줄은 아홉 언어 시험 `config.?server.?url` · `expected.?audience.?empty` 가 잰다(수정 전 RED: python · go · php 전부, rust 일부, node `http:foo`, java `http://:8080`). -->
 <!-- 9560 → 9700 (2026-12-12 · 묶음 y2 #1389–#1395): 래칫 조건 (1) — Admin path 줄에 UTF-8 거부를 넣었다; 시험 `admin.?path.?segment`(unencodable)가 잰다(수정 전 RED 언어별 30–210). 거부 문구: `admin request failed: a path segment has no valid UTF-8 encoding`. -->
@@ -202,7 +203,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      discovery(2026-12-14 · discovery-roundtrip-divergence): node 그랜트 · introspection 이 discovery 가 이름 댄 엔드포인트로
      client_secret 을 보냈고(discovery 500 이면 그랜트 전부 실패), .NET 검증기가 discovery 의 jwks_uri 를 issuer 대조 없이 따랐다 —
      일곱은 이미 조립만 했다(스텁 실측). -->
-⚠️ **Config refuses a serverUrl but `http(s)://` + host, port 1–65535, no `?` `#` space or control, never echoing it; `expectedAudience` `""` is unset.** Tests: `config.?server.?url` · `expected.?audience.?empty`.
+⚠️ **Config refuses a serverUrl but `http(s)://` + host, port 1–65535 (not empty), no userinfo, `?` `#` space or control, never echoing it; every URL then uses scheme lowercased, port without leading zeros or 80/443, host verbatim (Keycloak's `iss` keeps its case); `expectedAudience` `""` is unset.** Tests: `config.?server.?url` · `expected.?audience.?empty`.
 
 ## OAuth error code
 

@@ -28,6 +28,9 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     /// (<c>AdminSelfGrantRealmTests</c>).</summary>
     internal string RealmSegment { get; }
 
+    /// <summary>The base address the admin requests resolve against — the canonical ServerUrl plus <c>/</c>.</summary>
+    internal Uri BaseAddress => _http.BaseAddress!;
+
     public UsersResource Users { get; }
     public ClientsResource Clients { get; }
     public RealmsResource Realms { get; }

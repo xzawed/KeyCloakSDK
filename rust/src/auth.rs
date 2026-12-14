@@ -204,13 +204,14 @@ impl AuthClient {
     /// `client_secret`. Elsewhere the secret travels in an `Authorization: Basic` header, which reqwest strips
     /// cross-host.
     pub fn new(
-        config: KeycloakConfig,
+        mut config: KeycloakConfig,
         endpoints: OidcEndpoints,
         http: reqwest::Client,
         validator: JwtValidator,
     ) -> Result<Self> {
-        // server_url 은 pub 필드라 KeycloakConfig::new 뒤에 바뀔 수 있다 — 같은 판정을 다시 건다(config.rs).
+        // server_url 은 pub 필드라 KeycloakConfig::new 뒤에 바뀔 수 있다 — 같은 판정을 다시 걸고 정규형으로 둔다(config.rs).
         crate::config::check_server_url(&config.server_url)?;
+        config.server_url = crate::config::canonical_server_url(&config.server_url);
         let base = endpoints.issuer();
         let core = CoreClient::new(
             ClientId::new(config.client_id.clone()),

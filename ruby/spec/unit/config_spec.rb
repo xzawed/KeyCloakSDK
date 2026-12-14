@@ -111,21 +111,21 @@ RSpec.describe KeycloakSdk::Config do
     end
   end
 
-  [
-    "http://keycloak_server:8080",
-    "https://kc.example.com/auth",
-    "http://127.0.0.1:8080",
-    "HTTP://kc.example.com",
-    "http://127.0.0.1:65535"
-  ].each do |url|
+  {
+    "http://keycloak_server:8080" => "http://keycloak_server:8080",
+    "https://kc.example.com/auth" => "https://kc.example.com/auth",
+    "http://127.0.0.1:8080" => "http://127.0.0.1:8080",
+    "HTTP://kc.example.com" => "http://kc.example.com",
+    "http://127.0.0.1:65535" => "http://127.0.0.1:65535"
+  }.each do |url, canonical|
     it "accepts absolute server_url #{url.inspect}" do
       config = described_class.new(server_url: url, realm: "demo", client_id: "app")
-      expect(config.server_url).to eq(url)
+      expect(config.server_url).to eq(canonical)
     end
   end
 
   # 아홉 언어 공유 벡터(config-validation-gaps) — 한 표로 둔다. 거부는 ConfigError · 메시지 접두 · 입력 미포함,
-  # 수락은 생성 성공 + 저장된 server_url 이 후행 슬래시를 뗀 입력이다.
+  # 수락은 생성 성공 + 저장된 server_url 이 후행 슬래시를 뗀 정규형(스킴 소문자)이다.
   describe "config server url vectors" do
     [
       [:refuse, "kc.example.com"],
@@ -144,15 +144,19 @@ RSpec.describe KeycloakSdk::Config do
       [:refuse, "http://kc.example.com/?x=1"],
       [:refuse, "http://kc.example.com#f"],
       [:refuse, "http://kc.example.com:0"],
+      [:refuse, "http://user@kc.example.com"],
+      [:refuse, "http://user:pw@kc.example.com:8080"],
+      [:refuse, "http://@kc.example.com"],
+      [:refuse, "http://kc.example.com:"],
+      [:refuse, "http://[::1]:"],
       [:accept, "http://keycloak_server:8080"],
       [:accept, "https://kc.example.com/auth"],
       [:accept, "http://127.0.0.1:8080"],
-      [:accept, "HTTP://kc.example.com"],
+      [:accept, "HTTP://kc.example.com", "http://kc.example.com"],
       [:accept, "https://kc.example.com////"],
       [:accept, "http://127.0.0.1:65535"],
-      [:accept, "http://[::1]:8080"],
-      [:accept, "http://user@kc.example.com"]
-    ].each do |verdict, url|
+      [:accept, "http://[::1]:8080"]
+    ].each do |verdict, url, canonical|
       if verdict == :refuse
         it "refuses #{url.inspect} with a ConfigError that does not echo it" do
           error = config_error_for(url)
@@ -161,10 +165,77 @@ RSpec.describe KeycloakSdk::Config do
           expect(error.message).not_to include(url)
         end
       else
-        it "accepts #{url.inspect} and stores it without trailing slashes" do
+        it "accepts #{url.inspect} and stores its canonical form without trailing slashes" do
           config = described_class.new(server_url: url, realm: "demo", client_id: "app")
-          expect(config.server_url).to eq(url.sub(%r{/+\z}, ""))
+          expect(config.server_url).to eq((canonical || url).sub(%r{/+\z}, ""))
         end
+      end
+    end
+  end
+
+  # Keycloak 26.6 의 iss 는 스킴을 소문자로 · 기본 포트 없이 · 앞 0 없이 쓰고 host 대소문자는 지킨다(실측) —
+  # 설정이 정규형을 내놓고 issuer · OIDC 엔드포인트 · admin 기반 URL 이 전부 그것에서 나온다. realm `r` 의 issuer.
+  describe "config server url canonical" do
+    {
+      "HTTP://kc.example.com" => "http://kc.example.com/realms/r",
+      "Https://KC.example.com:443/auth/" => "https://KC.example.com/auth/realms/r",
+      "http://kc.example.com:80" => "http://kc.example.com/realms/r",
+      "https://kc.example.com:443" => "https://kc.example.com/realms/r",
+      "http://kc.example.com:443" => "http://kc.example.com:443/realms/r",
+      "https://kc.example.com:80" => "https://kc.example.com:80/realms/r",
+      "http://kc.example.com:080" => "http://kc.example.com/realms/r",
+      "http://kc.example.com:08080" => "http://kc.example.com:8080/realms/r",
+      "http://KC.Example.COM:8080" => "http://KC.Example.COM:8080/realms/r",
+      "http://[::1]:80" => "http://[::1]/realms/r",
+      "http://[::1]:8080/" => "http://[::1]:8080/realms/r",
+      "HTTP://kc.example.com:80/auth" => "http://kc.example.com/auth/realms/r",
+      "http://kc.example.com:8080/Auth" => "http://kc.example.com:8080/Auth/realms/r"
+    }.each do |url, issuer|
+      it "derives issuer #{issuer.inspect} from #{url.inspect}" do
+        endpoints = KeycloakSdk::OidcEndpoints.from_config(
+          described_class.new(server_url: url, realm: "r", client_id: "app")
+        )
+        expect(endpoints.issuer).to eq(issuer)
+        expect(endpoints.token).to eq("#{issuer}/protocol/openid-connect/token")
+        expect(endpoints.jwks).to eq("#{issuer}/protocol/openid-connect/certs")
+      end
+    end
+
+    it "derives the token endpoint, the admin base URL and the admin grant URL from the canonical form" do
+      config = described_class.new(server_url: "Https://KC.example.com:443/auth/", realm: "r", client_id: "app",
+                                   client_secret: "s")
+      expect(config.server_url).to eq("https://KC.example.com/auth")
+      expect(KeycloakSdk::OidcEndpoints.from_config(config).token)
+        .to eq("https://KC.example.com/auth/realms/r/protocol/openid-connect/token")
+      client = KeycloakSdk::KeycloakClient.new(config)
+      expect(client.admin.raw.url_prefix.to_s).to eq("https://KC.example.com/auth/")
+      grant = stub_request(:post, "https://KC.example.com/auth/realms/r/protocol/openid-connect/token")
+              .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                         body: { access_token: "at", token_type: "Bearer", expires_in: 300 }.to_json)
+      users = stub_request(:get, "https://KC.example.com/auth/admin/realms/r/users")
+              .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: "[]")
+      expect(client.admin.users.list).to eq([])
+      expect(grant).to have_been_requested.once
+      expect(users).to have_been_requested.once
+    ensure
+      client&.close
+    end
+
+    ["http://user@kc.example.com", "http://user:pw@kc.example.com:8080", "http://@kc.example.com"].each do |url|
+      it "refuses userinfo in #{url.inspect} without echoing any of it" do
+        message = config_error_for(url).message
+        expect(message).to eq("server_url must be an absolute http(s) URL: userinfo not allowed")
+        # 정해진 사유 낱말 `userinfo` 가 `user` 를 품으므로 그것을 뺀 나머지에서 입력 조각을 찾는다.
+        rest = message.sub("userinfo", "")
+        expect(rest).not_to include("user")
+        expect(rest).not_to include("pw")
+      end
+    end
+
+    ["http://kc.example.com:", "http://[::1]:"].each do |url|
+      it "refuses the empty port in #{url.inspect} exactly like port 0" do
+        expect(config_error_for(url).message).to eq(config_error_for("http://kc.example.com:0").message)
+        expect(config_error_for(url).message).to eq("server_url must be an absolute http(s) URL: port out of range")
       end
     end
   end

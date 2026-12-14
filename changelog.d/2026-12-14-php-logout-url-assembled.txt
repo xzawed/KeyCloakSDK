@@ -1,0 +1,4 @@
+langs: php
+section: Fixed
+---
+PHP: `logoutUrl()` 이 end-session 엔드포인트에 `client_id`, 비어 있지 않은 id_token 일 때의 `id_token_hint`, 설정된 `redirectUri` 일 때의 `post_logout_redirect_uri` 만 붙입니다. 전에는 인가 요청의 매개변수(`state`·`scope`·`response_type`·`approval_prompt`·PKCE challenge)와 빈 `post_logout_redirect_uri=` 가 함께 실렸고, Keycloak 은 SDK 가 돌려준 적 없는 그 `state` 를 로그아웃 뒤 리다이렉트에 되울렸습니다. 같은 호출이 내부 PKCE verifier 를 새로 만들어, 새 클라이언트에서도 뒤이은 client credentials 요청에 `code_verifier` 가 실리던 부작용도 사라집니다.
