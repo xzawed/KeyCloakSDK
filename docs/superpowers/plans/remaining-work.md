@@ -1,5 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=129494 max-raw-bytes=136570 -->
+<!-- doc-budget: max-bytes=126940 max-raw-bytes=134249 -->
+<!-- max-bytes 129494 → 126940 · max-raw-bytes 136570 → 134249: keycloak-server-tag-ssot · harness-base-images-unmanaged 마감 — 닫힘 둘 · 후자의 옛 실측 일곱 줄은 `git show` 포인터로 · 후보 교체. -->
 <!-- max-bytes 129233 → 129494 · max-raw-bytes 136526 → 136570: auth-surface 마감(표 + 가드) · 새 항목 하나(무효 워크플로 — #1439) · 후보 교체 · 체크박스 413 → 414. 옛 예산 이력 둘은 git log 로. -->
 <!-- max-bytes 129598 → 129233 · max-raw-bytes 137097 → 136526: 출처 증명 · 패키징 · admin 범위 · php 트레이스(#622 가 이미 닫음) 마감 — 닫힘 넷 · 진입점 후보 교체 · 옛 예산 이력 하나(포트 글자)는 git log 로. -->
 <!-- max-bytes 129307 → 129598 · max-raw-bytes 137211 그대로: issuer 정규형 · php 위임 드리프트 마감 — 닫힘 둘(시험 `config.?server.?url` · 아홉 실측) · 새 항목 둘 · 진입점 후보 교체 · 체크박스 411 → 413. 옛 예산 이력 둘(물결 9 · 묶음 v)은 git log 로. -->
@@ -82,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `keycloak-server-tag-ssot` → `harness-base-images-unmanaged`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `divergence-rehearsal-artifact` → `release-publish-job-holds-contents-write`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -496,7 +497,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 108건 (열림 14)
+## D. 원장 밖 — 108건 (열림 12)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -601,7 +602,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `public-registry-install-smoke` **[M/L · 닫힘 2026-11-15 #1103]** 주간 — 아홉 언어의 최신 게시판을 공개 레지스트리에서 설치해 README 예제를 실서버에 대고 · `.github/workflows/public-install.yml`
 - [x] `advisory-path-never-run` **[M/M · 닫힘 2026-12-12 물결 9 + GHSA-5g6f-5hm5-2p6p]** 보안 권고 경로가 실행된 적 없다 · `SECURITY.md`
 - [ ] `divergence-rehearsal-artifact` **[M/M]** 함대가 갈리는 릴리스에서 새로 써야 하는 분기 문장 8건에 초안이 없다 · `scripts/test/test-publication-claims.sh:704`
-- [ ] `keycloak-server-tag-ssot` **[M/L]** Keycloak 서버 태그가 18개 파일에 복제된 채 떠 있고, 호환성 표의 「actual 26.6.4」는 재현 불가한 스냅샷 · `docs/reference/compatibility.md:20`
+- [x] `keycloak-server-tag-ssot` **[M/L · 닫힘 2026-12-16]** 24 파일 · 26 자리의 서버 이미지 태그가 한 값이어야 한다(언급 수 = 파싱 수 · 하한 · 낡은 면제는 빨강) — 떠다니는 마이너는 의도(`compatibility.md` 표 아래 주석) · `scripts/check-keycloak-server-tag.mjs`
 - [x] `harness-consume-pin-unsupported` **[L/S · 닫힘 2026-11-15 #1101]** H6 과 같은 수정 — 감사가 지원 판의 트리를 잰다 · `harness/install/consume/kotlin-app/build.gradle.kts`
 - [x] `npm-rc-dist-tag-residue` **[L/S · 닫힘 2026-11-04]** 지웠다 — 정식이 `rc` 를 안 옮겨 RC 뒤 정식마다 남는다 · `npm dist-tag ls @xzawed/keycloak-sdk` · 함정 (nn)
 - [x] `php-admin-client-0.44-upgrade` **[L/M · 닫힘 2026-10-09 #759]** 0.44 가 감싼 예외를 `ErrorTranslation` 이 벗긴다(#750 대체)
@@ -611,14 +612,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 - [x] `runtime-eol-support-window` **[H/M]** 선언된 소비자 런타임 하한 둘이 상류 지원 종료다 — Ruby 3.2는 이미 EOL, .NET 8은 68일 뒤 · `ruby/keycloak-sdk.gemspec:20`
 - [x] `consumer-intake-surface-absent` **[M/S · 닫힘 2026-11-15 #1094]** 이슈 양식 둘 · PR 템플릿 · CODEOWNERS · 행동강령 — 양식의 언어 목록은 트리와 대조한다 · `scripts/test/test-community-intake.sh`
-- [ ] `harness-base-images-unmanaged` **[M/M · 절반 닫힘 2026-09-15]** 하네스 Docker 베이스 이미지 20개가 dependabot·가드 양쪽 밖 — 무핀 태그와 갈린 alpine이 섞여 있다 · `.github/dependabot.yml:134`
-  - ✅ **절반 닫힘 2026-09-15 — 일관성 가드는 섰고 dependabot 은 열어 둔다.** ⚠️ **먼저 세었더니 수가 달랐다**: 「20개」는 **파일 수**이고 실제는 **20 파일 · 26 `FROM` · 13종**이다(픽스처 3개를 빼야 한다 — 처음 집계에 섞여 23/30/13 이 나왔다). 「무핀 태그」는 **`latest` 가 아니라 digest 미핀**을 뜻한다(모두 태그는 있다).
-  - **주장 둘 다 실측으로 확인됐다**: dependabot 10 생태계에 **docker 없음**(0건) · 갈림을 잡는 가드 **0건**(프로브: 한 파일의 `alpine:3.20` → `3.22` 가 `check-versions.mjs`·`check-docs.mjs` **둘 다 SILENT**).
-  - ⚠️ **다만 「가드 밖」은 절반만 참이다** — `check-versions.mjs` 는 `FROM` 을 읽는다. 단 **`rust:` 만**(`/^FROM\s+(?:--\S+\s+)*rust:(\d+(?:\.\d+)*)/`) 이고 `Cargo.toml` 의 `rust-version` 과 대조한다. 그래서 **rust 태그를 한 파일만 올리면 잡힌다**(MSRV 불일치로). 독립 레그가 그 정규식을 짚었고 실측이 일치했다. 가족 내 태그 통일·digest 핀은 어디에도 없다(`sha256` 검색 0건).
-  - **실물 결함 하나를 고쳤다**: `alpine` 이 **3.20 둘(go·rust 앱) · 3.21 하나(php consume)** 로 갈려 있었다. 올려서 통일했다 — go·rust 의 alpine 단계는 `ca-certificates`+`adduser`+정적 바이너리 복사뿐이라 위험이 낮고, php 쪽은 `php83` 패키지 집합이 걸려 내리면 위험하다. ⚠️ **Docker 빌드는 여기서 돌리지 않았다**(하네스는 별도 게이트다).
-  - **가드**: `scripts/test/test-base-images.sh`(repo-hygiene 배선, 5 단언) — 같은 저장소는 한 태그 · 떠다니는 태그 금지 · 공허 하한(`BI_MIN`) · 면제표(이유 강제 + 낡으면 실패). 변이 **3/3 CAUGHT**(갈림·떠다님·파싱 무력화, 각각 **격리해서**). ⚠️ `eclipse-temurin` 은 **jdk/jre 가 정당하게 갈려** 면제표에 이유와 함께 있다.
-  - ⚠️ **하한을 짐작으로 15 를 박았다가 가드가 자기 자신을 빨갛게 했다**(실측 12). 등록부가 이미 경고한 부류다 — **세어서 박는다**. 그리고 상수를 검사와 문구 **두 곳**에 적어 갈렸다(조건 10 · 문구 15) — `BI_MIN` 변수 하나로 묶었다.
-  - ⏸ **열어 두는 절반 — dependabot 의 `docker` 생태계.** 이 저장소는 전부 `directory:` 단수를 쓰고 Dockerfile 이 20개 디렉터리에 흩어져 있다. 추가하면 **주간 봇 PR 양**이 바뀌고, 이 리포는 이미 dependabot 잡이 빨개지는 소음을 겪었다(ruby `parallel` 사례). **봇 설정은 사람 판단이 붙는 자리**라 측정만 남기고 연다.
+- [x] `harness-base-images-unmanaged` **[M/M · 닫힘 2026-12-16]** 일관성은 `test-base-images.sh`(2026-09-15), 지원 종료는 주간 `check-base-image-eol.mjs`(alpine 3.21 이 EOL 인 채였다 → 3.24) · dependabot `docker` 는 기각 · `docker run` · `COPY --from` 이미지는 밖 · 옛 실측 `git show 2b6ce837:docs/superpowers/plans/remaining-work.md`
 - [x] `release-artifact-verification-undocumented` **[M/M · 닫힘 2026-11-15 #1095]** 아홉 레지스트리의 검증 명령을 최신 게시본으로 재어 적었다 · `docs/guides/verifying-releases.md`
 - [x] `release-provenance-four-lanes` **[M/M · 신규 2026-11-15 · 닫힘 2026-11-16 #1105]** 네 레인이 게시한 바이트를 증명한다 · `scripts/test/test-release-attestation.sh` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 닫힘 2026-12-15]** 게시 바이트 55 파일 증명 일치(dotnet DLL 2 · php 52 · ruby 1 · rust 1.2.0 은 없음) · 주간 `check-published-provenance.mjs` · 경계 ↔ 안내서는 자가테스트

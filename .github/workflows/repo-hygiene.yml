@@ -109,6 +109,12 @@ jobs:
         run: sh scripts/test/test-dependabot-ignores.sh
       - name: dependabot ignore 조인(해제 조건이 기대는 다른 파일의 사실 — ignore 는 오지 않는 PR 이라 말이 없다)
         run: node scripts/check-dependabot-ignores.mjs
+      - name: Keycloak 서버 태그 일치 자가테스트(한 파일만 옮기면 빨간지 · 못 읽는 꼴 · 낡은 면제)
+        run: sh scripts/test/test-keycloak-server-tag.sh
+      - name: Keycloak 서버 태그 일치(아홉 언어 · 하네스 · 문서의 이미지 태그가 한 값 — 하한은 실측 언급 수)
+        run: node scripts/check-keycloak-server-tag.mjs . --min=26
+      - name: 베이스 이미지 EOL 자가테스트(오프라인 — 날짜 판정은 주간 security-audit · 실제 트리는 --parse-only)
+        run: sh scripts/test/test-base-image-eol.sh
       - name: 가드 자가테스트(변이 3종이 전부 잡히는지)
         run: sh scripts/test/test-check-docs.sh
       - name: CHANGELOG 원장 자가테스트(검사 8d · 회전)

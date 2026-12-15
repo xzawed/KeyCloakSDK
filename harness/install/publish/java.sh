@@ -100,7 +100,7 @@ ls -ld "$OUT_ROOT" "$OUT_ROOT/java" "$STAGING_DIR" 2>&1 | sed 's/^/  /' || true
 
 if [ "$(uname -s)" = "Linux" ]; then
   log "out/ 트리 소유권 정규화 (root 컨테이너 → $(id -u):$(id -g))"
-  docker run --rm -v "$(hostpath "$OUT_ROOT"):/out" alpine:3.20 \
+  docker run --rm -v "$(hostpath "$OUT_ROOT"):/out" alpine:3.24 \
     chown -R "$(id -u):$(id -g)" /out || log "소유권 정규화 실패(무시하고 계속)"
 fi
 
