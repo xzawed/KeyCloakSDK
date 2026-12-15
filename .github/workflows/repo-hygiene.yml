@@ -105,6 +105,10 @@ jobs:
         run: sh scripts/test/test-lint-workflows.sh
       - name: 워크플로 유효성(actionlint — 무효 파일은 어떤 잡도 실패시키지 않는다)
         run: sh scripts/lint-workflows.sh
+      - name: dependabot ignore 조인 자가테스트(사실이 움직이면 빨간지 · 모르면 exit 2)
+        run: sh scripts/test/test-dependabot-ignores.sh
+      - name: dependabot ignore 조인(해제 조건이 기대는 다른 파일의 사실 — ignore 는 오지 않는 PR 이라 말이 없다)
+        run: node scripts/check-dependabot-ignores.mjs
       - name: 가드 자가테스트(변이 3종이 전부 잡히는지)
         run: sh scripts/test/test-check-docs.sh
       - name: CHANGELOG 원장 자가테스트(검사 8d · 회전)

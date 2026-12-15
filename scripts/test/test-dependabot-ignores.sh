@@ -1,0 +1,122 @@
+#!/usr/bin/env sh
+# check-dependabot-ignores.mjs 의 자가테스트 — 실제 파일을 임시 루트에 복사해 사실을 하나씩 움직인다.
+#
+# 검사 대상은 「지금 ignore 가 맞는가」가 아니라 **사실이 움직였을 때 이 가드가 빨개지는가**다. ignore 가 막는 것은
+# 오지 않는 PR 이라, 가드가 조용하면 아무것도 빨개지지 않는다(등록부 dependabot-ignore-joins).
+set -eu
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "$DIR/assert.sh"
+ROOT="$(cd "$DIR/../.." && pwd)"
+GUARD="$ROOT/scripts/check-dependabot-ignores.mjs"
+FILES='.github/dependabot.yml .github/workflows/ruby-ci.yml node/package.json dotnet/Directory.Build.props ruby/keycloak-sdk.gemspec ruby/Gemfile rust/Cargo.toml rust/tests/integration_test.rs harness/docker-compose.yml harness/install/compose.install.yml'
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+
+fresh() { # 임시 루트를 실제 파일로 다시 채운다
+  rm -rf "$T" && mkdir -p "$T"
+  for f in $FILES; do mkdir -p "$T/$(dirname "$f")" && cp "$ROOT/$f" "$T/$f"; done
+}
+guard() { # → OUT · RC
+  OUT="$(node "$GUARD" "$T" 2>&1)" && RC=0 || RC=$?
+}
+edit() { # <파일> <sed 식> — 식이 아무것도 바꾸지 못하면 즉시 죽는다(빠진 변이는 공허한 통과다)
+  _before="$(cksum < "$T/$1")"
+  sed -i "$2" "$T/$1"
+  if [ "$(cksum < "$T/$1")" = "$_before" ]; then
+    printf 'FATAL: 변이가 %s 에 착지하지 않았다: %s\n' "$1" "$2" >&2
+    exit 1
+  fi
+}
+
+# ── 1. 실제 트리는 초록이고, 공허하지 않다 ─────────────────────────────────────
+fresh; guard
+assert_eq 0 "$RC" "실제 트리 → exit 0 ($OUT)"
+assert_contains "$OUT" '조인 6건' '조인 여섯을 실제로 잰다(공허한 초록이 아니다)'
+
+# ── 2. node — engines 하한과 @types/node 메이저가 갈리면 빨갛다(어느 쪽이 움직이든) ─────
+fresh; edit node/package.json 's|"node": ">=22"|"node": ">=24"|'; guard
+assert_eq 1 "$RC" 'engines 하한만 오르면 exit 1'
+assert_contains "$OUT" 'npm /node @types/node' '@types/node 항목을 이름으로 말한다'
+fresh; edit node/package.json 's|"@types/node": "^22"|"@types/node": "^24"|'; guard
+assert_eq 1 "$RC" '@types/node 만 오르면 exit 1'
+
+# ── 3. dotnet — net8.0 이 빠지면 두 ignore 다 해제 조건 충족 ───────────────────────
+fresh; edit dotnet/Directory.Build.props 's|net8.0;net10.0|net10.0|'; guard
+assert_eq 1 "$RC" 'net8.0 제거 → exit 1'
+assert_contains "$OUT" 'DependencyInjection.Abstractions' 'DI.Abstractions 를 말한다'
+assert_contains "$OUT" 'Microsoft.Bcl.Cryptography' 'Bcl.Cryptography 를 말한다'
+
+# ── 4. ruby — 하한 3.3 + 매트릭스에서 3.2 제거가 **둘 다** 일 때만 해제 ────────────────
+fresh; edit ruby/keycloak-sdk.gemspec 's|">= 3.2"|">= 3.3"|'; guard
+assert_eq 0 "$RC" '하한만 3.3 이고 매트릭스에 3.2 가 남으면 아직 맞다'
+edit .github/workflows/ruby-ci.yml "s|'3.2', ||g"; guard
+assert_eq 1 "$RC" '하한 3.3 + 매트릭스 3.2 없음 → exit 1'
+assert_contains "$OUT" 'bundler /ruby parallel' 'parallel 을 말한다'
+assert_contains "$OUT" 'bundler /ruby simplecov' 'simplecov 를 말한다'
+fresh; edit ruby/Gemfile '/gem "parallel"/d'; guard
+assert_eq 1 "$RC" 'Gemfile 의 parallel 상한이 사라지면 exit 1(ignore 는 그 거울)'
+fresh; edit ruby/Gemfile 's|gem "parallel", "< 2"|gem "parallel", "< 3"|'; guard
+assert_eq 1 "$RC" 'parallel 상한이 < 2 가 아니면 exit 1(Grok 레그 — 아무 < N 이나 통과했다)'
+fresh; edit ruby/Gemfile 's|"< 1.3"|"< 1.4"|'; guard
+assert_eq 1 "$RC" 'simplecov 상한이 ignore 경계(1.3)와 갈리면 exit 1'
+
+# ── 5. rust — 크레이트 라인과 서버 핀 셋 중 하나라도 갈리면 빨갛다 ────────────────────
+fresh; edit rust/Cargo.toml 's|"~26.6.2"|"~26.7.0"|'; guard
+assert_eq 1 "$RC" '크레이트만 26.7 → exit 1'
+assert_contains "$OUT" 'cargo /rust keycloak' 'keycloak 항목을 말한다'
+fresh; edit rust/tests/integration_test.rs 's|"quay.io/keycloak/keycloak", "26.6"|"quay.io/keycloak/keycloak", "26.7"|'; guard
+assert_eq 1 "$RC" 'rust 통합 이미지만 26.7 → exit 1'
+fresh; edit harness/install/compose.install.yml 's|keycloak/keycloak:26.6|keycloak/keycloak:26.7|'; guard
+assert_eq 1 "$RC" '하네스 설치 이미지만 26.7 → exit 1'
+
+# ── 6. 표와 dependabot.yml 의 짝 — 새 ignore · 사라진 ignore · 넓어진 ignore ───────────
+fresh; edit .github/dependabot.yml "/dependency-name: 'simplecov'/i\\      - dependency-name: 'rake'"; guard
+assert_eq 1 "$RC" '분류되지 않은 새 ignore → exit 1'
+assert_contains "$OUT" 'bundler /ruby rake — 분류되지 않은' '새 ignore 를 이름으로 말한다'
+fresh; edit .github/dependabot.yml "/dependency-name: 'pypa\\/gh-action-pypi-publish'/d"; guard
+assert_eq 1 "$RC" '표의 행만 남으면 exit 1'
+assert_contains "$OUT" '표에는 있는데' '남은 표 행을 말한다'
+fresh; edit .github/dependabot.yml "s|update-types: \\['version-update:semver-major'\\]|update-types: ['version-update:semver-minor', 'version-update:semver-major']|"; guard
+assert_eq 1 "$RC" 'ignore 를 넓히면(모양 변경) exit 1'
+assert_contains "$OUT" '모양이 바뀌었다' '모양 변경을 말한다'
+# Grok 레그 실측 — 따옴표 없는 둘째 원소를 버리면 넓어진 ignore 가 예전 모양으로 읽혀 초록이었다.
+fresh; edit .github/dependabot.yml "s|update-types: \\['version-update:semver-major'\\]|update-types: ['version-update:semver-major', version-update:semver-minor]|"; guard
+assert_eq 1 "$RC" '따옴표 없는 원소로 넓혀도 exit 1'
+# 블록 꼴 목록도 같은 모양으로 읽는다(빨강이 아니다).
+fresh; edit .github/dependabot.yml "s|^\\( *\\)versions: \\['>= 1.3'\\]|\\1versions:\\n\\1  - '>= 1.3'|"; guard
+assert_eq 0 "$RC" "블록 꼴 versions 목록은 흐름 꼴과 같은 모양 ($OUT)"
+# Grok 레그 2회차 실측 — `ignore:` 와 같은 열에서 시작하는 목록(유효한 YAML)의 항목이 통째로 빠진 채 초록이었다.
+fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    ignore:\\n    - dependency-name: 'lodash'\\n\\1|"; guard
+assert_eq 1 "$RC" '키와 같은 열의 목록 항목도 ignore 다 → 분류되지 않음 exit 1'
+assert_contains "$OUT" 'pip /python lodash' '그 항목을 이름으로 말한다'
+
+# ── 7. 모르면 exit 2 — 「모른다」를 「참」으로 넘기지 않는다 ───────────────────────────
+fresh; rm "$T/node/package.json"; guard
+assert_eq 2 "$RC" '사실 파일이 없으면 exit 2'
+fresh; edit .github/dependabot.yml '/dependency-name: .simplecov./a\        allow-everything: true'; guard
+assert_eq 2 "$RC" 'ignore 항목의 모르는 키 → exit 2'
+# Grok 레그 실측 — 같은 줄의 흐름 꼴 ignore 는 건너뛰어져 표 밖 ignore 가 초록이었다.
+fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    ignore: [{dependency-name: 'requests'}]\\n\\1|"; guard
+assert_eq 2 "$RC" '흐름 꼴 ignore → exit 2(읽지 않은 채 넘기지 않는다)'
+fresh; edit .github/dependabot.yml "s|versions: \\['>= 1.3'\\]|versions: '>= 1.3'|"; guard
+assert_eq 2 "$RC" '목록이 아닌 versions 값 → exit 2'
+# Grok 레그 2회차 — 빈 목록은 키가 없는 것과 같은 「(전부)」로 읽혀 모양 변경이 안 보였다.
+fresh; edit .github/dependabot.yml "s|^\\( *\\)- dependency-name: 'pypa/gh-action-pypi-publish'|&\\n\\1  update-types: []|"; guard
+assert_eq 2 "$RC" '빈 update-types 목록 → exit 2'
+fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    allow:\\n      - dependency-name: 'requests'\\n\\1|"; guard
+assert_eq 2 "$RC" 'ignore 밖의 dependency-name(allow) → exit 2(가드에 가르칠 때까지)'
+# Grok 레그 3회차 실측 — 콜론 앞 공백(유효한 YAML)이 키 정규식을 비켜 rc 0 이었다. 출현 수 대조가 부류를 닫는다.
+fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    ignore :\\n      - dependency-name : 'requests'\\n\\1|"; guard
+assert_eq 2 "$RC" '콜론 앞 공백 꼴 ignore → exit 2'
+assert_contains "$OUT" '항목만 읽었다' '못 읽은 출현을 말한다'
+# Grok 레그 4회차 — 중복 키는 마지막 값이 이긴다. 이어 붙여 읽으면 넓어진(또는 좁아진) 모양이 예전과 같아 보였다.
+fresh; edit .github/dependabot.yml "s|^\\( *\\)versions: \\['>= 1.3'\\]|&\\n\\1versions: ['>= 9']|"; guard
+assert_eq 2 "$RC" '한 항목의 중복 키 → exit 2'
+fresh; edit .github/dependabot.yml "s|^\\( *\\)- dependency-name: 'simplecov'|    ignore:\\n&|"; guard
+assert_eq 2 "$RC" '한 생태계의 ignore: 둘 → exit 2'
+fresh; edit .github/dependabot.yml '/^ *ignore:/d;/^ *- dependency-name:/d;/^ *update-types:/d;/^ *versions:/d;/^ *\[.version-update/d'; guard
+assert_eq 2 "$RC" 'ignore 를 하나도 못 읽으면 exit 2(공허한 초록 금지)'
+fresh; edit ruby/keycloak-sdk.gemspec 's|required_ruby_version = ">= 3.2"|required_ruby_version = "~> 3.2"|'; guard
+assert_eq 2 "$RC" '하한을 >= X.Y 꼴로 못 읽으면 exit 2'
+
+assert_report

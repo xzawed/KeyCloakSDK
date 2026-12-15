@@ -19,6 +19,9 @@
 # 즉 이득은 거의 0인데, 이 파일은 **한 항목의 문법 오류가 파일 전체를 죽여** 아홉 SDK 의 버전
 # 업데이트가 통째로 멈춘다(실패는 Insights → Dependency graph → Dependabot 에만 뜨고 CI 는
 # 초록이다). 되살릴 조건: 하네스 매니페스트가 컨테이너 경로 없이 표현 가능해지면 다시 본다.
+#
+# ⚠️ `ignore` 를 더하거나 넓히면 `scripts/check-dependabot-ignores.mjs`(doc-facts)가 빨갛다 — 해제 조건이 다른
+# 파일의 사실이면 그 표의 JOINS 에, 잴 수 없으면 NO_JOIN 에 이유와 함께 둔다.
 version: 2
 updates:
   - package-ecosystem: maven # Java
