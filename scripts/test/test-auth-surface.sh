@@ -136,6 +136,60 @@ run "$W"
 assert_eq "1" "$_rc" "[추출 0 · Go 엔드포인트] exit 1 — 출력: $_out"
 assert_contains "$_out" "auth-surface: Go OIDC endpoint fields: extracted nothing from go/*.go (extractor broken?)" "[추출 0 · Go] 고정 문구"
 
+# ── PM 리뷰가 probe.sh 로 잰 거짓 음성(SILENT) — 고치기 전에 이 칸들이 빨갰다 ──────────────────────────────────
+RB=ruby/lib/keycloak_sdk/auth_client.rb
+
+# (G2) Rust — 두 번째 `impl AuthClient` 블록의 pub fn 도 공개다(첫 블록만 읽으면 놓친다).
+fresh
+printf '\nimpl AuthClient {\n    pub fn zz_extra(&self) {}\n}\n' >> "$W/rust/src/auth.rs"
+landed rust/src/auth.rs "pub fn zz_extra(" "G2 Rust 둘째 impl"
+run "$W"
+assert_eq "1" "$_rc" "[G2 Rust 둘째 impl] exit 1 — 출력: $_out"
+assert_contains "$_out" "auth-surface: Rust Auth operations: zz_extra is public in rust/src/auth.rs but not declared" "[G2 Rust 둘째 impl] 고정 문구"
+
+# (G3) Ruby — `private` 뒤의 맨 `public` 줄은 가시성을 다시 연다.
+fresh
+sed -i 's/^    private$/    private\n\n    public\n\n    def zz_visible\n      nil\n    end\n\n    private/' "$W/$RB"
+landed "$RB" "def zz_visible" "G3 Ruby public 재개"
+run "$W"
+assert_eq "1" "$_rc" "[G3 Ruby public 재개] exit 1 — 출력: $_out"
+assert_contains "$_out" "auth-surface: Ruby Auth operations: zz_visible is public in $RB but not declared" "[G3 Ruby public 재개] 고정 문구"
+
+# (G4) Ruby — 공개 구간의 attr_reader · attr_accessor 는 연산 표에서도 공개 이름이다.
+fresh
+sed -i 's/^    def initialize(/    attr_reader :zz_extra\n    attr_accessor :zz_acc\n\n&/' "$W/$RB"
+landed "$RB" "attr_accessor :zz_acc" "G4 Ruby attr"
+run "$W"
+assert_eq "1" "$_rc" "[G4 Ruby attr] exit 1 — 출력: $_out"
+assert_contains "$_out" "auth-surface: Ruby Auth operations: zz_extra is public in $RB but not declared" "[G4 Ruby attr] attr_reader"
+assert_contains "$_out" "auth-surface: Ruby Auth operations: zz_acc is public in $RB but not declared" "[G4 Ruby attr] attr_accessor"
+
+# (G5) C# — AuthClient 의 공개 속성(`=>` · `{ get`)도 공개 이름이다.
+CS=dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs
+fresh
+sed -i 's/^    public AuthorizationRequest CreateAuthorizationRequest(/    public string ZzExtra => "";\n    public string ZzProp { get; } = "";\n&/' "$W/$CS"
+landed "$CS" "public string ZzProp { get; }" "G5 C# 속성"
+run "$W"
+assert_eq "1" "$_rc" "[G5 C# 속성] exit 1 — 출력: $_out"
+assert_contains "$_out" "auth-surface: .NET Auth operations: ZzExtra is public in $CS but not declared" "[G5 C# 속성] =>"
+assert_contains "$_out" "auth-surface: .NET Auth operations: ZzProp is public in $CS but not declared" "[G5 C# 속성] { get"
+
+# (G6) Ruby — def 뒤의 `private :name` 은 그 이름을 비공개로 만든다(선언된 access_token → 「선언했는데 없음」).
+fresh
+sed -i '/^    def access_token$/,/^    end$/ s/^    end$/    end\n    private :access_token/' "$W/$RB"
+landed "$RB" "private :access_token" "G6 Ruby private :name"
+run "$W"
+assert_eq "1" "$_rc" "[G6 Ruby private :name] exit 1 — 출력: $_out"
+assert_contains "$_out" "auth-surface: Ruby Auth operations: access_token is declared but not found in $RB" "[G6 Ruby private :name] 고정 문구"
+
+# (G7) 문서 — 표 제목이 둘이면 앞의 것이 뒤의 표를 가린다. 실패해야 한다.
+fresh
+printf '\n## Auth operations\n' >> "$W/$DOC_REL"
+assert_eq "2" "$(grep -c '^## Auth operations$' "$W/$DOC_REL")" "[G7 중복 제목] 변이가 앉았다"
+run "$W"
+assert_eq "1" "$_rc" "[G7 중복 제목] exit 1 — 출력: $_out"
+assert_contains "$_out" 'auth-surface: docs/reference/auth-surface.md: "## Auth operations" heading appears 2 times' "[G7 중복 제목] 고정 문구"
+
 # --langs 는 아홉 언어를 낸다(test-lang-universe.sh 가 트리와 분할로 대조한다 — 여기선 꼴만).
 assert_eq "9" "$(node "$GUARD" --langs | grep -c '^covered ')" "[--langs] 아홉 줄"
 
