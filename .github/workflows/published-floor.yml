@@ -63,6 +63,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-published-provenance.mjs
+
+  registry-truth:
     name: 게시 SSOT ↔ 살아 있는 레지스트리(아홉 언어)
     timeout-minutes: 5
     runs-on: ubuntu-latest
