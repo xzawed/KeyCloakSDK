@@ -220,6 +220,49 @@ assert_eq "1" "$(cd "$DIR/.." && node -e "
     process.stdout.write(String(d.length));
   });")" '조회가 빠지면 조용히 통과하지 않고 드리프트로 잡는다'
 
+# 저장소 병합 설정(`repository`) — 브랜치 자동삭제가 원격을 깨끗하게 두는 이유인데 어디에도 안
+# 적혀 있었다(등록부 repo-settings-ssot-gap). 값은 GET /repos/{o}/{r} 최상위 키다.
+assert_eq "true" "$(node -e "
+  const r=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
+  process.stdout.write(String(r.repository.delete_branch_on_merge));" "$SEC")" '브랜치 자동삭제가 true 로 선언돼 있다'
+RSD="import('./repo-config.mjs').then(({securityDrift})=>{const d=securityDrift(JSON.parse(process.env.W),JSON.parse(process.env.H));process.stdout.write(String(d.length)+' '+d.join('|'));});"
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{"repository":{"delete_branch_on_merge":false}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.delete_branch_on_merge: want=true have=false' 'securityDrift 가 저장소 설정 불일치를 잡는다'
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{"repository":{"delete_branch_on_merge":true,"has_wiki":true}}' node -e "$RSD")"
+assert_contains "$out" '0 ' 'securityDrift 가 일치하는 저장소 설정을 오탐하지 않는다(선언 밖 키는 보지 않는다)'
+# 조회 결과를 have 에 안 넣으면(checkSecurity 배선이 빠지면) 조용히 통과하지 않는다.
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{}' node -e "$RSD")"
+assert_contains "$out" '1 repository.delete_branch_on_merge: want=true have=(없음)' '저장소 조회가 빠지면 드리프트로 잡는다'
+# false 선언도 대조된다(falsy 를 「선언 없음」으로 건너뛰지 않는다).
+out="$(cd "$DIR/.." && W='{"repository":{"allow_auto_merge":false}}' H='{"repository":{"allow_auto_merge":true}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.allow_auto_merge: want=false have=true' 'false 로 선언한 저장소 설정도 대조한다'
+# 배열(topics)은 집합으로 본다 — 서버가 돌려주는 순서는 의미가 없다.
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["b","a"]}}' node -e "$RSD")"
+assert_contains "$out" '0 ' 'topics 를 순서 없이 대조한다'
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["a"]}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.topics: want=["a","b"] have=["a"]' 'topics 의 빠진 원소를 잡는다'
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a"]}}' H='{"repository":{"topics":["a","x"]}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.topics: want=["a"] have=["a","x"]' 'topics 의 남는 원소를 잡는다'
+# 원소 경계를 지킨다 — 쉼표로 이어 비교하면 아래 둘이 같아졌다(Grok 레그).
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["a,b"]}}' node -e "$RSD")"
+assert_contains "$out" '1 ' 'topics 를 원소 경계까지 대조한다'
+# 라이브 null 은 「없음」이 아니라 null 로 찍는다.
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{"repository":{"delete_branch_on_merge":null}}' node -e "$RSD")"
+assert_contains "$out" 'have=null' '라이브 null 을 null 로 찍는다'
+# 선언한 topics 가 트리의 언어마다 하나씩 담는가 — 아홉 중 다섯만 담긴 채 20개 한도를 소진해 있었다(등록부
+# repo-topics-omit-four-languages). 언어 → topic 표는 여기 하나다. 열 번째 언어는 표에 없어서 운다.
+. "$DIR/../lib/deploy-facts.sh"
+_topics="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).repository.topics.join(' '))" "$SEC")"
+for L in $(df_tree_langs); do
+  case "$L" in dotnet) _t=csharp ;; go) _t=golang ;; node) _t=typescript ;; java|kotlin|php|python|ruby|rust) _t=$L ;; *) _t='' ;; esac
+  case "${_t:-?} $_topics " in "? "*) _hit=UNMAPPED ;; *" $_t "*) _hit=ok ;; *) _hit=MISSING ;; esac
+  assert_eq "ok" "$_hit" "[topics] $L 의 topic(${_t:-표에 없음 — 열 번째 언어면 정한다}) 이 security-config.json repository.topics 에 있다"
+done
+_tn=0; for _x in $_topics; do _tn=$((_tn + 1)); done
+assert_eq "ok" "$([ "$_tn" -le 20 ] && printf ok || printf "over:$_tn")" '[topics] GitHub 한도 20 개 안이다'
+assert_eq "1" "$(sed -n '/^function checkSecurity(/,/^}/p' "$CFG" | grep -cE '^[[:space:]]*repository: JSON\.parse\(repoRes\.out\),?$')" \
+  'checkSecurity 가 저장소 조회 결과를 대조에 넘긴다(배선)'
+
 
 # ---- PHP 미러 룰셋 (mirrorRulesetDrift) ----
 # ⚠️ `--repo <미러>` 로는 대조할 수 없다 — 그 플래그는 **이 저장소의 정의를** 다른 저장소에
