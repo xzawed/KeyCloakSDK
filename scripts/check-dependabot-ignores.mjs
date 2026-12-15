@@ -48,11 +48,14 @@ export function parseIgnores(yamlText) {
       cur = null
       continue
     }
-    if (ignoreIndent >= 0 && ind <= ignoreIndent) {
+    // 목록은 키와 같은 열에서도 시작한다(`ignore:` 아래 `- dependency-name:` 이 같은 들여쓰기 — 유효한 YAML). 같은 열의
+    // `- ` 줄로 블록을 닫으면 그 항목이 통째로 빠진 채 초록이었다(Grok 레그 2회차 실측).
+    if (ignoreIndent >= 0 && (ind < ignoreIndent || (ind === ignoreIndent && !/^\s*-\s/.test(l)))) {
       ignoreIndent = -1
       cur = null
     }
     if (ignoreIndent < 0) {
+      if (/^\s*-?\s*dependency-name:/.test(l)) throw new Unreadable(`ignore 블록 밖의 dependency-name(allow 등)은 아직 읽지 않는다 — 이 가드에 가르친다: ${raw.trim()}`)
       if ((m = /^\s*directory:\s*['"]?([^'"\s]+)/.exec(l))) dir = m[1]
       else if ((m = /^\s*ignore:(.*)$/.exec(l))) {
         // 같은 줄의 흐름 꼴(`ignore: [{dependency-name: x}]`)은 읽지 않는다 — 조용히 건너뛰면 표 밖 ignore 가 초록이다(Grok 레그 실측).
@@ -63,7 +66,7 @@ export function parseIgnores(yamlText) {
       continue
     }
     if ((m = /^\s*-\s+dependency-name:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(l))) {
-      cur = { eco, dir, name: m[1], updateTypes: [], versions: [] }
+      cur = { eco, dir, name: m[1], updateTypes: [], versions: [], keys: new Set() }
       out.push(cur)
       curKey = null
       continue
@@ -71,6 +74,7 @@ export function parseIgnores(yamlText) {
     if (!cur) throw new Unreadable(`ignore 목록 안의 모르는 줄: ${raw.trim()}`)
     if ((m = /^\s*(update-types|versions):\s*(.*)$/.exec(l))) {
       curKey = m[1] === 'update-types' ? 'updateTypes' : 'versions'
+      cur.keys.add(m[1])
       if (m[2].trim() !== '') cur[curKey].push(...flowItems(m[2], `${cur.name} ${m[1]}`))
       continue
     }
@@ -83,6 +87,12 @@ export function parseIgnores(yamlText) {
       continue
     }
     throw new Unreadable(`ignore 항목 ${cur.name} 의 모르는 줄: ${raw.trim()}`)
+  }
+  // 빈 목록(`update-types: []`)은 키가 없는 것과 같은 「(전부)」 모양으로 읽혀 넓어진 줄 모른다 — 모른다(Grok 레그 2회차).
+  for (const e of out) {
+    for (const k of e.keys) {
+      if (!e[k === 'update-types' ? 'updateTypes' : 'versions'].length) throw new Unreadable(`ignore 항목 ${e.name} 의 ${k} 가 비었다`)
+    }
   }
   return out
 }

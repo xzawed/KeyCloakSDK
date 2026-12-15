@@ -85,6 +85,10 @@ assert_eq 1 "$RC" '따옴표 없는 원소로 넓혀도 exit 1'
 # 블록 꼴 목록도 같은 모양으로 읽는다(빨강이 아니다).
 fresh; edit .github/dependabot.yml "s|^\\( *\\)versions: \\['>= 1.3'\\]|\\1versions:\\n\\1  - '>= 1.3'|"; guard
 assert_eq 0 "$RC" "블록 꼴 versions 목록은 흐름 꼴과 같은 모양 ($OUT)"
+# Grok 레그 2회차 실측 — `ignore:` 와 같은 열에서 시작하는 목록(유효한 YAML)의 항목이 통째로 빠진 채 초록이었다.
+fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    ignore:\\n    - dependency-name: 'lodash'\\n\\1|"; guard
+assert_eq 1 "$RC" '키와 같은 열의 목록 항목도 ignore 다 → 분류되지 않음 exit 1'
+assert_contains "$OUT" 'pip /python lodash' '그 항목을 이름으로 말한다'
 
 # ── 7. 모르면 exit 2 — 「모른다」를 「참」으로 넘기지 않는다 ───────────────────────────
 fresh; rm "$T/node/package.json"; guard
@@ -96,6 +100,11 @@ fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    
 assert_eq 2 "$RC" '흐름 꼴 ignore → exit 2(읽지 않은 채 넘기지 않는다)'
 fresh; edit .github/dependabot.yml "s|versions: \\['>= 1.3'\\]|versions: '>= 1.3'|"; guard
 assert_eq 2 "$RC" '목록이 아닌 versions 값 → exit 2'
+# Grok 레그 2회차 — 빈 목록은 키가 없는 것과 같은 「(전부)」로 읽혀 모양 변경이 안 보였다.
+fresh; edit .github/dependabot.yml "s|^\\( *\\)- dependency-name: 'pypa/gh-action-pypi-publish'|&\\n\\1  update-types: []|"; guard
+assert_eq 2 "$RC" '빈 update-types 목록 → exit 2'
+fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    allow:\\n      - dependency-name: 'requests'\\n\\1|"; guard
+assert_eq 2 "$RC" 'ignore 밖의 dependency-name(allow) → exit 2(가드에 가르칠 때까지)'
 fresh; edit .github/dependabot.yml '/^ *ignore:/d;/^ *- dependency-name:/d;/^ *update-types:/d;/^ *versions:/d;/^ *\[.version-update/d'; guard
 assert_eq 2 "$RC" 'ignore 를 하나도 못 읽으면 exit 2(공허한 초록 금지)'
 fresh; edit ruby/keycloak-sdk.gemspec 's|required_ruby_version = ">= 3.2"|required_ruby_version = "~> 3.2"|'; guard
