@@ -82,7 +82,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `workflow-yaml-validity-unguarded` → `tenth-language-registration-registry`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `tenth-language-deferrals` → `repo-settings-ssot-gap`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -496,7 +496,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 108건 (열림 21)
+## D. 원장 밖 — 108건 (열림 19)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -538,7 +538,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `auth-ropc-password-grant` **[H/M]** ROPC(password) 그랜트가 SDK에 없어 9개 하네스 앱이 전부 raw HTTP로 손수 만든다 · `harness/apps/node/server.js:62`
 - [x] `auth-surface-parity-unguarded` **[M/M · 닫힘 2026-12-15]** 갈림은 고치지 않고 `docs/reference/auth-surface.md` 두 표에 선언 — 가드 `check-auth-surface.mjs` 가 아홉 소스와 집합 대조
 - [x] `admin-family-scope-undeclared` **[M/S · 닫힘 2026-12-15]** admin-capability 의 Scope 절 — 가드 `check-admin-capability.mjs` 가 범위 밖 목록을 아홉 파사드와 대조
-- [ ] `tenth-language-registration-registry` **[M/M]** 10번째 언어를 넣으려면 38개 파일의 언어 목록을 손으로 고쳐야 한다 — 등록 지점 레지스트리가 없다 · `scripts/check-admin-capability.mjs:23`
+- [x] `tenth-language-registration-registry` **[M/M · 기각 2026-12-15]** → `rejected.md` 「열 번째 언어 등록 지점 목록」
 - [ ] `cross-cutting-http-capabilities` **[L/M]** User-Agent·프록시·재시도·로깅 훅이 9개 언어 전부 없다 — 횡단 HTTP 능력이 축에서 빠졌다 · `node/src/config.ts:7`
 - [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용) · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 536행
 
@@ -554,7 +554,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `rust-attest-crate-path` **[M/S · 신규·닫힘 2026-12-06 #1349]** 게시 전 `cargo package` · 뒤에 `cksum` 대조 — 1.2.0 은 증명 없음
 - [x] `rust-lock-yanked-pin-project-lite` **[L/S · 신규·닫힘 2026-12-06 #1347]** 두 락 0.2.19 · `cargo audit --deny yanked`(rust-ci · security-audit)
 - [x] `dependabot-alerts-ruled-not-dismissed` **[L/S · 신규·닫힘 2026-12-06 #1348]** #65 고침 · rsa 둘은 `rust-ci.yml` 판정 사유로 dismiss
-- [ ] `workflow-yaml-validity-unguarded` **[M/S · 신규 2026-12-15]** #1436 이 잡 키 줄을 지워 `published-floor.yml` 이 무효였다(#1439 고침) — 워크플로를 YAML 파서로 읽는 가드가 없어 doc-facts 가 초록이었다 · `.github/workflows/published-floor.yml:67`
+- [x] `workflow-yaml-validity-unguarded` **[M/S · 닫힘 2026-12-15]** doc-facts 가 `scripts/lint-workflows.sh`(actionlint 핀 · 체크섬)를 돈다 — 자가테스트가 #1436 중복 키 · #1424 `uses:` 잡 timeout 을 되살려 잡는다
 - [ ] `repo-settings-ssot-gap` **[L/S]** 브랜치 자동삭제 등 저장소 설정이 SSOT 밖 — 원격이 깨끗한 이유가 어디에도 안 적혀 있다 · `.github/security-config.json:2`
 - [x] `integration-coverage-drift-is-warning-only` **[M/S · 닫힘 2026-11-17 #1123]** 레인 아홉이 리포트의 종료코드를 그대로 받는다(DRIFT 도 빨강) · 배선 `test-integration-coverage-gate.sh` · 재판정: 레인당 최근 실행의 미실행 집합이 같은 코드에서 흔들리지 않는다(135 실행)
 - [x] `php-dist-archive-ships-dev-files` **[L/S · 신규 2026-12-04 · 닫힘 2026-12-06 #1324]** `export-ignore` + php-ci `dist-archive` 잡이 최상위 넷을 대조한다

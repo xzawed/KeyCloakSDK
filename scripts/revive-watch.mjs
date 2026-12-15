@@ -67,6 +67,7 @@ export const PROBES = {
     },
   },
   'capability matrix **L열** 가드': { kind: 'tree', run: (root) => tenthLanguage(root) },
+  '열 번째 언어 등록 지점 목록': { kind: 'tree', run: (root) => tenthLanguage(root) }, // 「계획」은 사건이다 — 트리에 들어오면 이것이 운다
   '`DEPLOY.md` 3분할': { kind: 'tree', run: (root) => tenthLanguage(root) }, // 자격증명 분실은 사건이다 — 사람이 본다
   '`global.json`으로 .NET SDK 밴드 고정': {
     kind: 'tree', // 판정 당시의 대상 집합 — 바뀌면 그 라인이 서비싱 안인지 다시 본다(SDK 밴드 실패는 dotnet-ci 가 빨갛다)
@@ -197,6 +198,10 @@ export const SUBSTITUTES = {
   'capability matrix **L열** 가드': '기대는 것(「단위 · E2E 가 같은 커밋에서 먼저 깬다」)이 아홉 레인의 시험 전체라 한 자리로 특정되지 않는다 — 조건은 열 번째 언어 탐침이 잰다',
   'KGP 2.4.20': '근거는 외부 도구(CodeQL)의 지원 지연이다',
   'kotlin 취소된 `validate` 즉시 반환': '근거는 새 위험(취소마다 스레드 · 상한 없는 배경 조회)이다 — 기대는 가드가 없다',
+  '열 번째 언어 등록 지점 목록': [
+    { what: '손 목록 가드를 트리 언어와 분할 대조하는 축', file: 'scripts/test/test-lang-universe.sh', re: /^lu_guard check-admin-capability\.mjs /m },
+    { what: '그 축을 PR 마다 돌리는 줄', file: HYGIENE, re: /^\s*(?:-\s+)?(?:run:\s*)?sh scripts\/test\/test-lang-universe\.sh\b/m },
+  ], // 행의 다른 반쪽(플레이북 5단계)은 .md 라 단언하지 않는다 — uncommented 가 HTML 주석 규칙을 모른다(사본 금지: check-docs 소유)
   'PHP 브랜치 커버리지 게이트': '근거는 드라이버 사실(PCOV 는 가지가 없다)과 실행 시간 실측이다 — 기대는 가드가 없다',
 }
 

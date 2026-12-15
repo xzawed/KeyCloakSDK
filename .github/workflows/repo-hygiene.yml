@@ -101,6 +101,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
+      - name: 워크플로 유효성 가드 자가테스트(#1436 중복 키 · #1424 uses 잡 timeout · 예외의 폭)
+        run: sh scripts/test/test-lint-workflows.sh
+      - name: 워크플로 유효성(actionlint — 무효 파일은 어떤 잡도 실패시키지 않는다)
+        run: sh scripts/lint-workflows.sh
       - name: 가드 자가테스트(변이 3종이 전부 잡히는지)
         run: sh scripts/test/test-check-docs.sh
       - name: CHANGELOG 원장 자가테스트(검사 8d · 회전)
