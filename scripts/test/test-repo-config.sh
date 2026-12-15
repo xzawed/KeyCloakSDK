@@ -240,9 +240,15 @@ assert_contains "$out" '1 repository.allow_auto_merge: want=false have=true' 'fa
 out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["b","a"]}}' node -e "$RSD")"
 assert_contains "$out" '0 ' 'topics 를 순서 없이 대조한다'
 out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["a"]}}' node -e "$RSD")"
-assert_contains "$out" '1 repository.topics: want=a,b have=a' 'topics 의 빠진 원소를 잡는다'
+assert_contains "$out" '1 repository.topics: want=["a","b"] have=["a"]' 'topics 의 빠진 원소를 잡는다'
 out="$(cd "$DIR/.." && W='{"repository":{"topics":["a"]}}' H='{"repository":{"topics":["a","x"]}}' node -e "$RSD")"
-assert_contains "$out" '1 repository.topics: want=a have=a,x' 'topics 의 남는 원소를 잡는다'
+assert_contains "$out" '1 repository.topics: want=["a"] have=["a","x"]' 'topics 의 남는 원소를 잡는다'
+# 원소 경계를 지킨다 — 쉼표로 이어 비교하면 아래 둘이 같아졌다(Grok 레그).
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["a,b"]}}' node -e "$RSD")"
+assert_contains "$out" '1 ' 'topics 를 원소 경계까지 대조한다'
+# 라이브 null 은 「없음」이 아니라 null 로 찍는다.
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{"repository":{"delete_branch_on_merge":null}}' node -e "$RSD")"
+assert_contains "$out" 'have=null' '라이브 null 을 null 로 찍는다'
 # 선언한 topics 가 트리의 언어마다 하나씩 담는가 — 아홉 중 다섯만 담긴 채 20개 한도를 소진해 있었다(등록부
 # repo-topics-omit-four-languages). 언어 → topic 표는 여기 하나다. 열 번째 언어는 표에 없어서 운다.
 . "$DIR/../lib/deploy-facts.sh"

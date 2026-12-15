@@ -144,10 +144,11 @@ export function securityDrift(want, have) {
   }
   // 저장소 설정 — GET /repos/{o}/{r} 의 최상위 키. 선언한 키만 본다(응답의 나머지는 이 SSOT 밖이다).
   // 배열(topics)은 집합이다 — 서버가 돌려주는 순서는 의미가 없다.
-  const norm = (x) => (Array.isArray(x) ? [...x].sort().join(',') : x)
+  // 정렬한 뒤 JSON 으로 잰다 — 쉼표로 이으면 `["a,b"]` 와 `["a","b"]` 가 같아진다(Grok 레그).
+  const norm = (x) => (Array.isArray(x) ? JSON.stringify([...x].sort()) : x)
   for (const [k, v] of Object.entries(want.repository ?? {})) {
     const got = have.repository?.[k]
-    if (norm(got) !== norm(v)) out.push(`repository.${k}: want=${norm(v)} have=${norm(got) ?? '(없음)'}`)
+    if (norm(got) !== norm(v)) out.push(`repository.${k}: want=${norm(v)} have=${got === undefined ? '(없음)' : norm(got)}`)
   }
   return out
 }
@@ -353,7 +354,7 @@ export function finish(cmd, drift) {
   // 그 사실을 여기 적지 않으면, 보안 축 드리프트를 본 사람이 `apply`를 돌리고 아무것도 바뀌지 않은 채 끝난다.
   lines.push(
     '보안 기능(secret scanning · CodeQL · private vulnerability reporting)과 병합 설정(`repository`)은 `apply` 대상이 아니다 —',
-    '사람이 판정해 GitHub 설정에서 켜거나, `gh api -X PUT repos/<o>/<r>/private-vulnerability-reporting` · `gh api -X PATCH repos/<o>/<r> -F <키>=<값>` 처럼 직접 바꾼다.',
+    '사람이 판정해 GitHub 설정에서 켜거나, `gh api -X PUT repos/<o>/<r>/private-vulnerability-reporting` · `gh api -X PATCH repos/<o>/<r> -F <키>=<값>`(topics 는 `-X PUT repos/<o>/<r>/topics`) 처럼 직접 바꾼다.',
     'Actions 워크플로 상태도 `apply` 대상이 아니다 — 위 목록의 `gh workflow disable|enable <id>` 로 고친다.',
   )
   return { code: 1, lines }
