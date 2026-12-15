@@ -82,7 +82,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `tenth-language-deferrals` → `repo-settings-ssot-gap`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `release-readiness-remote-tag-print` → `dependabot-ignore-joins`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -496,7 +496,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 108건 (열림 19)
+## D. 원장 밖 — 108건 (열림 16)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -511,7 +511,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `sonar-suppression-premises` **[M/M · 닫힘 2026-12-01 #1259 — 전제 소멸]** SonarCloud 퇴역으로 억제 셋이 설정 파일째 나갔다
 - [x] `vitest-v4-migration` **[L/M · 닫힘 2026-09-10 #450]** vitest 3에 묶인 유일한 이유가 테스트 두 파일의 `vi.mock` 클래스 팩토리 셋이었다 · `node/test/unit/client.test.ts:1`
 - [ ] `glob-bundled-minimatch` **[L/S · 신규 2026-12-02 #1261]** glob 15.0.0 CJS 번들이 minimatch 11.0.5 를 내장 — 경보 #61(GHSA-c859) `escape()` 잔존(호출 0 · Dependabot 은 못 본다) · 되살릴 조건: scratch 에 최신 glob(`npm view glob version`)을 깔아 `require('glob').escape('!x').length === 3`(지금 2) · `node/package.json`
-- [ ] `tenth-language-deferrals` **[L/S]** 「10번째 언어가 들어올 때」가 여러 유예의 공통 트리거인데, 그때 무엇을 함께 해야 하는지가 한 곳에 없다 · `docs/guides/add-a-language-playbook.md:105`
+- [x] `tenth-language-deferrals` **[L/S · 재판정으로 닫힘 2026-12-15]** 한 곳이 있다 — 언어를 하나 심으면 `revive-watch.mjs --tree`(repo-hygiene · PR 마다)가 그 트리거의 기각 행 셋을 다 짚는다(실측 rc 0 → 1). 코드 속 유예는 손 목록 가드가 시끄럽게 실패한다(`test-lang-universe.sh`)
 - [ ] `release-readiness-remote-tag-print` **[L/S]** 릴리스 준비도 도구가 로컬 클론의 태그만 보고 「태그 없음」을 답한다 — 되살릴 조건은 두 값을 나란히 인쇄하는 것 · `scripts/release-readiness.sh:93`
 - [ ] `dotnet-eol-dependency-lines` **[M/M · 신규 2026-11-13 · 판정 2026-11-13 유예 유지]** .NET 9 EOL(2026-11-10)로 `DI.Abstractions` 9.x 가 끝났다(9.0.23 마지막) — 10.x 는 net8.0 묶음이 있으나 올리면 net8 소비자의 전이 하한이 오른다(#57 · #1049 가 메이저를 무시로 닫음). admin `Keycloak.AuthServices.Sdk` 는 net8.0 을 싣는 마지막 판이 2.7.0 이다(2.8.0 부터 net10.0 전용 — NuGet 등록 `dependencyGroups`). 되살릴 조건: 9.x · 2.7.0 취약점이나 지원 종료 공지, 또는 net8.0 대상 제거 — 판정 2026-11-13 셋 다 아니다(GHSA `gh api '/advisories?ecosystem=nuget&affects=<패키지>'` 0 · dotnet-ci 전이 취약 감사 0 · 상류 릴리스 노트에 공지 없음 · 대상 `net8.0;net10.0`) · `dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj`
 
@@ -555,7 +555,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `rust-lock-yanked-pin-project-lite` **[L/S · 신규·닫힘 2026-12-06 #1347]** 두 락 0.2.19 · `cargo audit --deny yanked`(rust-ci · security-audit)
 - [x] `dependabot-alerts-ruled-not-dismissed` **[L/S · 신규·닫힘 2026-12-06 #1348]** #65 고침 · rsa 둘은 `rust-ci.yml` 판정 사유로 dismiss
 - [x] `workflow-yaml-validity-unguarded` **[M/S · 닫힘 2026-12-15]** doc-facts 가 `scripts/lint-workflows.sh`(actionlint 핀 · 체크섬)를 돈다 — 자가테스트가 #1436 중복 키 · #1424 `uses:` 잡 timeout 을 되살려 잡는다
-- [ ] `repo-settings-ssot-gap` **[L/S]** 브랜치 자동삭제 등 저장소 설정이 SSOT 밖 — 원격이 깨끗한 이유가 어디에도 안 적혀 있다 · `.github/security-config.json:2`
+- [x] `repo-settings-ssot-gap` **[L/S · 닫힘 2026-12-15]** `security-config.json` `repository.delete_branch_on_merge` — `repo-config.mjs check` 가 대조(뒤집으면 rc 1)
 - [x] `integration-coverage-drift-is-warning-only` **[M/S · 닫힘 2026-11-17 #1123]** 레인 아홉이 리포트의 종료코드를 그대로 받는다(DRIFT 도 빨강) · 배선 `test-integration-coverage-gate.sh` · 재판정: 레인당 최근 실행의 미실행 집합이 같은 코드에서 흔들리지 않는다(135 실행)
 - [x] `php-dist-archive-ships-dev-files` **[L/S · 신규 2026-12-04 · 닫힘 2026-12-06 #1324]** `export-ignore` + php-ci `dist-archive` 잡이 최상위 넷을 대조한다
 - [x] `php-mirror-check-pretag-ssot` **[M/S · 신규·닫힘 2026-11-14 #1081]** 미러 확인이 태그 전에 움직이는 SSOT 를 봤다 — readiness 는 정상에 ⚠️ · 번 버전에 ✅, `php-mirror` 잡은 릴리스 PR 마다 빨강(#937). 기준선으로
@@ -623,7 +623,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `release-provenance-four-lanes` **[M/M · 신규 2026-11-15 · 닫힘 2026-11-16 #1105]** 네 레인이 게시한 바이트를 증명한다 · `scripts/test/test-release-attestation.sh` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 닫힘 2026-12-15]** 게시 바이트 55 파일 증명 일치(dotnet DLL 2 · php 52 · ruby 1 · rust 1.2.0 은 없음) · 주간 `check-published-provenance.mjs` · 경계 ↔ 안내서는 자가테스트
 - [ ] `dependency-license-claims-unverified` **[L/M]** CLAUDE.md가 아홉 스택 전부의 라이선스 호환을 단언하는데 CI에 라이선스 검사가 0건 · `CLAUDE.md:150`
-- [ ] `repo-topics-omit-four-languages` **[L/S]** 저장소 topics가 아홉 언어 중 다섯만 담고 20개 한도를 소진했다 — 그리고 topics는 SSOT 밖이다 · `.github/security-config.json:2`
+- [x] `repo-topics-omit-four-languages` **[L/S · 닫힘 2026-12-15]** `repository.topics` — 언어마다 하나 · 한도 20 을 `test-repo-config.sh` 가 트리와 대조(옛 목록 4 FAIL)
 - [x] `java-short-code-verifier-leaks-iae` **[M/S · 신규·닫힘 2026-09-25 #585]** JVM 짝의 로컬 거부를 전부 SDK 타입으로(변이 22/22) · `AuthClientInputBoundaryTest.java` · 서사: `git show c3ceebba:docs/superpowers/plans/remaining-work.md` 의 이 항목
 - [x] `jvm-config-values-leak-lower-exceptions` **[M/M · 신규·닫힘 2026-09-25 #588]** JVM 은 설정값을 생성 시점에 검증해 `KeycloakConfigException` 으로 낸다 — 검증 목록 · 판정 · 프로브 · 변이는 #588 이 소유한다 · `KeycloakConfig.java`
 - [x] `config-url-values-leak-ruby-dotnet-node` **[M/M · 닫힘 2026-09-26 #589]** 셋 다 생성 시 ConfigError(절대 http(s) URL) — 밑줄 호스트는 받는다 · `ruby/lib/keycloak_sdk/config.rb` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
