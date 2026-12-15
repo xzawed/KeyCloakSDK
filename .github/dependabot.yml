@@ -85,9 +85,11 @@ updates:
       # 되지만, 병합하면 Kotlin 보안 스캔이 조용히 빠진다. 두 좌표가 함께 움직인다(KGP 플러그인 · kotlin-test-junit5).
       # 해제 조건: CodeQL 이 2.5 를 지원한다(위 로그 문구의 상한이 오른다). 해제할 때 #1374 가 푸시해 둔 수정
       # (kgp 밴드 `kgp=2.5.0 gradle=8.14-9.8.1` · kotlin.md · unit-unreached.json)을 함께 되살린다.
-      # ⚠️ 플러그인의 좌표는 `kotlin("jvm")` 이 아니라 마커 아티팩트다 — 이름을 `org.jetbrains.kotlin.jvm` 으로
-      # 적으면 일치하지 않아 #1377 로 다시 올라왔다(작업 로그 GET …/org.jetbrains.kotlin.jvm.gradle.plugin/maven-metadata.xml).
-      - dependency-name: 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin'
+      # ⚠️ dependabot 이 `kotlin("jvm")` 플러그인에 붙이는 이름은 `jvm` 이다 — 좌표를 짐작하지 말고 그 PR 커밋의
+      # `updated-dependencies:` 를 읽는다(#1367·#1374·#1377·#1451 전부 `dependency-name: jvm`). `org.jetbrains.kotlin.jvm`
+      # 과 마커 좌표 `…:org.jetbrains.kotlin.jvm.gradle.plugin` 은 둘 다 일치하지 않아 #1377 · #1451 로 다시 올라왔다.
+      # 재측정: gh pr view <n> --json commits --jq '.commits[0].messageBody'
+      - dependency-name: 'jvm'
         versions: ['>=2.5.0']
       - dependency-name: 'org.jetbrains.kotlin:kotlin-test-junit5'
         versions: ['>=2.5.0']

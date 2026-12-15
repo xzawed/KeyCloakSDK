@@ -200,7 +200,7 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
      선언한 판」. 사람 판정이다(#805·#806 의 1.15 → 1.23.0 기각 — 값이 RESTEasy 의 선언을 뜻한다).
      ⚠️ 이 주석은 앵커 **앞**에 둔다 — 검사는 앵커 바로 다음 줄을 문단으로 읽는다. -->
 <!-- doc-guard: kind=ignores source=.github/dependabot.yml min=13 -->
-- ⚠️ **dependabot이 올려서는 안 되는 핀 일곱 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`)·스캐너 지원 상한(`org.jetbrains.kotlin.jvm.gradle.plugin`·`kotlin-test-junit5`)·타깃 TFM 이 허용하는 판(`Microsoft.Extensions.DependencyInjection.Abstractions`·`Microsoft.Bcl.Cryptography`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
+- ⚠️ **dependabot이 올려서는 안 되는 핀 일곱 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`)·스캐너 지원 상한(KGP `jvm`·`kotlin-test-junit5`)·타깃 TFM 이 허용하는 판(`Microsoft.Extensions.DependencyInjection.Abstractions`·`Microsoft.Bcl.Cryptography`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
 
 ## 확정 의존성 (BOM으로 고정)
 
@@ -209,7 +209,7 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
 |---|---|---|
 | Keycloak admin-client | `org.keycloak:keycloak-admin-client` | 26.0.13 |
 | OAuth2/OIDC SDK | `com.nimbusds:oauth2-oidc-sdk` | 11.39.1 |
-| JOSE/JWT | `com.nimbusds:nimbus-jose-jwt` | 10.11 |
+| JOSE/JWT | `com.nimbusds:nimbus-jose-jwt` | 10.11.1 |
 | 통합 테스트 | `com.github.dasniko:testcontainers-keycloak` | 4.4.1 |
 | Testcontainers | `org.testcontainers:testcontainers` (+ `-junit-jupiter`) | 2.0.5 |
 | 단위 테스트 | JUnit · Mockito | — |
@@ -350,7 +350,7 @@ dev(테스트 csproj — **앵커 있음**):
 |---|---|---|
 | Admin(재사용, api) | `org.keycloak:keycloak-admin-client` | 26.0.13 |
 | 인증(재사용) | `com.nimbusds:oauth2-oidc-sdk` | 11.39.1 |
-| JWT(재사용, 강화 검증) | `com.nimbusds:nimbus-jose-jwt` | 10.11 |
+| JWT(재사용, 강화 검증) | `com.nimbusds:nimbus-jose-jwt` | 10.11.1 |
 | 코루틴(신규, 공개 suspend 노출 → api) | `org.jetbrains.kotlinx:kotlinx-coroutines-core` | 1.11.0 |
 | 통합 테스트 | `com.github.dasniko:testcontainers-keycloak` | 4.4.1 |
 | Testcontainers | `org.testcontainers:testcontainers` (+ `-junit-jupiter`) | 2.0.5 |

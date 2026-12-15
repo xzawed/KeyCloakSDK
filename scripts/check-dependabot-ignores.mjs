@@ -209,7 +209,7 @@ export const NO_JOIN = {
   'maven /java commons-codec:commons-codec': { shape: '(전부)', why: '해제 조건이 RESTEasy 가 선언한 판이다 — mvn 의존 해석(네트워크)으로만 읽힌다(명령은 ignore 주석)' },
   'gradle /kotlin commons-codec:commons-codec': { shape: '(전부)', why: '위 maven 항목과 같은 핀 · 같은 조건' },
   'gradle /kotlin org.jetbrains.kotlin:kotlin-stdlib': { shape: MINOR_MAJOR, why: 'languageVersion ↔ 전이 stdlib 은 check-versions.mjs 「소비자 하한 정합」이 잰다' },
-  'gradle /kotlin org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin': { shape: 'versions=>=2.5.0', why: '해제 조건이 외부(CodeQL 의 Kotlin 지원 상한)다' },
+  'gradle /kotlin jvm': { shape: 'versions=>=2.5.0', why: '해제 조건이 외부(CodeQL 의 Kotlin 지원 상한)다' },
   'gradle /kotlin org.jetbrains.kotlin:kotlin-test-junit5': { shape: 'versions=>=2.5.0', why: 'KGP 와 같은 외부 조건' },
   'github-actions / dtolnay/rust-toolchain': { shape: '(전부)', why: '무조건 — ref 가 브랜치라 자동 범프가 구조적으로 틀린다' },
   'github-actions / pypa/gh-action-pypi-publish': { shape: '(전부)', why: '무조건 — ref 가 브랜치(안정성 채널)다' },
