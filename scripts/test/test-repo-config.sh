@@ -220,6 +220,25 @@ assert_eq "1" "$(cd "$DIR/.." && node -e "
     process.stdout.write(String(d.length));
   });")" '조회가 빠지면 조용히 통과하지 않고 드리프트로 잡는다'
 
+# 저장소 병합 설정(`repository`) — 브랜치 자동삭제가 원격을 깨끗하게 두는 이유인데 어디에도 안
+# 적혀 있었다(등록부 repo-settings-ssot-gap). 값은 GET /repos/{o}/{r} 최상위 키다.
+assert_eq "true" "$(node -e "
+  const r=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));
+  process.stdout.write(String(r.repository.delete_branch_on_merge));" "$SEC")" '브랜치 자동삭제가 true 로 선언돼 있다'
+RSD="import('./repo-config.mjs').then(({securityDrift})=>{const d=securityDrift(JSON.parse(process.env.W),JSON.parse(process.env.H));process.stdout.write(String(d.length)+' '+d.join('|'));});"
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{"repository":{"delete_branch_on_merge":false}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.delete_branch_on_merge: want=true have=false' 'securityDrift 가 저장소 설정 불일치를 잡는다'
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{"repository":{"delete_branch_on_merge":true,"has_wiki":true}}' node -e "$RSD")"
+assert_contains "$out" '0 ' 'securityDrift 가 일치하는 저장소 설정을 오탐하지 않는다(선언 밖 키는 보지 않는다)'
+# 조회 결과를 have 에 안 넣으면(checkSecurity 배선이 빠지면) 조용히 통과하지 않는다.
+out="$(cd "$DIR/.." && W='{"repository":{"delete_branch_on_merge":true}}' H='{}' node -e "$RSD")"
+assert_contains "$out" '1 repository.delete_branch_on_merge: want=true have=(없음)' '저장소 조회가 빠지면 드리프트로 잡는다'
+# false 선언도 대조된다(falsy 를 「선언 없음」으로 건너뛰지 않는다).
+out="$(cd "$DIR/.." && W='{"repository":{"allow_auto_merge":false}}' H='{"repository":{"allow_auto_merge":true}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.allow_auto_merge: want=false have=true' 'false 로 선언한 저장소 설정도 대조한다'
+assert_eq "1" "$(sed -n '/^function checkSecurity(/,/^}/p' "$CFG" | grep -cE '^[[:space:]]*repository: JSON\.parse\(repoRes\.out\),?$')" \
+  'checkSecurity 가 저장소 조회 결과를 대조에 넘긴다(배선)'
+
 
 # ---- PHP 미러 룰셋 (mirrorRulesetDrift) ----
 # ⚠️ `--repo <미러>` 로는 대조할 수 없다 — 그 플래그는 **이 저장소의 정의를** 다른 저장소에

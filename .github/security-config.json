@@ -1,5 +1,9 @@
 {
-  "_comment": "저장소 보안 기능의 SSOT. `node scripts/repo-config.mjs check`가 라이브 설정과 대조한다(관리자 토큰 필요 → 유지자 로컬 실행, 룰셋과 같은 방식). 2026-08-23 활성화.",
+  "_comment": "저장소 보안 기능 · 병합 설정의 SSOT. `node scripts/repo-config.mjs check`가 라이브 설정과 대조한다(관리자 토큰 필요 → 유지자 로컬 실행, 룰셋과 같은 방식). 2026-08-23 활성화.",
+  "repository": {
+    "_comment": "GET /repos/{o}/{r} 최상위 키 — 선언한 키만 대조한다. delete_branch_on_merge: 병합된 PR 의 머리 브랜치를 GitHub 이 지운다 — 원격에 main 만 남는 이유가 이것이다(끄면 병합마다 브랜치가 쌓인다). 로컬 브랜치 · 워크트리는 지우지 않는다.",
+    "delete_branch_on_merge": true
+  },
   "security_and_analysis": {
     "dependabot_security_updates": "enabled",
     "secret_scanning": "enabled",

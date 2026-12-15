@@ -142,6 +142,11 @@ export function securityDrift(want, have) {
     const hp = have.private_vulnerability_reporting?.enabled
     if (hp !== wp.enabled) out.push(`private_vulnerability_reporting: want=${wp.enabled} have=${hp ?? '(조회 안 됨)'}`)
   }
+  // 저장소 병합 설정 — GET /repos/{o}/{r} 의 최상위 키. 선언한 키만 본다(응답의 나머지는 이 SSOT 밖이다).
+  for (const [k, v] of Object.entries(want.repository ?? {})) {
+    const got = have.repository?.[k]
+    if (got !== v) out.push(`repository.${k}: want=${v} have=${got ?? '(없음)'}`)
+  }
   return out
 }
 
@@ -315,6 +320,7 @@ function checkSecurity(repo, cmd) {
     security_and_analysis: JSON.parse(repoRes.out).security_and_analysis,
     code_scanning_default_setup: JSON.parse(csRes.out),
     private_vulnerability_reporting: JSON.parse(pvrRes.out),
+    repository: JSON.parse(repoRes.out),
   }
   const diffs = securityDrift(want, have)
   diffs.push(...mirrorDrift(want))
