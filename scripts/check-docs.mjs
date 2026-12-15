@@ -1020,7 +1020,8 @@ function checkUnclosedComment(rel, text) {
 // 인자는 이미 주석을 벗긴 텍스트다(`checkCoverageGates` 가 벗겨 넘긴다).
 function firstGateClaim(text) {
   for (const line of text.split(/\r?\n/)) {
-    const idx = line.search(/게이트|gate/i)
+    // `\b` — aggregate·delegate 속 gate 가 첫 게이트 줄을 가로채지 않게(gates 는 맞는다).
+    const idx = line.search(/게이트|\bgate/i)
     if (idx < 0) continue
     const nums = [...line.slice(idx).matchAll(/\d{1,3}/g)].map((m) => m[0])
     if (nums.length >= 2) return [nums[0], nums[1]]
@@ -1097,7 +1098,7 @@ const COVERAGE_README = [
     line: /≥ (\d+)% line coverage/,
     branch: /(\w+) languages also need ≥ (\d+)% branch coverage/,
     only: /\(([^)]*) measure lines only\)/,
-    split: /,\s*|\s+and\s+/,
+    split: /,\s*(?:and\s+)?|\s+and\s+/, // 옥스퍼드 쉼표(「, and」)도 맞는 표기다
     words: { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 },
   },
   {

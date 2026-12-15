@@ -433,6 +433,10 @@ assert_contains "$OUT" "커버리지 게이트 문서=라인90/브랜치85" "줄
 printf '%s\n' '- 전체 빌드+검증: `mvn -f java/pom.xml verify` (커버리지 게이트 50/40 포함)' > "$TMP/.claude/rules/java.md"
 OUT="$(node "$GUARD" "$TMP" --strict 2>&1)" || true
 assert_not_contains "$OUT" "커버리지 게이트" "주석 없는 맞는 본문은 게이트 오류가 없어야 한다(대조군)"
+# (마) 「gate」 는 낱말 머리에서만 — aggregate·delegate 속 gate 가 첫 게이트 줄을 가로채면 드리프트가 가려진다.
+printf '%s\n' 'The aggregate 50 40 note.' '- 전체 빌드+검증: `mvn -f java/pom.xml verify` (커버리지 게이트 90/85 포함)' > "$TMP/.claude/rules/java.md"
+OUT="$(node "$GUARD" "$TMP" --strict 2>&1)" || true
+assert_contains "$OUT" "커버리지 게이트 문서=라인90/브랜치85" "낱말 속 gate(aggregate)가 주장을 가로채면 안 된다(거짓 초록)"
 
 # ---- 검사 4 · 아홉 언어 — 셋(java·kotlin·node)만 보던 때 나머지 여섯은 문서 숫자가 빌드와
 # 달라도 조용했다. 언어마다 소스 모양이 달라(gemspec 호출 · 워크플로 셸 · pyproject) 표가 소스
@@ -512,6 +516,11 @@ cov_all() { # python_fail_under
 cov_all 100
 OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
 assert_not_contains "$OUT" "커버리지 기준 행" "README 집계가 아홉 소스와 맞으면 조용해야 한다(대조군)"
+cov_all 100
+sed -i 's/(Go, PHP and Rust measure/(Go, PHP, and Rust measure/' "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$(cat "$T4/README.md")" "(Go, PHP, and Rust measure" "옥스퍼드 쉼표 변이가 실제로 들어갔다"
+assert_not_contains "$OUT" "커버리지 기준 행" "옥스퍼드 쉼표 목록(「, and」)은 맞는 표기다 — 거짓 빨강 금지"
 cov_all 100
 sed -i 's/(Go, PHP and Rust measure/(PHP and Rust measure/' "$T4/README.md"
 OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
