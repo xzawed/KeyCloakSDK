@@ -107,7 +107,7 @@
       "php/src/Admin/UsersResource.php:UsersResource::__debugInfo": "coverage-omit-hides-security-paths",
       "php/src/AuthClient.php:AuthClient::introspectionTooLarge": "unit:ledger",
       "php/src/AuthClient.php:AuthClient::logoutTooLarge": "unit:ledger",
-      "php/src/AuthClient.php:AuthClient::logoutUrl": "auth-surface-parity-unguarded"
+      "php/src/AuthClient.php:AuthClient::logoutUrl": "unit:ledger"
     }
   },
   "ruby": {

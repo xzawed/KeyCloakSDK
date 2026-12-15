@@ -1,4 +1,5 @@
-<!-- doc-budget: max-bytes=7873 -->
+<!-- doc-budget: max-bytes=8163 -->
+<!-- 7873 → 8163 (2026-12-15, auth-surface-parity-unguarded): 래칫 조건 (1) — 새 행이 가리키는 문서의 두 표를 check-auth-surface.mjs 가 아홉 소스와 집합으로 대조한다. -->
 <!-- 8124 → 7873 (2026-11-30): 계획서 changelog-fragments 를 내렸다(PR 3) — §3 행을 지웠다. -->
 # 문서 지도 (Documentation Map)
 
@@ -38,6 +39,7 @@ SDK를 **쓰는** 사람을 위한 문서다. 영문으로 유지하며 한글 �
 | [Getting Started](guides/getting-started.md) | 운영 | 언어마다 설치→퀵스타트를 한 흐름으로 밟는 유일한 자리. Python `aio` / Node / .NET / Rust **async 변형**을 나란히 둔 것. 언어별 런타임 하한이 `doc-guard`로 빌드 파일과 대조되는 자리이기도 하다. |
 | [Compatibility reference](reference/compatibility.md) | 운영 | 각 **게시본**이 실제로 어떤 Keycloak 서버 범위·기반 라이브러리·런타임으로 나갔는가. `main`이 아니라 그 릴리스의 값이라는 것이 이 표의 요지다. 버전 칸은 `df_published_version`과 기계 대조된다. |
 | [Admin capability reference](reference/admin-capability.md) | 운영 | 언어별 admin 직접 커버리지 5×5 표와, 편의 메서드가 없을 때 무엇을 대신 부르는가. **U 열은 아홉 소스와 기계 대조된다**(`check-admin-capability.mjs`) — 표를 찾는 세 줄은 문구가 곧 조준점이다. |
+| [Auth surface reference](reference/auth-surface.md) | 운영 | auth 공개 연산 · OIDC 엔드포인트 필드의 언어 × 이름 표 둘. 한 언어만 가진 이름은 **선언된 갈림**이다. **아홉 소스와 집합으로 기계 대조된다**(`check-auth-surface.mjs`) — 두 `##` 제목이 조준점이다. |
 | [Development environment setup](guides/development-setup.md) | 운영 | 새 PC에서 언어별 툴체인을 세우는 **절차**와 `node scripts/doctor.mjs` 사용법. `KCSDK_*` 변수 표는 여기에만 있다. |
 | [Deploying a Keycloak server](guides/deploying-keycloak-server.md) | 운영 | SDK가 아니라 **상대편 서버**를 세우는 법 — 단일 VM + Docker Compose + Caddy 자동 TLS 프로덕션 구성. |
 | [Verifying a release](guides/verifying-releases.md) | 운영 | 레지스트리별 게시물 검증 명령(서명 · 출처 증명 · 재빌드)과 그것이 증명하지 않는 것. |

@@ -443,6 +443,12 @@ jobs:
       - name: Admin capability matrix U열(표 ↔ 9언어 소스)
         run: sh scripts/test/test-admin-capability.sh
 
+      # ⚠️ auth 공개 표면(AuthClient 연산 · OIDC 엔드포인트 필드)의 언어 × 이름 표. 가드가 없던 동안 이미 갈렸다 —
+      # 갈린 이름은 고치지 않고(공개 API 제거 = semver MAJOR) 표에 선언하고, 선언 없이 새로 갈라지는 것을 여기서 막는다.
+      # 자가테스트가 실트리 대조도 함께 돌린다(admin 스텝과 같은 꼴).
+      - name: Auth surface 표(두 표 ↔ 9언어 소스, 집합 대조)
+        run: sh scripts/test/test-auth-surface.sh
+
       # ⚠️ Node 공개 타입 표면 가드(§4 은닉성)의 자가테스트. 그 가드 자체는 `node/dist` 를 봐야
       # 해서 `node-ci` 에만 배선돼 있고(빌드 뒤), 이 자가테스트는 픽스처만 쓰므로 빌드가 필요 없다.
       # 겨누는 것 둘: (1) dist 부재를 통과가 아니라 실패로 만드는 안전장치가 실제로 사는가,
