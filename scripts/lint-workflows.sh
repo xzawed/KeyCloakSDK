@@ -32,7 +32,11 @@ if [ -z "${ACTIONLINT:-}" ]; then
       "https://github.com/rhysd/actionlint/releases/download/v$VERSION/actionlint_${VERSION}_linux_amd64.tar.gz"
     # 체크섬이 다르면 풀지 않는다 — 받은 바이트가 핀과 다르면 그 판정을 믿을 근거가 없다.
     echo "$SHA256  $tgz" | sha256sum -c - >/dev/null
-    tar -xzf "$tgz" -C "$dir" actionlint
+    # 풀기는 옆 디렉터리에서 하고 끝난 뒤에만 옮긴다 — 위 `-x` 검사는 실행 파일이 있으면 받기와
+    # 대조를 건너뛰므로, 중간에 끊긴 풀기가 그 자리에 남으면 다음 호출이 대조 없이 쓴다(Grok 레그).
+    rm -rf "$dir/x" && mkdir "$dir/x"
+    tar -xzf "$tgz" -C "$dir/x" actionlint
+    mv "$dir/x/actionlint" "$ACTIONLINT"
   fi
 fi
 
