@@ -51,6 +51,11 @@ fresh; edit node/test/integration/support.ts 's|keycloak/keycloak:26.6|keycloak/
 assert_eq 1 "$RC" ':latest(파싱 밖) → exit 1'
 assert_contains "$OUT" '읽은 태그 0' '언급 수 ≠ 파싱 수로 잡는다'
 
+fresh; edit node/test/integration/support.ts 's|keycloak/keycloak:26.6|keycloak/keycloak:26.6.x|'; guard
+assert_eq 1 "$RC" ':26.6.x(태그 뒤 남는 글자) → exit 1 — 앞부분만 읽고 26.6 으로 치지 않는다'
+fresh; rm "$T/go/integration_test.go"; guard 1
+assert_eq 1 "$RC" '추적되는데 디스크에 없는 파일 → exit 1(건너뛰면 갈린 태그가 숨는다)'
+
 # 5. 전부 함께 옮기면 초록이다(갈림만 잡는다)
 fresh
 git -C "$T" ls-files | while IFS= read -r f; do

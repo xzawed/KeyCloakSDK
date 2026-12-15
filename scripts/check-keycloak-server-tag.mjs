@@ -33,7 +33,8 @@ const EXEMPT = {
 }
 
 const MENTION = /quay\.io\/keycloak\/keycloak(?![\w-])/g
-const TAG = String.raw`(\d+(?:\.\d+)*(?:-[0-9A-Za-z.]+)?(?:@sha256:[0-9a-f]{64})?)`
+// 태그 뒤에 참조 글자가 남으면(`26.6.x` · `26.6!` · 짧은 digest) 읽지 않는다 — 앞부분만 읽어 26.6 으로 치면 거짓 초록이다.
+const TAG = String.raw`(\d+(?:\.\d+)*(?:-[0-9A-Za-z.]+)?(?:@sha256:[0-9a-f]{64})?)(?![\w.@:!-])`
 const FORMS = [
   new RegExp(String.raw`quay\.io/keycloak/keycloak:${TAG}`, 'g'), // 이미지 참조 한 덩어리
   new RegExp(String.raw`"quay\.io/keycloak/keycloak"\s*,\s*"${TAG}"`, 'g'), // rust GenericImage::new(이름, 태그)
@@ -54,7 +55,10 @@ const exemptSeen = new Set()
 for (const f of files) {
   if (HISTORY.some((re) => re.test(f))) continue
   const p = join(root, f)
-  if (!existsSync(p)) continue
+  if (!existsSync(p)) {
+    errors.push(`${f} 는 추적되는데 디스크에 없다 — 건너뛰면 그 안의 태그가 숨는다(체크아웃을 고치고 다시 돈다)`)
+    continue
+  }
   const text = readFileSync(p, 'utf8')
   if (!text.includes('quay.io/keycloak/keycloak')) continue
   if (f in EXEMPT) {
