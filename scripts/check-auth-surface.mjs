@@ -13,14 +13,19 @@
 //   Node       `#`/private/protected 아닌 메서드 · constructor/toJSON/toString 제외
 //   Go         `AuthClient` 수신자의 대문자 메서드(패키지 전체) · String/GoString/Format 제외
 //   PHP        private/protected 아닌 `function` · `__` 매직 메서드 제외
-//   Rust       `impl AuthClient` 의 `pub fn`(new 제외) + `impl <Trait> for AuthClient` 의 메서드
-//   Ruby       클래스 안 첫 맨 `private`/`protected` 줄 앞의 `def` · initialize · `self.` 제외
+//   Rust       모든 `impl AuthClient` 블록의 `pub fn`(new 제외) + `impl <Trait> for AuthClient` 의 메서드
+//   Ruby       줄 순서대로 — 맨 `private`/`protected` 는 닫고 맨 `public` 은 연다 · `private :name` 은 그 이름을 닫는다 ·
+//              `def` 와 attr_reader/attr_accessor 를 센다 · initialize · `self.` 제외
+//   .NET       메서드에 더해 공개 속성(`=>` · `{ get`)도 — 두 표 모두
 //   Python     `_` 로 시작하지 않는 `def` — aio 미러(AsyncAuthClient)는 sync 집합에서 close→aclose 와 같아야 한다
 // 엔드포인트 표는 필드 · 접근자만 센다 — 정적 팩터리(forRealm · For · from_config · for_realm · new)는 표에 없다.
 //
 // ⚠️ 「추출 0」은 실패다 — 단 0 을 세는 것은 **가시성으로 거르기 전** 선언 수다. Go 의 엔드포인트 타입은 비공개라
 // 공개 이름이 정상적으로 0 이다(표의 Go 열이 전부 `—`). 타입을 찾지 못하면(이름이 바뀌면) 선언 수도 0 이라 운다.
-// ⚠️ 못 가르는 것: 블록 주석 · 문자열 안에 맨 선언 줄만 있는 경우 — 파서가 아니라 줄 머리 닻이다(admin 가드와 같다).
+// ⚠️ 못 가르는 것(범위 밖 — PM 판정 2026-12-15):
+//   · 블록 주석 · 문자열 안의 선언 꼴 줄 — 파서가 아니라 줄 머리 닻이라 선언으로 센다(admin 가드와 같다).
+//   · Kotlin 최상위 확장 함수(`fun AuthClient.x()`) — AuthClient 클래스 몸통만 본다.
+//   · Ruby `def self.x`(AuthClient 의 클래스 메서드) — 인스턴스 표면만 센다.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -119,6 +124,18 @@ function block(lines, startRe, endRe) {
   if (a < 0) return [];
   for (let b = a + 1; b < lines.length; b++) if (endRe.test(lines[b])) return lines.slice(a, b + 1);
   return lines.slice(a);
+}
+
+// 같은 꼴의 블록 **전부**를 이어 붙인다 — Rust 는 `impl AuthClient` 를 여럿 둘 수 있다(첫 블록만 읽으면 둘째의 pub fn 을 놓친다).
+function blocks(lines, startRe, endRe) {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!startRe.test(lines[i])) continue;
+    const b = block(lines.slice(i), startRe, endRe);
+    out.push(...b);
+    i += b.length - 1;
+  }
+  return out;
 }
 
 // Python 클래스 몸통 — 다음 열 0 의 (빈 줄 · 주석 아닌) 줄 앞까지.
@@ -238,11 +255,12 @@ function extract(lang, table) {
               if (m) add(r, m[1], file, true);
             }
           }
-          const prop = /^ {4}((?:(?:public|private|protected|internal|static|required|virtual|override|new)\s+)*)[\w<>[\],.?]+\s+(\w+)\s*(?:\{|=>)/;
-          for (const l of body) {
-            const m = prop.exec(l);
-            if (m) add(r, m[2], file, has(m[1], "public") && !has(m[1], "static"));
-          }
+        }
+        // 속성(`=>` · `{ get`)도 공개 이름이다 — 연산 표에서도(AuthClient 의 공개 속성은 소비자가 부르는 표면이다).
+        const prop = /^ {4}((?:(?:public|private|protected|internal|static|required|virtual|override|new|readonly)\s+)*)[\w<>[\],.?]+\s+(\w+)\s*(?:\{|=>)/;
+        for (const l of body) {
+          const m = prop.exec(l);
+          if (m) add(r, m[2], file, has(m[1], "public") && (ops || !has(m[1], "static")));
         }
         break;
       }
@@ -261,7 +279,7 @@ function extract(lang, table) {
       case "rust": {
         const cls = ops ? "AuthClient" : "OidcEndpoints";
         const fnRe = /^ {4}((?:pub(?:\([^)]*\))?\s+)?)(?:(?:const|async|unsafe)\s+)*fn\s+(\w+)/;
-        const inherent = block(lines, new RegExp(`^impl(?:<[^>]*>)?\\s+${cls}\\s*\\{`), /^\}/);
+        const inherent = blocks(lines, new RegExp(`^impl(?:<[^>]*>)?\\s+${cls}\\s*\\{`), /^\}/);
         for (const l of inherent) {
           const m = fnRe.exec(l);
           if (m) add(r, m[2], file, m[1].trim() === "pub" && m[2] !== "new");
@@ -269,12 +287,9 @@ function extract(lang, table) {
         if (ops) {
           // `impl <Trait> for AuthClient` — 트레이트 메서드는 타입이 공개면 공개다(lib.rs 가 트레이트를 재노출한다).
           const head = /^impl(?:<[^>]*>)?\s+[\w:]+(?:<[^>]*>)?\s+for\s+AuthClient\s*\{/;
-          for (let i = 0; i < lines.length; i++) {
-            if (!head.test(lines[i])) continue;
-            for (const l of block(lines.slice(i), head, /^\}/)) {
-              const m = fnRe.exec(l);
-              if (m) add(r, m[2], file, true);
-            }
+          for (const l of blocks(lines, head, /^\}/)) {
+            const m = fnRe.exec(l);
+            if (m) add(r, m[2], file, true);
           }
         } else {
           for (const l of block(lines, /^pub\s+struct\s+OidcEndpoints\s*\{/, /^\}/).slice(1, -1)) {
@@ -290,16 +305,33 @@ function extract(lang, table) {
         if (a < 0) break;
         const indent = /^\s*/.exec(lines[a])[0];
         const body = block(lines.slice(a), /./, new RegExp(`^${indent}end\\b`));
+        // 줄 순서대로 판정한다 — 맨 `private`/`protected` 는 닫고 맨 `public` 은 다시 연다 · `private :a, :b`(기호 꼴)는 앞서
+        // 선언된 그 이름만 닫는다 · `private def x` 는 그 def 만. attr_reader/attr_accessor 는 두 표 모두에서 공개 이름이다.
         let pub = true;
+        let skipped = 0;
+        const vis = new Map(); // 이름 → 마지막 판정(공개?)
         for (const l of body) {
-          if (/^\s*(?:private|protected)\s*$/.test(l)) pub = false;
-          const d = /^\s*def\s+(self\.)?(\w+[?!=]?)/.exec(l);
-          if (d) add(r, d[2], file, pub && !d[1] && d[2] !== "initialize");
-          if (!ops) {
-            const at = /^\s*attr_(?:reader|accessor)\s+(.+)$/.exec(l);
-            if (at) for (const s of at[1].matchAll(/:(\w+)/g)) add(r, s[1], file, pub);
+          const bare = /^\s*(private|protected|public)\s*$/.exec(l);
+          if (bare) {
+            pub = bare[1] === "public";
+            continue;
           }
+          const sym = /^\s*(private|protected|public)\s+(:\w+[?!=]?(?:\s*,\s*:\w+[?!=]?)*)\s*$/.exec(l);
+          if (sym) {
+            for (const s of sym[2].matchAll(/:(\w+[?!=]?)/g)) if (vis.has(s[1])) vis.set(s[1], sym[1] === "public");
+            continue;
+          }
+          const d = /^\s*(?:(private|protected|public)\s+)?def\s+(self\.)?(\w+[?!=]?)/.exec(l);
+          if (d) {
+            if (d[2] || d[3] === "initialize") skipped += 1;
+            else vis.set(d[3], d[1] ? d[1] === "public" : pub);
+            continue;
+          }
+          const at = /^\s*attr_(?:reader|accessor)\s+(.+)$/.exec(l);
+          if (at) for (const s of at[1].matchAll(/:(\w+)/g)) vis.set(s[1], pub);
         }
+        for (const [name, isPub] of vis) add(r, name, file, isPub);
+        r.raw += skipped;
         break;
       }
       case "python": {
@@ -342,6 +374,9 @@ function parseTable(text, table) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const h = lines.findIndex((l) => l.trim() === `## ${table}`);
   if (h < 0) die(`${rel(DOC)}: no "## ${table}" heading`);
+  // 제목이 둘이면 앞의 것이 뒤의 표를 가린다(첫 매치만 읽으므로) — 어느 쪽이 권위인지 가를 수 없어 실패다.
+  const n = lines.filter((l) => l.trim() === `## ${table}`).length;
+  if (n !== 1) die(`${rel(DOC)}: "## ${table}" heading appears ${n} times — want exactly one`);
   let i = h + 1;
   while (i < lines.length && !lines[i].startsWith("|")) {
     if (/^#{1,6} /.test(lines[i])) die(`${rel(DOC)}: no table under "## ${table}"`);
