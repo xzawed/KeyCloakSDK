@@ -91,6 +91,7 @@ lu_guard integration-coverage.mjs none node "$ROOT/scripts/integration-coverage.
 lu_guard coverage-boundary.mjs none node "$ROOT/scripts/coverage-boundary.mjs" langs
 lu_guard check-versions.mjs tag-ssot node "$ROOT/scripts/check-versions.mjs" --langs
 lu_guard check-admin-capability.mjs none node "$ROOT/scripts/check-admin-capability.mjs" --langs
+lu_guard check-auth-surface.mjs none node "$ROOT/scripts/check-auth-surface.mjs" --langs
 lu_guard doctor.mjs none node "$ROOT/scripts/doctor.mjs" --langs
 
 # ── 파생 규칙의 사본 둘 ────────────────────────────────────────────────────────────────────
