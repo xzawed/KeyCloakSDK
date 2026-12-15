@@ -142,10 +142,12 @@ export function securityDrift(want, have) {
     const hp = have.private_vulnerability_reporting?.enabled
     if (hp !== wp.enabled) out.push(`private_vulnerability_reporting: want=${wp.enabled} have=${hp ?? '(조회 안 됨)'}`)
   }
-  // 저장소 병합 설정 — GET /repos/{o}/{r} 의 최상위 키. 선언한 키만 본다(응답의 나머지는 이 SSOT 밖이다).
+  // 저장소 설정 — GET /repos/{o}/{r} 의 최상위 키. 선언한 키만 본다(응답의 나머지는 이 SSOT 밖이다).
+  // 배열(topics)은 집합이다 — 서버가 돌려주는 순서는 의미가 없다.
+  const norm = (x) => (Array.isArray(x) ? [...x].sort().join(',') : x)
   for (const [k, v] of Object.entries(want.repository ?? {})) {
     const got = have.repository?.[k]
-    if (got !== v) out.push(`repository.${k}: want=${v} have=${got ?? '(없음)'}`)
+    if (norm(got) !== norm(v)) out.push(`repository.${k}: want=${norm(v)} have=${norm(got) ?? '(없음)'}`)
   }
   return out
 }
@@ -328,7 +330,7 @@ function checkSecurity(repo, cmd) {
     console.log(`ok   ${file}`)
     return 0
   }
-  console.log(`::error::${file}: 라이브 보안 설정이 정의와 다르다 (${cmd})`)
+  console.log(`::error::${file}: 라이브 보안 · 병합 설정이 정의와 다르다 (${cmd})`)
   for (const d of diffs) console.log(`  - ${d}`)
   return 1
 }
@@ -350,8 +352,8 @@ export function finish(cmd, drift) {
   // ⚠️ 위 명령들은 룰셋만 다룬다 — `apply`는 보안 기능을 건드리지 않는다(main() 의 보안 절 주석의 판정).
   // 그 사실을 여기 적지 않으면, 보안 축 드리프트를 본 사람이 `apply`를 돌리고 아무것도 바뀌지 않은 채 끝난다.
   lines.push(
-    '보안 기능(secret scanning · CodeQL · private vulnerability reporting)은 `apply` 대상이 아니다 —',
-    '사람이 판정해 GitHub 설정에서 켜거나, `gh api -X PUT repos/<o>/<r>/private-vulnerability-reporting` 처럼 직접 바꾼다.',
+    '보안 기능(secret scanning · CodeQL · private vulnerability reporting)과 병합 설정(`repository`)은 `apply` 대상이 아니다 —',
+    '사람이 판정해 GitHub 설정에서 켜거나, `gh api -X PUT repos/<o>/<r>/private-vulnerability-reporting` · `gh api -X PATCH repos/<o>/<r> -F <키>=<값>` 처럼 직접 바꾼다.',
     'Actions 워크플로 상태도 `apply` 대상이 아니다 — 위 목록의 `gh workflow disable|enable <id>` 로 고친다.',
   )
   return { code: 1, lines }

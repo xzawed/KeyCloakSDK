@@ -236,6 +236,24 @@ assert_contains "$out" '1 repository.delete_branch_on_merge: want=true have=(없
 # false 선언도 대조된다(falsy 를 「선언 없음」으로 건너뛰지 않는다).
 out="$(cd "$DIR/.." && W='{"repository":{"allow_auto_merge":false}}' H='{"repository":{"allow_auto_merge":true}}' node -e "$RSD")"
 assert_contains "$out" '1 repository.allow_auto_merge: want=false have=true' 'false 로 선언한 저장소 설정도 대조한다'
+# 배열(topics)은 집합으로 본다 — 서버가 돌려주는 순서는 의미가 없다.
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["b","a"]}}' node -e "$RSD")"
+assert_contains "$out" '0 ' 'topics 를 순서 없이 대조한다'
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a","b"]}}' H='{"repository":{"topics":["a"]}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.topics: want=a,b have=a' 'topics 의 빠진 원소를 잡는다'
+out="$(cd "$DIR/.." && W='{"repository":{"topics":["a"]}}' H='{"repository":{"topics":["a","x"]}}' node -e "$RSD")"
+assert_contains "$out" '1 repository.topics: want=a have=a,x' 'topics 의 남는 원소를 잡는다'
+# 선언한 topics 가 트리의 언어마다 하나씩 담는가 — 아홉 중 다섯만 담긴 채 20개 한도를 소진해 있었다(등록부
+# repo-topics-omit-four-languages). 언어 → topic 표는 여기 하나다. 열 번째 언어는 표에 없어서 운다.
+. "$DIR/../lib/deploy-facts.sh"
+_topics="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).repository.topics.join(' '))" "$SEC")"
+for L in $(df_tree_langs); do
+  case "$L" in dotnet) _t=csharp ;; go) _t=golang ;; node) _t=typescript ;; java|kotlin|php|python|ruby|rust) _t=$L ;; *) _t='' ;; esac
+  case "${_t:-?} $_topics " in "? "*) _hit=UNMAPPED ;; *" $_t "*) _hit=ok ;; *) _hit=MISSING ;; esac
+  assert_eq "ok" "$_hit" "[topics] $L 의 topic(${_t:-표에 없음 — 열 번째 언어면 정한다}) 이 security-config.json repository.topics 에 있다"
+done
+_tn=0; for _x in $_topics; do _tn=$((_tn + 1)); done
+assert_eq "ok" "$([ "$_tn" -le 20 ] && printf ok || printf "over:$_tn")" '[topics] GitHub 한도 20 개 안이다'
 assert_eq "1" "$(sed -n '/^function checkSecurity(/,/^}/p' "$CFG" | grep -cE '^[[:space:]]*repository: JSON\.parse\(repoRes\.out\),?$')" \
   'checkSecurity 가 저장소 조회 결과를 대조에 넘긴다(배선)'
 
