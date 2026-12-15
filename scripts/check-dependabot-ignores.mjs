@@ -88,6 +88,10 @@ export function parseIgnores(yamlText) {
     }
     throw new Unreadable(`ignore 항목 ${cur.name} 의 모르는 줄: ${raw.trim()}`)
   }
+  // 부류 닫기 — 키 철자 변형(`ignore :` · `"dependency-name":` · 흐름 맵)을 정규식 하나씩 쫓지 않는다. 주석을 걷은 본문의
+  // `dependency-name` 출현 수가 읽은 항목 수와 다르면 어딘가를 못 읽은 것이다(Grok 레그 3회차 실측: 콜론 앞 공백이 rc 0).
+  const mentions = lines.filter((x) => !/^\s*#/.test(x)).map(strip).join('\n').match(/dependency-name/g)?.length ?? 0
+  if (mentions !== out.length) throw new Unreadable(`dependency-name ${mentions} 회 중 ${out.length} 항목만 읽었다 — 이 가드가 모르는 꼴이다`)
   // 빈 목록(`update-types: []`)은 키가 없는 것과 같은 「(전부)」 모양으로 읽혀 넓어진 줄 모른다 — 모른다(Grok 레그 2회차).
   for (const e of out) {
     for (const k of e.keys) {

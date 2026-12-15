@@ -105,6 +105,10 @@ fresh; edit .github/dependabot.yml "s|^\\( *\\)- dependency-name: 'pypa/gh-actio
 assert_eq 2 "$RC" '빈 update-types 목록 → exit 2'
 fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    allow:\\n      - dependency-name: 'requests'\\n\\1|"; guard
 assert_eq 2 "$RC" 'ignore 밖의 dependency-name(allow) → exit 2(가드에 가르칠 때까지)'
+# Grok 레그 3회차 실측 — 콜론 앞 공백(유효한 YAML)이 키 정규식을 비켜 rc 0 이었다. 출현 수 대조가 부류를 닫는다.
+fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    ignore :\\n      - dependency-name : 'requests'\\n\\1|"; guard
+assert_eq 2 "$RC" '콜론 앞 공백 꼴 ignore → exit 2'
+assert_contains "$OUT" '항목만 읽었다' '못 읽은 출현을 말한다'
 fresh; edit .github/dependabot.yml '/^ *ignore:/d;/^ *- dependency-name:/d;/^ *update-types:/d;/^ *versions:/d;/^ *\[.version-update/d'; guard
 assert_eq 2 "$RC" 'ignore 를 하나도 못 읽으면 exit 2(공허한 초록 금지)'
 fresh; edit ruby/keycloak-sdk.gemspec 's|required_ruby_version = ">= 3.2"|required_ruby_version = "~> 3.2"|'; guard
