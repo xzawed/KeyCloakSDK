@@ -5,7 +5,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 FIX="$DIR/fixtures/doc-guard"
 GUARD="$DIR/../check-docs.mjs"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+T4=""
+trap 'rm -rf "$TMP" ${T4:+"$T4"}' EXIT
 
 # 정상 픽스처는 통과해야 한다.
 cp -r "$FIX/." "$TMP/"
@@ -432,6 +433,139 @@ assert_contains "$OUT" "커버리지 게이트 문서=라인90/브랜치85" "줄
 printf '%s\n' '- 전체 빌드+검증: `mvn -f java/pom.xml verify` (커버리지 게이트 50/40 포함)' > "$TMP/.claude/rules/java.md"
 OUT="$(node "$GUARD" "$TMP" --strict 2>&1)" || true
 assert_not_contains "$OUT" "커버리지 게이트" "주석 없는 맞는 본문은 게이트 오류가 없어야 한다(대조군)"
+# (마) 「gate」 는 낱말 머리에서만 — aggregate·delegate 속 gate 가 첫 게이트 줄을 가로채면 드리프트가 가려진다.
+printf '%s\n' 'The aggregate 50 40 note.' '- 전체 빌드+검증: `mvn -f java/pom.xml verify` (커버리지 게이트 90/85 포함)' > "$TMP/.claude/rules/java.md"
+OUT="$(node "$GUARD" "$TMP" --strict 2>&1)" || true
+assert_contains "$OUT" "커버리지 게이트 문서=라인90/브랜치85" "낱말 속 gate(aggregate)가 주장을 가로채면 안 된다(거짓 초록)"
+
+# ---- 검사 4 · 아홉 언어 — 셋(java·kotlin·node)만 보던 때 나머지 여섯은 문서 숫자가 빌드와
+# 달라도 조용했다. 언어마다 소스 모양이 달라(gemspec 호출 · 워크플로 셸 · pyproject) 표가 소스
+# 정규식과 문서 정규식을 둘 다 갖는다. 별도 트리 — 위 $TMP 의 java 쌍을 섞지 않는다.
+T4="$(mktemp -d)"
+cov_src() { # lang line branch
+  case "$1" in
+    ruby) mkdir -p "$T4/ruby/spec"; printf '%s\n' "  minimum_coverage(line: $2, branch: $3) unless ENV[\"X\"]" >> "$T4/ruby/spec/spec_helper.rb" ;;
+    dotnet) mkdir -p "$T4/.github/workflows"; printf '%s\n' "        run: node scripts/check-coverage.mjs \"cov\" --min-line $2 --min-branch $3" >> "$T4/.github/workflows/dotnet-ci.yml" ;;
+    python) mkdir -p "$T4/python"; printf '%s\n' '[tool.coverage.run]' 'branch = true' '[tool.coverage.report]' "fail_under = $2" >> "$T4/python/pyproject.toml" ;;
+    go) mkdir -p "$T4/.github/workflows"; printf '%s\n' "          awk -v p=\"\$pct\" 'BEGIN { exit (p+0 < $2) }' || exit 1" >> "$T4/.github/workflows/go-ci.yml" ;;
+    rust) mkdir -p "$T4/.github/workflows"; printf '%s\n' "      - run: cargo llvm-cov --fail-under-lines $2" >> "$T4/.github/workflows/rust-ci.yml" ;;
+    php) mkdir -p "$T4/.github/workflows"; printf '%s\n' "            exit(\$p >= $2 ? 0 : 1);" >> "$T4/.github/workflows/php-ci.yml" ;;
+    java) mkdir -p "$T4/java"; printf '%s\n' "<limit><minimum>0.$2</minimum></limit><limit><minimum>0.$3</minimum></limit>" > "$T4/java/pom.xml" ;;
+    kotlin) mkdir -p "$T4/kotlin"; printf '%s\n' "minValue = $2" "minValue = $3" > "$T4/kotlin/build.gradle.kts" ;;
+    node) mkdir -p "$T4/node"; printf '%s\n' "thresholds: { lines: $2, branches: $3 }" > "$T4/node/vitest.config.ts" ;;
+  esac
+}
+cov_doc() { # lang
+  mkdir -p "$T4/.claude/rules"
+  case "$1" in
+    ruby) l='cd ruby && bundle exec rspec   # unit + coverage gate 90 lines / 85 branches' ;;
+    dotnet) l='  node ../scripts/check-coverage.mjs /tmp/cov --min-line 90 --min-branch 85' ;;
+    python) l='cd python && pytest   # unit + coverage gate 100%' ;;
+    go) l='- Coverage (logic statements ≥90, network boundary omitted)' ;;
+    rust | php) l='- Coverage (logic lines ≥90%, network boundary omitted)' ;;
+  esac
+  printf '%s\n' "$l" > "$T4/.claude/rules/$1.md"
+  # ruby.md 는 매트릭스 주장(검사 4b)도 요구한다 — 없으면 --strict 종료코드가 그쪽 오류로 빨개져 아래 단언이 공허해진다.
+  if [ "$1" = ruby ]; then
+    printf '%s\n' 'CI runs 3.2·3.4.' >> "$T4/.claude/rules/ruby.md"
+    mkdir -p "$T4/.github/workflows"
+    printf '%s\n' 'jobs:' '  test:' '    strategy:' "      matrix: { ruby: ['3.2', '3.4'] }" > "$T4/.github/workflows/ruby-ci.yml"
+  fi
+}
+for lang in ruby dotnet python go rust php; do
+  if [ "$lang" = python ]; then ok=100; bad=95; else ok=90; bad=70; fi
+  rm -rf "$T4" && mkdir -p "$T4"
+  cov_doc "$lang"; cov_src "$lang" "$ok" 85
+  OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+  assert_not_contains "$OUT" "커버리지 게이트" "$lang: 문서와 빌드가 같으면 게이트 오류가 없어야 한다(대조군)"
+  rm -rf "$T4" && mkdir -p "$T4"
+  cov_doc "$lang"; cov_src "$lang" "$bad" 85
+  OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+  assert_contains "$OUT" "$lang 커버리지 게이트 문서=라인$ok" "$lang: 빌드 임계값 드리프트는 잡혀야 한다(문서 쪽 값)"
+  assert_contains "$OUT" "실제=라인$bad" "$lang: 빌드 임계값 드리프트는 잡혀야 한다(빌드 쪽 값)"
+  assert_ok node "$GUARD" "$T4"              # 기본은 경고
+  assert_fails node "$GUARD" "$T4" --strict  # --strict 는 실패
+  printf '%s\n' 'No threshold here.' > "$T4/.claude/rules/$lang.md"
+  OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+  assert_contains "$OUT" "$lang 커버리지 게이트 주장이 없다" "$lang: 소스가 있는데 문서가 숫자를 안 적으면 통과시키지 않는다(fail-open 금지)"
+  rm -rf "$T4" && mkdir -p "$T4"
+  cov_doc "$lang"; cov_src "$lang" "$ok" 85; cov_src "$lang" "$ok" 85
+  OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+  assert_contains "$OUT" "추출" "$lang: 소스 정규식이 두 번 맞으면 어느 쪽인지 고르지 않고 실패한다"
+done
+# ruby 브랜치 드리프트 — 둘째 숫자도 대조한다.
+rm -rf "$T4" && mkdir -p "$T4"
+cov_doc ruby; cov_src ruby 90 80
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "ruby 커버리지 게이트 문서=라인90/브랜치85 실제=라인90/브랜치80" "ruby: 브랜치 임계값 드리프트도 잡혀야 한다"
+# 대조군 — 소스도 주장도 없는 언어는 이 트리의 언어가 아니다(조용히 건너뛴다).
+rm -rf "$T4" && mkdir -p "$T4"
+mkdir -p "$T4/.claude/rules"; printf '%s\n' 'No threshold here.' > "$T4/.claude/rules/go.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_not_contains "$OUT" "커버리지 게이트" "소스·주장이 둘 다 없는 언어는 조용해야 한다(대조군)"
+
+# ---- 검사 4c · README 「Coverage gates」 행 — 개별 문서가 아니라 아홉 소스의 집계(라인 최솟값 ·
+# 브랜치 게이트 언어 수 · 브랜치 최솟값 · 라인만 재는 언어 집합)를 주장한다.
+cov_all() { # python_fail_under
+  rm -rf "$T4" && mkdir -p "$T4"
+  for l in java kotlin node ruby dotnet go rust php; do cov_src "$l" 90 85; done
+  cov_src python "$1" 0
+  printf '%s\n' '| **Coverage gates** | logic modules need ≥ 90% line coverage; six languages also need ≥ 85% branch coverage (Go, PHP and Rust measure lines only) |' > "$T4/README.md"
+  printf '%s\n' '| **커버리지 기준** | 로직 모듈은 라인 90% 이상이 필수이고, 여섯 언어는 브랜치 85% 이상도 요구합니다(Go·PHP·Rust는 라인만 측정) |' > "$T4/README.ko.md"
+}
+cov_all 100
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_not_contains "$OUT" "커버리지 기준 행" "README 집계가 아홉 소스와 맞으면 조용해야 한다(대조군)"
+cov_all 100
+sed -i 's/(Go, PHP and Rust measure/(Go, PHP, and Rust measure/' "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$(cat "$T4/README.md")" "(Go, PHP, and Rust measure" "옥스퍼드 쉼표 변이가 실제로 들어갔다"
+assert_not_contains "$OUT" "커버리지 기준 행" "옥스퍼드 쉼표 목록(「, and」)은 맞는 표기다 — 거짓 빨강 금지"
+cov_all 100
+sed -i 's/(Go, PHP and Rust measure/(PHP and Rust measure/' "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.md 커버리지 기준 행 라인만 측정하는 언어 문서=[php, rust] 실제=[go, php, rust]" "README 괄호에서 Go 가 빠지면 잡혀야 한다"
+assert_fails node "$GUARD" "$T4" --strict
+cov_all 100
+sed -i 's/six languages/five languages/' "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.md 커버리지 기준 행 브랜치 게이트 언어 수 문서=five(5) 실제=6" "README 언어 수 낱말 드리프트는 잡혀야 한다"
+cov_all 95
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.md 커버리지 기준 행 브랜치 게이트 언어 수 문서=six(6) 실제=5" "python fail_under<100 이면 브랜치 하한이 없다 — 수가 바뀐다"
+assert_contains "$OUT" "README.md 커버리지 기준 행 라인만 측정하는 언어 문서=[go, php, rust] 실제=[go, php, python, rust]" "python fail_under<100 이면 라인만 재는 집합에 든다"
+assert_contains "$OUT" "README.ko.md 커버리지 기준 행 브랜치 게이트 언어 수" "한글 README 도 같은 집계를 대조한다"
+cov_all 100
+sed -i 's/브랜치 85%/브랜치 80%/' "$T4/README.ko.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.ko.md 커버리지 기준 행 브랜치 하한 문서=80 실제=85" "한글 README 브랜치 하한 드리프트는 잡혀야 한다"
+assert_not_contains "$OUT" "README.md 커버리지 기준 행" "영문 README 는 맞으므로 조용해야 한다"
+cov_all 100
+sed -i 's/여섯 언어는/엿 언어는/' "$T4/README.ko.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.ko.md 커버리지 기준 행의 수 낱말 '엿'" "모르는 수 낱말은 통과시키지 않는다"
+cov_all 100
+sed -i 's/(Go, PHP and Rust/(Go, PHP and Rusty/' "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.md 커버리지 기준 행의 언어 이름 'Rusty'" "모르는 언어 이름은 통과시키지 않는다"
+cov_all 100
+printf '%s\n' 'No coverage row.' > "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.md 커버리지 기준 행이 없다" "README 에 행이 없으면 잡혀야 한다"
+cov_all 100
+printf '%s\n' '<!-- | **Coverage gates** | logic modules need ≥ 90% line coverage; six languages also need ≥ 85% branch coverage (Go, PHP and Rust measure lines only) | -->' '| **Coverage gates** | logic modules need ≥ 80% line coverage; six languages also need ≥ 85% branch coverage (Go, PHP and Rust measure lines only) |' > "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.md 커버리지 기준 행 라인 하한 문서=80 실제=90" "주석 속 사본이 README 행을 가로채면 안 된다"
+cov_all 100
+sed -i 's/ (Go, PHP and Rust measure lines only)//' "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_contains "$OUT" "README.md 커버리지 기준 행을 읽지 못했다" "행은 있는데 표기가 빠지면 잡혀야 한다"
+# 대조군 — 아홉 소스가 다 없으면(격리 트리) README 행을 보지 않는다.
+rm -f "$T4/.github/workflows/go-ci.yml"
+printf '%s\n' 'No coverage row.' > "$T4/README.md"
+OUT="$(node "$GUARD" "$T4" --strict 2>&1)" || true
+assert_not_contains "$OUT" "커버리지 기준 행" "아홉 소스 중 하나라도 없으면 README 집계는 건너뛴다(대조군)"
+rm -rf "$T4"
 
 # ---- 매트릭스 주장(「CI runs …」 ↔ 워크플로 matrix 축) — 이 검사는 자가테스트가 0 이었다.
 # 게이트 검사와 같은 「첫 매치 줄」 추출이라 같은 구멍(주석이 첫 매치를 가로챈다)을 가졌다.

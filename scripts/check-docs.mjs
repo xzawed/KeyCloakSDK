@@ -938,17 +938,43 @@ let anchors = 0
 // kind=dep 좌표표 방식이 아니라, 각 언어의 정본 툴체인 문서(.claude/rules/<lang>.md)에 있는
 // "게이트/gate NN ... NN" 표기 하나를 실제 빌드 설정과 대조하는 좁은 스코프다 — 해당 문서나
 // 소스가 없는 트리(가드 자신의 격리된 테스트 픽스처 등)에서는 조용히 건너뛴다(에러 아님).
+// 아홉 언어 — 소스 모양이 제각각이라(빌드 파일 · 워크플로 셸 한 줄) 항목마다 소스 추출과 문서 주장
+// 추출을 따로 둔다. arity 1 은 라인 임계값만 있는 언어다(브랜치 게이트 없음 — 각 rules 문서가 까닭을 적는다).
+// ⚠️ 소스 정규식은 **정확히 한 번** 맞아야 한다 — 두 번 맞으면 어느 쪽이 게이트인지 고르지 않고 실패한다.
+const capsOf = (re) => (t) => [...t.matchAll(re)].flatMap((m) => m.slice(1))
+const firstCaps = (re) => (t) => {
+  const m = t.match(re)
+  return m ? m.slice(1) : null
+}
 const COVERAGE = {
-  java: [
-    'java/pom.xml',
-    (t) => [...t.matchAll(/<minimum>([\d.]+)<\/minimum>/g)].map((m) => String(Math.round(Number(m[1]) * 100))),
-  ],
-  kotlin: ['kotlin/build.gradle.kts', (t) => [...t.matchAll(/minValue\s*=\s*(\d+)/g)].map((m) => m[1])],
-  node: ['node/vitest.config.ts', (t) => [...t.matchAll(/(?:lines|branches):\s*(\d+)/g)].map((m) => m[1])],
+  java: {
+    src: 'java/pom.xml',
+    pick: (t) => [...t.matchAll(/<minimum>([\d.]+)<\/minimum>/g)].map((m) => String(Math.round(Number(m[1]) * 100))),
+    arity: 2,
+    claim: firstGateClaim,
+  },
+  kotlin: { src: 'kotlin/build.gradle.kts', pick: capsOf(/minValue\s*=\s*(\d+)/g), arity: 2, claim: firstGateClaim },
+  node: { src: 'node/vitest.config.ts', pick: capsOf(/(?:lines|branches):\s*(\d+)/g), arity: 2, claim: firstGateClaim },
+  ruby: {
+    src: 'ruby/spec/spec_helper.rb',
+    pick: capsOf(/minimum_coverage\(line:\s*(\d+),\s*branch:\s*(\d+)\)/g),
+    arity: 2,
+    claim: firstGateClaim,
+  },
+  dotnet: {
+    src: '.github/workflows/dotnet-ci.yml',
+    pick: capsOf(/check-coverage\.mjs[^\n]*--min-line (\d+) --min-branch (\d+)/g),
+    arity: 2,
+    claim: firstCaps(/--min-line (\d+) --min-branch (\d+)/),
+  },
+  python: { src: 'python/pyproject.toml', pick: capsOf(/^fail_under\s*=\s*(\d+)/gm), arity: 1, claim: firstCaps(/coverage gate (\d+)%/) },
+  go: { src: '.github/workflows/go-ci.yml', pick: capsOf(/exit \(p\+0 < (\d+)\)/g), arity: 1, claim: firstCaps(/logic statements ≥\s*(\d+)/) },
+  rust: { src: '.github/workflows/rust-ci.yml', pick: capsOf(/--fail-under-lines (\d+)/g), arity: 1, claim: firstCaps(/logic lines ≥\s*(\d+)/) },
+  php: { src: '.github/workflows/php-ci.yml', pick: capsOf(/\$p >= (\d+)/g), arity: 1, claim: firstCaps(/logic lines ≥\s*(\d+)/) },
 }
 // 문서 텍스트에서 "게이트"/"gate" 낱말이 등장하는 첫 줄을 찾아, 그 낱말 뒤에 나오는 첫 두
-// 숫자를 [라인%, 브랜치%] 주장으로 삼는다 — 세 소스 모두 라인 임계값을 브랜치보다 먼저
-// 선언하므로(java pom의 LINE limit, kotlin의 LINE rule, node의 `lines:`) 순서가 맞는다.
+// 숫자를 [라인%, 브랜치%] 주장으로 삼는다 — 이 추출을 쓰는 네 소스 모두 라인 임계값을 브랜치보다
+// 먼저 선언하므로(java pom의 LINE limit, kotlin의 LINE rule, node의 `lines:`, ruby의 `line:`) 순서가 맞는다.
 // ⚠️ **주장·헤딩은 HTML 주석을 벗긴 뒤에 읽는다** — 주석은 주입되지도 렌더되지도 않으므로 주장이
 // 아니다. 이 헬퍼를 쓰는 셋(게이트·매트릭스 주장 · 앵커 대상 헤딩)은 모두 「문서에서 무엇을 찾는」
 // 추출이라, 주석 속 사본이 첫 매치를 가로채면 드리프트를 가리거나(거짓 초록) 맞는 본문을 빨갛게
@@ -991,17 +1017,24 @@ function checkUnclosedComment(rel, text) {
 
 // 실측(#586): 예산 판정 주석의 「게이트 85% → 41」 이 kotlin 게이트를 85/41 로 읽혀 빨갛게 했고,
 // 반대로 본문을 드리프트시킨 뒤 앞에 `<!-- gate 90 85 -->` 를 두면 통과했다.
+// 인자는 이미 주석을 벗긴 텍스트다(`checkCoverageGates` 가 벗겨 넘긴다).
 function firstGateClaim(text) {
-  for (const line of withoutHtmlComments(text).split(/\r?\n/)) {
-    const idx = line.search(/게이트|gate/i)
+  for (const line of text.split(/\r?\n/)) {
+    // `\b` — aggregate·delegate 속 gate 가 첫 게이트 줄을 가로채지 않게(gates 는 맞는다).
+    const idx = line.search(/게이트|\bgate/i)
     if (idx < 0) continue
     const nums = [...line.slice(idx).matchAll(/\d{1,3}/g)].map((m) => m[0])
     if (nums.length >= 2) return [nums[0], nums[1]]
   }
   return null
 }
+// 소스에서 임계값을 뽑는다 — 파일이 없으면 던지고, 건수가 arity 와 다르면 그대로 돌려준다(판정은 호출자).
+function readCoverageSource(entry) {
+  return entry.pick(readFileSync(join(ROOT, entry.src), 'utf8'))
+}
 function checkCoverageGates() {
-  for (const [lang, [srcRel, pick]] of Object.entries(COVERAGE)) {
+  for (const [lang, entry] of Object.entries(COVERAGE)) {
+    const { src: srcRel, arity } = entry
     const docRel = `.claude/rules/${lang}.md`
     let docText
     try {
@@ -1009,27 +1042,142 @@ function checkCoverageGates() {
     } catch {
       continue // 이 언어의 정본 문서가 없는 트리 — 검사 대상 아님.
     }
-    const claim = firstGateClaim(docText)
-    if (!claim) continue // 이 문서는 게이트를 주장하지 않는다 — 대조할 것이 없다.
+    const claim = entry.claim(withoutHtmlComments(docText))
     let actual
     try {
-      actual = pick(readFileSync(join(ROOT, srcRel), 'utf8'))
+      actual = readCoverageSource(entry)
     } catch (e) {
+      if (!claim) continue // 소스도 주장도 없다 — 이 트리의 언어가 아니다.
       ;(STRICT ? errors : warnings).push(
         `${docRel} ${lang} 커버리지 게이트 주장을 대조하려 했으나 ${srcRel} 읽기 실패: ${e.message}`,
       )
       continue
     }
-    if (actual.length < 2) {
+    const what = arity === 2 ? '라인/브랜치' : '라인'
+    if (actual.length !== arity) {
       ;(STRICT ? errors : warnings).push(
-        `${docRel} ${lang} 커버리지 게이트 검증 실패 — ${srcRel} 에서 라인/브랜치 임계값을 2건 추출하지 못함(추출 ${actual.length}건)`,
+        `${docRel} ${lang} 커버리지 게이트 검증 실패 — ${srcRel} 에서 ${what} 임계값을 정확히 ${arity}건 추출하지 못함(추출 ${actual.length}건)`,
       )
       continue
     }
-    if (claim[0] !== actual[0] || claim[1] !== actual[1]) {
+    // ⚠️ 소스가 있는데 주장이 없으면 통과시키지 않는다 — 문구가 바뀌어 추출이 빗나간 것과 구분되지 않는다(fail-open).
+    if (!claim) {
       ;(STRICT ? errors : warnings).push(
-        `${docRel} ${lang} 커버리지 게이트 문서=라인${claim[0]}/브랜치${claim[1]} 실제=라인${actual[0]}/브랜치${actual[1]} (${srcRel})`,
+        `${docRel} ${lang} 커버리지 게이트 주장이 없다 — ${srcRel} 의 임계값을 적은 줄을 찾지 못했다`,
       )
+      continue
+    }
+    if (claim.slice(0, arity).some((n, i) => n !== actual[i])) {
+      const fmt = (v) => (arity === 2 ? `라인${v[0]}/브랜치${v[1]}` : `라인${v[0]}`)
+      ;(STRICT ? errors : warnings).push(`${docRel} ${lang} 커버리지 게이트 문서=${fmt(claim)} 실제=${fmt(actual)} (${srcRel})`)
+    }
+  }
+}
+
+// 검사 4c — 루트 README 두 벌의 「Coverage gates」 행. 언어별 숫자가 아니라 아홉 소스의 **집계**를
+// 주장하므로(라인 최솟값 · 브랜치 게이트 언어 수 · 브랜치 최솟값 · 라인만 재는 언어) 집계를 다시 계산해
+// 대조한다. 아홉 소스가 다 읽힐 때만 돈다(격리 픽스처 트리는 건너뛴다).
+const COVERAGE_NAMES = {
+  java: 'java',
+  kotlin: 'kotlin',
+  node: 'node',
+  'node.js': 'node',
+  python: 'python',
+  go: 'go',
+  '.net': 'dotnet',
+  'c#': 'dotnet',
+  'c#/.net': 'dotnet',
+  php: 'php',
+  rust: 'rust',
+  ruby: 'ruby',
+}
+const COVERAGE_README = [
+  {
+    rel: 'README.md',
+    marker: '**Coverage gates**',
+    line: /≥ (\d+)% line coverage/,
+    branch: /(\w+) languages also need ≥ (\d+)% branch coverage/,
+    only: /\(([^)]*) measure lines only\)/,
+    split: /,\s*(?:and\s+)?|\s+and\s+/, // 옥스퍼드 쉼표(「, and」)도 맞는 표기다
+    words: { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 },
+  },
+  {
+    rel: 'README.ko.md',
+    marker: '**커버리지 기준**',
+    line: /라인 (\d+)% 이상/,
+    branch: /(\S+) 언어는 브랜치 (\d+)% 이상/,
+    only: /\(([^)]*)는 라인만 측정\)/,
+    split: /·/,
+    words: { 하나: 1, 한: 1, 둘: 2, 두: 2, 셋: 3, 세: 3, 넷: 4, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9 },
+  },
+]
+function checkCoverageReadme() {
+  const vals = {}
+  let pyText
+  try {
+    for (const [lang, entry] of Object.entries(COVERAGE)) {
+      const v = readCoverageSource(entry)
+      if (v.length !== entry.arity) return // 건수 오류는 검사 4 가 이미 낸다.
+      vals[lang] = v.map(Number)
+    }
+    pyText = readFileSync(join(ROOT, COVERAGE.python.src), 'utf8')
+  } catch {
+    return // 아홉 소스가 다 있는 트리가 아니다.
+  }
+  const langs = Object.keys(COVERAGE)
+  const lineMin = Math.min(...langs.map((l) => vals[l][0]))
+  const gated = langs.filter((l) => COVERAGE[l].arity === 2)
+  const branchVals = gated.map((l) => vals[l][1])
+  // coverage.py 의 fail_under 는 라인+브랜치를 합친 총계라, 100 일 때만 브랜치 하한을 함의한다.
+  if (/^\s*branch\s*=\s*true\b/m.test(pyText) && vals.python[0] === 100) {
+    gated.push('python')
+    branchVals.push(100)
+  }
+  const branchMin = Math.min(...branchVals)
+  const noBranch = langs.filter((l) => !gated.includes(l)).sort()
+  const report = (msg) => (STRICT ? errors : warnings).push(msg)
+  for (const spec of COVERAGE_README) {
+    let text
+    try {
+      text = readFileSync(join(ROOT, spec.rel), 'utf8')
+    } catch {
+      continue
+    }
+    const { rel } = spec
+    const row = withoutHtmlComments(text)
+      .split(/\r?\n/)
+      .find((l) => l.includes(spec.marker))
+    if (!row) {
+      report(`${rel} 커버리지 기준 행이 없다 — '${spec.marker}' 줄을 찾지 못했다`)
+      continue
+    }
+    const mLine = row.match(spec.line)
+    const mBranch = row.match(spec.branch)
+    const mOnly = row.match(spec.only)
+    const missing = [
+      [mLine, spec.line],
+      [mBranch, spec.branch],
+      [mOnly, spec.only],
+    ].filter(([m]) => !m)
+    for (const [, re] of missing) report(`${rel} 커버리지 기준 행을 읽지 못했다 — ${re} 표기를 찾지 못했다`)
+    if (missing.length) continue
+    if (Number(mLine[1]) !== lineMin) report(`${rel} 커버리지 기준 행 라인 하한 문서=${mLine[1]} 실제=${lineMin}`)
+    const n = spec.words[mBranch[1].toLowerCase()]
+    if (n === undefined) report(`${rel} 커버리지 기준 행의 수 낱말 '${mBranch[1]}' 를 모른다`)
+    else if (n !== gated.length) {
+      report(`${rel} 커버리지 기준 행 브랜치 게이트 언어 수 문서=${mBranch[1]}(${n}) 실제=${gated.length}`)
+    }
+    if (Number(mBranch[2]) !== branchMin) report(`${rel} 커버리지 기준 행 브랜치 하한 문서=${mBranch[2]} 실제=${branchMin}`)
+    const names = mOnly[1]
+      .split(spec.split)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const unknown = names.filter((s) => !COVERAGE_NAMES[s.toLowerCase()])
+    for (const s of unknown) report(`${rel} 커버리지 기준 행의 언어 이름 '${s}' 를 모른다`)
+    if (unknown.length) continue
+    const claimed = [...new Set(names.map((s) => COVERAGE_NAMES[s.toLowerCase()]))].sort()
+    if (claimed.join() !== noBranch.join()) {
+      report(`${rel} 커버리지 기준 행 라인만 측정하는 언어 문서=[${claimed.join(', ')}] 실제=[${noBranch.join(', ')}]`)
     }
   }
 }
@@ -1129,7 +1277,7 @@ function checkMatrixClaims() {
     } catch {
       continue // 이 언어의 정본 문서가 없는 트리 — 검사 대상 아님.
     }
-    // ⚠️ **부재를 통과시키지 않는다**(`checkCoverageGates` 의 `if (!claim) continue` 를 베끼지 말 것).
+    // ⚠️ **부재를 통과시키지 않는다**(소스가 없어도 — 「소스·주장 둘 다 없으면 건너뛴다」는 게이트 검사만의 규칙이다).
     // 이 표에 등재됐다는 것은 「그 목록은 지울 수 없다」는 #409 판정이 걸려 있다는 뜻이고,
     // 그 판정을 기계로 고정하는 자리가 여기뿐이다 — 앵커류는 못 한다(앵커 하나 삭제는 하한을
     // 함께 안 올리면 조용히 통과한다).
@@ -2602,8 +2750,9 @@ function countOpenTasks(body) {
   return n
 }
 
-// 검사 4·4b·6·8·9 — 파일별 순회와 무관한 전역 대조라 메인 루프 밖에서 한 번만 실행한다.
+// 검사 4·4b·4c·6·8·9 — 파일별 순회와 무관한 전역 대조라 메인 루프 밖에서 한 번만 실행한다.
 checkCoverageGates()
+checkCoverageReadme()
 checkMatrixClaims()
 checkCardinality()
 checkDocBudget()

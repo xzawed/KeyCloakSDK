@@ -46,7 +46,7 @@ cd php && vendor/bin/php-cs-fixer fix --dry-run --allow-risky=yes
 - ⚠️ **On Windows `php-cs-fixer --dry-run` names the whole clean tree** — CRLF from `core.autocrlf`, not formatting; blobs stay LF, so CI never sees it. Normalise only what you changed to LF and re-check those.
 - A single test: `vendor/bin/phpunit --filter <TestName> tests/Unit/<Path>Test.php`
 - ⚠️ `OPENSSL_CONF` is required for local RSA key generation (`JwtValidatorTest`) — without it, key generation fails.
-- ⚠️ **Ask for a coverage driver first**: `php -m | grep -ciE 'xdebug|pcov'` (0 = none). CI enforces the gate with PCOV; with Xdebug run `XDEBUG_MODE=coverage vendor/bin/phpunit --testsuite unit --coverage-clover <file>`.
+- ⚠️ **Ask for a coverage driver first**: `php -m | grep -ciE 'xdebug|pcov'` (0 = none). CI gates logic lines ≥90 with PCOV; with Xdebug run `XDEBUG_MODE=coverage vendor/bin/phpunit --testsuite unit --coverage-clover <file>`.
 - ⚠️ **The integration tests shell out to the docker CLI rather than using Testcontainers** (Windows-native PHP has no `unix://` support). The integration testsuite in `phpunit.xml` has to state `suffix="IT.php"` — leave it out and the default pattern `*Test.php` makes the ITs **skip silently**.
 
 ## Publishing (the mirror-repository path)

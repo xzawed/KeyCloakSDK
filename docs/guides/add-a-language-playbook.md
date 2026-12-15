@@ -99,7 +99,7 @@ The new language must verify the **same scenarios** as Java and Python. Counts m
 |---|---|---|
 | **Unit** | PKCE generation, config validation & defaults, token-response parsing (`from_response`), expiry & clock-skew decisions, JWT hardening (alg pin · reject none · iss · aud · exp/nbf), **exception boundary mapping** (404 → `KeycloakNotFoundError`/`KeycloakNotFoundException`, etc.), masking | see each language's CI job and coverage gate (counts are not hand-maintained) |
 | **Integration (Testcontainers)** | **Real Keycloak 26.6** container + realm import. client-credentials token issuance, `validate` (accept multiple aud), introspect, user/client CRUD, the `raw()` escape hatch, lookup after delete → `KeycloakNotFoundError`/`KeycloakNotFoundException` | Java `KeycloakContainerSmokeIT`·`AuthFlowIT`·`AdminOpsIT` / Python sync + async integration suites |
-| **Coverage gate** | Line/branch thresholds on logic modules. Network-boundary classes (`auth`/`admin` creation) are verified by integration and omit/excluded from coverage | Java line ≥90%/branch ≥85% (JaCoCo) · Python logic 100% enforced (`--cov-fail-under`, boundaries omit) |
+| **Coverage gate** | Line/branch thresholds on logic modules. Network-boundary classes (`auth`/`admin` creation) are verified by integration and omit/excluded from coverage | Java line ≥90%/branch ≥85% (JaCoCo) · Python logic 100% (pyproject `fail_under`, boundaries omit) |
 
 - [ ] Cover all the scenarios above with unit tests (isolate the network with mocks/stubs).
 - [ ] Testcontainers harness + realm JSON (`<realm>-realm.json`, the `--import-realm` convention) — **Java's `it-realm-realm.json` is reusable** (confidential client + service account + audience mapper).
