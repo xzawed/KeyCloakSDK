@@ -1,0 +1,9 @@
+# actionlint 예외 — 파일 · 문구 단위로만 둔다(가드: scripts/lint-workflows.sh).
+# 예외를 넓히면(파일 통째 · 규칙 종류 통째) 같은 파일의 다른 무효가 함께 사라진다 —
+# test-lint-workflows.sh 가 같은 파일에 모르는 권한 범위를 심어 그것이 여전히 잡히는지 본다.
+paths:
+  .github/workflows/security-audit.yml:
+    ignore:
+      # actionlint 1.7.12 는 이 범위를 모른다. GitHub 는 안다 — 그 잡 주석의 실측(run 33079374320:
+      # 이 키를 선언한 잡 200 · 선언 안 한 대조군 403).
+      - 'unknown permission scope "vulnerability-alerts"'
