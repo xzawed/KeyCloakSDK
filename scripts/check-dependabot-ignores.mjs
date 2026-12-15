@@ -61,6 +61,7 @@ export function parseIgnores(yamlText) {
         // 같은 줄의 흐름 꼴(`ignore: [{dependency-name: x}]`)은 읽지 않는다 — 조용히 건너뛰면 표 밖 ignore 가 초록이다(Grok 레그 실측).
         if (m[1].trim() !== '') throw new Unreadable(`블록 목록이 아닌 ignore 는 읽지 않는다: ${raw.trim()}`)
         if (!eco || !dir) throw new Unreadable(`ignore: 가 package-ecosystem/directory 앞에 있다: ${raw.trim()}`)
+        if (out.some((e) => e.eco === eco && e.dir === dir)) throw new Unreadable(`${eco} ${dir} 에 ignore: 가 둘이다(YAML 은 마지막 것만 쓴다)`)
         ignoreIndent = ind
       }
       continue
@@ -74,6 +75,8 @@ export function parseIgnores(yamlText) {
     if (!cur) throw new Unreadable(`ignore 목록 안의 모르는 줄: ${raw.trim()}`)
     if ((m = /^\s*(update-types|versions):\s*(.*)$/.exec(l))) {
       curKey = m[1] === 'update-types' ? 'updateTypes' : 'versions'
+      // 중복 키는 YAML 이 마지막 값을 쓴다 — 이어 붙여 읽으면 Dependabot 과 다른 모양이 된다(Grok 레그 4회차).
+      if (cur.keys.has(m[1])) throw new Unreadable(`ignore 항목 ${cur.name} 에 ${m[1]} 가 둘이다`)
       cur.keys.add(m[1])
       if (m[2].trim() !== '') cur[curKey].push(...flowItems(m[2], `${cur.name} ${m[1]}`))
       continue

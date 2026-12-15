@@ -109,6 +109,11 @@ assert_eq 2 "$RC" 'ignore 밖의 dependency-name(allow) → exit 2(가드에 가
 fresh; edit .github/dependabot.yml "/package-ecosystem: pip/,/groups:/s|^\\(    groups:\\)|    ignore :\\n      - dependency-name : 'requests'\\n\\1|"; guard
 assert_eq 2 "$RC" '콜론 앞 공백 꼴 ignore → exit 2'
 assert_contains "$OUT" '항목만 읽었다' '못 읽은 출현을 말한다'
+# Grok 레그 4회차 — 중복 키는 마지막 값이 이긴다. 이어 붙여 읽으면 넓어진(또는 좁아진) 모양이 예전과 같아 보였다.
+fresh; edit .github/dependabot.yml "s|^\\( *\\)versions: \\['>= 1.3'\\]|&\\n\\1versions: ['>= 9']|"; guard
+assert_eq 2 "$RC" '한 항목의 중복 키 → exit 2'
+fresh; edit .github/dependabot.yml "s|^\\( *\\)- dependency-name: 'simplecov'|    ignore:\\n&|"; guard
+assert_eq 2 "$RC" '한 생태계의 ignore: 둘 → exit 2'
 fresh; edit .github/dependabot.yml '/^ *ignore:/d;/^ *- dependency-name:/d;/^ *update-types:/d;/^ *versions:/d;/^ *\[.version-update/d'; guard
 assert_eq 2 "$RC" 'ignore 를 하나도 못 읽으면 exit 2(공허한 초록 금지)'
 fresh; edit ruby/keycloak-sdk.gemspec 's|required_ruby_version = ">= 3.2"|required_ruby_version = "~> 3.2"|'; guard
