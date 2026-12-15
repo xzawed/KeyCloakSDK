@@ -1,5 +1,7 @@
 # 기각 레지스트리
-<!-- doc-budget: max-bytes=12760 -->
+<!-- doc-budget: max-bytes=13052 -->
+<!-- 12760 → 13052 (2026-12-15, +292B = 새 기각 **1건**: 열 번째 언어 등록 지점 목록 — 등록부 tenth-language-registration-registry).
+     revive-watch 에 열 번째 언어 탐침 + SUBSTITUTES(축 · 그 실행 줄)로 분류했다 — 실행 줄을 지우는 변이가 빨강(CAUGHT). -->
 <!-- 12481 → 12760 (2026-12-15, +279B = 새 기각 **1건**: PHP 브랜치 커버리지 게이트 — 등록부 coverage-threshold-parity). 행과
      함께 올렸고 revive-watch 에 MANUAL · SUBSTITUTES(단언하지 않는 이유)로 분류했다. go · rust 의 같은 기각은 각 rules 문서가 소유한다. -->
 <!-- 12270 → 12481 (2026-12-04, +211B = 새 기각 **1건**: kotlin 취소된 `validate` 즉시 반환 — 등록부 jwks-fetch-failure-surface-divergent ·
@@ -110,6 +112,7 @@
 | `[no-changelog: …]` 이유 검사 | 이유가 충분한지는 뜻의 판정이라 길이 규칙은 채워 넣기로 지나간다(체크리스트 5) — 자리표시만 거르고 나머지는 PR 리뷰 몫 | 면제 커밋이 소비자 변경을 노트에서 빠뜨린 것이 관측될 때 |
 | `with:` 시크릿에 빈값 검사 | 규칙 8 은 **셸** 테스트(`[ -z "$X" ]`)인데 kebab-case `with:` 입력은 환경에 없다 — 그 이름으로 검사를 붙이면 main 에서 실패한다. 세 자리(`gpg-private-key`·`app-id`·`private-key`) 전부 같은 잡에 env 형제가 있어 규칙 8 이 이미 본다. 위험 부류도 다르다(빈 `with:` 는 조용한 스킵이 아니라 불투명한 실패) | `with:` 시크릿을 **env 형제 없이** 받는 자리가 생길 때 |
 | kotlin 취소된 `validate` 즉시 반환 | 배경 조회는 취소마다 스레드를 쓰고 위조 kid 범람에 상한 없이 쌓인다(#1269 의 (b)) | 취소 지연이 소비자 문제로 보고될 때 |
+| 열 번째 언어 등록 지점 목록 | 목록은 add-a-language 플레이북 5단계가, 손 목록 가드는 `test-lang-universe.sh` 가 트리와 분할 대조로 소유한다(2). 문서 언급은 문맥이다(5) | 열 번째 언어 계획 — 심어서 초록인 지점부터 잰다 |
 | PHP 브랜치 커버리지 게이트 | PCOV 는 가지를 안 잰다. Xdebug `--path-coverage` 는 재지만 단위 스위트가 잡 `timeout-minutes` 를 크게 넘긴다(재측정: php.md 의 Xdebug 명령 + 그 플래그) | 가지를 재는 실행이 그 한도에 든다 |
 
 <!-- GitHub Release 대칭화 행의 「23태그 중 15개」재판정 (2026-08-28 · 2026-09-22 재측정):
