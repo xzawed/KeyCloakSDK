@@ -11,7 +11,7 @@
 # ⚠️ harness/apps/php/Dockerfile(공식 php:8.3-alpine + docker-php-ext-install 소스컴파일)과 달리,
 # 이 소비 이미지는 Alpine 자체의 사전빌드 php83 apk 패키지를 쓴다(컴파일 툴체인 불요·더 가볍고 빠름 —
 # 부록 php절 게차: "런타임 이미지엔 apk add php83-openssl php83-curl php83-mbstring php83-sodium").
-FROM alpine:3.21 AS app
+FROM alpine:3.24 AS app
 WORKDIR /app
 
 # ⚠️ 마지막 줄은 PHP2Shell(CVE-2026-109618/109619) 하한이다 — 이 RUN 의 글자가 바뀌어야 PC 에 남은 낡은 apk 레이어가

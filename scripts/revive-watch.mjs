@@ -135,6 +135,7 @@ export const MANUAL = {
   '`[no-changelog: …]` 이유 검사': '노트 누락의 관측이라는 사건이 조건이다 — 이유의 충분함은 뜻의 판정이라 기계가 재지 않는다',
   'kotlin 취소된 `validate` 즉시 반환': '소비자의 보고라는 사건이 조건이다',
   'PHP 브랜치 커버리지 게이트': '툴체인 실행 시간 실측이 조건이다 — 그 실행이 잡 한도를 크게 넘어(37 분에 28 %) 주간 탐침으로 돌리지 않는다',
+  '하네스 이미지에 dependabot `docker`': '하한에 안 묶인 줄이 낡아 난 사고라는 사건이 조건이다',
 }
 
 // 기각 근거가 기대는 대체물 — 「이미 다른 것이 본다」(체크리스트 2)로 내린 기각은 그것이 사라지면 근거가 사라진다(등록부
@@ -203,6 +204,11 @@ export const SUBSTITUTES = {
     { what: '그 축을 PR 마다 돌리는 줄', file: HYGIENE, re: /^\s*(?:-\s+)?(?:run:\s*)?sh scripts\/test\/test-lang-universe\.sh\b/m },
   ], // 행의 다른 반쪽(플레이북 5단계)은 .md 라 단언하지 않는다 — uncommented 가 HTML 주석 규칙을 모른다(사본 금지: check-docs 소유)
   'PHP 브랜치 커버리지 게이트': '근거는 드라이버 사실(PCOV 는 가지가 없다)과 실행 시간 실측이다 — 기대는 가드가 없다',
+  // 「EOL 은 주간 check-base-image-eol.mjs」 — 그 잡과 그 빨강을 이슈로 여는 감시가 근거의 반쪽이다.
+  '하네스 이미지에 dependabot `docker`': [
+    { what: '줄마다 지원 종료를 보는 주간 잡', file: '.github/workflows/security-audit.yml', re: /^\s*run: node scripts\/check-base-image-eol\.mjs \.\s*$/m },
+    { what: '그 빨강을 이슈로 여는 감시 목록', file: '.github/workflows/nightly-alert.yml', re: /^\s*- security-audit\s*$/m },
+  ],
 }
 
 /** 주석을 걷은 본문 — 규칙을 모르는 확장자는 null(조용히 원문을 보지 않게 분할이 막는다). */

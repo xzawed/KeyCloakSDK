@@ -423,6 +423,18 @@ jobs:
   # (매트릭스 이전에는 이 잡이 `apps/kotlin` 하나만 봤다). 이 문장이 과장이었던 것이 #317 과 같은 부류다.
   # 조준점을 넓힐 때는 이 목록도 함께 옮긴다 — 트리의 매니페스트 대조: `git ls-files | grep -E 'build\.gradle\.kts$'`.
   # 그 자리를 아는 채로 두는 것이지 덮었다고 적지 않는다 — 반대로 안 덮였다고 넓게 적지도 않는다.
+  # 하네스 베이스 이미지는 dependabot 밖이다(docs/governance/rejected.md) — 그 대신 줄마다 상류 지원 종료를 본다.
+  # 날짜로 빨개지는 검사라 여기(일정)에만 둔다. 조회 실패는 「지원 중」이 아니라 exit 2.
+  base-image-eol:
+    name: Scheduled base image EOL — harness Dockerfiles (endoflife.date)
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: 베이스 이미지 줄마다 지원 종료 대조
+        run: node scripts/check-base-image-eol.mjs .
   dependabot-alerts:
     name: Scheduled dependency audit — 의존성 그래프 전체 (Dependabot alerts)
     timeout-minutes: 5
