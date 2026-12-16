@@ -249,27 +249,33 @@ export function verdict(yamlText, read) {
 // 언어 디렉터리마다 생태계 블록이 있는가 — scripts/test/test-lang-universe.sh 가 이 출력(`covered <언어>`)을 트리의 언어
 // 집합과 대조한다. 블록이 없는 언어는 dependabot 이 의존을 한 번도 올리지 않는데, 그것은 PR 이 **오지 않는** 것이라 아무
 // CI 도 빨개지지 않는다. 루트(`/` — github-actions)는 언어가 아니라 뺀다. 그 밖의 모양(`directories:` · 깊은 경로)은 모른다.
+// `open-pull-requests-limit: 0` 은 버전 갱신을 끈다 — 블록이 있어도 세지 않는다(Grok 레그).
 export function updateLangs(yamlText) {
-  const langs = []
-  let eco = null
-  for (const raw of String(yamlText).split(/\r?\n/)) {
-    if (/^\s*#/.test(raw)) continue
-    const l = raw.replace(/\s+#.*$/, '')
+  const blocks = []
+  let cur = null
+  const lines = String(yamlText).split(/\r?\n/).filter((raw) => !/^\s*#/.test(raw)).map((raw) => raw.replace(/\s+#.*$/, ''))
+  for (const l of lines) {
     let m
-    if ((m = /^\s*-\s+package-ecosystem:\s*(\S+)/.exec(l))) {
-      if (eco) throw new Unreadable(`${eco} 블록에 directory: 가 없다`)
-      eco = m[1]
-    } else if (eco && /^\s*directories\s*:/.test(l)) throw new Unreadable(`${eco}: directories: 는 이 가드가 언어로 펴지 않는다`)
-    else if (eco && (m = /^\s*directory\s*:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(l))) {
-      if (m[1] !== '/') {
-        const d = /^\/([A-Za-z0-9_-]+)\/?$/.exec(m[1])
-        if (!d) throw new Unreadable(`${eco}: directory ${m[1]} 는 최상위 언어 디렉터리가 아니다`)
-        langs.push(d[1])
-      }
-      eco = null
-    }
+    if ((m = /^\s*-\s+package-ecosystem:\s*(\S+)/.exec(l))) blocks.push((cur = { eco: m[1], dirs: [], off: false }))
+    else if (!cur) continue
+    else if (/^\s*directories\s*:/.test(l)) throw new Unreadable(`${cur.eco}: directories: 는 이 가드가 언어로 펴지 않는다`)
+    else if ((m = /^\s*directory\s*:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(l))) cur.dirs.push(m[1])
+    else if (/^\s*open-pull-requests-limit\s*:\s*['"]?0['"]?\s*$/.test(l)) cur.off = true
   }
-  if (eco) throw new Unreadable(`${eco} 블록에 directory: 가 없다`)
+  // 부류 닫기 — 키 순서(`- directory:` 가 먼저) · 흐름 맵(`- {package-ecosystem: …}`) 따위를 꼴마다 쫓지 않는다. 주석을 걷은
+  // 본문의 `package-ecosystem` 출현 수가 읽은 블록 수와 다르면 어딘가를 못 읽은 것이다.
+  const mentions = lines.join('\n').match(/package-ecosystem/g)?.length ?? 0
+  if (mentions !== blocks.length) throw new Unreadable(`package-ecosystem ${mentions} 회 중 ${blocks.length} 블록만 읽었다 — 이 가드가 모르는 꼴이다`)
+  const langs = []
+  for (const b of blocks) {
+    // 키가 겹치면 YAML 은 마지막 값을 쓴다 — 하나를 골라 읽으면 Dependabot 과 다른 디렉터리를 센다.
+    if (b.dirs.length !== 1) throw new Unreadable(`${b.eco} 블록의 directory: 가 ${b.dirs.length} 개다`)
+    const dir = b.dirs[0]
+    if (dir === '/' || b.off) continue
+    const d = /^\/([A-Za-z0-9_-]+)\/?$/.exec(dir)
+    if (!d) throw new Unreadable(`${b.eco}: directory ${dir} 는 최상위 언어 디렉터리가 아니다`)
+    langs.push(d[1])
+  }
   return [...new Set(langs)].sort()
 }
 

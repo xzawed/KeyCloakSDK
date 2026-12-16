@@ -131,5 +131,14 @@ fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|\1directory: 
 assert_eq 2 "$RC" '깊은 경로는 최상위 언어 디렉터리가 아니다 → exit 2'
 fresh; edit .github/dependabot.yml '/^ *directory: \/dotnet *$/d'; langs
 assert_eq 2 "$RC" 'directory: 없는 생태계 블록 → exit 2'
+# Grok 레그 — 셋 다 수정 전 exit 0 으로 틀린 집합을 냈다.
+fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|\1directory: /python\n\1directory: /dotnet|'; langs
+assert_eq 2 "$RC" '한 블록의 directory: 둘(YAML 은 마지막 값) → exit 2'
+fresh; printf '  - {package-ecosystem: npm, directory: /zz}\n' >> "$T/.github/dependabot.yml"; langs
+assert_eq 2 "$RC" '못 읽는 꼴(흐름 맵)의 블록 → exit 2(package-ecosystem 출현 수 대조)'
+fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|&\n\1open-pull-requests-limit: 0|'; langs
+assert_eq 0 "$RC" 'open-pull-requests-limit: 0 은 읽는다'
+assert_not_contains "$OUT" 'covered dotnet' '버전 갱신을 끈 블록은 그 언어를 덮지 않는다'
+assert_contains "$OUT" 'covered python' '다른 블록은 그대로다'
 
 assert_report
