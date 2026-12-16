@@ -1,7 +1,7 @@
 # 기각 레지스트리
-<!-- doc-budget: max-bytes=13316 -->
-<!-- 13052 → 13316 (2026-12-16, +264B = 새 기각 **1건**: 하네스 이미지에 dependabot docker — 등록부 harness-base-images-unmanaged).
-     revive-watch 에 MANUAL · SUBSTITUTES(주간 EOL 잡 · 그 빨강을 이슈로 여는 감시 목록)로 분류했다. -->
+<!-- doc-budget: max-bytes=13606 -->
+<!-- 13316 → 13606 (2026-12-16, +290B = 새 기각 **1건**: 게시 잡에서 contents: write 만 떼는 분리 — 등록부
+     release-publish-job-holds-contents-write). 되살릴 조건은 revive-watch 의 트리 탐침이 잰다(경위는 PR 본문). -->
 <!-- 12760 → 13052 (2026-12-15, +292B = 새 기각 **1건**: 열 번째 언어 등록 지점 목록 — 등록부 tenth-language-registration-registry).
      revive-watch 에 열 번째 언어 탐침 + SUBSTITUTES(축 · 그 실행 줄)로 분류했다 — 실행 줄을 지우는 변이가 빨강(CAUGHT). -->
 <!-- 12481 → 12760 (2026-12-15, +279B = 새 기각 **1건**: PHP 브랜치 커버리지 게이트 — 등록부 coverage-threshold-parity). 행과
@@ -116,6 +116,7 @@
 | kotlin 취소된 `validate` 즉시 반환 | 배경 조회는 취소마다 스레드를 쓰고 위조 kid 범람에 상한 없이 쌓인다(#1269 의 (b)) | 취소 지연이 소비자 문제로 보고될 때 |
 | 열 번째 언어 등록 지점 목록 | 목록은 add-a-language 플레이북 5단계가, 손 목록 가드는 `test-lang-universe.sh` 가 트리와 분할 대조로 소유한다(2). 문서 언급은 문맥이다(5) | 열 번째 언어 계획 — 심어서 초록인 지점부터 잰다 |
 | PHP 브랜치 커버리지 게이트 | PCOV 는 가지를 안 잰다. Xdebug `--path-coverage` 는 재지만 단위 스위트가 잡 `timeout-minutes` 를 크게 넘긴다(재측정: php.md 의 Xdebug 명령 + 그 플래그) | 가지를 재는 실행이 그 한도에 든다 |
+| 게시 잡에서 `contents: write` 만 떼는 분리 | dotnet 잡은 빌드와 게시 키(`id-token`)를 같이 쥐어 뗄 권한이 더 작고, php 잡은 제3자 코드를 안 돌린다 | 둘 중 하나가 바뀔 때(`revive-watch.mjs --tree`) · Release 가 설치 경로가 될 때 |
 | 하네스 이미지에 dependabot `docker` | 떠다니는 마이너가 패치를 받고, 봇이 낼 것은 하한에 묶인 줄(rust · node · php · net8.0)의 범프다. EOL 은 주간 `check-base-image-eol.mjs` | 안 묶인 줄이 낡아 사고가 날 때 |
 
 <!-- GitHub Release 대칭화 행의 「23태그 중 15개」재판정 (2026-08-28 · 2026-09-22 재측정):

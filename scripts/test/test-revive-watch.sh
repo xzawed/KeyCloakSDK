@@ -43,7 +43,8 @@ fresh() {
   rm -rf "$F"
   mkdir -p "$F"
   # shellcheck disable=SC2086 # 줄마다 경로 하나 — 공백 없는 저장소 경로다
-  for p in docs/governance/rejected.md .github/rulesets/main.json java/pom.xml dotnet/Directory.Build.props $SUBFILES; do
+  for p in docs/governance/rejected.md .github/rulesets/main.json java/pom.xml dotnet/Directory.Build.props \
+           .github/workflows/dotnet-release.yml .github/workflows/php-release.yml $SUBFILES; do
     mkdir -p "$F/$(dirname "$p")"
     cp "$ROOT/$p" "$F/$p"
   done
@@ -74,6 +75,13 @@ fresh; awk '/<\/modules>/ && !done { print "    <module>keycloak-sdk-extra</modu
 flip modules-order 'examples 모듈에 `<skipPublishing>`'
 fresh; sed 's#<TargetFrameworks>[^<]*</TargetFrameworks>#<TargetFrameworks>net8.0;net10.0;net11.0</TargetFrameworks>#' "$ROOT/dotnet/Directory.Build.props" > "$F/dotnet/Directory.Build.props"
 flip target-frameworks '`global.json`으로 .NET SDK 밴드 고정'
+# 게시 키가 dotnet 쓰기 잡을 떠난다 · php 쓰기 잡이 패키지 도구를 돌린다 — 둘 다 그 기각의 근거가 바뀐 꼴이다.
+fresh; grep -v '^ *id-token: write' "$ROOT/.github/workflows/dotnet-release.yml" > "$F/.github/workflows/dotnet-release.yml"
+flip dotnet-key-split '게시 잡에서 `contents: write` 만 떼는 분리'
+fresh; awk '/- name: Split php\/ subtree/ && !d { print "      - run: composer install"; d = 1 } { print }' "$ROOT/.github/workflows/php-release.yml" > "$F/.github/workflows/php-release.yml"
+flip php-tool-in-split '게시 잡에서 `contents: write` 만 떼는 분리'
+fresh; awk '/- name: Split php\/ subtree/ && !d { print "      - uses: shivammathur/setup-php@v2"; d = 1 } { print }' "$ROOT/.github/workflows/php-release.yml" > "$F/.github/workflows/php-release.yml"
+flip php-setup-action-in-split '게시 잡에서 `contents: write` 만 떼는 분리'
 fresh; mkdir -p "$F/zig"; : > "$F/zig/package.json"; git -C "$F" add zig/package.json
 flip tenth-language 'capability matrix **L열** 가드'
 flip tenth-language-deploy '`DEPLOY.md` 3분할'
@@ -85,6 +93,28 @@ same() { # name
 }
 fresh; sed 's#<TargetFrameworks>[^<]*</TargetFrameworks>#<TargetFrameworks> net10.0; net8.0 </TargetFrameworks>#' "$ROOT/dotnet/Directory.Build.props" > "$F/dotnet/Directory.Build.props"
 same frameworks-reordered
+# 권한 · 명령의 다른 표기(Grok 레그 — 못 잼(Unavailable)도 rc 0 이라 「ok」 줄까지 본다).
+CW='게시 잡에서 `contents: write` 만 떼는 분리'
+cw_ok() { # name
+  same "$1"
+  assert_contains "$_so" "ok  [tree] $CW" "[되살림·트리] $1 — 그 탐침이 재지 못했다(못 잼)"
+}
+dn_perms() { # 새 permissions 줄 — release 잡의 블록 꼴 권한을 갈아 끼운다
+  awk -v new="$1" '/^  release:/ { r = 1 } /^  [a-z-]+:[ \t\r]*$/ && !/^  release:/ { r = 0 }
+    r && /^    permissions:[ \t\r]*$/ { print "    permissions: " new; skip = 1; next }
+    skip && /^      [a-z-]+:/ { next } { skip = 0; print }' "$ROOT/.github/workflows/dotnet-release.yml" > "$F/.github/workflows/dotnet-release.yml"
+}
+php_step() { # 새 스텝 줄 — split 의 첫 스텝 앞에 끼운다
+  awk -v s="$1" '/- name: Split php\/ subtree/ && !d { print s; d = 1 } { print }' "$ROOT/.github/workflows/php-release.yml" > "$F/.github/workflows/php-release.yml"
+}
+fresh; dn_perms '{ contents: write, id-token: write, attestations: write }'; cw_ok dotnet-flow-perms
+fresh; dn_perms 'write-all'; cw_ok dotnet-write-all
+fresh; sed 's/^\( *\)id-token: write/\1id-token: "write"/' "$ROOT/.github/workflows/dotnet-release.yml" > "$F/.github/workflows/dotnet-release.yml"; cw_ok dotnet-quoted-value
+fresh; printf '  extra:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n    steps:\n      - run: gh release list\n' >> "$F/.github/workflows/dotnet-release.yml"
+cw_ok dotnet-second-writer
+fresh; dn_perms '{ contents: write, attestations: write }'; flip dotnet-flow-key-split "$CW"
+fresh; php_step '      - run: cd php && composer install'; flip php-tool-after-operator "$CW"
+fresh; php_step '      - uses: some-org/some-action@v1'; flip php-third-party-action "$CW"
 
 # ── 대체물 — 기각 근거가 기대는 「이미 다른 것이 본다」가 사라지면 그 행의 이름으로 exit 1(gate-substitutes-unasserted) ──
 subflip() { # name expected-row [expected-what]

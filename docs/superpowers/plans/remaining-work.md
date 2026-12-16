@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `divergence-rehearsal-artifact` → `release-publish-job-holds-contents-write`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `dependency-license-claims-unverified` → `install-harness-fixed-host-ports`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -497,7 +497,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 108건 (열림 12)
+## D. 원장 밖 — 108건 (열림 10)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -601,7 +601,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `post-1-0-registry-missing` **[M/S]** 1.0 이후 잔여작업 등록부가 저장소 어디에도 없다 — 안 닫힌 항목은 복원 불가능하다 · `docs/README.md:49`
 - [x] `public-registry-install-smoke` **[M/L · 닫힘 2026-11-15 #1103]** 주간 — 아홉 언어의 최신 게시판을 공개 레지스트리에서 설치해 README 예제를 실서버에 대고 · `.github/workflows/public-install.yml`
 - [x] `advisory-path-never-run` **[M/M · 닫힘 2026-12-12 물결 9 + GHSA-5g6f-5hm5-2p6p]** 보안 권고 경로가 실행된 적 없다 · `SECURITY.md`
-- [ ] `divergence-rehearsal-artifact` **[M/M]** 함대가 갈리는 릴리스에서 새로 써야 하는 분기 문장 8건에 초안이 없다 · `scripts/test/test-publication-claims.sh:704`
+- [x] `divergence-rehearsal-artifact` **[M/M · 닫힘 2026-12-16 — 재판정: 전제가 실현됐다]** 함대는 #544(2026-09-23)에 갈렸고 갈린 갈래 문장이 그날부터 라이브로 검사된다 · 다시 맞춰지면 그 갈래가 시끄럽게 실패한다 · `scripts/test/test-publication-claims.sh`
 - [x] `keycloak-server-tag-ssot` **[M/L · 닫힘 2026-12-16]** 24 파일 · 26 자리의 서버 이미지 태그가 한 값이어야 한다(언급 수 = 파싱 수 · 하한 · 낡은 면제는 빨강) — 떠다니는 마이너는 의도(`compatibility.md` 표 아래 주석) · `scripts/check-keycloak-server-tag.mjs`
 - [x] `harness-consume-pin-unsupported` **[L/S · 닫힘 2026-11-15 #1101]** H6 과 같은 수정 — 감사가 지원 판의 트리를 잰다 · `harness/install/consume/kotlin-app/build.gradle.kts`
 - [x] `npm-rc-dist-tag-residue` **[L/S · 닫힘 2026-11-04]** 지웠다 — 정식이 `rc` 를 안 옮겨 RC 뒤 정식마다 남는다 · `npm dist-tag ls @xzawed/keycloak-sdk` · 함정 (nn)
@@ -622,7 +622,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `jvm-config-values-leak-lower-exceptions` **[M/M · 신규·닫힘 2026-09-25 #588]** JVM 은 설정값을 생성 시점에 검증해 `KeycloakConfigException` 으로 낸다 — 검증 목록 · 판정 · 프로브 · 변이는 #588 이 소유한다 · `KeycloakConfig.java`
 - [x] `config-url-values-leak-ruby-dotnet-node` **[M/M · 닫힘 2026-09-26 #589]** 셋 다 생성 시 ConfigError(절대 http(s) URL) — 밑줄 호스트는 받는다 · `ruby/lib/keycloak_sdk/config.rb` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `config-timeouts-accept-negative-node-python-php` **[L/S · 닫힘 2026-09-26 #590]** 0·음수 타임아웃은 쓸 수 없거나 위험한 설정이었다(php 0 = 무한 대기) — 타임아웃 유한 > 0 · skew·재조회 유한 ≥ 0 → 생성 시 ConfigError · `node/src/config.ts` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
-- [ ] `release-publish-job-holds-contents-write` **[M/S · 신규 2026-09-25]** dotnet·php 에서 레지스트리 자격증명(`NUGET_API_KEY` · `PHP_SPLIT_TOKEN`)을 쥔 잡이 `gh release create` 때문에 저장소 `contents: write` 도 쥔다 — 게시와 Release 를 잡으로 나누면 풀리지만 그것은 `irreversible-publish-no-reentry` 의 보류된 안이라, **권한만을 위한 분리**가 값을 하는지는 별도 판정이다 · `.github/workflows/dotnet-release.yml`
+- [x] `release-publish-job-holds-contents-write` **[M/S · 닫힘 2026-12-16 — 기각 · PM·Grok 독립 일치]** 권한만을 위한 분리 — 근거 · 되살릴 조건은 `rejected.md` 의 행, 탐침은 `revive-watch.mjs --tree` · dotnet 은 #1350 부터 저장 키 없이 OIDC 다
 - [x] `go-facade-dump-leaks-secret` **[H/S · 닫힘 2026-09-26 #592]** fmt 동사가 시크릿 · 캐시된 토큰을 원문으로 찍었다 — 넷에 String · GoString + 도달 객체 걷기 시험 · `go/facade_dump_test.go` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `php-facade-dump-leaks-secret` **[M/S · 닫힘 2026-09-26 #593]** `var_dump`·`print_r` 가 시크릿 · PKCE verifier 를 찍었다 — 쥔 자리에만 `__debugInfo` · `php/tests/Unit/FacadeDumpTest.php` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `php-jwtvalidator-trace-arg` **[M/S · 신규·닫힘 2026-09-26 #593]** `JwtValidator::validate`·`decodeHeader` 에 `#[\SensitiveParameter]` — #467 의 파생 정규식에 이름 `jwt` 를 더했다(`$jwt` 선택이 대조군) · `php/src/JwtValidator.php`
