@@ -15,7 +15,8 @@ put() { mkdir -p "$(dirname "$R/$1")"; printf '%s\n' "$2" > "$R/$1"; }
 CRATES='source = "registry+https://github.com/rust-lang/crates.io-index"'
 fixture() { # 아홉 매니페스트 — 언어마다 런타임 하나 이상 + 걸러져야 할 GPL 개발 의존
   rm -rf "$R" && mkdir -p "$R"
-  put java/pom.xml '<project><properties><a.version>1.0</a.version></properties>
+  put java/pom.xml '<project><!-- <properties><a.version>6.6</a.version></properties> --><properties><a.version>1.0</a.version></properties>
+<!-- <dependencies><dependency><groupId>g</groupId><artifactId>gplcommented</artifactId><version>1</version></dependency></dependencies> -->
 <dependencyManagement><dependencies><dependency><groupId>m</groupId><artifactId>managed</artifactId><version>9</version></dependency></dependencies></dependencyManagement></project>'
   put java/core/pom.xml '<project><dependencies>
 <dependency><groupId>io.github.xzawed</groupId><artifactId>keycloak-sdk-core</artifactId><version>${project.version}</version></dependency>

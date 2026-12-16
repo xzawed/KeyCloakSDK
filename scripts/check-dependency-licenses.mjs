@@ -40,6 +40,20 @@ if (process.env.LICENSE_MIN) for (const k of Object.keys(MIN)) MIN[k] = Number(p
 const read = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n')
 const errors = []
 
+// XML 주석을 걷는다 — 닫히지 않은 주석은 끝까지 주석이다(Maven 은 그런 pom 을 거부한다).
+function stripXmlComments(s) {
+  let out = ''
+  let i = 0
+  for (;;) {
+    const open = s.indexOf('<!--', i)
+    if (open < 0) return out + s.slice(i)
+    out += s.slice(i, open)
+    const close = s.indexOf('-->', open + 4)
+    if (close < 0) return out
+    i = close + 3
+  }
+}
+
 // ---------- 매니페스트 → [{ lang, eco, name, versions[] }] ----------
 function javaDeps() {
   const props = new Map()
@@ -47,13 +61,12 @@ function javaDeps() {
     .filter((d) => d.isDirectory() && existsSync(join(root, 'java', d.name, 'pom.xml')))
     .map((d) => `java/${d.name}/pom.xml`)]
   for (const p of poms) {
-    const m = /<properties>([\s\S]*?)<\/properties>/.exec(read(p))
+    const m = /<properties>([\s\S]*?)<\/properties>/.exec(stripXmlComments(read(p)))
     if (m) for (const x of m[1].matchAll(/<([\w.\-]+)>([^<>]+)<\/\1>/g)) props.set(x[1], x[2].trim())
   }
   const out = []
   for (const p of poms) {
-    const body = read(p)
-      .replace(/<!--[\s\S]*?-->/g, '')
+    const body = stripXmlComments(read(p))
       .replace(/<dependencyManagement>[\s\S]*?<\/dependencyManagement>/g, '')
       .replace(/<build>[\s\S]*?<\/build>/g, '')
       .replace(/<profiles>[\s\S]*?<\/profiles>/g, '')
