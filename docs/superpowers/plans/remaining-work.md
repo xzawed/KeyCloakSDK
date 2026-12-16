@@ -488,7 +488,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `harness-nightly-upstream-transients` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1210]** 빌드 자리 16 곳이 `build_with_retry`(`harness/lib/build-retry.sh` — 횟수 · 간격 · 기록은 머리 주석) · 짧은 장애만 덮는다 — 잡 내내 거절은 아래 항목
 - [x] `harness-central-refuses-runner` **[L/S · 닫힘 2026-11-27 #1220]** `.github/workflows/harness-rerun.yml` · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `install-harness-fixed-host-ports` **[M/M · 닫힘 2026-12-16]** 고정 포트는 아홉이 아니라 18(compose 9 · 앱 9) — 전부 `127.0.0.1::<포트>`, `published_port`(lib.sh)가 읽는다 · 같은 부류 `public-install-smoke.sh` 는 KC_BASE 의 포트로 · 가드 `test-harness-host-ports.sh`
-- [x] `H5-install-version-class-drift` **[L/M · 닫힘 2026-12-16]** 틀린 쪽은 README — dotnet 은 기준판(CP0003) 때문에 매니페스트 갈래 · `test-install-verify.sh` 가 README 를 대조
+- [x] `H5-install-version-class-drift` **[L/M · 닫힘 2026-12-16]** 갈림이 아니라 두 축(불일치가 죽는가 · 무명시 판) — 거짓은 주석 · dotnet 기준판 · README 를 `test-install-verify.sh` 가 대조
 - [x] `H6-kotlin-consume-pin-audits-old-artifact` **[L/S · 닫힘 2026-11-15 #1101]** consume 앱 핀을 SDK 버전에 묶었다(`check-versions`)
 - [x] `H7-harness-readme-vs-tree` **[L/S · 닫힘 2026-12-01 #1256]** 다시 쓴 주장(최상위 노드 ≠ 트리)이 참 — `lib/`(#1210) · 가드 `test-harness-readme-layout.sh` · ruby 절반은 2026-09-15 재판정으로 거짓
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
