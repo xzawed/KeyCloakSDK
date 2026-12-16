@@ -1511,6 +1511,30 @@ function checkDocLineCitations(rel, lines) {
   }
 }
 
+// 검사 10e — 매 세션 주입되는 문서(어느 깊이든 `CLAUDE.md` · `.claude/rules/**.md`)에 맨 이슈·PR 번호(`#N`)를 적지 않는다.
+//
+// ⚠️ 왜: CLAUDE.md 「문서 규칙」이 「PR 번호는 커밋 메시지에」를 선언하는데 그 문서 자신이 어겼고 계측기가 없었다
+// (등록부 doc-rule-self-violation). 맨 번호는 이 저장소의 PR 로 읽힌다 — `.claude/rules/php.md` 의 `#543` 은
+// firebase/php-jwt 의 이슈였는데 이 저장소의 무관한 PR #543 과 겹쳤다. 남의 것이면 `owner/repo#N` 으로 쓴다.
+// 블록 주석은 주입되지 않으므로(검사 8 의 계상과 같은 이유) 벗기고 본다 — 줄 번호는 지킨다.
+// 이력·측정 로그 일반은 정규식 오라클이 수렴하지 않아 보지 않는다 — 이 검사는 번호 하나만 잰다.
+const INJECTED_DOC = /(^|\/)CLAUDE\.md$|^\.claude\/rules\/.+\.md$/
+const BARE_ISSUE_REF = /(?<![\w/#&$-])#\d+(?![\w-])/g
+let injectedDocFiles = 0
+function checkInjectedIssueRefs(rel, raw) {
+  if (!INJECTED_DOC.test(rel)) return
+  injectedDocFiles++
+  const text = raw.replace(/<!--[\s\S]*?(?:-->|$)/g, (c) => c.replace(/[^\n]/g, ' '))
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    for (const m of line.matchAll(BARE_ISSUE_REF)) {
+      errors.push(
+        `${rel}:${i + 1} 매 세션 주입되는 문서에 맨 이슈·PR 번호가 있다: ${m[0]} — 경위는 커밋·PR 본문의 몫이다` +
+          `(CLAUDE.md 「문서 규칙」 · 검사 10e). 근거면 시험 이름·경로로, 남의 저장소면 owner/repo#N 으로, 경위면 블록 주석으로.`,
+      )
+    }
+  }
+}
+
 function checkAnchors(file, rel, lines) {
   let inFence = false
   for (const line of lines) {
@@ -1641,6 +1665,7 @@ for (const file of walk(ROOT)) {
   checkSelfBlobTargets(file, rel, lines)
   checkArchiveBlobRefs(rel, lines)
   checkDocLineCitations(rel, lines)
+  checkInjectedIssueRefs(rel, raw)
   let inFence = false
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*```/.test(lines[i])) { inFence = !inFence; continue }
@@ -2844,5 +2869,6 @@ if (errors.length) {
 }
 console.log(
   `checked ${facts} facts across ${anchors} anchors · ${anchorsChecked} anchor links · ` +
-    `${selfBlobLinks} self-blob targets · ${blobRefs} archive blob refs (고유 ${blobRefSeen.size})`,
+    `${selfBlobLinks} self-blob targets · ${blobRefs} archive blob refs (고유 ${blobRefSeen.size}) · ` +
+    `${injectedDocFiles} injected docs`,
 )

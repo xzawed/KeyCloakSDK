@@ -780,11 +780,24 @@ const SSOT = {
   },
   kotlin: {
     dir: 'kotlin',
-    universe: () => FILES.filter((f) => /^kotlin\/src\/main\/kotlin\/.+\.kt$/.test(f)),
+    // KGP 의 main 기본 자리는 둘이다 — src/main/java 의 .kt 도 출하 클래스로 컴파일된다(integration-coverage.mjs 머리의 실측).
+    // 그 레인의 .java 는 이 가드가 클래스로 펴지 않으니 FAIL, 자리를 더하는 손잡이는 ssot() 가 FAIL 로 막는다.
+    universe() {
+      const java = FILES.filter((f) => /^kotlin\/src\/main\/.+\.java$/.test(f))
+      if (java.length) throw new Fatal(java[0], 'kotlin', `kotlin 레인의 .java ${java.length} 개(${java.join(', ')}) — 이 가드는 .kt 만 클래스로 편다`)
+      return FILES.filter((f) => /^kotlin\/src\/main\/(kotlin|java)\/.+\.kt$/.test(f))
+    },
     ssot(U) {
       const site = 'kotlin/build.gradle.kts'
       const src = read(site, 'kotlin')
       const toks = scriptTokens(src, { kotlin: true })
+      const isTestSet = (i) =>
+        ['sourceSets', '.', 'named', '('].every((v, k) => toks[i + k]?.v === v) &&
+        toks[i + 4]?.t === 'str' && toks[i + 4].v === 'test' && !toks[i + 4].dyn && toks[i + 5]?.v === ')' && toks[i + 6]?.v === '{'
+      const testSets = toks.map((t, i) => i).filter(isTestSet).map((i) => [i + 6, matchClose(toks, i + 6)])
+      for (const [i, t] of toks.entries())
+        if (t.t === 'id' && /^(srcDir|srcDirs|setSrcDirs)$/.test(t.v) && !testSets.some(([a, b]) => i > a && i < b))
+          throw new Fatal(`${site}:${lineAt(src, t.pos)}`, 'kotlin', `\`${t.v}\` 가 \`sourceSets.named("test") { }\` 밖에 있다 — 이 가드의 우주는 KGP 의 main 기본 자리 둘(src/main/kotlin · src/main/java)뿐이다`)
       const kov = toks.map((t, i) => i).filter((i) => toks[i].t === 'id' && toks[i].v === 'kover' && toks[i + 1]?.v === '{')
       if (kov.length !== 1) throw new Fatal(site, 'kotlin', `최상위 \`kover { }\` 블록이 하나여야 한다(찾음 ${kov.length})`)
       const end = matchClose(toks, kov[0] + 1)
