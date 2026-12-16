@@ -93,6 +93,7 @@ lu_guard check-versions.mjs tag-ssot node "$ROOT/scripts/check-versions.mjs" --l
 lu_guard check-admin-capability.mjs none node "$ROOT/scripts/check-admin-capability.mjs" --langs
 lu_guard check-auth-surface.mjs none node "$ROOT/scripts/check-auth-surface.mjs" --langs
 lu_guard doctor.mjs none node "$ROOT/scripts/doctor.mjs" --langs
+lu_guard check-dependabot-ignores.mjs none node "$ROOT/scripts/check-dependabot-ignores.mjs" --langs
 
 # ── 파생 규칙의 사본 둘 ────────────────────────────────────────────────────────────────────
 # `test-security-defaults.sh` 의 `SD_MANIFEST`(그 파일의 0절 · `measure-lang-universe-fp.sh` 가 읽는다)와 `deploy-facts.sh` 의

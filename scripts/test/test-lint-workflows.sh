@@ -58,4 +58,15 @@ assert_contains "$out" 'unknown permission scope "vulnerability-alertz"' "예외
 assert_not_contains "$out" '"vulnerability-alerts"' "실측된 범위는 여전히 예외다"
 assert_contains "$out" "rc=1" "변이 3 은 실패한다"
 
+# ── 받은 바이트가 핀과 다르면 풀지 않고 실패한다 — 가짜 curl 이 엉뚱한 바이트를 준다(네트워크 없음) ──
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/curl" <<'EOF'
+#!/bin/sh
+while [ $# -gt 0 ]; do if [ "$1" = "-o" ]; then shift; printf 'not-actionlint' > "$1"; fi; shift; done
+EOF
+chmod +x "$TMP/bin/curl"
+out=$(env -u ACTIONLINT PATH="$TMP/bin:$PATH" RUNNER_TEMP="$TMP/rt" sh "$LINT" "$TMP/r" 2>&1 && echo "rc=0" || echo "rc=$?")
+assert_not_contains "$out" "rc=0" "체크섬이 다른 내려받기는 실패한다"
+assert_ok test ! -e "$TMP/rt/actionlint-$(sed -n 's/^VERSION=//p' "$LINT")/actionlint"
+
 assert_report
