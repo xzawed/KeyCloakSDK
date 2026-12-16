@@ -15,7 +15,7 @@
 # 움직이자 스케줄 harness가 이틀 연속 "0.1.0 산출물이 없다"로 죽은 게 그 실측이다.
 # 매니페스트 값을 쓰는 것은 `df_bump_mode`(scripts/lib/deploy-facts.sh)가 `manual` 인 언어뿐이다 —
 # `auto` 언어는 publish 가 버전을 밖에서 넣어 publish→consume 이 자기완결이라 기본값(0.1.0)으로
-# 검증한다. 분류는 여기 적지 않는다(`lib/verify-lib.sh` 의 `ver_for_lang` 이 그 함수를 읽는다).
+# 검증한다. 분류는 여기 적지 않는다(`lib/verify-lib.sh` 의 `ver_for_lang` 이 그 사본을 들고, 자가테스트가 대조한다).
 #
 # 언어별 4단계(harness/install/README 설계 §3 — Publish→Install→Operate→Report)를 순차 실행한다:
 #   A. Publish  publish/<lang>.sh 가 실 배포 산출물을 빌드해 로컬 레지스트리에 게시.
@@ -64,9 +64,6 @@ fi
 # (부분집합 실행에서만 나타난 순서 의존성). 가드는 `scripts/test/test-install-verify.sh`.
 # shellcheck source=lib/verify-lib.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/verify-lib.sh"
-# `ver_for_lang` 이 읽는 버전 분류(`df_bump_mode`)의 SSOT.
-# shellcheck source=../../scripts/lib/deploy-facts.sh
-. ../../scripts/lib/deploy-facts.sh
 validate_pkg_ver "$PKG_VER" "명시/기본값" || exit 2
 export PKG_VER
 # ⚠️ **폴백 기준값을 따로 보관한다.** 아래 언어 루프가 `PKG_VER="$(ver_for_lang "$L")"`로 전역을
@@ -100,7 +97,7 @@ mkdir -p report/signals
 if [ "$PKG_VER_EXPLICIT" -eq 1 ]; then
   log "검증 대상 버전: ${PKG_VER} — 명시 (언어: ${LANGS[*]})"
 else
-  log "검증 대상 버전: 언어별 매니페스트 파생 · go/php/java는 기본값 ${PKG_VER} (언어: ${LANGS[*]})"
+  log "검증 대상 버전: manual 언어는 매니페스트 파생 · auto(go/php/java/dotnet)는 기본값 ${PKG_VER} (언어: ${LANGS[*]})"
 fi
 
 # not_implemented <lang> — run_lang_<lang> 이 없는 언어(아래 run_lang 의 `*)` 가지)의 공통 스텁 신호.

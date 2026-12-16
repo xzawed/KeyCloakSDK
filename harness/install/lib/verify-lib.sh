@@ -18,7 +18,6 @@
 #   PKG_VER           현재 검증 대상 버전(언어 루프가 덮어쓴다)
 #   PKG_VER_DEFAULT   폴백 기준값(루프가 덮어쓰지 않는 원본)
 #   MANIFEST_VER      lang → 매니페스트 파생 버전(연관배열)
-#   df_bump_mode      함수 — scripts/lib/deploy-facts.sh(버전 분류의 SSOT)
 
 # validate_pkg_ver — 이 값이 sed 표현식·컨테이너 명령에 삽입돼도 안전한 형태인지 본다.
 #
@@ -52,16 +51,19 @@ validate_pkg_ver() { # <값> <출처 라벨> → 0 | 2
 # 아니라 publish에서 죽었다. 기본 순서(go가 첫 번째)에서는 안 물려 **야간은 초록이었다** —
 # 언어를 부분집합으로 돌릴 때만 나타나는 순서 의존성이다. `test-install-verify.sh`가 고정한다.
 #
-# 어느 언어가 매니페스트 값을 쓰는가는 여기서 정하지 않는다 — `df_bump_mode`(scripts/lib/deploy-facts.sh,
-# 호출자가 소싱)가 정한다. `manual` = 매니페스트가 산출물 버전을 정한다(다른 버전을 기대하면 publish 가
-# 죽는다). `auto` = 릴리스도 하네스 publish 도 버전을 밖에서 넣는다(go·php 태그 · java versions:set ·
-# dotnet -p:Version) — 어느 값이든 publish→consume 이 자기완결이라 기본값. 모르는 언어(빈 값)는 2.
+# 아래 두 갈래는 `df_bump_mode`(scripts/lib/deploy-facts.sh)의 사본이다 — `manual` = 매니페스트가 산출물
+# 버전을 정한다(다른 버전을 기대하면 publish 가 죽는다). `auto` = 릴리스도 하네스 publish 도 버전을 밖에서
+# 넣는다(go·php 태그 · java versions:set · dotnet -p:Version) — 어느 값이든 publish→consume 이 자기완결이라
+# 기본값. 사본인 이유: 여기서 deploy-facts.sh 를 소싱하면 harness.yml 의 PR paths 가 그 파일을 받아야 하고
+# (check-workflow-paths), 물결마다 그 파일을 고치는 PR 이 install-all 을 깨운다. 대조는
+# `test-install-verify.sh` 가 아홉 언어 전부 그 함수와 한다(옛 사본은 dotnet 을 manual 에 두어 SSOT 와 정반대였다).
 ver_for_lang() { # <lang> → 이 언어가 검증할 버전(stdout) | return 2
   if [ "$PKG_VER_EXPLICIT" -eq 1 ]; then echo "$PKG_VER"; return; fi
-  case "$(df_bump_mode "$1" 2>/dev/null)" in
-    manual) if [ -n "${MANIFEST_VER[$1]:-}" ]; then echo "${MANIFEST_VER[$1]}"; return; fi ;;
-    auto) : ;;
-    *) echo "ver_for_lang: '$1' 의 df_bump_mode 가 manual|auto 가 아니다 — deploy-facts.sh 를 소싱했나, 언어가 등록됐나(fail-closed)" >&2
+  case "$1" in
+    python|node|rust|ruby|kotlin) # manual
+      if [ -n "${MANIFEST_VER[$1]:-}" ]; then echo "${MANIFEST_VER[$1]}"; return; fi ;;
+    go|php|java|dotnet) : ;; # auto
+    *) echo "ver_for_lang: '$1' 은 버전 분류에 없다 — df_bump_mode 와 이 함수에 함께 등록한다(fail-closed)" >&2
        return 2 ;;
   esac
   echo "$PKG_VER_DEFAULT"

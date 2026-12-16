@@ -82,7 +82,8 @@ PKG_VER="$PKG_VER_DEFAULT"
 # ⚠️ 이 구분이 곧 "publish가 무엇을 만드는가"다. manual 은 매니페스트가 산출물 이름을 정하므로 다른
 # 버전을 기대하면 publish에서 반드시 죽는다. auto 는 publish 가 버전을 밖에서 넣어(go·php 태그 ·
 # java versions:set · dotnet -p:Version) 자기완결이라 기본값으로 충분하다. 분류의 SSOT 는
-# deploy-facts.sh 하나다 — 예전엔 verify-lib 이 dotnet 을 매니페스트 쪽에 따로 적어 SSOT 와 정반대였다
+# deploy-facts.sh 의 df_bump_mode 이고 verify-lib 의 case 는 그 사본이다(소싱하지 않는 이유는 그 주석) —
+# 이 루프가 아홉 전부를 대조한다. 대조가 없던 때 사본은 dotnet 을 manual 에 두어 SSOT 와 정반대였다
 # (등록부 H5-install-version-class-drift).
 _iv_manifest=""; _iv_default=""
 for L in $DEPLOY_LANGS; do
