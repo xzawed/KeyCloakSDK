@@ -35,8 +35,10 @@ PKG_VER_DEFAULT="0.1.0"
 PKG_VER="$PKG_VER_DEFAULT"
 declare -A MANIFEST_VER=(
   [python]="0.1.0rc1" [node]="0.1.0-rc.2" [rust]="0.1.0-rc.1"
-  [ruby]="0.1.0.rc1"  [kotlin]="0.1.0-RC1" [dotnet]="0.1.0"
+  [ruby]="0.1.0.rc1"  [kotlin]="0.1.0-RC1" [dotnet]="1.1.0"
 )
+# ⚠️ dotnet 값은 기본값(0.1.0)과 **달라야** 한다 — 같으면 dotnet 이 어느 분류로 가든 같은 답이 나와
+# 이 픽스처를 쓰는 단언이 공허하다.
 
 iv_seq=""
 for L in java kotlin ruby php go; do
@@ -77,21 +79,54 @@ PKG_VER="$PKG_VER_DEFAULT"
 # 3) 매니페스트가 산출물 버전을 정하는 여섯 언어는 그 값을 쓴다
 # ---------------------------------------------------------------------------
 #
-# ⚠️ 이 여섯과 나머지 셋의 구분이 곧 "publish가 무엇을 만드는가"다. 여섯은 매니페스트가 산출물
-# 이름을 정하므로 다른 버전을 기대하면 publish에서 반드시 죽는다. 셋(go·php는 태그 SSOT,
-# java는 versions:set 주입)은 publish→consume이 자기완결이라 기본값으로 충분하다.
+# ⚠️ 이 절의 축은 「무명시 실행이 어느 판을 쓰는가」다. 다섯(python·node·rust·ruby·kotlin)은 매니페스트가
+# 산출물 판을 정해 다른 판을 기대하면 죽는다. 셋(go·php는 태그 SSOT, java는 versions:set 주입)은
+# publish→consume이 자기완결이라 기본값으로 충분하다. dotnet 은 java 처럼 덮어쓰지만(README 의 「불일치가
+# 죽는가」 축에서는 덮어쓰는 넷) 기준판 아래로는 CP0003 으로 죽어 매니페스트 판을 쓴다 — 아래 고정점.
+# 기본값으로 옮긴 사본이 install-all 에서 그렇게 죽었다(2026-12-16, 등록부 H5-install-version-class-drift).
 _iv_manifest="python node rust ruby kotlin dotnet"
 _iv_default="go php java"
+# ⚠️ 이 절은 **아홉 전부에** 기본값과 다른 매니페스트 값을 준다 — 값이 없는 언어(go·php·java)는 매니페스트
+# 갈래로 옮겨져도 폴백으로 기본값을 내 기본값 단언이 공허했다(실측: java 를 옮긴 사본이 통과, Grok 레그).
+_iv_saved="$(declare -p MANIFEST_VER)"
+_iv_i=0
+for L in $DEPLOY_LANGS; do _iv_i=$((_iv_i + 1)); MANIFEST_VER[$L]="9.0.$_iv_i"; done
 for L in $_iv_manifest; do
   assert_eq "${MANIFEST_VER[$L]}" "$(ver_for_lang "$L")" "$L 은 매니페스트 파생 버전을 써야 한다"
 done
 for L in $_iv_default; do
   assert_eq "$PKG_VER_DEFAULT" "$(ver_for_lang "$L")" "$L 은 기본값을 써야 한다(태그 SSOT·주입)"
 done
+eval "$_iv_saved"
 # ⚠️ 두 목록은 DEPLOY_LANGS 를 **나눠야** 한다 — 열 번째 언어가 어느 쪽에도 없으면 그 언어의 판 파생을 아무도 안 본다.
 _iv_sorted() { printf '%s\n' $1 | sed '/^$/d' | sort | tr '\n' ' '; }
 assert_eq "$(_iv_sorted "$DEPLOY_LANGS")" "$(_iv_sorted "$_iv_manifest $_iv_default")" \
   "매니페스트 파생 · 기본값 두 목록이 DEPLOY_LANGS 를 나누지 않는다 — 언어가 들고 났는데 이 분류가 안 따라왔다(겹침도 여기서 운다)"
+# 고정점 — dotnet 이 매니페스트 갈래인 근거를 실물에 못박는다. 무명시 실행은 csproj 의 첫 `<Version>`
+# (check-versions --list 가 읽는 값)으로 팩하므로, 패키지 검증이 켜진 동안 그 값이 기준판 이상이어야 한다.
+_iv_csproj="$ROOT/dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj"
+assert_ok grep -q '<EnablePackageValidation>true</EnablePackageValidation>' "$_iv_csproj"
+_iv_dn_ver="$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' "$_iv_csproj" | head -1)"
+_iv_dn_base="$(sed -n 's:.*<PackageValidationBaselineVersion>\([^<]*\)</PackageValidationBaselineVersion>.*:\1:p' "$_iv_csproj" | head -1)"
+assert_ok test -n "$_iv_dn_ver"
+assert_ok test -n "$_iv_dn_base"
+assert_eq "$_iv_dn_base" "$(printf '%s\n%s\n' "$_iv_dn_ver" "$_iv_dn_base" | sort -V | head -1)" \
+  "dotnet csproj <Version>($_iv_dn_ver) 이 기준판($_iv_dn_base) 아래다 — 무명시 install-all 이 CP0003 으로 죽는다"
+assert_eq "$_iv_dn_base" "$(printf '%s\n%s\n' "$PKG_VER_DEFAULT" "$_iv_dn_base" | sort -V | tail -1)" \
+  "기본값($PKG_VER_DEFAULT)이 dotnet 기준판 이상이 됐다 — dotnet 을 매니페스트 갈래에 둔 근거가 사라졌다(재판정)"
+case " $_iv_manifest " in *" dotnet "*) _iv_dn=manifest ;; *) _iv_dn=default ;; esac
+assert_eq "manifest" "$_iv_dn" "dotnet 은 기준판 때문에 매니페스트 갈래여야 한다(기본값이면 CP0003)"
+# README 의 두 목록은 다른 축(「불일치가 죽는가」)이다 — dotnet 만 옮기면 이 절의 두 목록과 같아야 한다.
+_iv_readme="$(tr '\n' ' ' < "$ROOT/harness/install/README.md")"
+_iv_list() { printf '%s' "$_iv_readme" | sed -n "s/.*$1 *(\([a-z · ]*\)).*/\1/p" | tr -d '·'; }
+_iv_r_fatal="$(_iv_list 'build from their manifest')"
+_iv_r_over="$(_iv_list 'override the version at build time')"
+assert_ok test -n "$_iv_r_fatal"
+assert_ok test -n "$_iv_r_over"
+assert_eq "$(_iv_sorted "${_iv_manifest/dotnet/}")" "$(_iv_sorted "$_iv_r_fatal")" \
+  "README 의 매니페스트 목록이 ver_for_lang 의 매니페스트 갈래(dotnet 제외)와 다르다"
+assert_eq "$(_iv_sorted "$_iv_default dotnet")" "$(_iv_sorted "$_iv_r_over")" \
+  "README 의 덮어쓰기 목록이 ver_for_lang 의 기본값 갈래 + dotnet 과 다르다"
 
 # ⚠️ 매니페스트 값이 **비어 있으면** 폴백으로 내려가야 한다(파생 실패를 조용히 빈 버전으로
 # 넘기면 컨테이너가 `@` 뒤에 아무것도 없는 좌표를 받는다).

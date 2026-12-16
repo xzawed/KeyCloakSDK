@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `H5-install-version-class-drift` → `crossdoc-line-citations`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `coverage-boundary-kotlin-java-dir` → `doc-rule-self-violation`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -222,7 +222,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 241건 (열림 24)
+## C. 품질 부채 — 241건 (열림 22)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -468,7 +468,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `hand-counted-enumerations` **[L/S · 재판정으로 닫힘 2026-12-01 #1256]** 넷 모두 이미 고쳐졌다 — paths 둘(test-selftest-hygiene 7b) · KCSDK 표(test-doctor 9절) · dependabot 종류(check-docs `kind=ignores`) · compatibility 의 락 열거는 문장째 없다
 - [ ] `doc-rule-self-violation` **[L/M]** 문서가 선언한 세 규약을 그 문서 자신이 어긴다 — 선언은 있고 계측기가 없다 · `CLAUDE.md:333`
 - [x] `contributing-gate-table` **[L/S · 닫힘 2026-12-01 #1256]** Go staticcheck · gosec · PHP pcov · Java 린트 「—」 — 산문 대조의 남은 부류는 `stale-comments-nobody-collates`
-- [ ] `crossdoc-line-citations` **[L/M]** 문서가 다른 문서를 줄 번호로 인용하는데 그 인용을 보는 검사가 없다 · `docs/governance/process.md:46`
+- [x] `crossdoc-line-citations` **[L/M · 닫힘 2026-12-16]** 줄 인용 5건(4건 낡음 · 전부 주석 안) → 절 제목 · 가드 check-docs 검사 10d
 - [ ] `new-language-deliverables` **[L/M]** 10번째 언어 체크리스트가 필수 게이트·등록을 빠뜨렸고, 그 구멍이 .NET에 이미 결과로 남았다 · `docs/guides/add-a-language-playbook.md:69`
 - [x] `admin-capability-vestigial` **[L/S · 닫힘 2026-12-01 #1256]** 빈 칸 틀 → 「표가 다루지 않는 것」 · realms 생성은 PHP `import`(RealmsResource.php:50) — 기계 대조는 U 열뿐(`check-admin-capability.mjs`)
 - [x] `roadmap-vestigial` **[L/S · 재판정으로 닫힘 2026-12-01 #1256]** #421(dfda6244)이 이미 고쳤다 — `CVE-` 0 · 24 행 「Every row … is a shipped language」
@@ -488,7 +488,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `harness-nightly-upstream-transients` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1210]** 빌드 자리 16 곳이 `build_with_retry`(`harness/lib/build-retry.sh` — 횟수 · 간격 · 기록은 머리 주석) · 짧은 장애만 덮는다 — 잡 내내 거절은 아래 항목
 - [x] `harness-central-refuses-runner` **[L/S · 닫힘 2026-11-27 #1220]** `.github/workflows/harness-rerun.yml` · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `install-harness-fixed-host-ports` **[M/M · 닫힘 2026-12-16]** 고정 포트는 아홉이 아니라 18(compose 9 · 앱 9) — 전부 `127.0.0.1::<포트>`, `published_port`(lib.sh)가 읽는다 · 같은 부류 `public-install-smoke.sh` 는 KC_BASE 의 포트로 · 가드 `test-harness-host-ports.sh`
-- [ ] `H5-install-version-class-drift` **[L/M]** install 하네스의 「버전을 무엇이 정하는가」 분류가 코드·산문·SSOT 셋에서 갈렸다 — dotnet 이 정반대 · `harness/install/lib/verify-lib.sh:56`
+- [x] `H5-install-version-class-drift` **[L/M · 닫힘 2026-12-16]** 갈림이 아니라 두 축(불일치가 죽는가 · 무명시 판) — 거짓은 주석 · dotnet 기준판 · README 를 `test-install-verify.sh` 가 대조
 - [x] `H6-kotlin-consume-pin-audits-old-artifact` **[L/S · 닫힘 2026-11-15 #1101]** consume 앱 핀을 SDK 버전에 묶었다(`check-versions`)
 - [x] `H7-harness-readme-vs-tree` **[L/S · 닫힘 2026-12-01 #1256]** 다시 쓴 주장(최상위 노드 ≠ 트리)이 참 — `lib/`(#1210) · 가드 `test-harness-readme-layout.sh` · ruby 절반은 2026-09-15 재판정으로 거짓
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`

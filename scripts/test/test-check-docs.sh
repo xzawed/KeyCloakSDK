@@ -1453,6 +1453,32 @@ assert_ok node "$GUARD" "$TMP"
 mk_selfblob_fixture 'https://github.com/xzawed/KeyCloakSDK/blob/main/t.md'
 assert_contains "$(node "$GUARD" "$TMP" 2>&1)" 'self-blob targets' '보고 줄이 self-blob 개수를 싣는다'
 
+# ---- 검사 10d: 문서를 줄 번호로 인용하지 않는다 ----
+# 실측(2026-12-16): 문서→문서 줄 인용 5건 중 4건이 엉뚱한 줄을 가리켰고, 다섯 다 블록 주석 안이었다.
+mk_cite_fixture() { # $1=파일 상대경로 · 나머지=줄
+  _cf="$1"; shift
+  rm -rf "$TMP" && mkdir -p "$TMP" && cp -r "$FIX/." "$TMP/"
+  mkdir -p "$TMP/$(dirname "$_cf")"
+  printf '%s\n' "$@" > "$TMP/$_cf"
+}
+mk_cite_fixture s.md '# src' '' '근거는 `.claude/rules/ci.md:62` 에 있다.'
+assert_fails node "$GUARD" "$TMP"
+assert_contains "$(node "$GUARD" "$TMP" 2>&1)" '줄 번호로 인용한다: .claude/rules/ci.md:62' '[10d] 경로째 인용을 그대로 보고한다'
+mk_cite_fixture s.md '# src' '<!-- 예산 이력 — (process.md:112 「회피다」) -->'
+assert_fails node "$GUARD" "$TMP"   # 블록 주석 안도 본다 — 실측 다섯이 전부 거기 있었다
+mk_cite_fixture s.md '# src' '' 'DEPLOY.md:200 을 보라.'
+assert_fails node "$GUARD" "$TMP"   # 줄머리 · 경로 없는 이름
+mk_cite_fixture s.md '# src' '' '`.claude/rules/ci.md` 의 「Local ↔ CI divergence」 절 · `harness/x.sh:56` · `a.md` · `x.md:a`'
+assert_ok node "$GUARD" "$TMP"      # 절 제목 인용 · 문서 아닌 파일의 줄 · 줄 번호 없는 문서
+mk_cite_fixture s.md '# src' '' '```' 'docs/a.md:3:grep 출력 예시' '```'
+assert_ok node "$GUARD" "$TMP"      # 펜스 안은 출력 예시
+mk_cite_fixture docs/superpowers/plans/remaining-work.md '# reg' '' '- [ ] `x` **[L/S]** 요약 · `docs/a.md:46`'
+printf '%s\n' '# map' '' '| 문서 | 상태 | 여기서만 알 수 있는 것 |' '|---|---|---|' \
+  '| [reg](superpowers/plans/remaining-work.md) | 운영 | 이 문서에만 있는 것을 충분히 길게 적어 둔 마지막 칸이다 |' > "$TMP/docs/README.md"
+assert_ok node "$GUARD" "$TMP"      # 등록부의 「등록 당시 위치」 형식은 예외(docs/ 지도는 검사 9 몫)
+mk_cite_fixture other/remaining-work.md '# not-reg' '' '`docs/a.md:46`'
+assert_fails node "$GUARD" "$TMP"   # 예외는 그 경로 하나 — 같은 이름의 다른 파일은 아니다
+
 # ⚠️ **명령을 옮겨 적은 문서의 최저치가 repo-hygiene.yml 의 것과 같아야 한다.**
 # 최저치(`--min-*`)는 opt-in 이라 **낮은 값은 오류가 아니라 조용히 덜 검사하는 것**이다. 그래서
 # 「로컬은 초록인데 CI 의 required `doc-facts` 는 빨강」이 만들어진다 — 실측(2026-08-30):

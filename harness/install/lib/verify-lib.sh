@@ -50,10 +50,15 @@ validate_pkg_ver() { # <값> <출처 라벨> → 0 | 2
 # ruby(0.1.0.rc1) 다음의 php가 0.1.0.rc1로 검증됐고, go는 `go/v0.1.0.rc1`이 유효한 Go semver가
 # 아니라 publish에서 죽었다. 기본 순서(go가 첫 번째)에서는 안 물려 **야간은 초록이었다** —
 # 언어를 부분집합으로 돌릴 때만 나타나는 순서 의존성이다. `test-install-verify.sh`가 고정한다.
+#
+# ⚠️ 이 갈래는 「무명시 실행이 어느 판을 쓰는가」이지 「불일치가 죽는가」(README 의 5 · 4 분할)가 아니다 — dotnet 이
+# 둘에서 갈린다. dotnet 은 java 처럼 `-p:Version` 으로 덮어써 어긋난 판도 통과하지만(README · dotnet-release.yml),
+# csproj 의 `PackageValidationBaselineVersion` 아래로는 CP0003 으로 죽는다 — 기본값 0.1.0 으로 보낸 사본이
+# install-all 에서 그렇게 죽었다(2026-12-16, PR #1460). 그래서 무명시에는 매니페스트(csproj `<Version>`)를 쓴다.
 ver_for_lang() { # <lang> → 이 언어가 검증할 버전(stdout)
   if [ "$PKG_VER_EXPLICIT" -eq 1 ]; then echo "$PKG_VER"; return; fi
   case "$1" in
-    # 매니페스트가 산출물 버전을 결정하는 여섯 언어 — 다른 버전을 기대하면 publish에서 반드시 죽는다.
+    # 다섯은 매니페스트가 산출물 판을 정해 다른 판을 기대하면 publish(ruby 는 install)에서 죽는다 · dotnet 은 위 기준판.
     python|node|rust|ruby|kotlin|dotnet)
       if [ -n "${MANIFEST_VER[$1]:-}" ]; then echo "${MANIFEST_VER[$1]}"; return; fi ;;
   esac
