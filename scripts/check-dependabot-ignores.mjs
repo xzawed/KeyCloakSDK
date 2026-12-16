@@ -245,7 +245,49 @@ export function verdict(yamlText, read) {
   return { total: entries.length, joined, problems }
 }
 
+// ── 갱신 대상(`--langs`) ─────────────────────────────────────────────────────────
+// 언어 디렉터리마다 생태계 블록이 있는가 — scripts/test/test-lang-universe.sh 가 이 출력(`covered <언어>`)을 트리의 언어
+// 집합과 대조한다. 블록이 없는 언어는 dependabot 이 의존을 한 번도 올리지 않는데, 그것은 PR 이 **오지 않는** 것이라 아무
+// CI 도 빨개지지 않는다. 루트(`/` — github-actions)는 언어가 아니라 뺀다. 그 밖의 모양(`directories:` · 깊은 경로)은 모른다.
+export function updateLangs(yamlText) {
+  const langs = []
+  let eco = null
+  for (const raw of String(yamlText).split(/\r?\n/)) {
+    if (/^\s*#/.test(raw)) continue
+    const l = raw.replace(/\s+#.*$/, '')
+    let m
+    if ((m = /^\s*-\s+package-ecosystem:\s*(\S+)/.exec(l))) {
+      if (eco) throw new Unreadable(`${eco} 블록에 directory: 가 없다`)
+      eco = m[1]
+    } else if (eco && /^\s*directories\s*:/.test(l)) throw new Unreadable(`${eco}: directories: 는 이 가드가 언어로 펴지 않는다`)
+    else if (eco && (m = /^\s*directory\s*:\s*['"]?([^'"\s]+)['"]?\s*$/.exec(l))) {
+      if (m[1] !== '/') {
+        const d = /^\/([A-Za-z0-9_-]+)\/?$/.exec(m[1])
+        if (!d) throw new Unreadable(`${eco}: directory ${m[1]} 는 최상위 언어 디렉터리가 아니다`)
+        langs.push(d[1])
+      }
+      eco = null
+    }
+  }
+  if (eco) throw new Unreadable(`${eco} 블록에 directory: 가 없다`)
+  return [...new Set(langs)].sort()
+}
+
 function main() {
+  if (process.argv[2] === '--langs') {
+    if (process.argv.length > 4) {
+      console.error('UNREADABLE: --langs 는 루트 하나만 받는다')
+      process.exit(2)
+    }
+    const root = process.argv[3] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
+    try {
+      for (const id of updateLangs(readFileSync(join(root, '.github/dependabot.yml'), 'utf8'))) console.log(`covered ${id}`)
+    } catch (e) {
+      console.error(`UNREADABLE: ${e.message}`)
+      process.exit(2)
+    }
+    return
+  }
   const root = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
   const read = (p) => {
     try {

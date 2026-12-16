@@ -179,6 +179,11 @@ TEST:test-lang-universe.sh
 JUDGE:check-auth-surface.mjs
 WHY:위와 같다(`--langs`) — 판정은 test-auth-surface.sh 가 본다(M1 CAUGHT) · 내보낸 집합은 아래 lang-universe-export-auth-surface 줄 변이
 
+### exclude-lang-universe-dependabot
+TEST:test-lang-universe.sh
+JUDGE:check-dependabot-ignores.mjs
+WHY:위와 같다(`--langs`) — ignore 조인 판정은 test-dependabot-ignores.sh 가 본다(M1 CAUGHT) · 내보낸 집합은 lang-universe-export-dependabot 줄 변이
+
 ### exclude-check-docs-coverage
 TEST:test-check-docs.sh
 JUDGE:check-coverage.mjs
@@ -1447,6 +1452,13 @@ TEST:scripts/test/test-lang-universe.sh
 OLD:    for (const id of Object.values(LANGS)) console.log(`covered ${id}`);
 NEW:    for (const id of Object.values(LANGS).slice(1)) console.log(`covered ${id}`); // PROBE-REC
 SITE:.slice(1)) console.log(`covered ${id}`); // PROBE-REC
+
+### lang-universe-export-dependabot
+FILE:scripts/check-dependabot-ignores.mjs
+TEST:scripts/test/test-lang-universe.sh
+OLD:  return [...new Set(langs)].sort()
+NEW:  return [...new Set(langs)].sort().slice(1) // PROBE-REC
+SITE:.sort().slice(1) // PROBE-REC
 
 ### lint-workflows-exit
 # M1 의 EXIT 트랩은 끝의 `exec actionlint` 뒤에는 돌지 않는다(프로세스가 바뀐다) — M1 쌍이 잡는 것은 그 앞의 체크섬 실패뿐이고,

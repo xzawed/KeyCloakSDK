@@ -119,4 +119,17 @@ assert_eq 2 "$RC" 'ignore 를 하나도 못 읽으면 exit 2(공허한 초록 �
 fresh; edit ruby/keycloak-sdk.gemspec 's|required_ruby_version = ">= 3.2"|required_ruby_version = "~> 3.2"|'; guard
 assert_eq 2 "$RC" '하한을 >= X.Y 꼴로 못 읽으면 exit 2'
 
+# ── --langs — 언어 디렉터리마다 생태계 블록이 있는가(판정은 test-lang-universe.sh 가 트리와 대조) ──
+langs() { OUT="$(node "$GUARD" --langs "$T" 2>&1)" && RC=0 || RC=$?; }
+fresh; langs
+assert_eq 0 "$RC" '--langs 는 exit 0'
+assert_contains "$OUT" 'covered dotnet' '생태계 블록의 최상위 디렉터리를 언어로 낸다'
+assert_not_contains "$OUT" 'covered /' '루트(github-actions)는 언어가 아니다'
+fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|\1directories: [/dotnet]|'; langs
+assert_eq 2 "$RC" 'directories: 는 언어로 펴지 못한다 → exit 2'
+fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|\1directory: /dotnet/src|'; langs
+assert_eq 2 "$RC" '깊은 경로는 최상위 언어 디렉터리가 아니다 → exit 2'
+fresh; edit .github/dependabot.yml '/^ *directory: \/dotnet *$/d'; langs
+assert_eq 2 "$RC" 'directory: 없는 생태계 블록 → exit 2'
+
 assert_report

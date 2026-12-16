@@ -128,6 +128,7 @@ The new language must verify the **same scenarios** as Java and Python. Counts m
   - [ ] **[SECURITY.md](../../SECURITY.md)** — its published-count sentence is checked by the same guard, and the dependency-audit table gains a row for the new language's CVE gate.
 
 - [ ] **Register the language in both harnesses.** Every one of the nine is in both, and neither is optional for "done": the verify/scoring harness (its language list is `LANGS` in [`harness/verify.sh`](../../harness/verify.sh)) and the Install-&-Operate harness (`DEFAULT_LANGS` in [`harness/install/install-verify.sh`](../../harness/install/install-verify.sh)). Put the new language's files beside the nine existing ones rather than working from a list here — the shapes differ per language and only the tree is current.
+- [ ] **Let the guards name what is missing.** The tree is the language list: once the new directory has its build manifest, `sh scripts/test/test-lang-universe.sh` fails for each guard whose language set skips it (Dependabot included). CodeQL is not among them — add the language to `.github/security-config.json` if default setup accepts it.
 
 **Deliverable:** A CI workflow + a release workflow (prepared, not executed) + registration in the deploy SSOT and both harnesses + updated docs.
 **Gate:** CI GREEN. The release workflow is in a prepared state (human-gated, not executed). Docs match the actual implementation (do not hand-copy test counts — CI is the authority).
@@ -164,9 +165,4 @@ Every task follows the [work process](../governance/process.md) — six phases (
 
 ## Real-world cases (worked examples)
 
-This playbook is induced from the completed implementations. When writing a new language's WBS, take the **format** from any existing tree and the **contract** from [CLAUDE.md §4](../../CLAUDE.md):
-
-- **Java (baseline, hand-wrapped):** `java/` — 6 Maven modules, JaCoCo 90/85 gate, `v*` tag → Maven Central.
-- **Python (2nd language, wrapping `python-keycloak`):** `python/` — a single package with the `src/` layout + an `aio` async mirror, self JWT validation with `joserfc`, logic coverage enforced at 100%, `py-v*` tag → PyPI Trusted Publisher.
-
-The key thing the two cases prove: **even with different starting points (hand-wrapping vs. wrapping a mature library), keeping the §4 contract in CLAUDE.md as the source of truth makes the results isomorphic.** A new language implements that contract too — it does not redesign it.
+This playbook is induced from the completed implementations: take the WBS **format** from any existing tree and the **contract** from [CLAUDE.md §4](../../CLAUDE.md). Java (hand-wrapped) and Python (wrapping `python-keycloak`) prove the key thing: **even with different starting points (hand-wrapping vs. wrapping a mature library), keeping the §4 contract in CLAUDE.md as the source of truth makes the results isomorphic.** A new language implements that contract too — it does not redesign it.

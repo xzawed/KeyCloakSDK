@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `coverage-boundary-deep-template-overflow` → `new-language-deliverables`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `coverage-boundary-guard-residuals` → `H2-harness-judgment-module-no-test`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -445,7 +445,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `coverage-ignore-markers-unguarded` **[L/S · 닫힘 2026-11-27 #1219]** 가드 `UNIT_MARKS`(`scripts/integration-coverage.mjs`) · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `coverage-marker-scan-stop-residuals` **[L/S · 닫힘 2026-11-27 #1238]** 가드 `javaRawTail` · `kotlinRawTail`(같은 파일) · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `unit-marker-scan-kotlin-default-java-dir` **[L/S · 신규 2026-11-27 · 닫힘 2026-12-04]** KGP 는 그 자리의 .kt 를 컴파일한다(실측) — roots 에 넣고, java · kotlin 은 빌드가 낸 클래스의 SourceFile 을 스캔한 파일과 대조한다(`unitCompiled` · 변이 여섯 CAUGHT) · 못 잰 것: 다중 판 META-INF
-- [ ] `coverage-boundary-deep-template-overflow` **[L/S · 신규 2026-11-27]** 조인 가드의 재귀 lexer 가 깊이 겹친 kotlin 문자열 템플릿에서 스택이 넘친다(#1219 회차 3 구현 보고) — 표지 스캔의 lexer 는 묶였다(`K_DEEP` 100 · fail-closed) · `scripts/coverage-boundary.mjs`
+- [x] `coverage-boundary-deep-template-overflow` **[L/S · 신규 2026-11-27 · 닫힘 2026-12-16 #1463]** 소스 훑기의 템플릿 재귀도 `K_DEEP` 100 — 넘으면 그 언어 FAIL(kotlin · C# 보간) · 시험 `test-coverage-boundary.sh` 100 · 101 · 20000 겹
 - [x] `landing-gate-drops-published-data` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** 제외는 매니페스트 이름 — 데이터 파일 양성 대조 · 레코드 `CL6`
 - [x] `release-step-skippable` **[M/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** doc-facts · 태그 자리의 `changelog.mjs published`
 - [x] `fragment-narrowing-unguarded` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1252]** 착지 게이트의 `changelog.mjs dropped`
@@ -469,7 +469,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `doc-rule-self-violation` **[L/M · 닫힘 2026-12-16]** 주입 문서의 맨 `#N` 셋 → check-docs 검사 10e
 - [x] `contributing-gate-table` **[L/S · 닫힘 2026-12-01 #1256]** Go staticcheck · gosec · PHP pcov · Java 린트 「—」 — 산문 대조의 남은 부류는 `stale-comments-nobody-collates`
 - [x] `crossdoc-line-citations` **[L/M · 닫힘 2026-12-16]** 줄 인용 5건(4건 낡음 · 전부 주석 안) → 절 제목 · 가드 check-docs 검사 10d
-- [ ] `new-language-deliverables` **[L/M]** 10번째 언어 체크리스트가 필수 게이트·등록을 빠뜨렸고, 그 구멍이 .NET에 이미 결과로 남았다 · `docs/guides/add-a-language-playbook.md:69`
+- [x] `new-language-deliverables` **[L/M · 닫힘 2026-12-16 #1463]** 남은 구멍은 dependabot 생태계 — `check-dependabot-ignores.mjs --langs` 를 `test-lang-universe.sh` 가 트리와 대조 · 플레이북은 그 시험을 가리킨다(CodeQL 은 손)
 - [x] `admin-capability-vestigial` **[L/S · 닫힘 2026-12-01 #1256]** 빈 칸 틀 → 「표가 다루지 않는 것」 · realms 생성은 PHP `import`(RealmsResource.php:50) — 기계 대조는 U 열뿐(`check-admin-capability.mjs`)
 - [x] `roadmap-vestigial` **[L/S · 재판정으로 닫힘 2026-12-01 #1256]** #421(dfda6244)이 이미 고쳤다 — `CVE-` 0 · 24 행 「Every row … is a shipped language」
 - [x] `restore-pathspec-error` **[L/S · 열림 2026-11-30 #1245 · 닫힘 2026-11-30 #1247]** `git checkout -- CHANGELOG.md $(git ls-files changelog.d)` — `test-deploy-md.sh` 가 문서에서 뽑아 실행(옛 명령은 음성 대조)
