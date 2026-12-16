@@ -261,5 +261,19 @@ fresh
 printf '\nsourceSets.named("test") { kotlin.srcDir("examples") }\n' >> "$T/kotlin/build.gradle.kts"
 run check "$T"
 assert_eq 0 "$RC" "test 집합의 srcDir(실제 트리의 examples)는 통과 — 출력: $OUT"
+# 낱말 셋(srcDir 류)만 보면 새는 꼴(Grok 레그) — 아는 꼴은 한 줄 그대로뿐이고 나머지 `sourceSets` 는 FAIL 이다.
+fresh
+printf '\nsourceSets.named("test") {\n  kotlin.srcDir("examples")\n  project.the<KotlinJvmProjectExtension>().sourceSets.named("main") { kotlin.srcDir("gen") }\n}\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "test 블록 안에 숨은 main 설정은 FAIL"
+fresh
+printf '\nsourceSets.named("main") { kotlin.source(sourceSets.named("test").get().kotlin) }\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "srcDir 없이 source(...) 로 자리를 더해도 FAIL"
+fresh
+printf '\nkotlin { sourceSets.named("main") { kotlin.exclude("**/config.kt") } }\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "exclude 로 컴파일에서 빼면(우주에는 남는다) FAIL"
+assert_contains "$OUT" "sourceSets" "모르는 소스 집합 설정을 댄다"
 
 assert_report

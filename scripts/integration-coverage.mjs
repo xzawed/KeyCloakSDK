@@ -4024,10 +4024,11 @@ function jvmReport(l, d) {
   // 함수마다의 놓친 줄 · 놓친 가지 — 단위 미도달 장부(unitReport)가 쓴다(통합 리포트는 never 만 쓴다).
   const units = []
   for (const f of d.files) {
-    // java 는 모듈마다 디렉터리(`<lane>/<module>/src/main/java`), kotlin 은 레인이 한 모듈이다(`kotlin/src/main/kotlin`).
-    const fm = (l === 'kotlin' ? /^[^/]+\/src\/main\/kotlin\/(.+)\/([^/]+\.kt)$/ : /^[^/]+\/[^/]+\/src\/main\/java\/(.+)\/([^/]+\.java)$/).exec(f)
+    // java 는 모듈마다 디렉터리(`<lane>/<module>/src/main/java`), kotlin 은 레인이 한 모듈이고 KGP 의 main 기본 자리가 둘이다
+    // (`kotlin/src/main/{kotlin,java}` — 파생 도구 coverage-boundary.mjs 의 우주와 같다). 리포트는 패키지 디렉터리 + 파일 이름으로 찾는다.
+    const fm = (l === 'kotlin' ? /^[^/]+\/src\/main\/(?:kotlin|java)\/(.+)\/([^/]+\.kt)$/ : /^[^/]+\/[^/]+\/src\/main\/java\/(.+)\/([^/]+\.java)$/).exec(f)
     if (!fm) {
-      fail(l, `${f} is not under ${l === 'kotlin' ? 'kotlin/src/main/kotlin' : '<module>/src/main/java'}/<package>/ — this reader knows packaged sources only`)
+      fail(l, `${f} is not under ${l === 'kotlin' ? 'kotlin/src/main/{kotlin,java}' : '<module>/src/main/java'}/<package>/ — this reader knows packaged sources only`)
       continue
     }
     const [, pk, file] = fm
@@ -5176,7 +5177,7 @@ function run(l) {
     // 클래스 파일의 사실 — 경계 파일의 패키지 디렉터리의 클래스 파일 전부(java 와 같다 — 리포트가 SourceFile 로 고른다).
     const classFiles = []
     for (const f of d.files) {
-      const fm = /^[^/]+\/src\/main\/kotlin\/(.+)\/[^/]+\.kt$/.exec(f)
+      const fm = /^[^/]+\/src\/main\/(?:kotlin|java)\/(.+)\/[^/]+\.kt$/.exec(f)
       if (!fm) continue
       const dir = join(classDir, ...fm[1].split('/'))
       if (existsSync(dir)) for (const e of readdirSync(dir)) if (e.endsWith('.class')) classFiles.push(join(dir, e))
