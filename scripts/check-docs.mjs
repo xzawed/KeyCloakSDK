@@ -1483,6 +1483,34 @@ function checkArchiveBlobRefs(rel, lines) {
   }
 }
 
+// 검사 10d — 문서가 **문서를 줄 번호로** 인용하지 않는다(`ci.md:62` · `process.md:112`).
+//
+// ⚠️ 왜 실패인가: 줄 번호는 그 문서의 아무 편집에나 밀리는데 맞는지 대조할 오라클이 없다(인용문이 없으면
+// 무엇을 가리켰는지조차 모른다). 실측(2026-12-16, 등록부 crossdoc-line-citations): 문서→문서 인용 5건 중
+// 4건이 이미 엉뚱한 줄을 가리켰다 — 규칙 문서 셋의 `ci.md:62` 는 CRLF 포매터가 아니라 배포 시크릿 줄이었다.
+// 그 다섯은 전부 블록 주석 안에 있었다 — 그래서 주석을 벗기지 않은 원문을 본다. 펜스 안(출력 예시)은 뺀다.
+// 대신 절 제목(「Local ↔ CI divergence」 · §3)이나 인용문으로 가리킨다.
+// 예외는 둘 — 등록부(`remaining-work.md`)의 `· \`path:line\`` 은 항목의 「등록 당시 위치」라는 형식이고,
+// CHANGELOG 원장(월별 보관본 포함)은 날짜가 붙은 append-only 이력이다.
+const DOC_LINE_CITE = /(?<![\w./-])((?:[\w.-]+\/)*[\w.-]+\.md):(\d+)(?![\w.])/g
+const DOC_LINE_CITE_EXEMPT = new Set(['docs/superpowers/plans/remaining-work.md', 'CHANGELOG.md'])
+let docLineCiteFiles = 0
+function checkDocLineCitations(rel, lines) {
+  if (DOC_LINE_CITE_EXEMPT.has(rel) || ledger.VOLUME_RE.test(rel)) return
+  docLineCiteFiles++
+  let inFence = false
+  for (const [i, line] of lines.entries()) {
+    if (/^\s*```/.test(line)) { inFence = !inFence; continue }
+    if (inFence) continue
+    for (const m of line.matchAll(DOC_LINE_CITE)) {
+      errors.push(
+        `${rel}:${i + 1} 문서를 줄 번호로 인용한다: ${m[0]} — 줄 번호는 그 문서의 편집마다 밀리고 대조할 ` +
+          `오라클이 없다(검사 10d). 절 제목이나 인용문으로 가리켜라(예: \`.claude/rules/ci.md\` 의 「Local ↔ CI divergence」 절).`,
+      )
+    }
+  }
+}
+
 function checkAnchors(file, rel, lines) {
   let inFence = false
   for (const line of lines) {
@@ -1612,6 +1640,7 @@ for (const file of walk(ROOT)) {
   checkAnchors(file, rel, lines)
   checkSelfBlobTargets(file, rel, lines)
   checkArchiveBlobRefs(rel, lines)
+  checkDocLineCitations(rel, lines)
   let inFence = false
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*```/.test(lines[i])) { inFence = !inFence; continue }

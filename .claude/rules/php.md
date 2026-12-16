@@ -19,7 +19,7 @@ paths:
      못 본다 — 실측: 수정 전 ErrorTranslationTest·FacadeDumpTest 의 admin 뿌리는 초록인데 실제 스택에서 client secret·
      Bearer 가 var_dump 에 찍혔다). -->
 <!-- 7155 → 7388 (2026-09-22). 규약 (1) — **세션이 못 보는 경고**를 보는 자리로 옮긴다.
-     Windows 체크아웃에서 포매터가 **깨끗한 트리 전체**를 지적한다(출처: `.claude/rules/ci.md:62`
+     Windows 체크아웃에서 포매터가 **깨끗한 트리 전체**를 지적한다(출처: `.claude/rules/ci.md` 의 「Local ↔ CI divergence」 절
      가 go·node·php 셋을 같은 문장으로 적는다. 오늘 다시 잰 것은 go 뿐이다 — `gofmt -l go` → 29
      파일. php 는 로컬에 커버리지 드라이버·vendor 가 없어 재측정하지 않았고, 그래서 이 줄은
      ci.md 를 출처로 단다). 그 설명이 있던 파일의 `paths:` 는

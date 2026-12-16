@@ -8,7 +8,7 @@ paths:
 <!-- doc-budget: max-bytes=7541 -->
 <!-- 7272 → 7541 (2026-09-22). 규약 (1) — **세션이 못 보는 경고**를 보는 자리로 옮긴다.
      Windows 체크아웃에서 이 언어의 포매터는 **깨끗한 트리 전체**를 지적한다(실측: `gofmt -l go`
-     가 29 파일). 그 설명은 `.claude/rules/ci.md:62` 에만 있었는데 그 파일의 `paths:` 는
+     가 29 파일). 그 설명은 `.claude/rules/ci.md` 의 「Local ↔ CI divergence」 절에만 있었는데 그 파일의 `paths:` 는
      `.github/**`·`scripts/**`·`harness/**`·`DEPLOY.md` 라 **이 언어 디렉터리에서는 로드되지
      않는다** — 즉 증상을 만나는 세션은 그 문장을 영원히 못 본다. 한 줄만 이리로 온다(교차언어
      판본은 ci.md 가 계속 소유한다). -->

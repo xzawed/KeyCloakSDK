@@ -22,7 +22,7 @@ paths:
      시험 **둘**(대조군 · 빈 키셋)이 함께 떨어진다 — `npx vitest run test/unit` 346 중 2 실패, 두 변이
      같다. 「our setting」 은 「our window」 로 — 우리 jose 설정은 0 이고 30 초는 SDK 창이다. -->
 <!-- 6534 → 6761 (2026-09-22). 규약 (1) — **세션이 못 보는 경고**를 보는 자리로 옮긴다.
-     Windows 체크아웃에서 포매터가 **깨끗한 트리 전체**를 지적한다(출처: `.claude/rules/ci.md:62`
+     Windows 체크아웃에서 포매터가 **깨끗한 트리 전체**를 지적한다(출처: `.claude/rules/ci.md` 의 「Local ↔ CI divergence」 절
      가 go·node·php 셋을 같은 문장으로 적는다. 오늘 다시 잰 것은 go 뿐이다 — `gofmt -l go` → 29
      파일. node 는 재측정하지 않았고, 그래서 이 줄은 ci.md 를 출처로 단다). 그 파일의 `paths:` 는
      `.github/**`·`scripts/**`·`harness/**`·`DEPLOY.md` 라 **이 언어 디렉터리에서는 로드되지
