@@ -94,7 +94,7 @@ export const PROBES = {
       const dnHeld = dn.some((b) => grants(b, 'id-token') && /\bdotnet (?:build|test|pack)\b/.test(b))
       // 명령은 줄 머리나 셸 연산자 뒤만 센다 — 릴리스 노트 printf 안의 `composer require …` 는 실행이 아니다. 액션은 체크아웃 ·
       // 증명 둘 밖이면 전부 센다 — 근거가 「git · gh · 증명 액션뿐」이다.
-      const tool = /(?:^\s*(?:-\s+)?(?:run:\s*)?|&&\s*|\|\|?\s*|;\s*)(composer|npm|npx|pip3?|dotnet|mvn|\.?\/?gradlew?|cargo|bundle|go (?:build|run|test))\b|^\s*(?:-\s+)?uses:\s*["']?(?!actions\/(?:checkout|attest-build-provenance)@)([^\s"']+)/gm
+      const tool = /(?:^\s*(?:-\s+)?(?:run:\s*["']?)?|&&\s*|\|\|?\s*|;\s*)(composer|npm|npx|pip3?|dotnet|mvn|\.?\/?gradlew?|cargo|bundle|go (?:build|run|test))\b|^\s*(?:-\s+)?uses:\s*["']?(?!actions\/(?:checkout|attest-build-provenance)@)([^\s"']+)/gm
       const phpTools = php.flatMap((b) => [...b.matchAll(tool)].map((m) => m[1] ?? m[2]))
       return {
         revive: !dnHeld || phpTools.length > 0,

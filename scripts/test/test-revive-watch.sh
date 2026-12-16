@@ -114,6 +114,7 @@ fresh; printf '  extra:\n    runs-on: ubuntu-latest\n    permissions:\n      con
 cw_ok dotnet-second-writer
 fresh; dn_perms '{ contents: write, attestations: write }'; flip dotnet-flow-key-split "$CW"
 fresh; php_step '      - run: cd php && composer install'; flip php-tool-after-operator "$CW"
+fresh; php_step '      - run: "composer install"'; flip php-tool-quoted-run "$CW"  # Cursor Bugbot
 fresh; php_step '      - uses: some-org/some-action@v1'; flip php-third-party-action "$CW"
 
 # ── 대체물 — 기각 근거가 기대는 「이미 다른 것이 본다」가 사라지면 그 행의 이름으로 exit 1(gate-substitutes-unasserted) ──
