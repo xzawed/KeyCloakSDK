@@ -65,6 +65,9 @@ log "subtree-split 완료: $(git_src rev-parse --short HEAD) tagged ${TAG}"
 
 log "2/4 satis.json 배치(registries/php-satis.json — homepage=http://satis-web, dist 서빙 URL과 일치)"
 cp "$SATIS_JSON_SRC" "$WORK_DIR/satis.json"
+# ⚠️ satis.json 의 `"strip-hosts": true` 는 빼지 말 것 — 산출물의 `source.url` 이 /build/php-src(로컬 경로)라
+# Composer 2.11.4+(#13345) 가 원격 저장소의 로컬 경로를 거부한다(실측: 2.11.4 rc=1 · 2.11.3 통과). true 는
+# 로컬 경로만 걷어 dist zip 만 남긴다 — consume/php-run.sh 의 provenance-gate 가 요구하는 바로 그것이다.
 
 log "3/4 satis build — ${SATIS_IMAGE}(git 내장, 네트워크 불요 — 로컬 /build/php-src만 읽음)"
 # ⚠️ 리눅스 CI 전용 게차: satis는 /build/php-src를 git 저장소로 읽는데, 바인드마운트된 디렉터리의
