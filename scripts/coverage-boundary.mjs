@@ -354,28 +354,56 @@ function commandLines(rel, lang) {
     return out
   }
   if (/\.md$/.test(rel)) {
-    // 인라인 코드 스팬만 — 마크다운은 스팬 안의 백슬래시를 건드리지 않는다(CommonMark).
+    // 인라인 코드 스팬 + 펜스 블록(``` · ~~~). 마크다운은 둘 다 백슬래시를 건드리지 않는다(CommonMark).
+    // 펜스 안은 셸 줄로 읽는다(스팬이 아니다 — 피연산자까지 적힌 명령이다). 펜스를 빼면 다른 정규식의
+    // 사본이 그 안에서 조용히 낡았다(등록부 coverage-boundary-guard-residuals). 들여쓰기는 묻지 않는다 —
+    // 목록 안 펜스도 코드이고, 더 읽어서 생기는 것은 눈에 보이는 DRIFT 뿐이다. 닫히지 않은 펜스는 끝까지 간다.
     const out = []
-    L.forEach((t, i) => {
+    let fence = null
+    let block = []
+    L.forEach((raw, i) => {
+      // 인용 블록(`> `) 안의 펜스 · 코드도 같다 — 표지를 벗기고 읽는다(벗기기 전에는 펜스가 열리지 않아 SILENT 였다, Grok 레그).
+      const t = raw.replace(/^[ \t]*(?:>[ \t]?)+/, '')
+      const fm = t.match(/^[ \t]*(`{3,}|~{3,})(.*)$/)
+      if (fence) {
+        if (fm && fm[1][0] === fence.ch && fm[1].length >= fence.len && !fm[2].trim()) {
+          out.push(...quoteStates(block))
+          block = []
+          fence = null
+        } else block.push({ line: i + 1, text: t })
+        return
+      }
+      if (fm && !(fm[1][0] === '`' && fm[2].includes('`'))) {
+        fence = { ch: fm[1][0], len: fm[1].length }
+        return
+      }
+      // 네 칸 · 탭 들여쓴 줄은 들여쓴 코드 블록일 수 있다(Grok 레그) — 목록 속 산문과 가르지 않고 셸 줄로도 읽는다.
+      // 산문의 스팬은 백틱이 낱말에 붙어 명령 낱말로 읽히지 않는다.
+      if (/^( {4}|\t)/.test(t)) out.push({ line: i + 1, text: t, state: 'none' })
       for (const m of t.matchAll(/(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g)) {
         let body = m[2]
         if (/^ .* $/.test(body) && body.trim()) body = body.slice(1, -1)
         out.push({ line: i + 1, text: body, state: 'none', span: true })
       }
     })
+    if (fence) out.push(...quoteStates(block))
     return out
   }
   return quoteStates(L.map((text, i) => ({ line: i + 1, text })))
 }
-function findRegexes(rel, lang, kind) {
+// `loose` — 등록된 규칙 문서의 스팬은 피연산자 없이 명령만 전사하므로 커버 프로필 조건을 푼다. 등록 안 된
+// 문서를 훑을 때는 끈다(아무 문서의 `grep -vE '…'` 스팬이 go 사본으로 읽히면 안 된다).
+// `sweep` — 등록 안 된 자리를 훑을 때. 파일 전체의 인용 추적은 heredoc · 중첩 `$(…)` 에서 틀리므로(실측: 시험 셸
+// 아홉 곳이 「바깥 큰따옴표」로 읽혔다) 그 줄을 FAIL 로 던지지 않고 한 층으로 읽는다 — 사본이 나오면 DRIFT 로 드러난다.
+function findRegexes(rel, lang, kind, { loose = true, sweep = false } = {}) {
   const K = KIND[kind]
   const hits = []
   for (const l of commandLines(rel, lang)) {
     if (!K.trigger.test(l.text)) continue
-    const ws = wordsOfLine(l, rel, lang)
+    const ws = sweep && l.state === 'double' ? lexWords(l.text) : wordsOfLine(l, rel, lang)
     // 마크다운 스팬은 명령을 담고 있을 때만 전사로 친다(`--flag="…"` 같은 모양 안내는 사본이 아니다).
     if (l.span && !ws.some((x) => x.w === K.cmdWord || x.w?.endsWith('/' + K.cmdWord))) continue
-    for (const v of K.extract(ws, !!l.span)) {
+    for (const v of K.extract(ws, loose && !!l.span)) {
       if (l.quotedYaml) throw new Fatal(`${rel}:${l.line}`, lang, 'YAML 따옴표 스칼라 안의 명령이다 — YAML 이스케이프까지 벗겨야 해 이 가드가 비교하지 않는다')
       if (v === null) throw new Fatal(`${rel}:${l.line}`, lang, `\`${K.label}\` 의 모양을 읽지 못했다(인자 없음 · -E 없음 · -f · 패턴 여럿)`)
       if (v.exp) throw new Fatal(`${rel}:${l.line}`, lang, `\`${K.label}\` 의 값에 셸 전개가 있다(${v.w}) — 전개된 값은 문자 그대로 비교할 수 없다`)
@@ -383,6 +411,71 @@ function findRegexes(rel, lang, kind) {
     }
   }
   return hits
+}
+
+// go 게이트의 프로필 사슬 — `go test … -coverprofile=X` → `grep -vE RE X > Y` → `go tool cover -func=Y` 이 전부여야 한다.
+// 정규식 하나만 읽던 동안 그 뒤의 `sed -i '/…/d' Y` · `awk … Y > t && mv t Y` 가 둘째 omit 손잡이로 SILENT 였다
+// (등록부 coverage-boundary-guard-residuals). 판정은 줄 본문으로 한다 — 하네스는 `sh -c '…'` · `"$(…)"` 안이라 낱말로
+// 나누면 리더가 한 낱말에 묻힌다. X·Y 를 언급하는 줄은 생산자 · 그 grep · 리더 셋뿐이고, 셋 다 정확히 한 번이다.
+// `cover` 가 든 글롭 낱말(`cover.*`)은 X·Y 를 이름 없이 건드리므로 사슬 밖에서 FAIL 이다.
+function shellCode(text) {
+  let q = null
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (q) {
+      if (c === '\\' && q === '"') i++
+      else if (c === q) q = null
+    } else if (c === '\\') i++
+    else if (c === "'" || c === '"') q = c
+    // 낱말 머리의 `#` 만 주석이다 — 공백 뒤만이 아니라 연산자(`;` `&` `|` `(` `)` `<` `>`) 뒤도(`…;# ./...`, Grok 레그).
+    else if (c === '#' && (i === 0 || /[\s;&|()<>]/.test(text[i - 1]))) return text.slice(0, i)
+  }
+  return text
+}
+function goProfileChain(rel, grepLine) {
+  const lines = commandLines(rel, 'go')
+  const gl = lines.find((l) => l.line === grepLine)
+  const ws = wordsOfLine(gl, rel, 'go')
+  const gi = ws.findIndex((x) => !x.op && /(^|\/)e?grep$/.test(x.w))
+  const g = grepArgs(ws, gi + 1, ws[gi].w.endsWith('egrep'))
+  const ins = []
+  let k = g.next
+  for (; ws[k] && !ws[k].op; k++) ins.push(ws[k].w)
+  const site = `${rel}:${grepLine}`
+  const X = ins.length === 1 ? ins[0] : null
+  const Y = ws[k]?.op === '>' && ws[k - 1] && !ws[k - 1].op && ws[k + 1] && !ws[k + 1].op ? ws[k + 1].w : null
+  // 언급은 **파일 이름**으로 센다 — `./cover.out` 으로 만들고 `cover.out` 으로 건드리는 별칭이 경로 비교로는 SILENT 였다(Grok 레그).
+  const base = (p) => p.split('/').pop()
+  const bx = X && base(X)
+  const by = Y && base(Y)
+  if (!X || !Y || !bx || !by || bx.includes(by) || by.includes(bx) || /[$*?`]/.test(X + Y))
+    throw new Fatal(site, 'go', `커버 프로필 grep 의 입력 · 출력(${X} → ${Y})을 이름으로 가를 수 없다 — 사슬을 읽지 못한다`)
+  const count = (t, s) => t.split(s).length - 1
+  const e = esc
+  const isProducer = (t) => /\bgo\s+test\b/.test(t) && new RegExp(`-coverprofile[= ]${e(X)}(?![\\w./-])`).test(t) && count(t, bx) === 1 && count(t, by) === 0
+  const isReader = (t) => new RegExp(`\\bgo\\s+tool\\s+cover\\s+-func[= ]${e(Y)}(?![\\w./-])`).test(t) && count(t, by) === 1 && count(t, bx) === 0
+  const roles = { producer: [], reader: [] }
+  for (const raw of lines) {
+    // 셸 주석은 명령이 아니다 — 따옴표 밖의 `#`(줄머리 또는 공백 뒤)부터 끝까지 벗긴다.
+    const l = { ...raw, text: shellCode(raw.text) }
+    if (l.line === grepLine) {
+      if (count(l.text, bx) !== 1 || count(l.text, by) !== 1)
+        throw new Fatal(site, 'go', `커버 프로필 grep 줄이 ${X} · ${Y} 를 한 번씩만 언급해야 한다 — 같은 줄의 둘째 명령은 둘째 손잡이다`)
+      continue
+    }
+    const globby = /(^|\s)[^\s]*cover[^\s]*[*?][^\s]*|(^|\s)[^\s]*[*?][^\s]*cover/.test(l.text)
+    if (!globby && !count(l.text, bx) && !count(l.text, by)) continue
+    // 생산자가 재는 패키지를 좁히면(`-coverpkg` · `./...` 가 아닌 패키지 패턴) 프로필에 줄이 아예 안 실린다 — 둘째 손잡이다(Grok 레그).
+    if (/\bgo\s+test\b/.test(l.text) && count(l.text, bx)) {
+      if (/-coverpkg\b/.test(l.text)) throw new Fatal(`${rel}:${l.line}`, 'go', '생산자에 `-coverpkg` 가 있다 — 프로필에 실리는 패키지가 바뀌어 이 가드의 전개와 갈린다')
+      if (!/(^|\s)\.\/\.\.\.(?=\s|$)/.test(l.text)) throw new Fatal(`${rel}:${l.line}`, 'go', '생산자의 패키지 패턴이 `./...` 가 아니다 — 빠진 패키지는 프로필에 실리지 않는다')
+    }
+    if (!globby && isProducer(l.text)) roles.producer.push(l.line)
+    else if (!globby && isReader(l.text)) roles.reader.push(l.line)
+    else throw new Fatal(`${rel}:${l.line}`, 'go', `커버 프로필(${X} · ${Y})을 사슬 밖에서 건드린다 — 생산자 · grep · \`go tool cover -func\` 외의 줄은 둘째 omit 손잡이일 수 있다`)
+  }
+  for (const [role, at] of Object.entries(roles))
+    if (at.length !== 1) throw new Fatal(site, 'go', `커버 프로필 사슬의 ${role === 'producer' ? `생산자(\`go test … -coverprofile=${X}\`)` : `리더(\`go tool cover -func=${Y}\`)`} 가 정확히 하나여야 한다(찾음 ${at.length})`)
 }
 
 // ── 소스 훑기(클래스 단위 SSOT 의 파일 매핑) ───────────────────────────────────────────────
@@ -741,9 +834,18 @@ const SSOT = {
       // `<jacoco.skip>true</jacoco.skip>` 인 모듈은 게이트가 **통째로** 안 잰다(예: examples) — 그 모듈의
       // 파일 전부가 omit 이다. 모집단에서 빼 버리면 모듈 하나를 skip 해도 `list --json` 소비자가 그 파일을
       // 모른다(Grok 레그 실측: 당시 Sonar 사본 대조에서 그 변이가 SILENT 였다).
+      // 값은 리터럴 true/false 만 읽는다 — 속성 참조 따위는 FAIL. 루트 pom 의 true 는 모든 모듈을 끄므로 FAIL 이다
+      // (모듈 pom 만 보던 동안 루트의 skip 은 SILENT 였다 — Grok 레그).
+      const skipVal = (f) => {
+        const vs = [...blankXmlComments(read(f, 'java')).matchAll(/<jacoco\.skip>\s*([^<]*?)\s*<\/jacoco\.skip>/g)].map((m) => m[1])
+        const bad = vs.find((v) => v !== 'true' && v !== 'false')
+        if (bad !== undefined) throw new Fatal(f, 'java', `<jacoco.skip> 값이 리터럴 true/false 가 아니다(${bad}) — 이 가드는 펼치지 않는다`)
+        return vs.includes('true')
+      }
+      if (skipVal('java/pom.xml')) throw new Fatal('java/pom.xml', 'java', '루트 pom 의 <jacoco.skip>true — 모든 모듈의 게이트가 꺼진다')
       const skipped = new Set(
         FILES.filter((f) => /^java\/[^/]+\/pom\.xml$/.test(f))
-          .filter((f) => /<jacoco\.skip>\s*true\s*<\/jacoco\.skip>/.test(blankXmlComments(read(f, 'java'))))
+          .filter(skipVal)
           .map((f) => f.split('/')[1]),
       )
       const forced = new Map(U.filter((f) => skipped.has(f.split('/')[1])).map((f) => [f, 'jacoco.skip']))
@@ -763,9 +865,13 @@ const SSOT = {
       const execPart = execIdx < 0 ? '' : body.slice(execIdx, body.indexOf('</executions>'))
       if (/<exclude>/.test(execPart) || /<includes>/.test(body))
         throw new Fatal(site, 'java', 'execution 단위 <exclude> 또는 <includes> 가 있다 — 이 가드는 플러그인 단위 <excludes> 만 읽는다')
+      // 플러그인 `<skip>` 은 report · check 를 통째로 건너뛴다(JaCoCo `skip` 매개변수 — Grok 레그).
+      if (/<skip>/.test(body)) throw new Fatal(site, 'java', 'jacoco-maven-plugin 에 <skip> 이 있다 — 게이트가 통째로 꺼질 수 있어 이 가드가 모델하지 않는다')
       const entries = []
       for (const m of pluginLevel.matchAll(/<exclude>\s*([^<]+?)\s*<\/exclude>/g)) {
         const idx = body.indexOf(m[0])
+        // 속성 간접 참조(`${…}` · `@{…}`)는 Maven 이 펼친 값으로 빼는데 여기서는 0 파일에 맞는 글롭이다 — SILENT 였다.
+        if (/[$@]\{/.test(m[1])) throw new Fatal(`${site}:${lineAt(x, at + idx)}`, 'java', `<exclude> 에 속성 참조가 있다(${m[1]}) — 이 가드는 펼치지 않는다`)
         entries.push({ pattern: m[1], line: lineAt(x, at + idx) })
       }
       const res = entries.map((e) => ({ ...e, re: antRegex(e.pattern) }))
@@ -814,6 +920,15 @@ const SSOT = {
       for (const [i, t] of toks.entries())
         if (t.t === 'id' && /^(srcDir|srcDirs|setSrcDirs)$/.test(t.v) && !known.has(i))
           throw new Fatal(`${site}:${lineAt(src, t.pos)}`, 'kotlin', `\`${t.v}\` 가 \`sourceSets.named("test") { }\` 밖에 있다 — 이 가드의 우주는 KGP 의 main 기본 자리 둘(src/main/kotlin · src/main/java)뿐이다`)
+      // Kover 가 통째로 안 재는 소스 집합 — 아는 꼴은 `excludedSourceSets.add("<리터럴>")` 이고 main 이 아니어야 한다.
+      // `add("main")` 은 우주 전체를 빼는데 `excludes { }` 만 읽던 동안 SILENT 였다(등록부 coverage-boundary-guard-residuals).
+      for (const [i, t] of toks.entries()) {
+        if (t.t !== 'id' || t.v !== 'excludedSourceSets') continue
+        const [dot, add, open, arg, close] = toks.slice(i + 1, i + 6)
+        const ok = dot?.v === '.' && add?.t === 'id' && add.v === 'add' && open?.v === '(' && arg?.t === 'str' && !arg.dyn && close?.v === ')'
+        if (!ok || arg.v === 'main')
+          throw new Fatal(`${site}:${lineAt(src, t.pos)}`, 'kotlin', ok ? 'Kover `excludedSourceSets` 가 main 을 뺀다 — 게이트가 제품 소스를 통째로 안 잰다' : 'Kover `excludedSourceSets` 가 `.add("<리터럴>")` 꼴이 아니다 — 이 가드가 빠지는 소스 집합을 모른다')
+      }
       const kov = toks.map((t, i) => i).filter((i) => toks[i].t === 'id' && toks[i].v === 'kover' && toks[i + 1]?.v === '{')
       if (kov.length !== 1) throw new Fatal(site, 'kotlin', `최상위 \`kover { }\` 블록이 하나여야 한다(찾음 ${kov.length})`)
       const end = matchClose(toks, kov[0] + 1)
@@ -861,6 +976,7 @@ const SSOT = {
       if (hits.length !== 1) throw new Fatal(site, 'go', `커버 프로필을 거르는 \`grep -vE\` 가 정확히 하나여야 한다(찾음 ${hits.length})`)
       const mod = read('go/go.mod', 'go').match(/^module\s+(\S+)/m)?.[1]
       if (!mod) throw new Fatal('go/go.mod', 'go', 'module 경로를 읽지 못했다 — 커버 프로필 줄을 만들 수 없다')
+      goProfileChain(site, hits[0].line)
       const re = new RegExp(hits[0].value)
       const entries = [{ pattern: hits[0].value, line: hits[0].line }]
       return fileSsot({
@@ -932,6 +1048,8 @@ const SSOT = {
         for (const t of toks.slice(arrays[key] + 1, matchClose(toks, arrays[key]))) {
           if (t.t === 'p' && t.v === ',') continue
           if (t.t !== 'str' || t.dyn) throw new Fatal(`${site}:${lineAt(src, t.pos)}`, 'node', `coverage.${key} 에 문자열 리터럴이 아닌 항목이 있다(스프레드·변수는 이 가드가 못 펼친다)`)
+          // 부정 패턴(`'!…'`)은 picomatch 가 반대로 읽는데 이 가드의 글롭으로는 0 파일이다 — include 에서 SILENT 였다.
+          if (t.v.startsWith('!')) throw new Fatal(`${site}:${lineAt(src, t.pos)}`, 'node', `coverage.${key} 에 부정 패턴이 있다(${t.v}) — 이 가드는 펼치지 않는다`)
           out.push({ pattern: t.v, line: lineAt(src, t.pos) })
         }
         return out
@@ -1055,6 +1173,14 @@ const SSOT = {
     ssot(U) {
       const site = 'ruby/spec/spec_helper.rb'
       if (TRACKED.has('ruby/.simplecov')) throw new Fatal('ruby/.simplecov', 'ruby', '.simplecov 가 있다 — 이 가드는 spec_helper.rb 만 읽는다')
+      // 필터를 다른 파일로 옮겨도 SimpleCov 는 같은 설정을 쓴다(`SimpleCov.skip` · `configure`) — spec_helper 만 읽던 동안
+      // SILENT 였다(등록부 coverage-boundary-guard-residuals). 주석 밖에서 `SimpleCov` 를 부르는 파일은 이것 하나여야 한다.
+      for (const f of FILES.filter((p) => p.startsWith('ruby/') && p !== site && !/\.(md|json|lock|ya?ml)$/.test(p))) {
+        const at = read(f, 'ruby')
+          .split('\n')
+          .findIndex((l) => /\bSimpleCov\b/.test(l.replace(/(^|\s)#.*$/, '')))
+        if (at >= 0) throw new Fatal(`${f}:${at + 1}`, 'ruby', 'spec_helper.rb 밖에서 SimpleCov 를 설정한다 — 이 가드는 spec_helper.rb 만 읽는다')
+      }
       const text = read(site, 'ruby')
       const entries = []
       text.split('\n').forEach((raw, i) => {
@@ -1280,6 +1406,9 @@ for (const [id, { kind, files }] of Object.entries(REGEX_COPIES)) {
     guard(() => {
       const hits = findRegexes(f, id, kind)
       if (!hits.length) throw new Fatal(f, id, `사본 자리에서 \`${KIND[kind].label}\` 를 찾지 못했다(주석은 세지 않는다) — 표기가 바뀌었으면 이 대조가 공허해진다`)
+      // 실행되는 go 사본(하네스)은 사슬도 SSOT 와 같은 꼴이어야 한다 — 둘째 손잡이는 거기서도 집합을 바꾼다.
+      // grep 이 둘 이상이면 아래 정규식 대조가 다른 값을 DRIFT 로 댄다 — 사슬은 하나일 때 본다.
+      if (id === 'go' && !f.endsWith('.md') && hits.length === 1) goProfileChain(f, hits[0].line)
       for (const h of hits) {
         if (h.value === s.literal) continue
         let files = ''
@@ -1312,20 +1441,25 @@ for (const [id, files] of Object.entries(MENTIONS)) {
     })
 }
 
-// (3) 등록 안 된 사본 — 워크플로 run 스크립트와 하네스 셸에서 같은 명령이 새로 나타났는가.
+// (3) 등록 안 된 사본 — 워크플로 run 스크립트 · 추적된 모든 셸 · 모든 마크다운에서 같은 명령이 새로 나타났는가.
 //     등록은 **종류별**이다 — 한 종류의 사본 자리라고 다른 종류의 새 사본까지 면제하면 안 된다
 //     (Grok 레그 실측: llvm-cov 사본 자리에 넣은 `grep -vE … cover.out` 이 SILENT 였다).
+//     스윕이 워크플로 + `harness/**.sh` 뿐이던 동안 `scripts/` 셸 · 안내 문서의 새 사본이 SILENT 였다(등록부
+//     coverage-boundary-guard-residuals). 빼는 것은 이 가드들의 픽스처 트리와 이력(CHANGELOG — 옛 명령이 그대로 남는 자리)뿐이다.
+const SWEEP_SKIP = /^(scripts\/test\/fixtures\/|changelog\.d\/|CHANGELOG\.md$)/
 guard(() => {
   const registered = {
     grepcover: new Set(['.github/workflows/go-ci.yml', ...REGEX_COPIES.go.files]),
     llvmcov: new Set(['.github/workflows/rust-ci.yml', ...REGEX_COPIES.rust.files]),
   }
-  const sweep = FILES.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f) || /^harness\/.+\.sh$/.test(f))
+  // `.github/**` 의 YAML 전부(복합 액션 `action.yml` 의 `run:` 도 실행된다 — Grok 레그) · 셸 류 · 마크다운 · make · Dockerfile.
+  const runnable = (f) => /\.(sh|bash|zsh|md|mk|ps1|cmd|bat)$/.test(f) || /(^|\/)(GNUmakefile|makefile|Dockerfile[^/]*)$/i.test(f)
+  const sweep = FILES.filter((f) => (/^\.github\/.+\.ya?ml$/.test(f) || runnable(f)) && !SWEEP_SKIP.test(f))
   if (sweep.length < 5) throw new Fatal('.github/workflows/', null, `훑을 실행 자리를 ${sweep.length} 개만 찾았다 — 스윕이 깨졌다`)
   for (const f of sweep) {
     for (const kind of Object.keys(KIND)) {
       if (registered[kind].has(f)) continue
-      for (const h of guard(() => findRegexes(f, null, kind)) ?? [])
+      for (const h of guard(() => findRegexes(f, null, kind, { loose: false, sweep: true })) ?? [])
         drift(`${f}:${h.line}`, kind === 'llvmcov' ? 'rust' : 'go', `unregistered copy of \`${KIND[kind].label}\` (value: ${h.value}) — register it in REGEX_COPIES of scripts/coverage-boundary.mjs`)
     }
   }

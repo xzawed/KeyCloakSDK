@@ -3,5 +3,6 @@
 RAW=$(docker run --rm golang sh -c '
   go test ./... -coverprofile=/tmp/cover.out
   grep -vE "/(auth|admin|admin_users)\.go:" /tmp/cover.out > /tmp/cover.filtered
+  echo "___COVTOTAL=$(go tool cover -func=/tmp/cover.filtered | tail -1)"
 ' 2>&1)
 echo "$RAW"

@@ -276,6 +276,164 @@ run check "$T"
 assert_eq 2 "$RC" "exclude 로 컴파일에서 빼면(우주에는 남는다) FAIL"
 assert_contains "$OUT" "sourceSets" "모르는 소스 집합 설정을 댄다"
 
+# ── 잔여 자리(등록부 coverage-boundary-guard-residuals) — 각 변이는 main 의 가드를 exit 0 으로 지나갔다 ─────────
+# 마크다운: 펜스 블록 · 들여쓴 코드 블록도 사본이다(스팬만 읽던 동안 그 안의 다른 정규식이 SILENT 였다).
+fresh
+printf '\n```bash\n# grep -vE %s cover.out  <- 펜스 속 셸 주석은 사본이 아니다\ngrep -vE %s cover.out > cover.logic.out\n```\n' "'/(nope)\\.go:'" "'/(auth)\\.go:'" >> "$T/.claude/rules/go.md"
+assert_contains "$(cat "$T/.claude/rules/go.md")" "grep -vE '/(auth)\\.go:' cover.out" "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 1 "$RC" "go.md 펜스 속 다른 정규식은 DRIFT — 출력: $OUT"
+assert_contains "$OUT" "DRIFT .claude/rules/go.md:7 [go] regex differs from SSOT" "펜스 속 사본의 줄을 댄다"
+assert_not_contains "$OUT" "(nope)" "펜스 속 셸 주석은 사본이 아니다"
+fresh
+printf '\n    cargo llvm-cov --ignore-filename-regex %s\n' "'(auth)\\.rs'" >> "$T/.claude/rules/rust.md"
+run check "$T"
+assert_eq 1 "$RC" "rust.md 들여쓴 코드 블록의 다른 정규식은 DRIFT — 출력: $OUT"
+assert_contains "$OUT" "DRIFT .claude/rules/rust.md:6 [rust] regex differs" "들여쓴 줄을 댄다"
+# go 게이트의 프로필 사슬 — 생산자 · grep · `go tool cover -func` 밖에서 프로필을 건드리는 줄은 둘째 손잡이다.
+GO_CI="$T/.github/workflows/go-ci.yml"
+for case in \
+  "sed -i '/config/d' cover.logic.out|sed -i 로 리더 입력을 다시 거른다" \
+  "awk '!/config/' cover.logic.out > c2 && mv c2 cover.logic.out|awk 로 거른 뒤 mv 로 덮는다" \
+  "sed -i '/config/d' cover.l*|글롭으로 이름 없이 건드린다"; do
+  fresh
+  printf '          %s\n' "${case%%|*}" >> "$GO_CI"
+  run check "$T"
+  assert_eq 2 "$RC" "[go 사슬] ${case#*|} — FAIL 이어야 한다 · 출력: $OUT"
+  assert_contains "$OUT" "FAIL .github/workflows/go-ci.yml:14 [go] 커버 프로필(cover.out · cover.logic.out)을 사슬 밖에서 건드린다" "[go 사슬] ${case#*|} — 그 줄을 댄다"
+done
+fresh
+sed -i 's#> cover.logic.out$#> cover.logic.out; sed -i /config/d cover.logic.out#' "$GO_CI"
+assert_contains "$(cat "$GO_CI")" "; sed -i /config/d" "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] grep 과 같은 줄의 둘째 명령도 FAIL"
+assert_contains "$OUT" "한 번씩만 언급해야 한다" "[go 사슬] 같은 줄 문구"
+fresh
+sed -i 's#go test ./... -coverprofile#go test ./... -coverpkg=./sub -coverprofile#' "$GO_CI"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] 생산자의 -coverpkg 는 FAIL"
+assert_contains "$OUT" "FAIL .github/workflows/go-ci.yml:10 [go] 생산자에 \`-coverpkg\` 가 있다" "[go 사슬] -coverpkg 자리"
+fresh
+sed -i 's#go test ./... -coverprofile#go test ./sub/... -coverprofile#' "$GO_CI"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] ./... 가 아닌 패키지 패턴은 FAIL"
+assert_contains "$OUT" "패키지 패턴이 \`./...\` 가 아니다" "[go 사슬] 패키지 패턴 문구"
+fresh
+sed -i '/go tool cover/d' "$GO_CI"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] 리더가 없으면 FAIL"
+assert_contains "$OUT" "리더(\`go tool cover -func=cover.logic.out\`) 가 정확히 하나여야 한다(찾음 0)" "[go 사슬] 리더 수"
+# 경로 별칭 · 연산자 뒤 주석(Grok 레그) — `./cover.out` 으로 만들고 `cover.out` 으로 건드린다 · `;#` 뒤는 주석이라 `./...` 가 아니다.
+fresh
+sed -i 's#-coverprofile=cover.out#-coverprofile=./cover.out#; s# cover.out > cover.logic.out# ./cover.out > cover.logic.out#' "$GO_CI"
+printf "          sed -i '/config/d' cover.out\n" >> "$GO_CI"
+assert_contains "$(cat "$GO_CI")" "./cover.out > cover.logic.out" "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] 경로 별칭으로 생산물을 건드려도 FAIL — 출력: $OUT"
+assert_contains "$OUT" "FAIL .github/workflows/go-ci.yml:14 [go] 커버 프로필(./cover.out · cover.logic.out)을 사슬 밖에서 건드린다" "[go 사슬] 별칭 줄을 댄다"
+fresh
+sed -i 's#go test ./... -coverprofile=cover.out#go test ./sub -coverprofile=cover.out;\# ./...#' "$GO_CI"
+assert_contains "$(cat "$GO_CI")" "cover.out;# ./..." "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] 연산자 뒤 주석 속 ./... 는 패키지 패턴이 아니다 — FAIL"
+assert_contains "$OUT" "패키지 패턴이 \`./...\` 가 아니다" "[go 사슬] 주석을 벗긴 뒤 판정한다"
+fresh
+sed -i 's#^\(  grep -vE .*/tmp/cover.filtered\)$#\1\n  sed -i /config/d /tmp/cover.filtered#' "$T/harness/suites/go.sh"
+assert_contains "$(cat "$T/harness/suites/go.sh")" "sed -i /config/d" "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] 하네스 사본의 둘째 손잡이도 FAIL"
+assert_contains "$OUT" "FAIL harness/suites/go.sh:6 [go] 커버 프로필(/tmp/cover.out · /tmp/cover.filtered)을 사슬 밖에서 건드린다" "[go 사슬] 하네스 자리"
+# java: 속성 참조 · 플러그인 skip · 루트 skip · 리터럴 아닌 skip 값.
+fresh
+sed -i 's#<exclude>\*\*/AuthClient.class</exclude>#&<exclude>${boundary}</exclude>#' "$T/java/pom.xml"
+assert_contains "$(cat "$T/java/pom.xml")" '<exclude>${boundary}</exclude>' "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[java] <exclude> 속성 참조는 FAIL"
+assert_contains "$OUT" "[java] <exclude> 에 속성 참조가 있다(\${boundary})" "[java] 속성 참조 문구"
+fresh
+sed -i 's#^        <configuration>$#        <configuration><skip>false</skip>#' "$T/java/pom.xml"
+assert_contains "$(cat "$T/java/pom.xml")" '<skip>false</skip>' "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[java] 플러그인 <skip> 은 FAIL"
+assert_contains "$OUT" "jacoco-maven-plugin 에 <skip> 이 있다" "[java] skip 문구"
+fresh
+sed -i 's#^<project>$#<project><properties><jacoco.skip>true</jacoco.skip></properties>#' "$T/java/pom.xml"
+run check "$T"
+assert_eq 2 "$RC" "[java] 루트 pom 의 jacoco.skip true 는 FAIL"
+assert_contains "$OUT" "FAIL java/pom.xml [java] 루트 pom 의 <jacoco.skip>true" "[java] 루트 skip 문구"
+fresh
+sed -i 's#<artifactId>mod-auth</artifactId>#<artifactId>mod-auth</artifactId><properties><jacoco.skip>${skipIt}</jacoco.skip></properties>#' "$T/java/mod-auth/pom.xml"
+assert_contains "$(cat "$T/java/mod-auth/pom.xml")" '${skipIt}' "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[java] 리터럴 아닌 jacoco.skip 값은 FAIL"
+assert_contains "$OUT" "FAIL java/mod-auth/pom.xml [java] <jacoco.skip> 값이 리터럴 true/false 가 아니다" "[java] skip 값 문구"
+# kotlin: excludedSourceSets 는 `.add("<리터럴≠main>")` 꼴만 — 픽스처의 add("integrationTest") 는 위 대조군이 통과시킨다.
+for case in 'excludedSourceSets.add("main")|main 을 뺀다' 'excludedSourceSets += "x"|.add(' 'excludedSourceSets.addAll(listOf("x"))|.add('; do
+  fresh
+  sed -i "s#excludedSourceSets.add(\"integrationTest\")#${case%%|*}#" "$T/kotlin/build.gradle.kts"
+  assert_contains "$(cat "$T/kotlin/build.gradle.kts")" "${case%%|*}" "(변이가 착지했는지 먼저 본다)"
+  run check "$T"
+  assert_eq 2 "$RC" "[kotlin] ${case%%|*} 는 FAIL"
+  assert_contains "$OUT" "FAIL kotlin/build.gradle.kts:7 [kotlin] Kover \`excludedSourceSets\`" "[kotlin] ${case%%|*} — 그 줄을 댄다"
+  assert_contains "$OUT" "${case#*|}" "[kotlin] ${case%%|*} — 문구"
+done
+# excludes 안의 classes 밖 필터(packages · annotatedBy …)는 이미 FAIL 이다 — Grok 레그가 「새는 꼴」로 든 것을 고정한다.
+fresh
+sed -i 's#^                classes($#                packages("p.core")\n                classes(#' "$T/kotlin/build.gradle.kts"
+assert_contains "$(cat "$T/kotlin/build.gradle.kts")" 'packages("p.core")' "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[kotlin] excludes 의 packages(...) 는 FAIL"
+assert_contains "$OUT" "kover 필터 \`packages(...)\` 는 이 가드가 파일로 펼치지 못한다" "[kotlin] packages 문구"
+# node: include · exclude 의 부정 패턴.
+fresh
+sed -i "s#include: \['src/\*\*/\*.ts'\]#include: ['src/**/*.ts', '!src/config.ts']#" "$T/node/vitest.config.ts"
+assert_contains "$(cat "$T/node/vitest.config.ts")" "'!src/config.ts'" "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[node] include 의 부정 패턴은 FAIL"
+assert_contains "$OUT" "coverage.include 에 부정 패턴이 있다(!src/config.ts)" "[node] include 부정 문구"
+fresh
+sed -i "s#'src/index.ts', 'src/auth.ts',#'src/index.ts', '!src/auth.ts',#" "$T/node/vitest.config.ts"
+run check "$T"
+assert_eq 2 "$RC" "[node] exclude 의 부정 패턴도 FAIL"
+assert_contains "$OUT" "coverage.exclude 에 부정 패턴이 있다(!src/auth.ts)" "[node] exclude 부정 문구"
+# ruby: spec_helper 밖의 SimpleCov 설정 — 주석 속 언급은 대조군.
+fresh
+printf '# frozen_string_literal: true\n\n# tuned so SimpleCov stays fast\nX = 1\n' > "$T/ruby/spec/other_spec.rb"
+run check "$T"
+assert_eq 0 "$RC" "[ruby] 주석 속 SimpleCov 언급은 설정이 아니다 — 출력: $OUT"
+printf 'SimpleCov.skip "lib/sdk/config.rb"\n' > "$T/ruby/spec/cov_extra.rb"
+run check "$T"
+assert_eq 2 "$RC" "[ruby] spec_helper 밖의 SimpleCov 는 FAIL"
+assert_contains "$OUT" "FAIL ruby/spec/cov_extra.rb:1 [ruby] spec_helper.rb 밖에서 SimpleCov 를 설정한다" "[ruby] 그 파일을 댄다"
+# 등록 안 된 새 사본 — scripts 셸 · 안내 문서(펜스) · Makefile. 대조군: 커버 프로필 아닌 문서 스팬 · 이력 · 픽스처 트리.
+fresh
+mkdir -p "$T/scripts/test/fixtures/x" "$T/docs"
+printf 'Filter with `grep -vE %s list.txt`.\n' "'^#'" > "$T/docs/other.md"
+printf -- '- `cargo llvm-cov --ignore-filename-regex %s`\n' "'(old)\\.rs'" > "$T/CHANGELOG.md"
+printf 'cargo llvm-cov --ignore-filename-regex %s\n' "'(fx)\\.rs'" > "$T/scripts/test/fixtures/x/run.sh"
+# 파일 전체의 인용 추적이 틀리는 셸(바깥 큰따옴표로 읽히는 줄)은 사본이 나올 때만 보고한다 — FAIL 이 아니다.
+printf 'X="\n  grep -c foo bar\n"\n' > "$T/scripts/quoted.sh"
+run check "$T"
+assert_eq 0 "$RC" "커버 프로필 아닌 문서 스팬 · CHANGELOG · 픽스처 트리 · 큰따옴표 안 grep 은 사본이 아니다 — 출력: $OUT"
+printf '#!/bin/sh\ncargo llvm-cov --ignore-filename-regex %s\n' "'(auth)\\.rs'" > "$T/scripts/cov.sh"
+printf '# Coverage\n\n```sh\ngrep -vE %s cover.out > c.out\n```\n' "'/(auth)\\.go:'" > "$T/docs/coverage.md"
+printf 'cov:\n\tgrep -vE %s cover.out > c.out\n' "'/(auth)\\.go:'" > "$T/Makefile"
+# Grok 레그가 든 자리 — 인용 블록 속 펜스 · 복합 액션의 run · zsh · 소문자 makefile.
+printf '> ```sh\n> grep -vE %s cover.out > q.out\n> ```\n' "'/(quote)\\.go:'" > "$T/docs/quoted.md"
+mkdir -p "$T/.github/actions/cov" "$T/tools"
+printf 'runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: grep -vE %s cover.out > a.out\n' "'/(action)\\.go:'" > "$T/.github/actions/cov/action.yml"
+printf 'cargo llvm-cov --ignore-filename-regex %s\n' "'(zsh)\\.rs'" > "$T/tools/cov.zsh"
+printf 'cov:\n\tgrep -vE %s cover.out > m.out\n' "'/(lower)\\.go:'" > "$T/tools/makefile"
+run check "$T"
+assert_eq 1 "$RC" "새 자리의 사본은 DRIFT — 출력: $OUT"
+assert_contains "$OUT" "DRIFT scripts/cov.sh:2 [rust] unregistered copy" "scripts 셸 사본"
+assert_contains "$OUT" "DRIFT docs/coverage.md:4 [go] unregistered copy" "문서 펜스 사본"
+assert_contains "$OUT" "DRIFT Makefile:2 [go] unregistered copy" "Makefile 사본"
+assert_contains "$OUT" "DRIFT docs/quoted.md:2 [go] unregistered copy" "인용 블록 속 펜스 사본"
+assert_contains "$OUT" "DRIFT .github/actions/cov/action.yml:5 [go] unregistered copy" "복합 액션 run 사본"
+assert_contains "$OUT" "DRIFT tools/cov.zsh:1 [rust] unregistered copy" "zsh 사본"
+assert_contains "$OUT" "DRIFT tools/makefile:2 [go] unregistered copy" "소문자 makefile 사본"
+
 # ── 겹친 문자열 템플릿 — 소스 훑기는 재귀다. K_DEEP(100) 겹까지는 읽고, 넘으면 스택이 넘치기 전에 그 언어가 FAIL 이다 ──
 # (묶기 전: 20000 겹 kotlin 파일 하나가 RangeError 로 프로세스를 죽였다 — exit 1, 다른 언어의 판정도 없이.)
 nest() { # nest <겹> <여는 조각> <닫는 조각> → 여는 조각 × n · x · 닫는 조각 × n
