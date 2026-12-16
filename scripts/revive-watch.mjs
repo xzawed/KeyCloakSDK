@@ -78,6 +78,30 @@ export const PROBES = {
       return { revive: set !== 'net10.0;net8.0', detail: `TargetFrameworks ${v}` }
     },
   },
+  '게시 잡에서 `contents: write` 만 떼는 분리': {
+    // 판정 2026-12-16 — 근거 둘이 잡 구성의 사실이다: dotnet 은 그 잡이 빌드(제3자 코드)와 게시 키(`id-token: write`)를 같이 쥐어
+    // 떼어 낼 쓰기 권한이 더 작다 · php 는 그 잡이 제3자 코드를 안 돌린다. 어느 쪽이든 바뀌면 다시 판정한다.
+    kind: 'tree',
+    run(root) {
+      const writers = (f) => {
+        const text = uncommented(f, read(root, `.github/workflows/${f}`))
+        const blocks = jobBlocks(text).filter((b) => grants(b, 'contents'))
+        if (blocks.length === 0) throw new Unavailable(`${f} 에 contents: write 잡이 없다`)
+        return blocks
+      }
+      const dn = writers('dotnet-release.yml'), php = writers('php-release.yml')
+      // 쓰기 잡이 늘어도(Release 만 하는 잡) 빌드 + 게시 키를 같이 쥔 쓰기 잡이 하나라도 남아 있으면 근거는 그대로다(Grok 레그).
+      const dnHeld = dn.some((b) => grants(b, 'id-token') && /\bdotnet (?:build|test|pack)\b/.test(b))
+      // 명령은 줄 머리나 셸 연산자 뒤만 센다 — 릴리스 노트 printf 안의 `composer require …` 는 실행이 아니다. 액션은 체크아웃 ·
+      // 증명 둘 밖이면 전부 센다 — 근거가 「git · gh · 증명 액션뿐」이다.
+      const tool = /(?:^\s*(?:-\s+)?(?:run:\s*["']?)?|&&\s*|\|\|?\s*|;\s*)(composer|npm|npx|pip3?|dotnet|mvn|\.?\/?gradlew?|cargo|bundle|go (?:build|run|test))\b|^\s*(?:-\s+)?uses:\s*["']?(?!actions\/(?:checkout|attest-build-provenance)@)([^\s"']+)/gm
+      const phpTools = php.flatMap((b) => [...b.matchAll(tool)].map((m) => m[1] ?? m[2]))
+      return {
+        revive: !dnHeld || phpTools.length > 0,
+        detail: `dotnet 쓰기 잡 ${dn.length} · 빌드 + 게시 키 동거 ${dnHeld ? '예' : '아니오'} · php 쓰기 잡 ${php.length} · 패키지 도구 ${phpTools.length ? phpTools.join(' · ') : '없음'}`,
+      }
+    },
+  },
   'Rust `stable` 레그의 clippy 고정': {
     // 판정 2026-08-28 — 조건은 「stable 레그만 실패(MSRV 레그는 통과)」 **그리고 그것이 무관한 PR 을 막을 때」다. 그 PR 자신의
     // 새 코드에 새 lint 가 걸린 것은 레그의 목적대로라(2026-10-29 jwks-max-age 의 두 실행 — manual_is_multiple_of, 2026-11-16
@@ -161,6 +185,7 @@ export const SUBSTITUTES = {
     file: `.github/workflows/${l}-release.yml`,
     re: RELEASE_GUARD,
   })),
+  '게시 잡에서 `contents: write` 만 떼는 분리': '근거는 잡 구성(위 탐침이 잰다)과 룰셋이다 — 룰셋은 .json 이라 단언 규칙 밖이고 repo-config.mjs check 가 본다',
   'Rust `stable` 레그의 clippy 고정': [{ what: '의존을 잡는 clippy --locked', file: '.github/workflows/rust-ci.yml', re: /\bcargo clippy --locked\b/ }],
   '「천장 핀에는 `ignore` 도」 가드': [
     { what: 'dependabot 잡의 빨강을 매일 보는 워크플로', file: '.github/workflows/dependabot-health.yml', re: /^name: dependabot-health\s*$/m },
@@ -217,6 +242,29 @@ export function uncommented(path, text) {
   // 공백으로 바꾼다(저장소 관례) — 빈 문자열이면 걷은 자리에서 `<!--` 가 다시 맞붙을 수 있다(CodeQL js/incomplete-multi-character-sanitization).
   if (/\.(xml|props)$/.test(path)) return text.replace(/<!--[\s\S]*?-->/g, ' ')
   return null
+}
+
+/** 워크플로의 잡 블록 — `jobs:` 아래 두 칸 들여 쓴 키에서 다음 그 키까지(주석은 걷은 본문을 받는다). */
+export function jobBlocks(text) {
+  const lines = text.split(/\r?\n/)
+  const at = lines.findIndex((l) => /^jobs:\s*$/.test(l))
+  if (at < 0) return []
+  const out = []
+  for (const l of lines.slice(at + 1)) {
+    if (/^\S/.test(l)) break
+    if (/^ {2}[\w-]+:\s*$/.test(l)) out.push(l)
+    else if (out.length) out[out.length - 1] += `\n${l}`
+  }
+  return out
+}
+
+/** 잡 블록이 그 권한에 write 를 주는가 — 블록 꼴 · 흐름 꼴(`{ … }`) · `write-all` · 따옴표 값(Grok 레그). */
+export function grants(block, scope) {
+  if (/^\s+permissions:\s*["']?write-all["']?\s*$/m.test(block)) return true
+  const q = (s) => `["']?${s}["']?`
+  if (new RegExp(`^\\s+${q(scope)}:\\s*${q('write')}\\s*$`, 'm').test(block)) return true
+  const flow = /^\s+permissions:\s*\{([^}]*)\}/m.exec(block)?.[1]
+  return flow !== undefined && new RegExp(`(?:^|,)\\s*${q(scope)}\\s*:\\s*${q('write')}\\s*(?:,|$)`).test(flow)
 }
 
 /** 사라진 대체물 — 단언마다 파일이 없거나 주석 밖에서 못 찾으면 { what, file, why }. */
