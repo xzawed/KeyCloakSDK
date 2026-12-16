@@ -323,6 +323,20 @@ sed -i '/go tool cover/d' "$GO_CI"
 run check "$T"
 assert_eq 2 "$RC" "[go 사슬] 리더가 없으면 FAIL"
 assert_contains "$OUT" "리더(\`go tool cover -func=cover.logic.out\`) 가 정확히 하나여야 한다(찾음 0)" "[go 사슬] 리더 수"
+# 경로 별칭 · 연산자 뒤 주석(Grok 레그) — `./cover.out` 으로 만들고 `cover.out` 으로 건드린다 · `;#` 뒤는 주석이라 `./...` 가 아니다.
+fresh
+sed -i 's#-coverprofile=cover.out#-coverprofile=./cover.out#; s# cover.out > cover.logic.out# ./cover.out > cover.logic.out#' "$GO_CI"
+printf "          sed -i '/config/d' cover.out\n" >> "$GO_CI"
+assert_contains "$(cat "$GO_CI")" "./cover.out > cover.logic.out" "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] 경로 별칭으로 생산물을 건드려도 FAIL — 출력: $OUT"
+assert_contains "$OUT" "FAIL .github/workflows/go-ci.yml:14 [go] 커버 프로필(./cover.out · cover.logic.out)을 사슬 밖에서 건드린다" "[go 사슬] 별칭 줄을 댄다"
+fresh
+sed -i 's#go test ./... -coverprofile=cover.out#go test ./sub -coverprofile=cover.out;\# ./...#' "$GO_CI"
+assert_contains "$(cat "$GO_CI")" "cover.out;# ./..." "(변이가 착지했는지 먼저 본다)"
+run check "$T"
+assert_eq 2 "$RC" "[go 사슬] 연산자 뒤 주석 속 ./... 는 패키지 패턴이 아니다 — FAIL"
+assert_contains "$OUT" "패키지 패턴이 \`./...\` 가 아니다" "[go 사슬] 주석을 벗긴 뒤 판정한다"
 fresh
 sed -i 's#^\(  grep -vE .*/tmp/cover.filtered\)$#\1\n  sed -i /config/d /tmp/cover.filtered#' "$T/harness/suites/go.sh"
 assert_contains "$(cat "$T/harness/suites/go.sh")" "sed -i /config/d" "(변이가 착지했는지 먼저 본다)"
@@ -404,11 +418,21 @@ assert_eq 0 "$RC" "커버 프로필 아닌 문서 스팬 · CHANGELOG · 픽스�
 printf '#!/bin/sh\ncargo llvm-cov --ignore-filename-regex %s\n' "'(auth)\\.rs'" > "$T/scripts/cov.sh"
 printf '# Coverage\n\n```sh\ngrep -vE %s cover.out > c.out\n```\n' "'/(auth)\\.go:'" > "$T/docs/coverage.md"
 printf 'cov:\n\tgrep -vE %s cover.out > c.out\n' "'/(auth)\\.go:'" > "$T/Makefile"
+# Grok 레그가 든 자리 — 인용 블록 속 펜스 · 복합 액션의 run · zsh · 소문자 makefile.
+printf '> ```sh\n> grep -vE %s cover.out > q.out\n> ```\n' "'/(quote)\\.go:'" > "$T/docs/quoted.md"
+mkdir -p "$T/.github/actions/cov" "$T/tools"
+printf 'runs:\n  using: composite\n  steps:\n    - shell: bash\n      run: grep -vE %s cover.out > a.out\n' "'/(action)\\.go:'" > "$T/.github/actions/cov/action.yml"
+printf 'cargo llvm-cov --ignore-filename-regex %s\n' "'(zsh)\\.rs'" > "$T/tools/cov.zsh"
+printf 'cov:\n\tgrep -vE %s cover.out > m.out\n' "'/(lower)\\.go:'" > "$T/tools/makefile"
 run check "$T"
 assert_eq 1 "$RC" "새 자리의 사본은 DRIFT — 출력: $OUT"
 assert_contains "$OUT" "DRIFT scripts/cov.sh:2 [rust] unregistered copy" "scripts 셸 사본"
 assert_contains "$OUT" "DRIFT docs/coverage.md:4 [go] unregistered copy" "문서 펜스 사본"
 assert_contains "$OUT" "DRIFT Makefile:2 [go] unregistered copy" "Makefile 사본"
+assert_contains "$OUT" "DRIFT docs/quoted.md:2 [go] unregistered copy" "인용 블록 속 펜스 사본"
+assert_contains "$OUT" "DRIFT .github/actions/cov/action.yml:5 [go] unregistered copy" "복합 액션 run 사본"
+assert_contains "$OUT" "DRIFT tools/cov.zsh:1 [rust] unregistered copy" "zsh 사본"
+assert_contains "$OUT" "DRIFT tools/makefile:2 [go] unregistered copy" "소문자 makefile 사본"
 
 # ── 겹친 문자열 템플릿 — 소스 훑기는 재귀다. K_DEEP(100) 겹까지는 읽고, 넘으면 스택이 넘치기 전에 그 언어가 FAIL 이다 ──
 # (묶기 전: 20000 겹 kotlin 파일 하나가 RangeError 로 프로세스를 죽였다 — exit 1, 다른 언어의 판정도 없이.)

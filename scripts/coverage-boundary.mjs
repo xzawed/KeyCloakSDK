@@ -361,7 +361,9 @@ function commandLines(rel, lang) {
     const out = []
     let fence = null
     let block = []
-    L.forEach((t, i) => {
+    L.forEach((raw, i) => {
+      // 인용 블록(`> `) 안의 펜스 · 코드도 같다 — 표지를 벗기고 읽는다(벗기기 전에는 펜스가 열리지 않아 SILENT 였다, Grok 레그).
+      const t = raw.replace(/^[ \t]*(?:>[ \t]?)+/, '')
       const fm = t.match(/^[ \t]*(`{3,}|~{3,})(.*)$/)
       if (fence) {
         if (fm && fm[1][0] === fence.ch && fm[1].length >= fence.len && !fm[2].trim()) {
@@ -425,7 +427,8 @@ function shellCode(text) {
       else if (c === q) q = null
     } else if (c === '\\') i++
     else if (c === "'" || c === '"') q = c
-    else if (c === '#' && (i === 0 || /\s/.test(text[i - 1]))) return text.slice(0, i)
+    // 낱말 머리의 `#` 만 주석이다 — 공백 뒤만이 아니라 연산자(`;` `&` `|` `(` `)` `<` `>`) 뒤도(`…;# ./...`, Grok 레그).
+    else if (c === '#' && (i === 0 || /[\s;&|()<>]/.test(text[i - 1]))) return text.slice(0, i)
   }
   return text
 }
@@ -441,25 +444,29 @@ function goProfileChain(rel, grepLine) {
   const site = `${rel}:${grepLine}`
   const X = ins.length === 1 ? ins[0] : null
   const Y = ws[k]?.op === '>' && ws[k - 1] && !ws[k - 1].op && ws[k + 1] && !ws[k + 1].op ? ws[k + 1].w : null
-  if (!X || !Y || X.includes(Y) || Y.includes(X) || /[$*?`]/.test(X + Y))
+  // 언급은 **파일 이름**으로 센다 — `./cover.out` 으로 만들고 `cover.out` 으로 건드리는 별칭이 경로 비교로는 SILENT 였다(Grok 레그).
+  const base = (p) => p.split('/').pop()
+  const bx = X && base(X)
+  const by = Y && base(Y)
+  if (!X || !Y || !bx || !by || bx.includes(by) || by.includes(bx) || /[$*?`]/.test(X + Y))
     throw new Fatal(site, 'go', `커버 프로필 grep 의 입력 · 출력(${X} → ${Y})을 이름으로 가를 수 없다 — 사슬을 읽지 못한다`)
   const count = (t, s) => t.split(s).length - 1
   const e = esc
-  const isProducer = (t) => /\bgo\s+test\b/.test(t) && new RegExp(`-coverprofile[= ]${e(X)}(?![\\w./-])`).test(t) && count(t, X) === 1 && count(t, Y) === 0
-  const isReader = (t) => new RegExp(`\\bgo\\s+tool\\s+cover\\s+-func[= ]${e(Y)}(?![\\w./-])`).test(t) && count(t, Y) === 1 && count(t, X) === 0
+  const isProducer = (t) => /\bgo\s+test\b/.test(t) && new RegExp(`-coverprofile[= ]${e(X)}(?![\\w./-])`).test(t) && count(t, bx) === 1 && count(t, by) === 0
+  const isReader = (t) => new RegExp(`\\bgo\\s+tool\\s+cover\\s+-func[= ]${e(Y)}(?![\\w./-])`).test(t) && count(t, by) === 1 && count(t, bx) === 0
   const roles = { producer: [], reader: [] }
   for (const raw of lines) {
     // 셸 주석은 명령이 아니다 — 따옴표 밖의 `#`(줄머리 또는 공백 뒤)부터 끝까지 벗긴다.
     const l = { ...raw, text: shellCode(raw.text) }
     if (l.line === grepLine) {
-      if (count(l.text, X) !== 1 || count(l.text, Y) !== 1)
+      if (count(l.text, bx) !== 1 || count(l.text, by) !== 1)
         throw new Fatal(site, 'go', `커버 프로필 grep 줄이 ${X} · ${Y} 를 한 번씩만 언급해야 한다 — 같은 줄의 둘째 명령은 둘째 손잡이다`)
       continue
     }
     const globby = /(^|\s)[^\s]*cover[^\s]*[*?][^\s]*|(^|\s)[^\s]*[*?][^\s]*cover/.test(l.text)
-    if (!globby && !count(l.text, X) && !count(l.text, Y)) continue
+    if (!globby && !count(l.text, bx) && !count(l.text, by)) continue
     // 생산자가 재는 패키지를 좁히면(`-coverpkg` · `./...` 가 아닌 패키지 패턴) 프로필에 줄이 아예 안 실린다 — 둘째 손잡이다(Grok 레그).
-    if (/\bgo\s+test\b/.test(l.text) && count(l.text, X)) {
+    if (/\bgo\s+test\b/.test(l.text) && count(l.text, bx)) {
       if (/-coverpkg\b/.test(l.text)) throw new Fatal(`${rel}:${l.line}`, 'go', '생산자에 `-coverpkg` 가 있다 — 프로필에 실리는 패키지가 바뀌어 이 가드의 전개와 갈린다')
       if (!/(^|\s)\.\/\.\.\.(?=\s|$)/.test(l.text)) throw new Fatal(`${rel}:${l.line}`, 'go', '생산자의 패키지 패턴이 `./...` 가 아니다 — 빠진 패키지는 프로필에 실리지 않는다')
     }
@@ -1445,8 +1452,9 @@ guard(() => {
     grepcover: new Set(['.github/workflows/go-ci.yml', ...REGEX_COPIES.go.files]),
     llvmcov: new Set(['.github/workflows/rust-ci.yml', ...REGEX_COPIES.rust.files]),
   }
-  const runnable = (f) => /\.(sh|bash|md|mk|ps1|cmd|bat)$/.test(f) || /(^|\/)(Makefile|Dockerfile[^/]*)$/.test(f)
-  const sweep = FILES.filter((f) => (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(f) || runnable(f)) && !SWEEP_SKIP.test(f))
+  // `.github/**` 의 YAML 전부(복합 액션 `action.yml` 의 `run:` 도 실행된다 — Grok 레그) · 셸 류 · 마크다운 · make · Dockerfile.
+  const runnable = (f) => /\.(sh|bash|zsh|md|mk|ps1|cmd|bat)$/.test(f) || /(^|\/)(GNUmakefile|makefile|Dockerfile[^/]*)$/i.test(f)
+  const sweep = FILES.filter((f) => (/^\.github\/.+\.ya?ml$/.test(f) || runnable(f)) && !SWEEP_SKIP.test(f))
   if (sweep.length < 5) throw new Fatal('.github/workflows/', null, `훑을 실행 자리를 ${sweep.length} 개만 찾았다 — 스윕이 깨졌다`)
   for (const f of sweep) {
     for (const kind of Object.keys(KIND)) {
