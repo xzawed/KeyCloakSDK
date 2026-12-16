@@ -1491,6 +1491,13 @@ mk_cite_fixture go/CLAUDE.md '# c' '' 'see #12'
 assert_fails node "$GUARD" "$TMP"   # 하위 디렉터리의 CLAUDE.md 도 그 경로에서 주입된다
 mk_cite_fixture CLAUDE.md '# c' '<!-- 경위: #1250 에서 올렸다가' '되돌렸다(#1251) -->' '' '## 4 b' '버그(firebase/php-jwt#543) · [절](#4-b) · `T$1` · #anchor'
 assert_ok node "$GUARD" "$TMP"      # 블록 주석(여러 줄 포함)은 주입되지 않는다 · 남의 저장소 꼴 · 절 앵커 · 숫자 아닌 것
+mk_cite_fixture CLAUDE.md '# c' '' 'The marker is `<!--`.' 'see #104'
+assert_fails node "$GUARD" "$TMP"   # 코드 스팬의 `<!--` 는 주석을 열지 않는다(문서 전체 정규식이면 끝까지 삼켜 놓친다 — Grok 레그)
+assert_contains "$(node "$GUARD" "$TMP" 2>&1)" 'CLAUDE.md:4 매 세션' '[10e] 그때도 원문 줄 번호를 댄다'
+mk_cite_fixture CLAUDE.md '# c' '' '```' '<!-- #104 -->' '```'
+assert_fails node "$GUARD" "$TMP"   # 펜스 안의 주석 꼴은 본문으로 주입된다
+mk_cite_fixture CLAUDE.md '# c' '' '본문 <!-- 경위 #5 --> 계속'
+assert_ok node "$GUARD" "$TMP"      # 같은 줄에서 닫히는 주석은 벗긴다
 mk_cite_fixture s.md '# s' '' '(PR #104)'
 assert_ok node "$GUARD" "$TMP"      # 범위는 주입 문서뿐 — 나머지 문서의 PR 번호는 이 검사 밖
 mk_cite_fixture .claude/rules/sub/x.md '# r' '' '#9'

@@ -1516,7 +1516,8 @@ function checkDocLineCitations(rel, lines) {
 // ⚠️ 왜: CLAUDE.md 「문서 규칙」이 「PR 번호는 커밋 메시지에」를 선언하는데 그 문서 자신이 어겼고 계측기가 없었다
 // (등록부 doc-rule-self-violation). 맨 번호는 이 저장소의 PR 로 읽힌다 — `.claude/rules/php.md` 의 `#543` 은
 // firebase/php-jwt 의 이슈였는데 이 저장소의 무관한 PR #543 과 겹쳤다. 남의 것이면 `owner/repo#N` 으로 쓴다.
-// 블록 주석은 주입되지 않으므로(검사 8 의 계상과 같은 이유) 벗기고 본다 — 줄 번호는 지킨다.
+// 블록 주석은 주입되지 않으므로 벗기고 본다 — 주입 모델은 검사 8 과 같은 `scanLoaded`(줄 머리 `<!--` · 펜스 안은 본문)와
+// 같은 줄에서 닫히는 주석이다. 문서 전체 `/<!--[\s\S]*?-->/` 는 쓰지 않는다(`withoutHtmlComments` 머리의 fail-open).
 // 이력·측정 로그 일반은 정규식 오라클이 수렴하지 않아 보지 않는다 — 이 검사는 번호 하나만 잰다.
 const INJECTED_DOC = /(^|\/)CLAUDE\.md$|^\.claude\/rules\/.+\.md$/
 const BARE_ISSUE_REF = /(?<![\w/#&$-])#\d+(?![\w-])/g
@@ -1524,11 +1525,13 @@ let injectedDocFiles = 0
 function checkInjectedIssueRefs(rel, raw) {
   if (!INJECTED_DOC.test(rel)) return
   injectedDocFiles++
-  const text = raw.replace(/<!--[\s\S]*?(?:-->|$)/g, (c) => c.replace(/[^\n]/g, ' '))
-  for (const [i, line] of text.split(/\r?\n/).entries()) {
-    for (const m of line.matchAll(BARE_ISSUE_REF)) {
+  const { text, at } = scanLoaded(raw)
+  let inFence = false // 펜스 안은 글자 그대로 주입된다 — 주석 꼴도 벗기지 않는다
+  for (const [k, line] of text.split('\n').entries()) {
+    if (/^[ \t]*(```|~~~)/.test(line)) inFence = !inFence
+    for (const m of (inFence ? line : stripClosedComments(line)).matchAll(BARE_ISSUE_REF)) {
       errors.push(
-        `${rel}:${i + 1} 매 세션 주입되는 문서에 맨 이슈·PR 번호가 있다: ${m[0]} — 경위는 커밋·PR 본문의 몫이다` +
+        `${rel}:${at[k]} 매 세션 주입되는 문서에 맨 이슈·PR 번호가 있다: ${m[0]} — 경위는 커밋·PR 본문의 몫이다` +
           `(CLAUDE.md 「문서 규칙」 · 검사 10e). 근거면 시험 이름·경로로, 남의 저장소면 owner/repo#N 으로, 경위면 블록 주석으로.`,
       )
     }
@@ -2572,11 +2575,13 @@ function loadedText(text) {
 }
 
 // `loadedText` 의 상태기계 본체. `unclosedAt` 은 끝내 닫히지 않은 블록 주석이 시작한 줄(1-기준, 없으면 0) —
-// CommonMark 는 그 뒤 문서 전부를 HTML 블록으로 삼키고 주입도 같다. 한 상태기계를 두 용도가 같이 쓴다
-// (따로 두면 규칙이 갈린다).
+// CommonMark 는 그 뒤 문서 전부를 HTML 블록으로 삼키고 주입도 같다. `at` 은 `text` 의 줄마다 원문 줄 번호(1-기준 —
+// 검사 10e 가 자리를 댄다). 한 상태기계를 여러 용도가 같이 쓴다(따로 두면 규칙이 갈린다).
 function scanLoaded(text) {
   const lines = text.split('\n')
   const out = []
+  const at = []
+  const push = (s, i) => { out.push(s); at.push(i + 1) }
   let inFence = false
   let inComment = false
   let openedAt = 0
@@ -2588,28 +2593,28 @@ function scanLoaded(text) {
       if (end >= 0) {
         inComment = false
         const rest = bare.slice(end + 3)
-        if (rest.trim() !== '') out.push(rest) // 주석이 줄 중간에 끝나면 나머지는 본문이다
+        if (rest.trim() !== '') push(rest, i) // 주석이 줄 중간에 끝나면 나머지는 본문이다
       }
       continue
     }
     if (/^[ \t]*(```|~~~)/.test(bare)) {
       inFence = !inFence
-      out.push(line)
+      push(line, i)
       continue
     }
     if (!inFence && /^[ \t]*<!--/.test(bare)) {
       if (/-->[ \t]*$/.test(bare)) continue // 한 줄짜리 블록 주석
       if (bare.includes('-->')) {
-        out.push(line) // 주석 뒤에 본문이 이어진다 → 블록이 아니다
+        push(line, i) // 주석 뒤에 본문이 이어진다 → 블록이 아니다
         continue
       }
       inComment = true
       openedAt = i + 1
       continue
     }
-    out.push(line)
+    push(line, i)
   }
-  return { text: out.join('\n'), unclosedAt: inComment ? openedAt : 0 }
+  return { text: out.join('\n'), at, unclosedAt: inComment ? openedAt : 0 }
 }
 
 // 내용 줄 수. 끝개행이 만드는 빈 마지막 원소는 줄이 아니다.
