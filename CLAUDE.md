@@ -190,6 +190,7 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
 - ⚠️ **JWKS 재조회 최소 간격과 `clockSkew`는 9개 언어 전부 30초다 — 하나만 바꾸지 말 것.** 상세: `.claude/rules/security.md` · 가드: `scripts/test/test-security-defaults.sh`.
 - ⚠️ **보안 기본선**: 토큰/시크릿 로깅 금지 · 완전 마스킹(`***`, 접두 노출 없음) · TLS 검증 기본 on · 인메모리 토큰저장.
 - ⚠️ **시크릿 메모리 위생은 end-to-end 보장이 아니다 — 과대광고 금지.** 상세: `.claude/rules/security.md`.
+- ⚠️ **의존 라이선스는 문서에 적지 않는다** — 주간 `check-dependency-licenses.mjs` 가 레지스트리에서 읽어 대조한다(범위는 그 머리).
 - ⚠️ **admin-client와 Keycloak 서버는 독립 버전 트랙이다** — 서버 라인과 같은 번호의 admin-client는 없다. `representation` 필드는 실서버로 검증한다.
 - ⚠️ **Maven Central은 Central Portal 경로만**(구 OSSRH 종료). 워크플로 초록 ≠ 게시 — `release.yml` 뒤는 Portal **스테이징**(사람이 Publish)이고 그 뒤에도 전파 지연이 있다(실측: 404 → 3분 뒤 200). **404로 실패를 결론내지 않는다** — 판정은 Portal 상태, repo1은 폴링(Java·Kotlin 공통).
 - ⚠️ **배포 시크릿 미설정은 스킵이 아니라 실패다** — 아무것도 게시하지 않고 green으로 끝난 실행은 성공한 실행과 구분되지 않는다.
@@ -260,8 +261,6 @@ dev(`devDependencies` — **앵커 있음**):
 | single-flight | `golang.org/x/sync` | `v0.25.0` |
 | 통합 테스트 | `github.com/testcontainers/testcontainers-go` | `v0.45.0` |
 
-전부 Apache-2.0/BSD-3/MIT(호환).
-
 ⚠️ **Go에는 dev-dependency 개념이 없다** — `// indirect`는 우리가 고른 것이 아니다(근거·실측: `.claude/rules/go.md`).
 
 **C#/.NET 확정 의존성(csproj, major 핀)**:
@@ -287,8 +286,6 @@ dev(테스트 csproj — **앵커 있음**):
 | HTTP 목 | `WireMock.Net` | 2.36.0 |
 | 통합 테스트 | `Testcontainers.Keycloak` | 4.17.0 |
 
-전부 Apache-2.0/MIT(호환).
-
 **PHP 확정 의존성(composer.json, 정확 핀/범위 지정)**:
 
 <!-- doc-guard: kind=dep source=php/composer.json min=6 undocumented=10 -->
@@ -305,8 +302,6 @@ dev(테스트 csproj — **앵커 있음**):
 |---|---|---|
 | 단위 테스트 | `phpunit/phpunit` · `phpstan/phpstan`(+ strict-rules·phpunit 확장) · `friendsofphp/php-cs-fixer` | — |
 | 통합 테스트 | (docker CLI 셸아웃 — Windows native PHP 미지원이라 `testcontainers` 는 dev 의존에서도 뺐다) | — |
-
-전부 MIT/BSD-3(Apache-2.0 호환).
 
 **Rust 확정 의존성(Cargo.toml, 정확 핀 없음 — 크레이트별로 캐럿/틸드 + 커밋된 `Cargo.lock`)**:
 
@@ -326,7 +321,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 단위 테스트 | wiremock(HTTP 목) · rsa+rand+base64(JWKS 공격 프로브 픽스처 생성) | — |
 | 통합 테스트 | `testcontainers` — 안정화 전, base `GenericImage`(언어별 편의 모듈 없음) | `0.28.0` |
 
-전부 Apache-2.0/MIT(호환). ⚠️ **셋 다 정확 핀(`=`)이 아니다** — `openidconnect`/`jsonwebtoken`은 캐럿, `keycloak`은 틸드 `~26.6.2`(버전이 semver가 아니라 Keycloak 서버 라인을 추종). 라이브러리에서 정확 핀이 왜 소비자 빌드를 하드 실패시키는지, 커밋된 `Cargo.lock`이 소비자에게 왜 닿지 않는지는 `.claude/rules/rust.md`.
+⚠️ **셋 다 정확 핀(`=`)이 아니다** — `openidconnect`/`jsonwebtoken`은 캐럿, `keycloak`은 틸드 `~26.6.2`(버전이 semver가 아니라 Keycloak 서버 라인을 추종). 라이브러리에서 정확 핀이 왜 소비자 빌드를 하드 실패시키는지, 커밋된 `Cargo.lock`이 소비자에게 왜 닿지 않는지는 `.claude/rules/rust.md`.
 
 **Ruby 확정 의존성(gemspec, 범위 지정)**:
 
@@ -341,7 +336,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 통합 테스트 | (docker CLI 셸아웃 — Windows native Ruby가 testcontainers-ruby 소켓 트랜스포트 미지원, PHP와 동일 패턴) | — |
 | 의존성 감사 | bundler-audit | — |
 
-전부 MIT(Apache-2.0 호환). ⚠️ admin gem 후보 3종(`looorent/keycloak-admin` 등)은 **공유 `TokenProvider` 주입 미지원**(§4 캐시 불변식 위반)으로 기각했다 — 그래서 `faraday` 직접 래핑이다(상세: `.claude/rules/ruby.md`).
+⚠️ admin gem 후보 3종(`looorent/keycloak-admin` 등)은 **공유 `TokenProvider` 주입 미지원**(§4 캐시 불변식 위반)으로 기각했다 — 그래서 `faraday` 직접 래핑이다(상세: `.claude/rules/ruby.md`).
 
 **Kotlin 확정 의존성(build.gradle.kts, JVM 자매 Java SDK 스택 재사용 + 코루틴 경계 신규)**:
 
@@ -360,7 +355,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 단위 테스트 | JUnit · MockK · WireMock · `kotlinx-coroutines-test` · `kotlin-test-junit5` | — |
 | 빌드/배포 플러그인 | Kotlin · vanniktech `maven.publish`(Central Portal) · Kover · ktlint gradle · Dokka | — |
 
-전부 Apache-2.0/EPL-2.0(호환). Admin·인증·JWT 3좌표는 Java SDK가 실 Keycloak으로 이미 검증한 것과 동일해 **신규 라이브러리 리스크 0** — 차이는 코루틴 래핑뿐이다.
+Admin·인증·JWT 3좌표는 Java SDK가 실 Keycloak으로 이미 검증한 것과 동일해 **신규 라이브러리 리스크 0** — 차이는 코루틴 래핑뿐이다.
 
 ⚠️ 위 표의 Kotlin 플러그인 버전(`build.gradle.kts`)은 **빌드 툴체인(KGP)** 이지 소비자 하한이 아니다 — 게시 jar의 메타데이터는 `languageVersion`/`apiVersion`(=`KOTLIN_2_2`)이 정하므로 **소비자 하한은 2.2+**다(전이 `kotlin-stdlib`까지 함께 내려야 하는 이유는 `.claude/rules/kotlin.md`).
 

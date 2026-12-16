@@ -43,6 +43,13 @@ done
 assert_eq "" "$_hard" \
   "[하네스 포트] 호스트 포트를 박은 줄이 있다 —$_hard (\${VAR:-기본값}:컨테이너포트 로 쓸 것)"
 
+# (2b) 호스트 쪽은 루프백만 — 모든 인터페이스에 열면 하네스가 도는 동안 같은 LAN 에서 앱이 닿는다(등록부
+#      harness-app-ports-on-all-interfaces). 호스트가 쓰는 것은 run.sh · verify.sh 의 localhost 헬스 폴링뿐이다.
+hp_not_loopback() { printf '%s\n' "$1" | grep -E '"' | grep -vE '"127\.0\.0\.1:\$\{' || true; }
+assert_eq "" "$(hp_not_loopback "$_maps")" \
+  "[하네스 포트] 루프백(\"127.0.0.1:\${VAR:-기본값}:컨테이너포트\")이 아닌 퍼블리시가 있다"
+assert_ok test -n "$(hp_not_loopback '14:      - "${HARNESS_KC_PORT:-8080}:8080"')"
+
 # (3)(4)의 판정 — 라이브와 아래 음성 대조가 **같은 함수**를 부른다. $1=퍼블리시 줄들.
 hp_defaults() { printf '%s\n' "$1" | sed -nE 's/.*\$\{[A-Za-z_][A-Za-z0-9_]*:-([0-9]+)\}:[0-9]+.*/\1/p'; }
 hp_names() { printf '%s\n' "$1" | sed -nE 's/.*\$\{([A-Za-z_][A-Za-z0-9_]*):-[0-9]+\}:[0-9]+.*/\1/p'; }
@@ -76,5 +83,63 @@ assert_eq "8080" "$(hp_dup_defaults "$_hp_fx1")" "[하네스 포트·음성대�
 assert_eq "" "$(hp_dup_names "$_hp_fx1")" "[하네스 포트·음성대조] 이름이 다른데 겹친다고 한다"
 assert_eq "HP_A_PORT" "$(hp_dup_names "$_hp_fx2")" "[하네스 포트·음성대조] 겹치는 호스트 포트 변수 이름을 못 잡는다"
 assert_eq "" "$(hp_dup_defaults "$_hp_fx2")" "[하네스 포트·음성대조] 기본값이 다른데 겹친다고 한다"
+
+# ---------------------------------------------------------------------------------------------------------
+# install 하네스 — 호스트 포트를 **아예 고르지 않는다**(`127.0.0.1::<cport>`, Docker 가 고른 값을 lib.sh 의
+# published_port 가 읽는다). 위 verify 하네스와 다른 꼴인 까닭: 이쪽 스크립트는 포트를 리터럴로 적어 읽었으므로
+# 두 소스가 함께 움직여야 했고, 함께 움직일 바엔 기본값 충돌까지 없앴다(실측 2026-12-16 — 고정 포트 18 개).
+# ---------------------------------------------------------------------------------------------------------
+IC="$ROOT/harness/install/compose.install.yml"
+IV="$ROOT/harness/install/install-verify.sh"
+# $1 = 파일 내용 → 판정 줄(빈 출력 = 통과). 라이브와 음성 대조가 같은 함수를 부른다.
+#   compose: `- "…:<n>"` 퍼블리시 줄 중 `"127.0.0.1::<n>"` 이 아닌 것
+#   스크립트: `-p`/`--publish` 인자 중 `127.0.0.1::<n>` 이 아닌 것 · `localhost:<숫자>` 리터럴
+# `ports:` 목록의 항목 전부(따옴표 · `/tcp` · 긴 꼴 `- target:` 를 가리지 않는다 — 꼴로 고르면 다른 꼴이 빠진다).
+#   $1 = compose 내용 → 「줄:항목」 줄들. 주석 · 빈 줄은 건너뛰고, `ports:` 보다 얕은 줄에서 목록이 끝난다.
+ports_items() {
+  printf '%s\n' "$1" | awk '
+    { line = $0; sub(/\r$/, "", line); ind = match(line, /[^ ]/) - 1 }
+    line ~ /^[ ]*#/ || line ~ /^[ ]*$/ { next }
+    inp && ind <= pind { inp = 0 }
+    inp && line ~ /^[ ]*- / { item = line; sub(/^[ ]*- /, "", item); sub(/[ ]+#.*$/, "", item); print NR ":" item; next }
+    line ~ /^[ ]*ports:[ ]*$/ { inp = 1; pind = ind }'
+}
+ih_bad_compose() { ports_items "$1" | grep -vE '^[0-9]+:"127\.0\.0\.1::[0-9]+"$' || true; }
+ih_bad_script() {
+  # `-p`/`--publish` 인자마다(한 줄에 둘이어도) — 값에 `:<숫자>` 가 있는 것만 포트다(`mkdir -p "$d"` 는 아니다).
+  printf '%s\n' "$1" | grep -noE -- "(-p|--publish)([[:space:]]+|=)(\"[^\"]*\"|'[^']*'|[^[:space:]]+)" \
+    | grep -E ':[^:]*:[0-9]|:[0-9]' | grep -vE -- "(-p|--publish)([[:space:]]+|=)[\"']?127\.0\.0\.1::[0-9]+[\"']?$" || true
+  # 호스트 쪽 리터럴 포트 URL — localhost · 루프백 · 모든 인터페이스.
+  printf '%s\n' "$1" | grep -nE '(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):[0-9]' || true
+}
+ih_compose="$(cat "$IC" 2>/dev/null || true)"
+ih_script="$(cat "$IV" 2>/dev/null || true)"
+# 공허 하한 — 실측 compose 9 퍼블리시 · 스크립트 9 `-p`(앱 컨테이너). 검색이 깨져 0 이면 「위반 없음」이 초록이 된다.
+assert_eq "9" "$(printf '%s\n' "$ih_compose" | grep -cE '"127\.0\.0\.1::[0-9]+"' || true)" \
+  "[install 포트] compose.install.yml 의 루프백 퍼블리시가 9 개가 아니다 — 서비스가 늘었으면 이 수를, 아니면 검색을 본다"
+assert_eq "9" "$(printf '%s\n' "$ih_script" | grep -cE -- '-p "127\.0\.0\.1::8090"' || true)" \
+  "[install 포트] install-verify.sh 의 앱 퍼블리시가 9 개가 아니다"
+assert_eq "" "$(ih_bad_compose "$ih_compose")" \
+  "[install 포트] compose.install.yml 이 호스트 포트를 박았다(\"127.0.0.1::<컨테이너포트>\" 로 쓸 것)"
+assert_eq "" "$(ih_bad_script "$ih_script")" \
+  "[install 포트] install-verify.sh 가 호스트 포트를 박았다 — 퍼블리시는 127.0.0.1::<포트>, 읽기는 published_port"
+
+# 음성 대조 — 옛 꼴(고정 · 모든 인터페이스 · 리터럴 폴링)을 같은 판정에 태운다.
+assert_ok test -n "$(ih_bad_compose "$(printf '    ports:\n      - "8080:8080"\n')")"
+assert_ok test -n "$(ih_bad_compose "$(printf '    ports:\n      - "127.0.0.1:8080:8080"\n')")"
+assert_ok test -n "$(ih_bad_script '      -p "${app_port_host}:8090" install-consume-go >/dev/null; then')"
+assert_ok test -n "$(ih_bad_script '      --publish=18090:8090 x')"
+assert_ok test -n "$(ih_bad_script '  if ! wait_healthy "http://localhost:18180/v3/index.json" 120; then')"
+assert_eq "" "$(ih_bad_script '      -p "127.0.0.1::8090" install-consume-go >/dev/null; then')" "[install 포트·양성대조] 루프백 임시 포트를 위반으로 읽는다"
+assert_eq "" "$(ih_bad_script '  rm -rf "$status_dir"; mkdir -p "$status_dir"')" "[install 포트·양성대조] mkdir -p 를 퍼블리시로 읽는다"
+# 꼴만 다른 고정 포트(Grok 코드 레그 2026-12-16 — 고치기 전 판정은 다섯 다 놓쳤다).
+_ih_ports() { printf '    ports:\n      %s\n    healthcheck:\n' "$1"; }
+assert_ok test -n "$(ih_bad_compose "$(_ih_ports '- "8080:8080/tcp"')")"
+assert_ok test -n "$(ih_bad_compose "$(_ih_ports "- '8080:8080'")")"
+assert_ok test -n "$(ih_bad_compose "$(_ih_ports '- 8080:8080')")"
+assert_ok test -n "$(ih_bad_compose "$(printf '    ports:\n      - target: 8080\n        published: 8080\n')")"
+assert_eq "" "$(ih_bad_compose "$(_ih_ports '- "127.0.0.1::8080"  # 주석')")" "[install 포트·양성대조] 주석 붙은 루프백 임시 포트를 위반으로 읽는다"
+assert_ok test -n "$(ih_bad_script '  if ! wait_healthy "http://127.0.0.1:18180/v3/index.json" 120; then')"
+assert_ok test -n "$(ih_bad_script '      -p "127.0.0.1::8090" -p "18092:8090" install-consume-go')"
 
 assert_report

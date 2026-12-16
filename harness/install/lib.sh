@@ -74,6 +74,30 @@ hostpath() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }
 
+# published_port <ctr|svc> <이름> <컨테이너 포트> [timeout_s=30] — Docker 가 고른 호스트 포트(stdout) | return 1.
+#
+# ⚠️ 하네스는 호스트 포트를 박지 않는다 — compose 는 `127.0.0.1::<cport>`, 앱은 `-p 127.0.0.1::8090`.
+# 박으면 그중 하나라도 쥔 PC(실측: 8080 을 다른 프로젝트가 쥐었다)에서 파이프라인이 기동조차 못 하고, 모든
+# 인터페이스에 열린다. 호스트 쪽 용도는 헬스 폴링뿐이라 Docker 가 고른 루프백 포트로 충분하다.
+# 판정은 verify-lib.sh 의 pick_host_port(자가테스트 test-install-verify.sh) — 빈 출력이면 기한까지 다시 묻는다.
+published_port() {
+  local kind="$1" name="$2" cport="$3" timeout_s="${4:-30}" start port
+  start=$(date +%s)
+  while true; do
+    if [ "$kind" = svc ]; then
+      port="$(docker compose -f compose.install.yml port "$name" "$cport" 2>/dev/null | pick_host_port)" && break
+    else
+      port="$(docker port "$name" "$cport" 2>/dev/null | pick_host_port)" && break
+    fi
+    if [ $(($(date +%s) - start)) -ge "$timeout_s" ]; then
+      log "published_port: $kind $name:$cport 의 호스트 포트를 ${timeout_s}s 안에 못 읽었다"
+      return 1
+    fi
+    sleep 1
+  done
+  echo "$port"
+}
+
 # wait_healthy <url> [timeout_s] [container]
 #
 # ⚠️ `container`를 주면 **죽은 컨테이너를 기다리지 않는다**. 이게 없으면 앱이 부팅 1초 만에

@@ -67,7 +67,7 @@ environment variable, so their run scripts substitute the SDK coordinate's versi
 and **fail closed** if the substitution does not match (a changed manifest layout must not silently
 fall back to the baked-in literal).
 
-Host ports: node 18090 · python 18091 · go 18092 · dotnet 18093 · java 18094 · ruby 18095 · php 18096 · rust 18097 · kotlin 18098 (for polling the app's healthz). go and rust mount a directory volume into the consume container instead of running a registry service.
+Host ports are never fixed: all publish `127.0.0.1::<port>` and `install-verify.sh` reads Docker's pick back (`published_port`, `lib.sh`) to poll health. go and rust mount a directory volume into the consume container instead of running a registry service.
 
 ## Reading the report (INSTALL-MATRIX.md)
 

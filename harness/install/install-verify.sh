@@ -130,7 +130,7 @@ not_implemented() {
 run_lang_go() {
   local lang="go"
   local app_container="install-app-go"
-  local app_port_host="18092"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -165,8 +165,13 @@ run_lang_go() {
       -e GOPROXY="file:///proxy,https://proxy.golang.org,direct" \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-go >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-go >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -213,7 +218,7 @@ run_lang_go() {
 run_lang_dotnet() {
   local lang="dotnet"
   local app_container="install-app-dotnet"
-  local app_port_host="18093"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -224,7 +229,9 @@ run_lang_dotnet() {
   fi
   # /healthz는 이 이미지에서 404(실측) — 실제 NuGet V3 서비스 인덱스로 판정(레지스트리 API가
   # 실제로 응답 가능함을 검증하므로 더 의미 있는 신호이기도 하다).
-  if ! wait_healthy "http://localhost:18180/v3/index.json" 120; then
+  local registry_port_host
+  if ! registry_port_host="$(published_port svc bagetter 8080)" \
+      || ! wait_healthy "http://localhost:${registry_port_host}/v3/index.json" 120; then
     fail_lang "$lang" registry "bagetter가 제한시간 내 healthy 상태가 되지 않았다"
     return
   fi
@@ -256,8 +263,13 @@ run_lang_dotnet() {
       -e REGISTRY_URL=http://bagetter:8080/v3/index.json \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-dotnet >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-dotnet >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -363,7 +375,7 @@ run_lang_dotnet() {
 run_lang_node() {
   local lang="node"
   local app_container="install-app-node"
-  local app_port_host="18090"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -372,7 +384,9 @@ run_lang_node() {
     fail_lang "$lang" registry "verdaccio 기동(docker compose up) 실패"
     return
   fi
-  if ! wait_healthy "http://localhost:4873/-/ping" 120; then
+  local registry_port_host
+  if ! registry_port_host="$(published_port svc verdaccio 4873)" \
+      || ! wait_healthy "http://localhost:${registry_port_host}/-/ping" 120; then
     fail_lang "$lang" registry "verdaccio가 제한시간 내 healthy 상태가 되지 않았다"
     return
   fi
@@ -402,8 +416,13 @@ run_lang_node() {
       -e REGISTRY_URL=http://verdaccio:4873 \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-node >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-node >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -449,7 +468,7 @@ run_lang_node() {
 run_lang_python() {
   local lang="python"
   local app_container="install-app-python"
-  local app_port_host="18091"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -458,7 +477,9 @@ run_lang_python() {
     fail_lang "$lang" registry "pypiserver 기동(docker compose up) 실패"
     return
   fi
-  if ! wait_healthy "http://localhost:18892/simple/" 120; then
+  local registry_port_host
+  if ! registry_port_host="$(published_port svc pypiserver 8080)" \
+      || ! wait_healthy "http://localhost:${registry_port_host}/simple/" 120; then
     fail_lang "$lang" registry "pypiserver가 제한시간 내 healthy 상태가 되지 않았다"
     return
   fi
@@ -487,8 +508,13 @@ run_lang_python() {
       -e REGISTRY_URL=http://pypiserver:8080 \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-python >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-python >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -534,7 +560,7 @@ run_lang_python() {
 run_lang_java() {
   local lang="java"
   local app_container="install-app-java"
-  local app_port_host="18094"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -545,7 +571,9 @@ run_lang_java() {
   fi
   # autoindex on 덕에 publish 이전(빈 staging-m2)에도 루트 "/"가 200을 낸다 — 헬스체크가 콘텐츠 유무와
   # 무관하게 즉시 통과한다(registries/java-nginx.conf 주석 참고).
-  if ! wait_healthy "http://localhost:18080/" 60; then
+  local registry_port_host
+  if ! registry_port_host="$(published_port svc mvn-repo 80)" \
+      || ! wait_healthy "http://localhost:${registry_port_host}/" 60; then
     fail_lang "$lang" registry "mvn-repo가 제한시간 내 healthy 상태가 되지 않았다"
     return
   fi
@@ -575,8 +603,13 @@ run_lang_java() {
       -e PKG_VER="$PKG_VER" \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-java >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-java >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -621,8 +654,8 @@ run_lang_java() {
 run_lang_php() {
   local lang="php"
   local app_container="install-app-php"
-  local app_port_host="18096"
-  local registry_port_host="18099"
+  local app_port_host=""
+  local registry_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -642,7 +675,8 @@ run_lang_php() {
     fail_lang "$lang" registry "satis-web 기동(docker compose up) 실패"
     return
   fi
-  if ! wait_healthy "http://localhost:${registry_port_host}/packages.json" 60; then
+  if ! registry_port_host="$(published_port svc satis-web 80)" \
+      || ! wait_healthy "http://localhost:${registry_port_host}/packages.json" 60; then
     fail_lang "$lang" registry "satis-web이 제한시간 내 healthy 상태가 되지 않았다"
     return
   fi
@@ -667,8 +701,13 @@ run_lang_php() {
       -e REGISTRY_URL=http://satis-web \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-php >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-php >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -734,7 +773,7 @@ run_lang_php() {
 run_lang_rust() {
   local lang="rust"
   local app_container="install-app-rust"
-  local app_port_host="18097"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -771,8 +810,13 @@ run_lang_rust() {
       -v "$(hostpath "$registry_dir"):/opt/local-registry:ro" \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-rust >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-rust >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -817,7 +861,7 @@ run_lang_rust() {
 run_lang_ruby() {
   local lang="ruby"
   local app_container="install-app-ruby"
-  local app_port_host="18095"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -832,7 +876,9 @@ run_lang_ruby() {
     fail_lang "$lang" registry "gemserver 기동(docker compose up) 실패"
     return
   fi
-  if ! wait_healthy "http://localhost:18808/" 120; then
+  local registry_port_host
+  if ! registry_port_host="$(published_port svc gemserver 8808)" \
+      || ! wait_healthy "http://localhost:${registry_port_host}/" 120; then
     fail_lang "$lang" registry "gemserver가 제한시간 내 healthy 상태가 되지 않았다"
     return
   fi
@@ -862,8 +908,13 @@ run_lang_ruby() {
       -e REGISTRY_URL=http://gemserver:8808 \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-ruby >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-ruby >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -913,7 +964,7 @@ run_lang_ruby() {
 run_lang_kotlin() {
   local lang="kotlin"
   local app_container="install-app-kotlin"
-  local app_port_host="18098"
+  local app_port_host=""
   local harness_dir
   harness_dir="$(cd .. && pwd)"   # harness/ (conformance·security 스크립트 위치)
 
@@ -923,7 +974,9 @@ run_lang_kotlin() {
     return
   fi
   # autoindex on 덕에 publish 이전(빈 staging-m2)에도 루트 "/"가 200을 낸다(registries/kotlin-nginx.conf).
-  if ! wait_healthy "http://localhost:18081/" 60; then
+  local registry_port_host
+  if ! registry_port_host="$(published_port svc mvn-repo-kotlin 80)" \
+      || ! wait_healthy "http://localhost:${registry_port_host}/" 60; then
     fail_lang "$lang" registry "mvn-repo-kotlin가 제한시간 내 healthy 상태가 되지 않았다"
     return
   fi
@@ -950,8 +1003,13 @@ run_lang_kotlin() {
       -e PKG_VER="$PKG_VER" \
       -e KC_SERVER_URL=http://keycloak:8080 -e KC_REALM=it-realm \
       -e KC_CLIENT_ID=it-client -e KC_CLIENT_SECRET=it-secret -e APP_PORT=8090 \
-      -p "${app_port_host}:8090" install-consume-kotlin >/dev/null; then
+      -p "127.0.0.1::8090" install-consume-kotlin >/dev/null; then
     fail_lang "$lang" install "앱 컨테이너 기동(docker run) 실패"
+    return
+  fi
+  if ! app_port_host="$(published_port ctr "$app_container" 8090)"; then
+    fail_lang "$lang" install "앱 컨테이너의 호스트 포트를 못 읽었다(docker port)"
+    docker rm -f "$app_container" >/dev/null 2>&1 || true
     return
   fi
 
@@ -1017,7 +1075,8 @@ run_lang() {
 if [ "${SKIP_KEYCLOAK:-0}" != "1" ]; then
   log "== Keycloak 기동 =="
   docker compose -f compose.install.yml up -d keycloak
-  if ! wait_healthy "http://localhost:9000/health/ready" 240; then
+  if ! kc_mgmt_port="$(published_port svc keycloak 9000)" \
+      || ! wait_healthy "http://localhost:${kc_mgmt_port}/health/ready" 240; then
     log "Keycloak이 제한시간 내 healthy 상태가 되지 않았다 — 언어별 단계에서 개별 실패로 드러날 수 있다(계속 진행)"
   fi
 else

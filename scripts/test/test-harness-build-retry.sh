@@ -111,6 +111,9 @@ if [ "$_h" = 0 ] && [ "$_u" = 0 ]; then exit "${HBR_UP_EXIT:-0}"; fi
 # 소비자 컨테이너가 남기는 표지 — dotnet 의 둘째 빌드(net10.0)는 첫 소비자의 표지 뒤에서만 닿는다.
 if [ -n "$_st" ]; then : > "$_st/installed.ok"; : > "$_st/asset.ok"; : > "$_st/quickstart.ok"; : > "$_st/done"; fi
 [ "${1:-}" = inspect ] && echo healthy
+# install 하네스는 호스트 포트를 Docker 에 맡기고 `docker port` · `docker compose … port` 로 읽는다(published_port) —
+# 빈 출력이면 그 자리에서 기다리다 빌드 자리 전에 빠진다.
+for _a in "$@"; do [ "$_a" = port ] && { echo 127.0.0.1:49999; exit 0; }; done
 exit 0
 EOF
 cat > "$_t/bin/sleep" <<'EOF'

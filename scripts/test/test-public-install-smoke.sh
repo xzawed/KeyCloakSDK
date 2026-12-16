@@ -52,4 +52,13 @@ _o="$(bash "$SMOKE" elixir 2>&1)" && _c=0 || _c=$?
 assert_eq "1" "$_c" "[공개 스모크] 모르는 언어면 실패한다"
 assert_contains "$_o" "모르는 언어: elixir" "[공개 스모크] 모르는 언어를 이름으로 지목한다"
 
+# 4. KC_BASE → 퍼블리시할 호스트 포트 — authority 의 것만(Grok 코드 레그 2026-12-16: 마지막 `:` 를 잡던 꼴은 둘 다 틀렸다).
+eval "$(awk '/^kc_port_of\(\) \{$/,/^}$/' "$SMOKE")"
+assert_eq "18080" "$(kc_port_of 'http://localhost:18080')" "[KC_BASE 포트] 기본 꼴"
+assert_eq "18080" "$(kc_port_of 'http://localhost:18080/')" "[KC_BASE 포트] 끝 슬래시"
+assert_eq "18080" "$(kc_port_of 'http://localhost:18080?redirect=http://x:9999')" "[KC_BASE 포트] 쿼리의 : 는 포트가 아니다"
+assert_eq "18080" "$(kc_port_of 'http://localhost:18080/a:2')" "[KC_BASE 포트] 경로의 : 는 포트가 아니다"
+assert_eq "18080" "$(kc_port_of 'http://[::1]:18080')" "[KC_BASE 포트] IPv6 리터럴"
+assert_eq "" "$(kc_port_of 'http://localhost/a:2')" "[KC_BASE 포트] 포트 없는 URL 은 빈 출력(호출자가 거절한다)"
+
 assert_report
