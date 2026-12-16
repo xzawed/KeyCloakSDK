@@ -2602,8 +2602,10 @@ function scanLoaded(text) {
       push(line, i)
       continue
     }
-    if (!inFence && /^[ \t]*<!--/.test(bare)) {
-      if (/-->[ \t]*$/.test(bare)) continue // 한 줄짜리 블록 주석
+    // 문자열 비교다 — 정규식으로 쓰면 CodeQL js/bad-tag-filter 가 `--!>` 를 든다. 이 모델의 끝 표지는 `-->` 하나다
+    // (위 inComment 의 indexOf 와 같다 — 한쪽만 `--!>` 를 받으면 여닫이가 어긋난다).
+    if (!inFence && bare.replace(/^[ \t]+/, '').startsWith('<!--')) {
+      if (bare.replace(/[ \t]+$/, '').endsWith('-->')) continue // 한 줄짜리 블록 주석
       if (bare.includes('-->')) {
         push(line, i) // 주석 뒤에 본문이 이어진다 → 블록이 아니다
         continue
