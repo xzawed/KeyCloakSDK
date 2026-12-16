@@ -27,7 +27,7 @@ assert_ok test -f "$LIB"
 # ---------------------------------------------------------------------------
 #
 # 실제 사고를 그대로 재현한다: `./install-verify.sh java kotlin ruby php go`.
-# 언어 루프는 매 반복에서 `PKG_VER="$(_vfl "$L")"`로 전역을 덮어쓴다. 폴백이 그
+# 언어 루프는 매 반복에서 `PKG_VER="$(ver_for_lang "$L")"`로 전역을 덮어쓴다. 폴백이 그
 # `$PKG_VER`를 읽으면 ruby(0.1.0.rc1) 다음의 php가 0.1.0.rc1을 받고, go는 `go/v0.1.0.rc1`이
 # 유효한 Go semver가 아니라 publish에서 죽는다. 폴백이 `$PKG_VER_DEFAULT`를 읽어야 한다.
 PKG_VER_EXPLICIT=0
@@ -38,14 +38,11 @@ declare -A MANIFEST_VER=(
   [ruby]="0.1.0.rc1"  [kotlin]="0.1.0-RC1" [dotnet]="1.1.0"
 )
 # ⚠️ dotnet 값은 기본값(0.1.0)과 **달라야** 한다 — 같으면 dotnet 이 어느 분류로 가든 같은 답이 나와
-# 3) 의 dotnet 단언이 공허하다(실측: 0.1.0 이던 때 main 의 verify-lib 이 그 단언을 통과했다).
-# ⚠️ `ver_for_lang` 은 모르는 언어에 2 를 돌려준다 — `set -e` 아래 `X="$(ver_for_lang …)"` 대입이 그대로 실패하면
-# 스크립트가 FAIL 한 줄 없이 rc 2 로 끝난다(실측: 사본에서 kotlin 을 빼면 그랬다). 실패를 값으로 바꿔 단언이 보고하게 한다.
-_vfl() { ver_for_lang "$1" 2>/dev/null || echo "<ver_for_lang $1 실패>"; }
+# 이 픽스처를 쓰는 단언이 공허하다.
 
 iv_seq=""
 for L in java kotlin ruby php go; do
-  PKG_VER="$(_vfl "$L")"    # 실제 루프와 **같은 전역 덮어쓰기**를 재현한다
+  PKG_VER="$(ver_for_lang "$L")"    # 실제 루프와 **같은 전역 덮어쓰기**를 재현한다
   iv_seq="$iv_seq $L=$PKG_VER"
 done
 assert_eq " java=0.1.0 kotlin=0.1.0-RC1 ruby=0.1.0.rc1 php=0.1.0 go=0.1.0" "$iv_seq" \
@@ -56,7 +53,7 @@ assert_eq " java=0.1.0 kotlin=0.1.0-RC1 ruby=0.1.0.rc1 php=0.1.0 go=0.1.0" "$iv_
 PKG_VER="$PKG_VER_DEFAULT"
 iv_seq2=""
 for L in go php java; do
-  PKG_VER="$(_vfl "$L")"
+  PKG_VER="$(ver_for_lang "$L")"
   iv_seq2="$iv_seq2 $L=$PKG_VER"
 done
 assert_eq " go=0.1.0 php=0.1.0 java=0.1.0" "$iv_seq2" "기본 순서(대조군)에서도 폴백이 기본값이어야 한다"
@@ -71,7 +68,7 @@ PKG_VER_EXPLICIT=1
 PKG_VER="9.9.9"
 _iv_n=0
 for L in $DEPLOY_LANGS; do
-  assert_eq "9.9.9" "$(_vfl "$L")" "--version 명시 시 $L 이 매니페스트 값을 쓴다"
+  assert_eq "9.9.9" "$(ver_for_lang "$L")" "--version 명시 시 $L 이 매니페스트 값을 쓴다"
   _iv_n=$((_iv_n + 1))
 done
 assert_ok test "$_iv_n" -gt 0
@@ -79,54 +76,51 @@ PKG_VER_EXPLICIT=0
 PKG_VER="$PKG_VER_DEFAULT"
 
 # ---------------------------------------------------------------------------
-# 3) 매니페스트 값을 쓰는 것은 `df_bump_mode` 가 manual 인 언어뿐이다
+# 3) 매니페스트가 산출물 버전을 정하는 여섯 언어는 그 값을 쓴다
 # ---------------------------------------------------------------------------
 #
-# ⚠️ 이 구분이 곧 "publish가 무엇을 만드는가"다. manual 은 매니페스트가 산출물 이름을 정하므로 다른
-# 버전을 기대하면 publish에서 반드시 죽는다. auto 는 publish 가 버전을 밖에서 넣어(go·php 태그 ·
-# java versions:set · dotnet -p:Version) 자기완결이라 기본값으로 충분하다. 분류의 SSOT 는
-# deploy-facts.sh 의 df_bump_mode 이고 verify-lib 의 case 는 그 사본이다(소싱하지 않는 이유는 그 주석) —
-# 이 루프가 아홉 전부를 대조한다. 대조가 없던 때 사본은 dotnet 을 manual 에 두어 SSOT 와 정반대였다
-# (등록부 H5-install-version-class-drift).
-_iv_manifest=""; _iv_default=""
-# ⚠️ 이 절은 **아홉 전부에** 기본값과 다른 매니페스트 값을 준다 — 값이 없는 언어(go·php·java)는 manual 갈래로
-# 옮겨져도 폴백으로 기본값을 내 auto 단언이 공허했다(실측: java 를 manual 에 넣은 사본이 61/61 통과, Grok 레그).
+# ⚠️ 이 여섯과 나머지 셋의 구분이 곧 "publish가 무엇을 만드는가"다. 여섯은 매니페스트가 산출물
+# 이름을 정하거나(python·node·rust·ruby·kotlin) 그보다 낮은 판을 거부하므로(dotnet — 아래 고정점)
+# 다른 버전을 기대하면 publish에서 반드시 죽는다. 셋(go·php는 태그 SSOT, java는 versions:set 주입)은
+# publish→consume이 자기완결이라 기본값으로 충분하다. ⚠️ 이 축은 `df_bump_mode`(릴리스 범프)가 아니다 —
+# dotnet 은 거기서 auto 인데, 그 분류를 따라 기본값으로 옮기자 install-all 이 CP0003 으로 죽었다(2026-12-16).
+_iv_manifest="python node rust ruby kotlin dotnet"
+_iv_default="go php java"
+# ⚠️ 이 절은 **아홉 전부에** 기본값과 다른 매니페스트 값을 준다 — 값이 없는 언어(go·php·java)는 매니페스트
+# 갈래로 옮겨져도 폴백으로 기본값을 내 기본값 단언이 공허했다(실측: java 를 옮긴 사본이 통과, Grok 레그).
 _iv_saved="$(declare -p MANIFEST_VER)"
 _iv_i=0
 for L in $DEPLOY_LANGS; do _iv_i=$((_iv_i + 1)); MANIFEST_VER[$L]="9.0.$_iv_i"; done
-for L in $DEPLOY_LANGS; do
-  case "$(df_bump_mode "$L")" in
-    manual) _iv_manifest="$_iv_manifest $L"
-            assert_eq "${MANIFEST_VER[$L]}" "$(_vfl "$L")" "$L(manual) 은 매니페스트 파생 버전을 써야 한다" ;;
-    auto)   _iv_default="$_iv_default $L"
-            assert_eq "$PKG_VER_DEFAULT" "$(_vfl "$L")" "$L(auto) 은 기본값을 써야 한다(버전을 밖에서 넣는다)" ;;
-    *)      assert_eq "manual|auto" "$(df_bump_mode "$L")" "$L 의 df_bump_mode 가 비었다" ;;
-  esac
+for L in $_iv_manifest; do
+  assert_eq "${MANIFEST_VER[$L]}" "$(ver_for_lang "$L")" "$L 은 매니페스트 파생 버전을 써야 한다"
+done
+for L in $_iv_default; do
+  assert_eq "$PKG_VER_DEFAULT" "$(ver_for_lang "$L")" "$L 은 기본값을 써야 한다(태그 SSOT·주입)"
 done
 eval "$_iv_saved"
-# 고정점 — 위 루프는 SSOT 를 따라가므로 SSOT 가 함께 틀리면 못 잡는다. 실물 하나씩 못박는다:
-# dotnet 은 publish/dotnet.sh 가 `-p:Version="$PKG_VER"` 로 넣는다(auto) · python 은 pyproject 가 정한다(manual).
-assert_eq "$PKG_VER_DEFAULT" "$(_vfl dotnet)" "dotnet 은 -p:Version 주입이라 기본값이어야 한다(매니페스트 쪽이면 H5 회귀)"
-assert_eq "${MANIFEST_VER[python]}" "$(_vfl python)" "python 은 매니페스트 파생이어야 한다"
-assert_ok grep -q -- '-p:Version="\$PKG_VER"' "$ROOT/harness/install/publish/dotnet.sh"
-# 모르는 언어(분류 없음)는 조용히 기본값이 아니라 실패한다 — 호출자가 빈 PKG_VER 를 validate 에서 막는다.
-assert_fails ver_for_lang zig
-assert_eq "" "$(ver_for_lang zig 2>/dev/null || true)" "모르는 언어는 stdout 이 비어야 한다"
-# README 의 두 목록(산문)도 같은 함수와 대조한다 — 셋째 소재지가 다시 갈리지 않게.
+# ⚠️ 두 목록은 DEPLOY_LANGS 를 **나눠야** 한다 — 열 번째 언어가 어느 쪽에도 없으면 그 언어의 판 파생을 아무도 안 본다.
+_iv_sorted() { printf '%s\n' $1 | sed '/^$/d' | sort | tr '\n' ' '; }
+assert_eq "$(_iv_sorted "$DEPLOY_LANGS")" "$(_iv_sorted "$_iv_manifest $_iv_default")" \
+  "매니페스트 파생 · 기본값 두 목록이 DEPLOY_LANGS 를 나누지 않는다 — 언어가 들고 났는데 이 분류가 안 따라왔다(겹침도 여기서 운다)"
+# 고정점 — 목록은 손으로 적었으므로 실물 하나에 못박는다. dotnet 의 csproj 가 패키지 검증을 켜고 기준판을
+# 두는 한, 기본값(0.1.0)은 그 기준판 아래라 publish 가 죽는다 → 매니페스트 갈래여야 한다.
+_iv_csproj="$ROOT/dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj"
+assert_ok grep -q '<EnablePackageValidation>true</EnablePackageValidation>' "$_iv_csproj"
+assert_ok grep -q '<PackageValidationBaselineVersion>' "$_iv_csproj"
+case " $_iv_manifest " in *" dotnet "*) _iv_dn=manifest ;; *) _iv_dn=default ;; esac
+assert_eq "manifest" "$_iv_dn" "dotnet 은 PackageValidationBaselineVersion 때문에 매니페스트 갈래여야 한다(기본값이면 CP0003)"
+# README 의 두 목록(산문)도 같은 목록과 대조한다 — 셋째 소재지가 다시 갈리지 않게(등록부 H5-install-version-class-drift).
 _iv_readme="$(tr '\n' ' ' < "$ROOT/harness/install/README.md")"
 _iv_list() { printf '%s' "$_iv_readme" | sed -n "s/.*$1 *(\([a-z · ]*\)).*/\1/p" | tr -d '·'; }
-_iv_sorted() { printf '%s\n' $1 | sed '/^$/d' | sort | tr '\n' ' '; }
 assert_eq "$(_iv_sorted "$_iv_manifest")" "$(_iv_sorted "$(_iv_list 'build from their manifest')")" \
-  "README 의 manual 목록이 df_bump_mode 와 다르다"
+  "README 의 매니페스트 목록이 ver_for_lang 과 다르다"
 assert_eq "$(_iv_sorted "$_iv_default")" "$(_iv_sorted "$(_iv_list 'override it at build time')")" \
-  "README 의 auto 목록이 df_bump_mode 와 다르다"
-assert_ok test -n "$_iv_manifest"
-assert_ok test -n "$_iv_default"
+  "README 의 기본값 목록이 ver_for_lang 과 다르다"
 
 # ⚠️ 매니페스트 값이 **비어 있으면** 폴백으로 내려가야 한다(파생 실패를 조용히 빈 버전으로
 # 넘기면 컨테이너가 `@` 뒤에 아무것도 없는 좌표를 받는다).
 MANIFEST_VER[rust]=""
-assert_eq "$PKG_VER_DEFAULT" "$(_vfl rust)" "매니페스트 값이 비면 기본값으로 폴백해야 한다"
+assert_eq "$PKG_VER_DEFAULT" "$(ver_for_lang rust)" "매니페스트 값이 비면 기본값으로 폴백해야 한다"
 MANIFEST_VER[rust]="0.1.0-rc.1"
 
 # ---------------------------------------------------------------------------

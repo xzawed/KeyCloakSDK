@@ -51,21 +51,19 @@ validate_pkg_ver() { # <값> <출처 라벨> → 0 | 2
 # 아니라 publish에서 죽었다. 기본 순서(go가 첫 번째)에서는 안 물려 **야간은 초록이었다** —
 # 언어를 부분집합으로 돌릴 때만 나타나는 순서 의존성이다. `test-install-verify.sh`가 고정한다.
 #
-# 아래 두 갈래는 `df_bump_mode`(scripts/lib/deploy-facts.sh)의 사본이다 — `manual` = 매니페스트가 산출물
-# 버전을 정한다(다른 버전을 기대하면 publish 가 죽는다). `auto` = 릴리스도 하네스 publish 도 버전을 밖에서
-# 넣는다(go·php 태그 · java versions:set · dotnet -p:Version) — 어느 값이든 publish→consume 이 자기완결이라
-# 기본값. 사본인 이유: 여기서 deploy-facts.sh 를 소싱하면 harness.yml 의 PR paths 가 그 파일을 받아야 하고
-# (check-workflow-paths), 물결마다 그 파일을 고치는 PR 이 install-all 을 깨운다. 대조는
-# `test-install-verify.sh` 가 아홉 언어 전부 그 함수와 한다(옛 사본은 dotnet 을 manual 에 두어 SSOT 와 정반대였다).
-ver_for_lang() { # <lang> → 이 언어가 검증할 버전(stdout) | return 2
+# ⚠️ 갈래의 축은 「publish 가 매니페스트와 다른 버전을 받아들이는가」다 — `df_bump_mode`(릴리스 범프 축)가
+# 아니다. dotnet 은 릴리스에서 `auto`(-p:Version)지만 csproj 의 `PackageValidationBaselineVersion` 이 그보다
+# 낮은 판을 CP0003 으로 거부한다 — 기본값(0.1.0)으로 보내면 publish 가 죽는다(실측 2026-12-16, PR #1460
+# install-all). 그래서 매니페스트 갈래다. 모르는 언어는 기본값으로 간다 — 본문 없는 언어는 루프를 끊지 않고
+# not_implemented 신호로 수렴해야 해서다(install-verify.sh). 열 번째 언어의 분류 누락은 자가테스트의 분할 단언이 잡는다.
+ver_for_lang() { # <lang> → 이 언어가 검증할 버전(stdout)
   if [ "$PKG_VER_EXPLICIT" -eq 1 ]; then echo "$PKG_VER"; return; fi
   case "$1" in
-    python|node|rust|ruby|kotlin) # manual
+    # 매니페스트가 산출물 버전을 결정하는 여섯 언어 — 다른 버전을 기대하면 publish에서 반드시 죽는다.
+    python|node|rust|ruby|kotlin|dotnet)
       if [ -n "${MANIFEST_VER[$1]:-}" ]; then echo "${MANIFEST_VER[$1]}"; return; fi ;;
-    go|php|java|dotnet) : ;; # auto
-    *) echo "ver_for_lang: '$1' 은 버전 분류에 없다 — df_bump_mode 와 이 함수에 함께 등록한다(fail-closed)" >&2
-       return 2 ;;
   esac
+  # go·php(태그 SSOT)·java(versions:set 주입) — publish→consume 자기완결이라 기본값.
   echo "$PKG_VER_DEFAULT"
 }
 

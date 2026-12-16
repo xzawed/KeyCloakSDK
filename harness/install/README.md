@@ -18,10 +18,10 @@ PKG_VER=0.2.0 ./install-verify.sh node               # same, via the environment
 **The version is part of what is being verified.** `--version` (or `PKG_VER`) is threaded through every
 publish and consume step, so the harness publishes *that* version to the local registry and installs
 *that* version in the clean consumer. The release workflows pass the tag suffix here — without it a
-green run on a `v0.2.0` tag would certify `0.1.0`. `df_bump_mode` `manual` languages build from their manifest
-(python · node · rust · ruby · kotlin) and fail loudly if the requested version does not match it;
-`auto` ones override it at build time (java · dotnet · go · php) and would otherwise pass while
-testing the wrong artifact.
+green run on a `v0.2.0` tag would certify `0.1.0`. Six languages build from their manifest
+(python · node · rust · ruby · kotlin · dotnet) and fail loudly on a mismatch (dotnet: below its
+package-validation baseline); three override it at build time (java · go · php) and would otherwise
+pass while testing the wrong artifact.
 
 Output: `report/INSTALL-MATRIX.md` (per-language step-status table) + `report/signals/<lang>.install.json` (raw signals). Both are git-ignored (generated artifacts).
 
