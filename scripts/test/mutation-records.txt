@@ -189,11 +189,6 @@ TEST:test-check-published-provenance.sh
 JUDGE:check-published-jvm-floor.mjs
 WHY:`FIRST_ATTESTED` 상수를 grep 으로 읽어 안내서 경계와 대조할 뿐 실행하지 않는다 — 판정기의 거부는 test-check-published-jvm-floor.sh 가 본다
 
-### exclude-lint-workflows-exec
-TEST:test-lint-workflows.sh
-JUDGE:lint-workflows.sh
-WHY:판정기 끝이 `exec actionlint` 라 프로세스가 바뀌어 M1 의 EXIT 트랩이 돌지 않는다 — 변이가 행동으로 착지하지 못한다(동치). 거부는 아래 lint-workflows-exit 줄 변이가 잰다
-
 ### release-readiness-version-typo
 FILE:scripts/release-readiness.sh
 TEST:scripts/test/test-release-readiness.sh
@@ -1454,6 +1449,8 @@ NEW:    for (const id of Object.values(LANGS).slice(1)) console.log(`covered ${i
 SITE:.slice(1)) console.log(`covered ${id}`); // PROBE-REC
 
 ### lint-workflows-exit
+# M1 의 EXIT 트랩은 끝의 `exec actionlint` 뒤에는 돌지 않는다(프로세스가 바뀐다) — M1 쌍이 잡는 것은 그 앞의 체크섬 실패뿐이고,
+# actionlint 의 실패 종료는 이 줄 변이가 잰다.
 FILE:scripts/lint-workflows.sh
 TEST:scripts/test/test-lint-workflows.sh
 OLD:exec "$ACTIONLINT" -shellcheck= -pyflakes= -oneline
