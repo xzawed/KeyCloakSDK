@@ -14,7 +14,7 @@
 # 사용:
 #   scripts/public-install-smoke.sh keycloak-up        # 하네스 렐름(it-realm)으로 Keycloak 을 띄우고 준비될 때까지 기다린다
 #   scripts/public-install-smoke.sh <lang>             # java|kotlin|python|node|go|dotnet|php|rust|ruby
-# 환경: KC_BASE(기본 http://localhost:8080). 예제마다 읽는 이름이 다르므로(KC_SERVER_URL · KC_URL · KEYCLOAK_URL) 셋 다 내보낸다.
+# 환경: KC_BASE(기본 http://localhost:8080 — keycloak-up 이 그 포트로 연다). 예제마다 읽는 이름이 다르므로(KC_SERVER_URL · KC_URL · KEYCLOAK_URL) 셋 다 내보낸다.
 #
 # ⚠️ 작업 디렉터리는 **저장소 밖**(mktemp)이다 — 저장소 안이면 python 이 src 를, node 가 자기 이름을 해석해 게시판이 아니라
 # 트리를 재게 된다. 설치도 그 안에만 한다(venv · node_modules · vendor · --install-dir) — 사용자 환경을 건드리지 않는다.
@@ -37,6 +37,12 @@ central_release() { # $1 = group 경로(io/github/xzawed) $2 = artifact
 lang="${1:-}"
 [ -n "$lang" ] || die "usage: $0 keycloak-up | <lang>"
 
+# $1 = URL → authority 의 포트(없으면 빈 출력). 경로 · 쿼리 · 조각의 `:` 는 포트가 아니다(`?r=http://x:9999`).
+kc_port_of() {
+  _a="${1#*://}"; _a="${_a%%[/?#]*}"
+  case "$_a" in *:*) printf '%s' "${_a##*:}" ;; esac
+}
+
 if [ "$lang" = keycloak-up ]; then
   # harness/install/compose.install.yml 의 keycloak 서비스와 같은 설정 — 렐름 파일 이름은 Keycloak 의 <realm>-realm.json 규칙.
   docker rm -f public-install-kc >/dev/null 2>&1 || true
@@ -44,7 +50,11 @@ if [ "$lang" = keycloak-up ]; then
   # 호스트 경로는 cygpath 로 Windows 형식으로 주고 docker 에는 변환을 끈다. 리눅스에서는 둘 다 아무 일도 하지 않는다.
   realm="$ROOT/harness/keycloak/harness-realm.json"
   command -v cygpath >/dev/null 2>&1 && realm="$(cygpath -m "$realm")"
-  MSYS_NO_PATHCONV=1 docker run -d --name public-install-kc -p 8080:8080 -p 9000:9000 \
+  # 호스트 포트는 KC_BASE 의 것이다 — 그 값이 8080 을 쥔 PC 에서 다른 포트를 고를 유일한 손잡이라 둘이 갈리면 안 된다.
+  # 루프백에만 연다(준비 판정 · 예제 모두 이 호스트에서 KC_BASE 로 닿는다 — 관리 포트 9000 은 쓰지 않아 열지 않는다).
+  kc_port="$(kc_port_of "$KC_BASE")"
+  case "$kc_port" in '' | *[!0-9]*) die "KC_BASE 에 포트가 없다: $KC_BASE (예: http://localhost:18080)" ;; esac
+  MSYS_NO_PATHCONV=1 docker run -d --name public-install-kc -p "127.0.0.1:$kc_port:8080" \
     -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin -e KC_HEALTH_ENABLED=true \
     -v "$realm:/opt/keycloak/data/import/it-realm-realm.json:ro" \
     quay.io/keycloak/keycloak:26.6 start-dev --import-realm >/dev/null

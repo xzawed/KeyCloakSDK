@@ -12,11 +12,14 @@ services:
       # 한다(호스트 측 파일명 harness-realm.json과는 무관 — harness/docker-compose.yml에서 실측 검증됨).
       - ../keycloak/harness-realm.json:/opt/keycloak/data/import/it-realm-realm.json:ro
     ports:
-      - "8080:8080"
+      # ⚠️ 호스트 포트는 박지 않는다 — `127.0.0.1::<cport>` 는 Docker 가 루프백의 빈 포트를 고르고,
+      # install-verify.sh 는 그 값을 published_port(lib.sh)로 읽는다. 박으면 그중 하나라도 쥔 PC 에서
+      # 파이프라인이 기동조차 못 한다(실측: 8080 을 다른 프로젝트가 쥐었다). 가드: test-harness-host-ports.sh.
+      - "127.0.0.1::8080"
       # 9000(관리 포트)도 호스트에 노출한다 — install-verify.sh의 wait_healthy(curl 폴링)가
       # 호스트에서 /health/ready에 직접 접근하기 위함(기존 harness/docker-compose.yml은 컨테이너 내부
       # 헬스체크만 쓰고 9000을 노출하지 않음 — 이 compose는 호스트 오케스트레이터가 추가로 필요).
-      - "9000:9000"
+      - "127.0.0.1::9000"
     healthcheck:
       # 26.6은 관리 포트 9000의 /health/ready 제공; curl 미포함 이미지라 bash TCP로 대체.
       # (컨테이너 헬스 상태 — 향후 언어별 consume 컨테이너가 depends_on: condition: service_healthy로 사용)
@@ -43,7 +46,7 @@ services:
       - ./registries/verdaccio.yaml:/verdaccio/conf/config.yaml:ro
     ports:
       # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(keycloak의 9000과 동일 이유).
-      - "4873:4873"
+      - "127.0.0.1::4873"
     healthcheck:
       # verdaccio 이미지 자체가 node 런타임(자기 자신을 구동하는 언어)이므로 node로 헬스체크한다 —
       # keycloak의 bash `/dev/tcp` 트릭과 달리 이 이미지(node:*-alpine, busybox ash)는 bash 존재가
@@ -66,9 +69,7 @@ services:
     command: ["run", "-a", ".", "-P", ".", "--overwrite", "/data/packages"]
     ports:
       # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(verdaccio 4873과 동일 이유).
-      # ⚠️ 레지스트리 호스트포트는 앱 호스트포트(18090~18097)와 겹치면 안 된다 — 18092는 go 앱 포트라
-      # 이전 run의 pypiserver가 잔존하면 go 앱 기동이 포트 충돌로 실패했다. 레지스트리 전용 대역 18892로 이동.
-      - "18892:8080"
+      - "127.0.0.1::8080"
     healthcheck:
       # pypiserver 이미지 자체가 python 런타임(자기 자신을 구동하는 언어)이므로 python3로 헬스체크한다 —
       # verdaccio의 node 트릭과 동일 이유(베이스 이미지에 curl 없음). PEP 503 simple index(/simple/)를
@@ -93,9 +94,8 @@ services:
       Database__ConnectionString: "Data Source=/var/baget/bagetter.db"
       Mirror__Enabled: "false"
     ports:
-      # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(verdaccio 4873과 동일
-      # 이유). 8090~8097(언어별 하네스 앱 호스트 포트) 대역과 겹치지 않는 값을 고정 사용한다.
-      - "18180:8080"
+      # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(verdaccio 4873과 동일 이유).
+      - "127.0.0.1::8080"
     healthcheck:
       # 실측 확인: 이 이미지(bagetter/bagetter:latest)는 Alpine 기반이라 curl/bash가 없고 wget만
       # 있다(busybox). 기본 HealthCheck 경로(/healthz)는 이 이미지에서 실제로 404를 반환했다
@@ -118,7 +118,7 @@ services:
     ports:
       # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(keycloak의 9000·verdaccio의
       # 4873과 동일 이유). 컨테이너 내부에서는 다른 언어들과 마찬가지로 서비스명(mvn-repo:80)으로 DNS 해석.
-      - "18080:80"
+      - "127.0.0.1::80"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80/"]
       interval: 5s
@@ -136,8 +136,7 @@ services:
       - ./registries/kotlin-nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./publish/out/kotlin/staging-m2:/usr/share/nginx/html:ro
     ports:
-      # 레지스트리 포트 대역(java 18080·ruby 18808·php 18099 등)과 겹치지 않게 18081.
-      - "18081:80"
+      - "127.0.0.1::80"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:80/"]
       interval: 5s
@@ -155,7 +154,7 @@ services:
       - ./publish/ruby-repo:/repo
     ports:
       # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(verdaccio의 4873과 동일 이유).
-      - "18808:8808"
+      - "127.0.0.1::8808"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8808/"]
       interval: 5s
@@ -173,10 +172,8 @@ services:
     volumes:
       - ./publish/out/php/output:/usr/share/nginx/html:ro
     ports:
-      # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(verdaccio의 4873과 동일
-      # 이유). 18099: java mvn-repo(18080)·ruby gemserver(18808) 등 다른 언어 레지스트리 포트 대역과
-      # 겹치지 않게 선택.
-      - "18099:80"
+      # install-verify.sh의 wait_healthy(호스트 curl 폴링)가 접근하기 위해 노출(verdaccio의 4873과 동일 이유).
+      - "127.0.0.1::80"
     healthcheck:
       # nginx:alpine(busybox 기반)엔 curl이 없어 wget으로 대체(verdaccio가 curl 대신 node http를 쓴 것과 동일 이유).
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/packages.json"]

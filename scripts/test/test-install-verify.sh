@@ -112,4 +112,16 @@ for v in '0.1.0; rm -rf /' '0.1.0$(id)' '0.1.0`id`' '../../etc' '-rf' '0.1.0/../
   assert_fails validate_pkg_ver "$v" "거부표기"
 done
 
+# ---------------------------------------------------------------------------
+# pick_host_port — 호스트 포트는 Docker 가 고르고(`127.0.0.1::<cport>`) 이 함수가 읽는다.
+# ---------------------------------------------------------------------------
+assert_eq "49153" "$(printf '127.0.0.1:49153\n' | pick_host_port)" "[호스트 포트] IPv4 한 줄"
+assert_eq "49153" "$(printf '127.0.0.1:49153\r\n' | pick_host_port)" "[호스트 포트] CR 꼬리(Git Bash 의 docker.exe)"
+assert_eq "49153" "$(printf '0.0.0.0:49153\n[::]:49153\n' | pick_host_port)" "[호스트 포트] IPv4+IPv6 같은 포트"
+assert_eq "49153" "$(printf '127.0.0.1:49153' | pick_host_port)" "[호스트 포트] 끝 개행 없음"
+for _hp_bad in '' '\n' '0.0.0.0:49153\n[::]:49154\n' '127.0.0.1:0\n' '127.0.0.1:65536\n' '127.0.0.1:\n' '127.0.0.1:4x\n' '49153\n' '127.0.0.1:049153\n'; do
+  # shellcheck disable=SC2059
+  assert_fails bash -c "printf '$_hp_bad' | { . '$LIB'; pick_host_port; }" "[호스트 포트] 거부: $_hp_bad"
+done
+
 assert_report

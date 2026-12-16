@@ -60,3 +60,23 @@ ver_for_lang() { # <lang> → 이 언어가 검증할 버전(stdout)
   # go·php(태그 SSOT)·java(versions:set 주입) — publish→consume 자기완결이라 기본값.
   echo "$PKG_VER_DEFAULT"
 }
+
+# pick_host_port — `docker port <ctr> <cport>` / `docker compose port <svc> <cport>` 의 출력(stdin)에서 호스트 포트 하나.
+#
+# 하네스는 호스트 포트를 박지 않는다(`127.0.0.1::<cport>` — Docker 가 고른다). 그 값을 읽는 이 자리가 유일한 판정이다.
+# 줄마다 CR 을 떼고 `…:<포트>` 의 끝 숫자를 받는다(`127.0.0.1:49153` · `[::1]:49153`). 서로 다른 포트가 둘이거나
+# 하나도 없거나 1–65535 밖이면 1 — 호출자가 다시 묻는다(기동 직후에는 빈 출력일 수 있다).
+pick_host_port() { # stdin → 포트(stdout) | return 1
+  local line port found=''
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [ -n "$line" ] || continue
+    case "$line" in *:*) ;; *) return 1 ;; esac
+    port="${line##*:}"
+    case "$port" in '' | *[!0-9]* | 0*) return 1 ;; esac
+    [ "${#port}" -le 5 ] && [ "$port" -le 65535 ] || return 1
+    if [ -z "$found" ]; then found="$port"; elif [ "$found" != "$port" ]; then return 1; fi
+  done
+  [ -n "$found" ] || return 1
+  echo "$found"
+}

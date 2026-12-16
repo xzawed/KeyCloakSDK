@@ -115,6 +115,8 @@ jobs:
         run: node scripts/check-keycloak-server-tag.mjs . --min=26
       - name: 베이스 이미지 EOL 자가테스트(오프라인 — 날짜 판정은 주간 security-audit · 실제 트리는 --parse-only)
         run: sh scripts/test/test-base-image-eol.sh
+      - name: 런타임 의존 라이선스 자가테스트(오프라인 — 레지스트리 조회는 주간 security-audit · 실제 트리는 --parse-only)
+        run: sh scripts/test/test-dependency-licenses.sh
       - name: 가드 자가테스트(변이 3종이 전부 잡히는지)
         run: sh scripts/test/test-check-docs.sh
       - name: CHANGELOG 원장 자가테스트(검사 8d · 회전)

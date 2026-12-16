@@ -435,6 +435,18 @@ jobs:
           persist-credentials: false
       - name: 베이스 이미지 줄마다 지원 종료 대조
         run: node scripts/check-base-image-eol.mjs .
+  # 아홉 SDK 의 런타임 직접 의존 라이선스(레지스트리 · deps.dev 조회 — 상류가 바꾸면 빨개지므로 일정에만). 범위 · 판정 규칙은
+  # 스크립트 머리가 소유한다. 조회 실패는 「허용」이 아니라 exit 2.
+  dependency-licenses:
+    name: Scheduled runtime dependency licenses — nine SDK manifests
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: 런타임 직접 의존마다 라이선스를 허용 목록과 대조
+        run: node scripts/check-dependency-licenses.mjs .
   dependabot-alerts:
     name: Scheduled dependency audit — 의존성 그래프 전체 (Dependabot alerts)
     timeout-minutes: 5
