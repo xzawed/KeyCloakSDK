@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="680" viewBox="0 0 1280 680" role="img" aria-labelledby="ps-title ps-desc">
   <title id="ps-title">What validate() does to a token</title>
-  <desc id="ps-desc">Six gates, in order. 1, size cap: a token longer than JWT_MAX_BYTES is refused before decoding and without a JWKS request. 2, shape: exactly two dots, or it is refused before splitting. 3, algorithm: the header alg must be on the pinned list, RS256 by default, and none is never accepted. 4, signing key: the key id is looked up in the cache; an unknown key id causes a rate-limited refetch and failed fetches back off. 5, signature: verified with that key, and a bad signature never triggers a refetch. 6, claims: exact iss, aud containment, exp required, bounded clock skew, typ Bearer or DPoP. Only then does it return a ValidatedToken; any failure throws. Around every call: secrets are masked, TLS verification is on, timeouts are always set, redirects are not followed, response bodies are size-capped and a key set is never used after it expires.</desc>
+  <desc id="ps-desc">Six gates, in order. 1, size cap: a token longer than JWT_MAX_BYTES is refused before decoding and without a JWKS request. 2, shape: exactly two dots, or it is refused before splitting. 3, algorithm: the header alg must be on the pinned list, RS256 by default, and none is never accepted. 4, signing key: the key id is looked up in the cache; an unknown key id causes a rate-limited refetch and failed fetches back off. 5, signature: verified with that key, and a bad signature never triggers a refetch. 6, claims: exact iss, aud containment, exp required, bounded clock skew, typ Bearer or DPoP. Only then does it return a ValidatedToken; any failure throws. Around every call: secrets are masked, TLS verification is on, and the clients the SDK builds set timeouts and do not follow redirects; response bodies are size-capped and a key set is never used after it expires.</desc>
   <defs>
     <linearGradient id="ps-bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0a1020"/>
@@ -137,7 +137,7 @@
     <g font-size="15.5" font-weight="700" fill="#f1f5f9">
       <text x="946" y="216">Secrets masked</text>
       <text x="946" y="290">TLS verified</text>
-      <text x="946" y="364">Timeouts always set</text>
+      <text x="946" y="364">Timeouts set</text>
       <text x="946" y="438">No redirects followed</text>
       <text x="946" y="512">Bodies size-capped</text>
       <text x="946" y="586">Keys expire</text>
@@ -147,10 +147,10 @@
       <text x="946" y="256">print as ***</text>
       <text x="946" y="312">certificate checks are on by</text>
       <text x="946" y="330">default</text>
-      <text x="946" y="386">connect and read — a value of</text>
-      <text x="946" y="404">zero or less is refused</text>
-      <text x="946" y="460">a 307 or 308 cannot replay a</text>
-      <text x="946" y="478">secret to another origin</text>
+      <text x="946" y="386">connect and read, on the clients</text>
+      <text x="946" y="404">the SDK builds — ≤ 0 is refused</text>
+      <text x="946" y="460">clients the SDK builds: a 307</text>
+      <text x="946" y="478">or 308 cannot replay a secret</text>
       <text x="946" y="534">token, JWKS and logout replies</text>
       <text x="946" y="552">past their limit are refused</text>
       <text x="946" y="608">an expired key set is never</text>

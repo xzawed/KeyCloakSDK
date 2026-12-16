@@ -231,7 +231,7 @@ Five resources, five operations each. Methods take the library's representation 
 
 | Argument | Default | What it does |
 |---|---|---|
-| `serverUrl` | required | Absolute `http` or `https` URL with a host. No userinfo, query, fragment, space, or control character, and no empty or out-of-range port — `KeycloakConfigError`, and the message does not quote the URL (`serverUrl must be an absolute http(s) URL: …`). Trailing slashes are stripped. The stored value is the form Keycloak writes in `iss`: scheme lowercased, host unchanged, a path kept as written, port without leading zeros, `80` and `443` omitted |
+| `serverUrl` | required | Absolute `http` or `https` URL with a host. No userinfo, query, fragment, space, or control character, and no empty or out-of-range port — `KeycloakConfigError`, and the message does not quote the URL (`serverUrl must be an absolute http(s) URL: …`). Trailing slashes are stripped. The stored value is the form Keycloak writes in `iss`: scheme lowercased, host unchanged, a path kept as written, port without leading zeros, and omitted when it is the scheme's default (`80` for `http`, `443` for `https`) |
 | `realm` | required | Exactly `.` or `..` throws `KeycloakConfigError` (`realm cannot be "." or ".."`). Any other name becomes the issuer segment as UTF-8: `A-Za-z0-9-._~'` stay as written, every other byte is an uppercase `%XX`, and a name that is already percent-encoded is encoded again |
 | `clientId` | required | The client the SDK acts as |
 | `clientSecret` | `null` | Needed for client credentials and for `admin()`. Masked in `__toString()`, `json_encode()` and dumps |
@@ -243,7 +243,7 @@ Five resources, five operations each. Methods take the library's representation 
 | `jwksMinRefetchSeconds` | `30` | Minimum seconds between JWKS refetches caused by an unknown key id |
 | `expectedAudience` | `null` (= `clientId`) | The value an access token's `aud` must contain. An `id_token` is always checked against `clientId` |
 
-Issuer, token, authorization, introspection, end-session, JWKS and the admin base URL are assembled from the stored `serverUrl` and that realm segment. `.well-known/openid-configuration` is not fetched, so a discovery document cannot rename an endpoint.
+Issuer, token, authorization, introspection, end-session and JWKS URLs are assembled from the stored `serverUrl` and that realm segment; the admin API's base URL is the stored `serverUrl`. `.well-known/openid-configuration` is not fetched, so a discovery document cannot rename an endpoint.
 
 ## Security defaults
 
