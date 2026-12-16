@@ -462,6 +462,16 @@ assert_not_contains "$OUT" "AuthClient.fetch" "[kotlin] 부른 suspend 함수는
 assert_not_contains "$OUT" "<clinit>" "[kotlin] 정적 초기화는 미실행 목록에 들지 않는다"
 assert_not_contains "$OUT" "Config" "[kotlin] 경계 밖 파일은 리포트에 없다"
 assert_line "$OUT" "integration-coverage [kotlin]: OK — lines 175/226 (77.4%) · bodies 172/224 (76.8%) · 28 never-executed functions, all owned by open registry items" "[kotlin] 통과 요약"
+# KGP 의 둘째 main 기본 자리(kotlin/src/main/java)의 경계 파일 — 파생 도구가 그 자리를 우주에 넣으므로 리더도 읽어야 한다
+# (리포트는 패키지 디렉터리 + 파일 이름으로 찾아 같은 수가 나온다). 옮긴 파일의 바이트는 같으니 기록의 경로만 바꾼다.
+fresh
+mkdir -p "$T/kotlin/src/main/java/kc/examples"
+git -C "$T" mv kotlin/src/main/kotlin/kc/examples/QuickStart.kt kotlin/src/main/java/kc/examples/QuickStart.kt
+sed -i 's#kotlin/src/main/kotlin/kc/examples/QuickStart.kt#kotlin/src/main/java/kc/examples/QuickStart.kt#g' "$T/scripts/integration-coverage.json" "$T/scripts/unit-unreached.json" "$D/kotlin.run.json"
+run report kotlin "$T" --out "$D"
+assert_eq 0 "$RC" "[kotlin] src/main/java 의 경계 파일도 읽는다 — 출력: $OUT"
+assert_line "$OUT" "  kotlin/src/main/java/kc/examples/QuickStart.kt lines 0/3 0.0% · bodies 0/3 0.0%" "[kotlin] 옮긴 자리에서 같은 수"
+assert_line "$OUT" "  total lines 175/226 77.4% · bodies 172/224 76.8%" "[kotlin] 합계도 같다"
 
 # ── (2) 음성: 파생 ↔ 핀───────────────────────────────────────────────────────────────────────
 # 파생이 좁아진다 — 이것이 등록부가 실측한 함정의 꼴이다(파일이 빠지면 %가 오른다).

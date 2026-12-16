@@ -224,4 +224,56 @@ sed -i 's#^  </source>$#  </source>\n  <source><exclude><file>src/Config.php</fi
 run check "$T"
 assert_eq 2 "$RC" "phpunit <source> 가 둘이면 FAIL"
 
+# ── kotlin 의 둘째 기본 소스 자리 — KGP 는 kotlin/src/main/java 의 .kt 도 출하 클래스로 컴파일한다 ──────
+# (integration-coverage.mjs 머리의 실측 2026-12-03). 우주가 src/main/kotlin 뿐이면 그 자리 파일은 조인 밖이다.
+fresh
+mkdir -p "$T/kotlin/src/main/java/p/admin"
+printf 'package p.admin\n\nclass Extra\n' > "$T/kotlin/src/main/java/p/admin/Extra.kt"
+run list "$T" --lang kotlin
+assert_eq 0 "$RC" "src/main/java 의 .kt 는 정상 전개 — 출력: $OUT"
+assert_contains "$OUT" "kotlin/src/main/java/p/admin/Extra.kt" "[kotlin] src/main/java 의 .kt 도 우주에 든다(admin.* 가 뺀다)"
+fresh
+mkdir -p "$T/kotlin/src/main/java/p"
+printf 'package p\n\nclass AuthClientExtra\n\nfun extraHelper(): Int = 1\n' > "$T/kotlin/src/main/java/p/extra.kt"
+run check "$T"
+assert_eq 2 "$RC" "src/main/java 의 .kt 가 부분만 빠지면 FAIL"
+assert_contains "$OUT" "kotlin/src/main/java/p/extra.kt 이(가) 부분만 빠진다" "그 자리 파일의 부분 제외를 댄다"
+# kotlin 레인의 .java 는 이 가드가 클래스로 펴지 않는다 — 조용히 빠지지 않고 FAIL 이다(두 자리 모두).
+for d in java kotlin; do
+  fresh
+  mkdir -p "$T/kotlin/src/main/$d/p"
+  printf 'package p;\n\npublic class Legacy {}\n' > "$T/kotlin/src/main/$d/p/Legacy.java"
+  run check "$T"
+  assert_eq 2 "$RC" "kotlin/src/main/$d 의 .java 는 FAIL"
+  assert_contains "$OUT" "kotlin/src/main/$d/p/Legacy.java" "[$d] 못 펴는 .java 를 이름으로 댄다"
+done
+# main 소스 집합에 자리를 더하면 우주가 낡는다 — test 집합(examples)만 이 가드가 아는 형태다.
+fresh
+printf '\nsourceSets.named("main") { kotlin.srcDir("gen") }\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "main 소스 집합의 srcDir 는 FAIL"
+assert_contains "$OUT" "srcDir" "그 손잡이를 이름으로 댄다"
+fresh
+printf '\nkotlin { sourceSets { main { kotlin.srcDirs("gen") } } }\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "kotlin { sourceSets { main { … } } } 꼴도 FAIL"
+fresh
+printf '\nsourceSets.named("test") { kotlin.srcDir("examples") }\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 0 "$RC" "test 집합의 srcDir(실제 트리의 examples)는 통과 — 출력: $OUT"
+# 낱말 셋(srcDir 류)만 보면 새는 꼴(Grok 레그) — 아는 꼴은 한 줄 그대로뿐이고 나머지 `sourceSets` 는 FAIL 이다.
+fresh
+printf '\nsourceSets.named("test") {\n  kotlin.srcDir("examples")\n  project.the<KotlinJvmProjectExtension>().sourceSets.named("main") { kotlin.srcDir("gen") }\n}\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "test 블록 안에 숨은 main 설정은 FAIL"
+fresh
+printf '\nsourceSets.named("main") { kotlin.source(sourceSets.named("test").get().kotlin) }\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "srcDir 없이 source(...) 로 자리를 더해도 FAIL"
+fresh
+printf '\nkotlin { sourceSets.named("main") { kotlin.exclude("**/config.kt") } }\n' >> "$T/kotlin/build.gradle.kts"
+run check "$T"
+assert_eq 2 "$RC" "exclude 로 컴파일에서 빼면(우주에는 남는다) FAIL"
+assert_contains "$OUT" "sourceSets" "모르는 소스 집합 설정을 댄다"
+
 assert_report

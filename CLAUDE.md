@@ -375,7 +375,7 @@ Admin·인증·JWT 3좌표는 Java SDK가 실 Keycloak으로 이미 검증한 �
 | Ruby | `keycloak-sdk` (RubyGems) | `ruby-v*` | 게시됨(`1.5.0`) |
 | Kotlin | `io.github.xzawed:keycloak-sdk-kotlin` (Maven Central) | `kotlin-v*` | 게시됨(`1.1.0` · 하한 2.2+) |
 
-**릴리스-레디니스 감사**(`main` 병합, PR #104)로 릴리스 워크플로 불변식(태그↔매니페스트 가드·시크릿 미설정 시 fail-closed·발행 전 E2E 게이트·액션 SHA 핀·`permissions` 최소화)과 패키징 표면(LICENSE·영문 README·레지스트리 메타데이터, Rust 캐럿 전환 + `Cargo.lock` 커밋 + `keycloak::types` 재노출)을 갖췄다. PHP 선행작업(미러·`PHP_SPLIT_TOKEN`·Packagist 등록)도 끝났다.
+릴리스 워크플로 불변식은 태그↔매니페스트 가드·시크릿 미설정 시 fail-closed·발행 전 E2E 게이트·액션 SHA 핀·`permissions` 최소화이고, 패키징 표면은 LICENSE·영문 README·레지스트리 메타데이터(Rust 는 캐럿 + 커밋된 `Cargo.lock` + `keycloak::types` 재노출)다.
 
 구현 경위: [CHANGELOG.md](CHANGELOG.md) · 배포 절차: [DEPLOY.md](DEPLOY.md) · **`docs/` 전체 지도(각 문서에만 있는 것까지): [docs/README.md](docs/README.md)**
 

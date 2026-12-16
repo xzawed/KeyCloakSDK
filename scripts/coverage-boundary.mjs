@@ -780,11 +780,36 @@ const SSOT = {
   },
   kotlin: {
     dir: 'kotlin',
-    universe: () => FILES.filter((f) => /^kotlin\/src\/main\/kotlin\/.+\.kt$/.test(f)),
+    // KGP 의 main 기본 자리는 둘이다 — src/main/java 의 .kt 도 출하 클래스로 컴파일된다(integration-coverage.mjs 머리의 실측).
+    // 그 레인의 .java 는 이 가드가 클래스로 펴지 않으니 FAIL, 자리를 더하는 손잡이는 ssot() 가 FAIL 로 막는다.
+    universe() {
+      const java = FILES.filter((f) => /^kotlin\/src\/main\/.+\.java$/.test(f))
+      if (java.length) throw new Fatal(java[0], 'kotlin', `kotlin 레인의 .java ${java.length} 개(${java.join(', ')}) — 이 가드는 .kt 만 클래스로 편다`)
+      return FILES.filter((f) => /^kotlin\/src\/main\/(kotlin|java)\/.+\.kt$/.test(f))
+    },
     ssot(U) {
       const site = 'kotlin/build.gradle.kts'
       const src = read(site, 'kotlin')
       const toks = scriptTokens(src, { kotlin: true })
+      // 소스 집합 설정은 낱말(srcDir · source · exclude …)로 거르면 샌다 — 아는 꼴은 실제 트리의 한 줄
+      // `sourceSets.named("test") { kotlin.srcDir("<리터럴>") }` 그대로뿐이고, 그 밖의 `sourceSets` 와 srcDir 류는 FAIL.
+      const KNOWN_SET = ['sourceSets', '.', 'named', '(', 'test', ')', '{', 'kotlin', '.', 'srcDir', '(', '', ')', '}']
+      const isKnownSet = (i) =>
+        KNOWN_SET.every((v, k) => {
+          const t = toks[i + k]
+          if (k === 4 || k === 11) return t?.t === 'str' && !t.dyn && (k === 11 || t.v === v)
+          return t !== undefined && t.t !== 'str' && t.v === v
+        })
+      const known = new Set()
+      for (const [i, t] of toks.entries()) {
+        if (t.t !== 'id' || t.v !== 'sourceSets') continue
+        if (!isKnownSet(i))
+          throw new Fatal(`${site}:${lineAt(src, t.pos)}`, 'kotlin', '`sourceSets` 설정이 이 가드가 아는 꼴(`sourceSets.named("test") { kotlin.srcDir("…") }`)이 아니다 — main 의 자리 · 필터가 바뀌면 우주가 낡는다')
+        for (let k = 0; k < KNOWN_SET.length; k++) known.add(i + k)
+      }
+      for (const [i, t] of toks.entries())
+        if (t.t === 'id' && /^(srcDir|srcDirs|setSrcDirs)$/.test(t.v) && !known.has(i))
+          throw new Fatal(`${site}:${lineAt(src, t.pos)}`, 'kotlin', `\`${t.v}\` 가 \`sourceSets.named("test") { }\` 밖에 있다 — 이 가드의 우주는 KGP 의 main 기본 자리 둘(src/main/kotlin · src/main/java)뿐이다`)
       const kov = toks.map((t, i) => i).filter((i) => toks[i].t === 'id' && toks[i].v === 'kover' && toks[i + 1]?.v === '{')
       if (kov.length !== 1) throw new Fatal(site, 'kotlin', `최상위 \`kover { }\` 블록이 하나여야 한다(찾음 ${kov.length})`)
       const end = matchClose(toks, kov[0] + 1)
