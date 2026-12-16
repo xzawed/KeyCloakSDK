@@ -53,7 +53,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `415`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `416`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `coverage-boundary-guard-residuals` → `H2-harness-judgment-module-no-test`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `H2-harness-judgment-module-no-test` → `coverage-gate-cli-overrides`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -494,7 +494,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 109건 (열림 10)
+## D. 원장 밖 — 110건 (열림 10)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -558,7 +558,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `php-dist-archive-ships-dev-files` **[L/S · 신규 2026-12-04 · 닫힘 2026-12-06 #1324]** `export-ignore` + php-ci `dist-archive` 잡이 최상위 넷을 대조한다
 - [x] `php-mirror-check-pretag-ssot` **[M/S · 신규·닫힘 2026-11-14 #1081]** 미러 확인이 태그 전에 움직이는 SSOT 를 봤다 — readiness 는 정상에 ⚠️ · 번 버전에 ✅, `php-mirror` 잡은 릴리스 PR 마다 빨강(#937). 기준선으로
 
-### 테스트 실행 갭 — 14
+### 테스트 실행 갭 — 15
 
 - [x] `realm-copies-unguarded` **[L/S · 신규 2026-09-27 · 닫힘 2026-12-04 #1264]** 전제가 낡았다(해시 다섯) · 가드 각 사본 ⊇ go 핵심(`check-realm-copies.mjs`)
 
@@ -569,12 +569,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `coverage-omit-overreach` **[M/M · 재판정으로 닫힘 2026-11-14 #1087]** 「게이트 밖」은 아니다 — 통합 하한 아홉(#977–#980)이 그 파일을 잰다 · 거짓 근거 셋을 고쳤다 · 단위로 옮기지 않는다(도달 ≠ 검증)
 - [x] `coverage-threshold-parity` **[M/M · 닫힘 2026-12-15]** 검사 4 가 아홉 언어 · 4c 가 README 집계를 대조 · 같게 맞추기는 기각(rules · rejected.md)
 - [x] `coverage-omit-no-ssot` **[M/M · 닫힘 2026-09-27 #662]** 조인 가드 `scripts/coverage-boundary.mjs check`(비-required 잡 `coverage-boundary`)가 언어별 SSOT 아홉을 모든 사본과 대조한다 · 잔여 SILENT 는 `coverage-boundary-guard-residuals`
-- [ ] `coverage-boundary-guard-residuals` **[L/S · 신규 2026-09-27]** 조인 가드(#662)가 계약 밖이라 못 보는 자리. 전부 독립 변이 레그와 Grok 레그의 실측이다.
-  - `.md` 코드 펜스 안의 사본 — 중간
-  - go 게이트의 두 번째 omit 손잡이(`sed` · 두 번째 `grep`)
-  - pom 속성 간접 참조 `${…}`, Kover `excludedSourceSets`, vitest `'!…'` 부정 패턴, SimpleCov 필터를 다른 파일로 옮기기
-  - 등록되지 않은 새 사본 파일
-  - 자리를 늘리거나 그 모양을 FAIL 로 · `scripts/coverage-boundary.mjs`
+- [x] `coverage-boundary-guard-residuals` **[L/S · 신규 2026-09-27 · 닫힘 2026-12-17]** md 펜스 · 들여쓴 코드 · go 프로필 사슬 · jacoco `${…}`/skip · Kover `excludedSourceSets` · vitest `!` · spec_helper 밖 SimpleCov · 스윕 확장 → FAIL/DRIFT · 시험 `test-coverage-boundary.sh` 「잔여 자리」 절
+- [ ] `coverage-gate-cli-overrides` **[L/S · 신규 2026-12-17]** 위 가드는 설정 파일만 읽는다 — 게이트 명령줄의 덮어쓰기(`-Djacoco.skip=true` 는 0.8.16 `check` 골의 `skip` 이 받는다)는 안 본다 · `.github/workflows/ci.yml:66`
 - [ ] `php-unit-unreached-same-line-branch` **[L/S · 신규 2026-11-18]** php 의 단위 미도달 장부는 줄만 센다 — PHPUnit 12.5.33 · Xdebug 3.5.3 `--path-coverage` 의 XML 에도 가지 · 경로 수가 없다 — 행복 경로가 도는 줄의 실패 갈래(`?? throw`)는 안 보인다(자가테스트가 고정) · `scripts/integration-coverage.mjs`
 - [x] `readme-quickstarts-ungated` **[M/M · 닫힘 2026-11-15 #1099]** 다섯 언어 예제를 타입검사 · 정적분석 · 컴파일에(ruby 는 가짜 서버 실행) · `ruby/spec/unit/examples_quickstart_spec.rb`
 - [x] `examples-never-run-against-keycloak` **[L/M · 신규·닫힘 2026-11-15 #1102]** 설치 하네스가 README 예제 일곱을 실서버에 대고 돌린다 · `harness/install/consume/`
