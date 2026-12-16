@@ -276,4 +276,24 @@ run check "$T"
 assert_eq 2 "$RC" "exclude 로 컴파일에서 빼면(우주에는 남는다) FAIL"
 assert_contains "$OUT" "sourceSets" "모르는 소스 집합 설정을 댄다"
 
+# ── 겹친 문자열 템플릿 — 소스 훑기는 재귀다. K_DEEP(100) 겹까지는 읽고, 넘으면 스택이 넘치기 전에 그 언어가 FAIL 이다 ──
+# (묶기 전: 20000 겹 kotlin 파일 하나가 RangeError 로 프로세스를 죽였다 — exit 1, 다른 언어의 판정도 없이.)
+nest() { # nest <겹> <여는 조각> <닫는 조각> → 여는 조각 × n · x · 닫는 조각 × n
+  awk -v d="$1" -v o="$2" -v c="$3" 'BEGIN { s = ""; for (i = 0; i < d; i++) s = s o; s = s "x"; for (i = 0; i < d; i++) s = s c; print s }'
+}
+for d in 100 101 20000; do
+  fresh
+  printf 'package p\n\nval deep = "%s"\n' "$(nest "$d" '${"' '"}')" > "$T/kotlin/src/main/kotlin/p/deep.kt"
+  printf 'namespace Sdk;\n\npublic class Deep { string S = $"%s"; }\n' "$(nest "$d" '{$"' '"}')" > "$T/dotnet/src/Sdk/Deep.cs"
+  run list "$T"
+  if [ "$d" = 100 ]; then
+    assert_eq 0 "$RC" "[템플릿 $d 겹] 상한까지는 읽는다 — 출력: $(printf '%s' "$OUT" | tail -3)"
+  else
+    assert_eq 2 "$RC" "[템플릿 $d 겹] 상한을 넘으면 FAIL(exit 2) — RangeError(exit 1)가 아니다"
+    assert_contains "$OUT" "FAIL kotlin/src/main/kotlin/p/deep.kt [kotlin] 문자열 템플릿이 100 겹을 넘는다" "[템플릿 $d 겹] kotlin 파일을 댄다"
+    assert_contains "$OUT" "FAIL dotnet/src/Sdk/Deep.cs [dotnet] 문자열 템플릿이 100 겹을 넘는다" "[템플릿 $d 겹] C# 파일을 댄다"
+    assert_contains "$OUT" "[python] SSOT" "[템플릿 $d 겹] 다른 언어의 판정은 그대로 나온다"
+  fi
+done
+
 assert_report

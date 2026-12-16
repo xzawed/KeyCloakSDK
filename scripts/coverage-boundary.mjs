@@ -387,7 +387,10 @@ function findRegexes(rel, lang, kind) {
 
 // ── 소스 훑기(클래스 단위 SSOT 의 파일 매핑) ───────────────────────────────────────────────
 // 주석·문자열·문자 리터럴을 걷어낸다 — 그 안의 `class`·`{` 가 구조로 읽히면 안 된다.
-function stripCode(src, lang) {
+// 템플릿 겹(kotlin `${…}` · C# 보간 `{…}`)은 재귀로 푼다 — K_DEEP 을 넘으면 스택이 넘치기 전에 그 언어를 FAIL 로 던진다
+// (integration-coverage.mjs 의 표지 lexer 와 같은 상한 · 묶지 않으면 RangeError 로 다른 언어의 판정까지 잃는다).
+const K_DEEP = 100
+function stripCode(src, lang, site = '') {
   const n = src.length
   const nestedComments = lang === 'kotlin'
   const blockComment = (k) => {
@@ -423,12 +426,13 @@ function stripCode(src, lang) {
     }
     return false
   }
-  const codeUntilClose = (k) => {
+  const codeUntilClose = (k, depth) => {
+    if (depth > K_DEEP) throw new Fatal(site, lang === 'csharp' ? 'dotnet' : lang, `문자열 템플릿이 ${K_DEEP} 겹을 넘는다 — 이 가드가 구조를 읽지 못한다`)
     let d = 1
     while (k < n) {
       if (src.startsWith('//', k)) k = lineComment(k)
       else if (src.startsWith('/*', k)) k = blockComment(k)
-      else if (isStringStart(k)) k = stringLit(k)
+      else if (isStringStart(k)) k = stringLit(k, depth)
       else if (src[k] === "'") k = charLit(k)
       else {
         if (src[k] === '{') d++
@@ -438,7 +442,7 @@ function stripCode(src, lang) {
     }
     return n
   }
-  const stringLit = (k) => {
+  const stringLit = (k, depth = 0) => {
     let verbatim = false
     let interp = false
     if (lang === 'csharp')
@@ -454,7 +458,7 @@ function stripCode(src, lang) {
       k += q
       while (k < n) {
         if (lang === 'java' && src[k] === '\\') k += 2
-        else if (lang === 'kotlin' && src.startsWith('${', k)) k = codeUntilClose(k + 2)
+        else if (lang === 'kotlin' && src.startsWith('${', k)) k = codeUntilClose(k + 2, depth + 1)
         else if (src.startsWith(close, k)) {
           k += close.length
           while (src[k] === '"') k++
@@ -483,8 +487,8 @@ function stripCode(src, lang) {
         if (c === '"') return k + 1
         if (c === '\n') return k
       }
-      if (lang === 'kotlin' && src.startsWith('${', k)) k = codeUntilClose(k + 2)
-      else if (lang === 'csharp' && interp && c === '{') k = src[k + 1] === '{' ? k + 2 : codeUntilClose(k + 1)
+      if (lang === 'kotlin' && src.startsWith('${', k)) k = codeUntilClose(k + 2, depth + 1)
+      else if (lang === 'csharp' && interp && c === '{') k = src[k + 1] === '{' ? k + 2 : codeUntilClose(k + 1, depth + 1)
       else k++
     }
     return n
@@ -511,8 +515,8 @@ const IDENT = /^[A-Za-z_$][\w$]*$/
 
 // java: 파일 → 클래스 파일 경로. 최상위 타입 T 는 `T.class`, 중첩·익명·enum 상수 본문이 있으면
 // `T$1.class` 대표를 더한다(`**/T.class` 는 그것을 빼지 않는다 → 부분 제외 = FAIL).
-function javaClassFiles(src) {
-  const t = tokens(stripCode(src, 'java'))
+function javaClassFiles(src, file) {
+  const t = tokens(stripCode(src, 'java', file))
   let pkg = ''
   const tops = []
   const stack = []
@@ -580,7 +584,7 @@ function javaClassFiles(src) {
 // 가지 않는다. 그래서 `AuthClient*` 로는 그 파일이 부분만 빠진다(→ FAIL 로 드러난다).
 function kotlinClasses(src, file) {
   const jvmName = src.match(/@file\s*:\s*JvmName\s*\(\s*"([^"]+)"\s*\)/)?.[1]
-  const code = stripCode(src, 'kotlin')
+  const code = stripCode(src, 'kotlin', file)
   const pkg = code.match(/^\s*package\s+([\w.]+)/m)?.[1] ?? ''
   const t = tokens(code)
   const tops = []
@@ -609,8 +613,8 @@ function kotlinClasses(src, file) {
 }
 // C#: 파일 → 최상위 타입의 CLR 전체 이름. coverlet 은 제외된 타입의 **중첩 타입까지** 뺀다
 // (`Instrumenter.IsTypeExcluded` 가 `DeclaringType` 사슬을 걷는다) — 그래서 최상위만 보면 된다.
-function csharpTypes(src) {
-  const t = tokens(stripCode(src, 'csharp').replace(/^[ \t]*#.*$/gm, ''))
+function csharpTypes(src, file) {
+  const t = tokens(stripCode(src, 'csharp', file).replace(/^[ \t]*#.*$/gm, ''))
   const stack = []
   let fileNs = null
   let pendingNs = null
@@ -771,7 +775,7 @@ const SSOT = {
         label: 'jacoco <excludes>',
         entries,
         U,
-        classesOf: (f) => javaClassFiles(read(f, 'java')),
+        classesOf: (f) => javaClassFiles(read(f, 'java'), f),
         isExcluded: (c) => res.some((r) => r.re.test(c)),
         res,
         forced,
@@ -977,7 +981,7 @@ const SSOT = {
         }
         throw new Fatal(f, 'dotnet', '이 파일을 담는 .csproj 를 찾지 못했다 — 어셈블리 이름을 모른다')
       }
-      const cls = (f) => csharpTypes(read(f, 'dotnet')).map((ty) => `[${asm(f)}]${ty}`)
+      const cls = (f) => csharpTypes(read(f, 'dotnet'), f).map((ty) => `[${asm(f)}]${ty}`)
       const one = (r, c) => {
         const [, a, ty] = c.match(/^\[([^\]]+)\](.+)$/)
         return r.mod.test(a) && r.type.test(ty)
