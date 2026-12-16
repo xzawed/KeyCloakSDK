@@ -9,6 +9,7 @@
     },
     "require-dependencies": false,
     "require-dev-dependencies": false,
+    "strip-hosts": true,
     "archive": {
         "directory": "dist",
         "format": "zip",
