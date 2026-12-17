@@ -162,9 +162,7 @@ def test_carried_code(value: object, sent: tuple[str | None, ...], expected: str
         pytest.param("_", (), "_", id="V6 the shape (_)"),
         pytest.param("abcde_f", ("Ab3.Cd-9e_F",), None, id="V7 a projected echo"),
         pytest.param("bcde", ("Ab3.Cd-9e_F",), None, id="V8 a truncated projected echo"),
-        pytest.param(
-            "invalid_abcde_f", ("Ab3.Cd-9e_F",), None, id="V9 an extended projected echo"
-        ),
+        pytest.param("invalid_abcde_f", ("Ab3.Cd-9e_F",), None, id="V9 an extended projected echo"),
         pytest.param(
             "unauthorized_client",
             ("Un4authorized",),
