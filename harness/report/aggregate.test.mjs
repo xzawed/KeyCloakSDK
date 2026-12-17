@@ -31,7 +31,7 @@ function run(langs, files) {
   for (const [lang, text] of Object.entries(files)) if (text !== undefined) writeFileSync(join(dir, `${lang}.json`), text);
   const r = spawnSync(process.execPath, [join(dir, "aggregate.mjs"), ...langs], { encoding: "utf8" });
   const md = existsSync(join(dir, "RESULTS.md")) ? readFileSync(join(dir, "RESULTS.md"), "utf8") : "";
-  return { code: r.status, md };
+  return { code: r.status, md, stderr: r.stderr, wrote: existsSync(join(dir, "RESULTS.md")) };
 }
 // 게이트 표의 한 줄(`| <lang> | <율> | <게이트> |`)을 뽑는다 — 성능 표 줄과 섞이지 않게 세 칸만 본다.
 const gateRow = (md, lang) => md.split("\n").find((l) => new RegExp(`^\\| ${lang} \\| [^|]+ \\| [^|]+ \\|$`).test(l)) || "";
@@ -70,6 +70,13 @@ try {
     const r = run(["go", "ruby"], { go: summary(1), ruby: noChecks });
     ok(r.code === 1, `ruby 요약에 checks 가 없는데 exit ${r.code} (기대 1)`);
     ok(gateRow(r.md, "ruby") === "| ruby | MISSING | ❌ |", `checks 없음 사례의 ruby 게이트 줄: [${gateRow(r.md, "ruby")}]`);
+  }
+  // 언어 인자 없음 → 사용 오류(exit 2). 행이 0 개인 표는 「전부 통과」와 구분되지 않는다.
+  {
+    const r = run([], {});
+    ok(r.code === 2, `언어 인자 없이 exit ${r.code} (기대 2) — 아무것도 안 보고 통과했다`);
+    ok(r.stderr.trim() !== "", "언어 인자 없음인데 stderr 에 이유가 없다");
+    ok(!r.wrote, "언어 인자 없음인데 RESULTS.md 를 썼다");
   }
 } catch (e) {
   fail++; console.error(`FAIL 테스트 자체가 죽었다: ${e?.stack || e}`);
