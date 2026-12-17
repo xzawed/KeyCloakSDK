@@ -1718,6 +1718,13 @@ for (const [id, G] of Object.entries(GATES)) {
             const raw = [...ws.slice(0, at), ...args]
             const toks = joinedTokens(raw)
             for (const t of toks) for (const re of G.deny) if (re.test(t)) throw new Fatal(site, id, `게이트 명령에 덮어쓰기 \`${t}\` 가 있다 — 설정 파일의 SSOT 를 명령줄이 덮는다`)
+            // `check`·`build` 가 게이트인 것은 빌드 스크립트가 `check` 를 `koverVerify` 에 매달 때뿐이다(Gradle 기본이 아니다).
+            // 그 배선을 안 보면 배선을 지우고 명령줄에서 koverVerify 를 빼도 통과한다(Grok 레그). 주석만 걷고(문자열은 둔다) 찾는다.
+            if (id === 'kotlin' && !args.some((w) => /(^|:)koverVerify$/.test(w))) {
+              const kts = read('kotlin/build.gradle.kts', 'kotlin').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+              if (!/tasks\.named\(\s*"check"\s*\)\s*\{\s*dependsOn\(\s*"koverVerify"\s*\)\s*\}/.test(kts))
+                throw new Fatal(site, id, '게이트 명령에 koverVerify 가 없고 kotlin/build.gradle.kts 에 `tasks.named("check") { dependsOn("koverVerify") }` 도 없다')
+            }
             if (id === 'node' && args.filter((w) => w === '--coverage').length !== 1) throw new Fatal(site, id, 'vitest 게이트에 맨 `--coverage` 가 정확히 하나여야 한다')
             if (id === 'dotnet') {
               const sets = raw.flatMap((w, i) => (/^(--settings|-s)$/.test(w) ? [raw[i + 1]] : /^--settings[:=]/.test(w) ? [w.slice(11)] : []))
