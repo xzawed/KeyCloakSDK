@@ -78,7 +78,9 @@ const run = async () => {
 
   const passed = checks.filter(c => c.ok).length, failed = checks.length - passed;
   const out = { lang: LANG, passed, failed, checks };
-  const fs = await import("node:fs"); fs.writeFileSync(`/out/${LANG}.conformance.json`, JSON.stringify(out, null, 2));
+  // 출력 디렉터리는 자가테스트(conformance.test.mjs)가 임시 디렉터리로 돌리려고 덮어쓴다 — 미설정이면 컨테이너의 /out.
+  const OUT_DIR = process.env.CONFORMANCE_OUT_DIR || "/out";
+  const fs = await import("node:fs"); fs.writeFileSync(`${OUT_DIR}/${LANG}.conformance.json`, JSON.stringify(out, null, 2));
   console.log(`[conformance ${LANG}] ${passed}/${checks.length} passed`);
   process.exit(failed > 0 ? 1 : 0);
 };
