@@ -127,13 +127,13 @@ func oauthCodeShaped(s string) bool {
 
 // oauthErrorCode is what AuthError.OAuthError carries for the server's `error` value s: s itself when it is shaped like
 // an OAuth error code (oauthCodeShaped) and overlaps the non-empty codeSkeleton of no secret the request sent — neither
-// contains the other, so a truncated, extended, lowercased or projected echo is withheld too — and "" (no code) otherwise. It
-// never trims a value into a code ("invalid_client\r\n" is no code). ⚠️ `error` is response body too: an endpoint that
-// echoes what it got puts the client secret, the refresh token or the code there. The field used to take the RFC 6749
-// §5.2 grammar (1*NQSCHAR, as .NET #710), which a Keycloak-style secret, a JWT and a form-encoded secret all are, and a
-// lowercase-only secret has the code shape itself (measured 2026-11-11: oauth_error_code_echo_test.go). The price of the
-// overlap: a secret that is a piece of a registered code ("client") withholds that code. An empty skeleton (an absent
-// secret, or one with no code character) is not compared — it is a piece of every code.
+// contains the other, so a truncated, extended, lowercased or projected echo is withheld too — and "" (no code)
+// otherwise. It never trims a value into a code ("invalid_client\r\n" is no code). ⚠️ `error` is response body too: an
+// endpoint that echoes what it got puts the client secret, the refresh token or the code there. The field used to take
+// the RFC 6749 §5.2 grammar (1*NQSCHAR, as .NET #710), which a Keycloak-style secret, a JWT and a form-encoded secret
+// all are, and a lowercase-only secret has the code shape itself (measured 2026-11-11: oauth_error_code_echo_test.go).
+// The price of the overlap: a secret that is a piece of a registered code ("client") withholds that code. An empty
+// skeleton (an absent secret, or one with no code character) is not compared — it is a piece of every code.
 func oauthErrorCode(s string, sent ...string) string {
 	if !oauthCodeShaped(s) {
 		return ""
