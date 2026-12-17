@@ -1,0 +1,8 @@
+name: node-ci
+on: { pull_request: { paths: ['node/**'] } }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: node } }
+    steps:
+      - run: npm run test:unit -- --reporter=default --outputFile.junit="$RUNNER_TEMP/x.xml"

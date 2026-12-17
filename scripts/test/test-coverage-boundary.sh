@@ -434,6 +434,67 @@ assert_contains "$OUT" "DRIFT .github/actions/cov/action.yml:5 [go] unregistered
 assert_contains "$OUT" "DRIFT tools/cov.zsh:1 [rust] unregistered copy" "zsh 사본"
 assert_contains "$OUT" "DRIFT tools/makefile:2 [go] unregistered copy" "소문자 makefile 사본"
 
+# ── 게이트 명령줄 — 설정 파일 밖의 덮어쓰기(등록부 coverage-gate-cli-overrides) ─────────────────
+# 대조군: 정상 픽스처의 게이트 수. java 는 테스트를 건너뛰는 `-Prelease deploy … -Djacoco.skip=true` 를, ruby 는
+# RUN_INTEGRATION 을 쓰는 통합 잡을 게이트로 세지 않는다(둘 다 픽스처에 있다 — 세면 아래 FAIL 이 정상 트리에서 난다).
+fresh
+run check "$T"
+assert_eq 0 "$RC" "[게이트] 정상 픽스처는 exit 0 — 출력: $OUT"
+assert_contains "$OUT" "gate commands: java 1 · kotlin 1 · python 1 · node 1 · dotnet 1 · php 1 · ruby 1 · rust 1" "[게이트] 언어마다 게이트를 찾는다(release deploy · 통합 잡은 세지 않는다)"
+# gate_case <설명> <기대 FAIL 줄의 조각> — 변이는 호출 전에 심는다. 실패는 FAIL(exit 2)이다 — DRIFT 가 아니다.
+gate_case() {
+  run check "$T"
+  assert_eq 2 "$RC" "[게이트 $1] exit 2 — 출력: $(printf '%s' "$OUT" | grep -E '^(FAIL|DRIFT)' | head -2)"
+  assert_contains "$OUT" "$2" "[게이트 $1]"
+}
+CI="$T/.github/workflows"
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true -Djacoco.skip=true#' "$CI/ci.yml"
+gate_case "java -Djacoco.skip" "FAIL .github/workflows/ci.yml:9 [java] 게이트 명령에 덮어쓰기 \`-Djacoco.skip=true\`"
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true -D jacoco.haltOnFailure=false#' "$CI/ci.yml"
+gate_case "java 띄운 -D" "덮어쓰기 \`-Djacoco.haltOnFailure=false\`"
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true -DskipTests#' "$CI/ci.yml"
+gate_case "java skipTests → 게이트 0" "FAIL .github/workflows/ci.yml [java] 게이트 명령을 하나도 찾지 못했다"
+fresh; sed -i 's#^name: ci$#name: ci\nenv:\n  MAVEN_OPTS: -Djacoco.skip=true#' "$CI/ci.yml"
+gate_case "java 워크플로 env" "[java] 게이트 잡에 환경 손잡이 \`MAVEN_OPTS\`"
+fresh; mkdir -p "$T/java/.mvn"; printf -- '-Djacoco.skip=true\n' > "$T/java/.mvn/jvm.config"
+gate_case "java .mvn/jvm.config" "FAIL java/.mvn/jvm.config [java] 게이트 명령줄을 대신하는 설정 파일"
+fresh; sed -i 's#koverVerify ktlintCheck#koverVerify ktlintCheck -x koverVerify#' "$CI/kotlin-ci.yml"
+gate_case "kotlin -x" "[kotlin] 게이트 명령에 덮어쓰기 \`-x\`"
+fresh; sed -i 's#run: ./gradlew#run: ORG_GRADLE_PROJECT_koverOff=1 ./gradlew#' "$CI/kotlin-ci.yml"
+gate_case "kotlin 인라인 ORG_GRADLE_PROJECT_" "[kotlin] 게이트 잡에 환경 손잡이 \`ORG_GRADLE_PROJECT_koverOff\`"
+fresh; printf 'kover.disabled=true\n' > "$T/kotlin/gradle.properties"
+gate_case "kotlin gradle.properties" "FAIL kotlin/gradle.properties:1 [kotlin] gradle.properties 에 kover 속성"
+fresh; sed -i 's#--cov=keycloak_sdk#--cov=keycloak_sdk --no-cov#' "$CI/python-ci.yml"
+gate_case "python --no-cov" "[python] 게이트 명령에 덮어쓰기 \`--no-cov\`"
+fresh; sed -i 's#--cov=keycloak_sdk#--cov keycloak_sdk.config#' "$CI/python-ci.yml"
+gate_case "python --cov 좁힘(띄운 값)" "[python] 게이트의 \`--cov\` 는 keycloak_sdk 하나여야 한다(찾음: keycloak_sdk.config)"
+fresh; printf '\n[tool.pytest.ini_options]\naddopts = ["-q", "-p no:cov"]\n' >> "$T/python/pyproject.toml"
+gate_case "python addopts 배열" "[python] pytest addopts 에 덮어쓰기 \`-pno:cov\`"
+fresh; printf '[pytest]\naddopts = --no-cov\n' > "$T/python/pytest.ini"
+gate_case "python pytest.ini" "FAIL python/pytest.ini [python] 게이트 명령줄을 대신하는 설정 파일"
+fresh; sed -i 's#test:unit -- --reporter#test:unit -- --coverage.exclude=src/config.ts --reporter#' "$CI/node-ci.yml"
+gate_case "node 넘김 인자" "[node] 게이트 명령에 덮어쓰기 \`--coverage.exclude=src/config.ts\`"
+fresh; sed -i 's#vitest run --coverage test/unit#vitest run --coverage --coverage.enabled=false test/unit#' "$T/node/package.json"
+gate_case "node package.json 스크립트" "FAIL .github/workflows/node-ci.yml:8 (node/package.json scripts.test:unit) [node] 게이트 명령에 덮어쓰기 \`--coverage.enabled=false\`"
+fresh; sed -i 's#vitest run --coverage test/unit#vitest run test/unit#' "$T/node/package.json"
+gate_case "node --coverage 삭제 → 게이트 0" "FAIL .github/workflows/node-ci.yml [node] 게이트 명령을 하나도 찾지 못했다"
+fresh; sed -i 's#--settings dotnet/coverlet.runsettings#--settings dotnet/coverlet.runsettings -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Exclude=[*]*#' "$CI/dotnet-ci.yml"
+gate_case "dotnet -- runsettings 덮어쓰기" "[dotnet] 게이트 명령에 덮어쓰기 \`--\`"
+fresh; sed -i 's#--settings dotnet/coverlet.runsettings#--settings other.runsettings#' "$CI/dotnet-ci.yml"
+gate_case "dotnet 다른 runsettings" "[dotnet] 게이트는 \`--settings dotnet/coverlet.runsettings\` 하나를 읽어야 한다(찾음: other.runsettings)"
+fresh; sed -i 's#--coverage-clover clover.xml#--coverage-clover clover.xml --coverage-filter src/Config.php#' "$CI/php-ci.yml"
+gate_case "php --coverage-filter" "[php] 게이트 명령에 덮어쓰기 \`--coverage-filter\`"
+fresh; sed -i 's#vendor/bin/phpunit#php -d pcov.directory=src/Admin vendor/bin/phpunit#' "$CI/php-ci.yml"
+gate_case "php -d pcov" "[php] 게이트 명령에 덮어쓰기 \`-dpcov.directory=src/Admin\`"
+fresh; sed -i "s#php-version: '8.3'#php-version: '8.3'\n          ini-values: pcov.exclude=\"~Admin~\"#" "$CI/php-ci.yml"
+gate_case "php setup-php ini-values" "[php] setup-php ini-values 가 pcov/xdebug 를 설정한다"
+fresh; sed -i 's#      - run: bundle exec rspec --format progress#      - run: echo "RUN_INTEGRATION=1" >> "$GITHUB_ENV"\n      - run: bundle exec rspec --format progress#' "$CI/ruby-ci.yml"
+gate_case "ruby GITHUB_ENV 로 RUN_INTEGRATION" "[ruby] 게이트 잡에 환경 손잡이 \`RUN_INTEGRATION\`"
+fresh; sed -i 's#--fail-under-lines 90#--fail-under-lines 90 --exclude-from-report keycloak-sdk#' "$CI/rust-ci.yml"
+gate_case "rust --exclude-from-report" "[rust] 게이트 명령에 덮어쓰기 \`--exclude-from-report\`"
+fresh; sed -i 's#^    runs-on: ubuntu-latest$#    runs-on: ubuntu-latest\n    env: { GOFLAGS: -coverpkg=./config }#' "$CI/go-ci.yml"
+gate_case "go 잡 env GOFLAGS" "[go] 게이트 잡에 환경 손잡이 \`GOFLAGS\`"
+
 # ── 겹친 문자열 템플릿 — 소스 훑기는 재귀다. K_DEEP(100) 겹까지는 읽고, 넘으면 스택이 넘치기 전에 그 언어가 FAIL 이다 ──
 # (묶기 전: 20000 겹 kotlin 파일 하나가 RangeError 로 프로세스를 죽였다 — exit 1, 다른 언어의 판정도 없이.)
 nest() { # nest <겹> <여는 조각> <닫는 조각> → 여는 조각 × n · x · 닫는 조각 × n

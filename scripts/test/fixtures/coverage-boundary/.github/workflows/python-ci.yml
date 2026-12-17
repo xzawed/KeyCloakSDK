@@ -1,0 +1,9 @@
+name: python-ci
+on: { pull_request: { paths: ['python/**'] } }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: python } }
+    steps:
+      - name: gate
+        run: pytest -m "not integration" --cov=keycloak_sdk --junitxml="$RUNNER_TEMP/x.xml"

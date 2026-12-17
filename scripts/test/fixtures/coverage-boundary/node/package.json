@@ -1,0 +1,7 @@
+{
+  "name": "fixture",
+  "private": true,
+  "scripts": {
+    "test:unit": "vitest run --coverage test/unit"
+  }
+}

@@ -1,0 +1,8 @@
+name: kotlin-ci
+on: { pull_request: { paths: ['kotlin/**'] } }
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: kotlin } }
+    steps:
+      - run: ./gradlew build test koverVerify ktlintCheck

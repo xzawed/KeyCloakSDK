@@ -1,0 +1,16 @@
+name: ruby-ci
+on: { pull_request: { paths: ['ruby/**'] } }
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: ruby } }
+    steps:
+      # 단위 게이트 — RUN_INTEGRATION 은 여기 주석에만 있다(주석은 손잡이가 아니다)
+      - run: bundle exec rspec --format progress
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      # 통합 잡은 게이트를 끄는 것이 맞다 — rspec 을 직접 부르지 않으니 게이트 잡이 아니다
+      - run: node scripts/integration-coverage.mjs run ruby
+        env:
+          RUN_INTEGRATION: '1'

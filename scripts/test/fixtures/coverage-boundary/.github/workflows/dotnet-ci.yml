@@ -1,0 +1,12 @@
+name: dotnet-ci
+on: { pull_request: { paths: ['dotnet/**'] } }
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Unit tests + coverage
+        run: >
+          dotnet test dotnet/Sdk.sln --no-build -c Release
+          --filter "Category!=Integration"
+          --collect:"XPlat Code Coverage"
+          --settings dotnet/coverlet.runsettings
