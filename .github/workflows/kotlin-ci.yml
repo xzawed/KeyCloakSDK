@@ -222,6 +222,11 @@ jobs:
           curl -sSfL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/japicmp.jar" "$J"
           # `-f` 로 404 는 실패다 — 기준선이 없으면 조용히 통과시키지 않는다.
           ls -l "$RUNNER_TEMP/base.jar" "$RUNNER_TEMP/japicmp.jar"
+          # 기준선의 소스 — 다음 단계가 internal 선언을 거기서도 파생한다(지운 선언은 현재 소스에 없다). 값은 위 한 줄이 원천이다.
+          git fetch --no-tags --depth=1 origin "refs/tags/kotlin-v${BASELINE}:refs/tags/kotlin-v${BASELINE}"
+          mkdir -p "$RUNNER_TEMP/base-src"
+          git -C "$GITHUB_WORKSPACE" archive "kotlin-v${BASELINE}:kotlin" src/main/kotlin | tar -x -C "$RUNNER_TEMP/base-src"
+          find "$RUNNER_TEMP/base-src/src/main/kotlin" -name '*.kt' | grep -q . || { echo "::error::기준선 소스를 못 풀었다"; exit 1; }
       - name: japicmp (게시본 대비 바이너리 비호환이면 실패)
         run: |
           set -euo pipefail
@@ -236,19 +241,67 @@ jobs:
           # `AdminEngine`·`AdminEngine.Exchange` 의 생성자를 바꾸자 「CONSTRUCTOR_REMOVED」로 울었다). 그래서 **소스의 최상위
           # `internal` 클래스 선언에서 파생해** 그 클래스와 그 안의 클래스(`$*` — 실효 가시성이 internal 이하)를 뺀다 — 손 목록이
           # 아니다. 대조(같은 날 · 0.26.1): 위 변경은 rc 0 · 공개 `TokenSet` 을 지운 JAR 은 rc 1 · 하나도 못 찾으면 공허라 실패.
-          # 남은 오탐: 공개 클래스 안의 internal 클래스 · 최상위 internal 함수(`*Kt` 파사드). ⚠️ public → internal 로 좁히는 것은
+          # ⚠️ 최상위 internal **함수·속성**도 같다 — 파일 파사드(`<파일>Kt`, `@file:JvmName` 이면 그 이름)의 망글 안 된 public
+          # static 이다(실측 2026-12-17 #1469: masking.kt 의 internal `maskSent`·`MAX_DESCRIPTION_CHARS` 삭제가
+          # 「METHOD_REMOVED · FIELD_REMOVED」로, 그 인라인 람다 `MaskingKt$maskSent$…` 가 「REMOVED INTERFACE」로 울었다).
+          # 파사드에 공개 최상위 선언(`explicitApi()` 라 `public` 이 붙는다)이 **두 소스 어디에도** 없으면 파사드를 통째로(`$*` 의 합성
+          # 클래스까지) 뺀다. 섞인 파사드는 internal 멤버만 뺀다 — 메서드 꼴은 인자 수마다 낸다: japicmp 의 `(*)` 는 **인자 하나**만
+          # 맞춘다(실측 0.26.1: `maskSent(String, List)` 는 `(*)` 로 안 빠지고 `(*,*)` 로 빠졌다). 같은 이유로 위 망글 꼴도 인자 수마다
+          # 낸다 — 0 개부터 두 JAR 의 파사드 정적 메서드 · 망글 멤버가 실제로 가진 최대 인자 수까지, 기본 인자의 `이름$default` 까지.
+          # ⚠️ 지운 선언은 현재 소스에 없다 — 그래서 **기준선 태그의 소스**에서도 파생한다(앞 단계가 푼다). 대조는 #1469 본문.
+          # 남은 오탐: 공개 클래스 안의 internal 클래스. ⚠️ public → internal 로 좁히는 것은
           # 바이트코드가 그대로라 이 제외와 무관하게 japicmp 가 못 본다(소스 전용 파괴 — 리뷰가 막는다).
-          ex='*#*$io_github_xzawed_keycloak_sdk_kotlin(*)'
+          maxa() {
+            local all fac
+            all=$("$JAVA_HOME/bin/jar" tf "$1" | grep '\.class$' | sed 's/\.class$//; s#/#.#g')
+            fac=$(printf '%s\n' $all | grep 'Kt$' || true)
+            { "$JAVA_HOME/bin/javap" -cp "$1" -public $fac | grep -E '^ +public static' || true
+              "$JAVA_HOME/bin/javap" -cp "$1" -public $all | grep 'io_github_xzawed_keycloak_sdk_kotlin(' || true; } |
+              sed -E 's/.*\(([^)]*)\).*/\1/' | awk -F, '{ n = ($0 == "" ? 0 : NF); if (n > m) m = n } END { print m + 0 }'
+          }
+          cap=$(printf '%s\n' "$(maxa "$RUNNER_TEMP/base.jar")" "$(maxa "$new")" | sort -n | tail -1)
+          [ "$cap" -gt 0 ] || { echo "::error::최대 인자 수를 못 쟀다"; exit 1; }
+          arity() { local a='' k; for k in $(seq 0 "$cap"); do printf ';%s(%s);%s$default(%s)' "$1" "$a" "$1" "$a"; a="${a:+$a,}*"; done; }
+          ex="$(arity '*#*$io_github_xzawed_keycloak_sdk_kotlin')"
+          ex="${ex#;}"
           n=0
+          m=0
+          declare -A pub=() mem=()
           while IFS= read -r f; do
             pkg=$(sed -n 's/^package \([A-Za-z0-9_.]*\).*/\1/p' "$f" | head -1)
             for c in $(grep -oE '^internal +((data|sealed|abstract|open|enum|annotation|value|inline|fun) +)*(class|interface|object) +[A-Za-z0-9_]+' "$f" | awk '{print $NF}'); do
               ex="$ex;$pkg.$c;$pkg.$c\$*"
               n=$((n + 1))
             done
-          done < <(git ls-files 'src/main/kotlin/*.kt')
+            facade=$(sed -n 's/^@file:JvmName("\([A-Za-z0-9_]*\)").*/\1/p' "$f" | head -1)
+            if [ -z "$facade" ]; then b=$(basename "$f" .kt); facade="$(printf '%s' "${b:0:1}" | tr '[:lower:]' '[:upper:]')${b:1}Kt"; fi
+            key="$pkg.$facade"
+            if grep -qE '^(public +)?((inline|suspend|const|tailrec|infix|operator) +)*(fun|val|var) ' "$f"; then pub[$key]=1; fi
+            for d in $(grep -oE '^internal +((inline|suspend|const|tailrec|infix|operator) +)*(fun|val|var)( +<[^>]*>)? +[A-Za-z0-9_.]+' "$f" | awk '{print $NF}' | sed 's/.*\.//'); do
+              mem[$key]="${mem[$key]:-} $d"
+              m=$((m + 1))
+            done
+          done < <(git ls-files 'src/main/kotlin/*.kt'; find "$RUNNER_TEMP/base-src/src/main/kotlin" -name '*.kt')
+          [ "$m" -gt 0 ] || { echo "::error::최상위 internal 함수·속성을 하나도 못 찾았다 — 파생이 공허하다"; exit 1; }
+          whole=0
+          for key in "${!mem[@]}"; do
+            if [ -z "${pub[$key]:-}" ]; then
+              ex="$ex;$key;$key\$*"
+              whole=$((whole + 1))
+            else
+              ex="$ex;$key\$*"
+              for d in ${mem[$key]}; do
+                up="$(printf '%s' "${d:0:1}" | tr '[:lower:]' '[:upper:]')${d:1}"
+                ex="$ex$(arity "$key#$d");$key#$d;$key#get$up();$key#set$up(*)"
+              done
+            fi
+          done
+          echo "최상위 internal 함수·속성 $m 개(현재 + 기준선 — 겹침 포함) · 파사드 ${#mem[@]} 개 중 통째 $whole · 인자 수 0–$cap"
           [ "$n" -gt 0 ] || { echo "::error::최상위 internal 클래스를 하나도 못 찾았다 — 파생이 공허하다"; exit 1; }
-          echo "최상위 internal 클래스 $n 개를 뺀다: $ex"
+          # 두 소스의 겹침을 걷는다 — 인자 하나는 리눅스에서 128 KiB(MAX_ARG_STRLEN)를 못 넘는다.
+          ex=$(printf '%s' "$ex" | tr ';' '\n' | sort -u | paste -sd ';' -)
+          [ "${#ex}" -lt 120000 ] || { echo "::error::제외 목록 ${#ex} 바이트 — 인자 하나의 상한(128 KiB)에 닿는다"; exit 1; }
+          echo "최상위 internal 클래스 $n 개를 뺀다(제외 목록 ${#ex} 바이트): $ex"
           java -jar "$RUNNER_TEMP/japicmp.jar" \
             -o "$RUNNER_TEMP/base.jar" -n "$new" \
             --only-modified --ignore-missing-classes --error-on-binary-incompatibility \
