@@ -600,7 +600,7 @@ class TokenResponseClassTest {
 
   /**
    * 성공 상태(200)의 본문이 비어 있지 않은 문자열 {@code error} 를 실으면 그것은 그 레인의 OAuth 오류 응답이다 — 같은 본문을 실은 400 과
-   * 같은 타입 · 같은 메시지 꼴(설명 「d」, 없으면 상태) · OAuth 코드(아홉 언어의 규칙). 400 행이 그 기준이다(바뀌지 않는다) — admin 의
+   * 같은 타입 · 같은 메시지 꼴(상태 — 설명 「d」 는 싣지 않는다) · OAuth 코드(아홉 언어의 규칙). 400 행이 그 기준이다(바뀌지 않는다) — admin 의
    * 자기 그랜트도 400 에서 같은 코드를 싣는다(등록부 oauth-error-code-surface-divergent — 그 전에는 null). 수정 전에는
    * B1 이 코드 없는 「… request error」 · 「(unusable token response)」 였고 B2 는 성공이었다 — 토큰을 돌려주고, admin 요청을 보내고,
    * introspection 을 활성으로 읽었다.
@@ -615,7 +615,7 @@ class TokenResponseClassTest {
           {"code exchange", EX, "Authorization code exchange failed: "}}) {
         tokens(json(status, B1));
         Outcome b1 = call((Call) row[1]);
-        expect(row[0] + " " + status + " B1", b1, KeycloakAuthException.class, row[2] + "d", wrong);
+        expect(row[0] + " " + status + " B1", b1, KeycloakAuthException.class, row[2] + "HTTP " + status, wrong);
         expectCode(row[0] + " " + status + " B1", b1, "invalid_grant", wrong);
         tokens(json(status, B2));
         Outcome b2 = call((Call) row[1]);
@@ -681,7 +681,7 @@ class TokenResponseClassTest {
         .connectTimeout(Duration.ofSeconds(5)).readTimeout(Duration.ofSeconds(5)).build();
     Outcome o = call(echoing, CC);
     List<String> wrong = new ArrayList<>();
-    expect("S1 200 되울린 시크릿", o, KeycloakAuthException.class, "Client credentials failed: d", wrong);
+    expect("S1 200 되울린 시크릿", o, KeycloakAuthException.class, "Client credentials failed: HTTP 200", wrong);
     expectCode("S1 200 되울린 시크릿", o, null, wrong);
     if (o.thrown() != null && trace(o.thrown()).toLowerCase(java.util.Locale.ROOT).contains("echoedsecret")) {
       wrong.add("S1 200 되울린 시크릿: 오류가 그 값을 찍었다");
@@ -730,7 +730,7 @@ class TokenResponseClassTest {
     // Content-Type 은 판정을 바꾸지 않는다 — text/plain 의 B1 도 400 처럼 실패하고 코드를 싣는다(칸 전부는 auth 모듈의 TokenContentTypeTest)
     tokens(typed(200, "text/plain", utf8(B1)));
     Outcome plain = call(CC);
-    expect("S1 200 text/plain", plain, KeycloakAuthException.class, "Client credentials failed: d", wrong);
+    expect("S1 200 text/plain", plain, KeycloakAuthException.class, "Client credentials failed: HTTP 200", wrong);
     expectCode("S1 200 text/plain", plain, "invalid_grant", wrong);
     assertNone(wrong);
   }
@@ -802,12 +802,12 @@ class TokenResponseClassTest {
         }
       }
     }
-    // 201 이 OAuth error 를 실으면 400 이 실었을 때와 같다 — 설명 「d」 · 코드 invalid_grant(introspection 은 상태 · invalid_token)
+    // 201 이 OAuth error 를 실으면 400 이 실었을 때와 같다 — 상태 · 코드 invalid_grant(introspection 은 상태 · invalid_token)
     for (Object[] row : new Object[][] {
-        {"S1", CC, "Client credentials failed: d"},
-        {"S2", PROV, "Client credentials failed: d"},
-        {"refresh", RF, "Token refresh failed: d"},
-        {"code exchange", EX, "Authorization code exchange failed: d"}}) {
+        {"S1", CC, "Client credentials failed: HTTP 201"},
+        {"S2", PROV, "Client credentials failed: HTTP 201"},
+        {"refresh", RF, "Token refresh failed: HTTP 201"},
+        {"code exchange", EX, "Authorization code exchange failed: HTTP 201"}}) {
       tokens(json(201, B1));
       Outcome b1 = call((Call) row[1]);
       expect(row[0] + " 201 B1", b1, KeycloakAuthException.class, (String) row[2], wrong);

@@ -38,8 +38,8 @@ import org.junit.jupiter.api.Test;
  * ISO-8859-1 폼, 공백과 {@code +} 가 뒤섞인 것, 한 겹 더 인코딩된 것, {@code %uXXXX}) · Basic 자격(base64) · 그것을 푼 userinfo
  * ({@code c:<폼 인코딩된 시크릿>})와 그것을 한 번 더 인코딩한 꼴.
  *
- * <p>⚠️ 메시지를 <b>통째로</b> 대조한다 — 꼴마다 「그 문자열이 없다」만 보면 첫 낱말만 남은 부분 누출({@code Bad credentials: sec
- * ***} — 연속 규칙이 {@code ret/+=~0005} 만 잡았다)이 통과한다. 사유 문구({@code Bad credentials:})가 남는 것도 같은 대조가 본다.
+ * <p>⚠️ 메시지를 <b>통째로</b> 대조한다 — SDK 는 error_description 을 싣지 않으므로 메시지는 {@code <레인>: HTTP 401} 뿐이다
+ * (자매 일곱 SDK 와 같다). 꼴마다 「그 문자열이 없다」도 따로 본다 — oauthError 필드 · 원인 사슬도 그 값을 품지 않는다.
  * 인코더는 이 시험이 따로 만든다(SDK 의 것을 빌리면 같은 실수를 함께 한다). 네트워크는 루프백만.
  */
 class AuthEchoedSecretFormsTest {
@@ -229,15 +229,6 @@ class AuthEchoedSecretFormsTest {
     return Base64.getEncoder().encodeToString(pair.getBytes(UTF8));
   }
 
-  /** 꼴마다 메시지에 남아야 할 꼬리 — 시크릿이 있던 자리만 {@code ***} 다(client id 와 인코딩된 {@code :} 는 비밀이 아니다). */
-  private static String masked(String v) {
-    return switch (v) {
-      case "userinfo" -> CLIENT_ID + ":***";
-      case "userinfo-pct" -> CLIENT_ID + "%3A***";
-      default -> "***";
-    };
-  }
-
   private AuthClient auth(String secret) {
     KeycloakConfig c = KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + server.getAddress().getPort())
         .realm("r").clientId(CLIENT_ID).clientSecret(secret.toCharArray()).readTimeout(Duration.ofSeconds(10)).build();
@@ -296,7 +287,7 @@ class AuthEchoedSecretFormsTest {
       for (String v : variants) {
         variant = v;
         String expected = lane.getKey().equals("Logout failed") ? "Logout failed (HTTP 401)"
-            : lane.getKey() + ": Bad credentials: " + masked(v);
+            : lane.getKey() + ": HTTP 401";
         check(lane.getKey() + " · secret " + v, failureOf(auth(SECRET), lane.getValue()), expected, forms, wrong, table);
       }
     }
@@ -321,12 +312,46 @@ class AuthEchoedSecretFormsTest {
       target = c.param();
       for (String v : VARIANTS) {
         variant = v;
-        String expected = c.prefix().equals("Logout failed") ? "Logout failed (HTTP 401)" : c.prefix() + ": Bad credentials: ***";
+        String expected = c.prefix().equals("Logout failed") ? "Logout failed (HTTP 401)" : c.prefix() + ": HTTP 401";
         check(c.label() + " " + v, failureOf(auth(SECRET), c.call()), expected, forms(c.value()), wrong, table);
       }
     }
     System.out.println("[AuthEchoedSecretFormsTest 본문 값]\n  " + String.join("\n  ", table));
     assertTrue(wrong.isEmpty(), () -> wrong.size() + " 건:\n" + String.join("\n", wrong));
+  }
+
+  /**
+   * 공개 클라이언트(시크릿 없음 — Authorization 없이 본문에 client_id)의 refresh · 코드 교환도 같다 — 되울린 값은 메시지에도 코드에도
+   * 없다. 보낸 값 모으기({@code sentValues})가 Authorization 도 시크릿도 없는 요청을 받는 유일한 레인이다.
+   */
+  @Test void echoedGrantValue_onAPublicClient_isNotCarried() {
+    KeycloakConfig c = KeycloakConfig.builder().serverUrl("http://127.0.0.1:" + server.getAddress().getPort())
+        .realm("r").clientId(CLIENT_ID).readTimeout(Duration.ofSeconds(10)).build();
+    AuthClient pub = new AuthClient(c, OidcMetadata.forRealm(c));
+    List<String> wrong = new ArrayList<>();
+    List<String> table = new ArrayList<>();
+    variant = "raw";
+    target = "refresh_token";
+    check("public refresh", failureOf(pub, a -> a.refresh(REFRESH)), "Token refresh failed: HTTP 401", forms(REFRESH),
+        wrong, table);
+    target = "code";
+    check("public exchangeCode", failureOf(pub, a -> a.exchangeCode(CODE, CB, VERIFIER)),
+        "Authorization code exchange failed: HTTP 401", forms(CODE), wrong, table);
+    System.out.println("[AuthEchoedSecretFormsTest 공개 클라이언트]\n  " + String.join("\n  ", table));
+    assertTrue(wrong.isEmpty(), () -> wrong.size() + " 건:\n" + String.join("\n", wrong));
+  }
+
+  /**
+   * 빈 시크릿(설정이 받는다 — Basic 은 {@code c:} 로 나간다)은 보낸 비밀이 아니다 — 빈 문자열은 모든 코드의 조각이라, 그것을 비밀로 세면
+   * IdP 의 코드가 언제나 버려진다. 코드는 실리고 메시지는 상태다.
+   */
+  @Test void emptyClientSecret_isNotASentSecret_andTheCodeIsCarried() {
+    target = BASIC;
+    variant = "raw";
+    KeycloakAuthException e = assertInstanceOf(KeycloakAuthException.class,
+        failureOf(auth(""), AuthClient::clientCredentialsToken));
+    assertEquals("Client credentials failed: HTTP 401", e.getMessage());
+    assertEquals("invalid_client", e.getError());
   }
 
   /** 짝 없는 서로게이트 — UTF-8 이 그 자리에 {@code ?} 를 실어 보내므로 IdP 는 그 꼴을 되울린다(받은 꼴). */
@@ -338,7 +363,7 @@ class AuthEchoedSecretFormsTest {
     for (String v : VARIANTS) {
       variant = v;
       check("cc · surrogate secret " + v, failureOf(auth(surrogate), AuthClient::clientCredentialsToken),
-          "Client credentials failed: Bad credentials: ***", basicForms(surrogate), wrong, table);
+          "Client credentials failed: HTTP 401", basicForms(surrogate), wrong, table);
     }
     System.out.println("[AuthEchoedSecretFormsTest 받은 꼴]\n  " + String.join("\n  ", table));
     assertTrue(wrong.isEmpty(), () -> wrong.size() + " 건:\n" + String.join("\n", wrong));

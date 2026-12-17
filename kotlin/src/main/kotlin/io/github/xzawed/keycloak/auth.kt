@@ -194,7 +194,7 @@ public class AuthClient internal constructor(
         if (!resp.indicatesSuccess()) {
             // 한 줄로 둔다 — 이 분기는 통합 실행이 지나지 않아, 줄이 늘면 경계 커버리지 하한(bodies)이 준다.
             val (err, sent) = resp.toErrorResponse().errorObject to sentSecrets(req, token)
-            throw KeycloakAuthException("Introspection failed: ${reason(err, sent)}", OAuthErrorCode.carried(err.code, sent))
+            throw KeycloakAuthException("Introspection failed: ${reason(err)}", OAuthErrorCode.carried(err.code, sent))
         }
         val success = resp.toSuccessResponse()
         return IntrospectionResult(success.isActive, success.username, success.clientID?.value)
@@ -320,24 +320,18 @@ public class AuthClient internal constructor(
     ): TokenSet {
         if (!resp.indicatesSuccess()) {
             val err = resp.toErrorResponse().errorObject
-            throw KeycloakAuthException("$failureMessage: ${reason(err, sent)}", OAuthErrorCode.carried(err.code, sent))
+            throw KeycloakAuthException("$failureMessage: ${reason(err)}", OAuthErrorCode.carried(err.code, sent))
         }
         return toTokenSet(resp.toSuccessResponse().tokens, issuedAt)
     }
 
-    // 오류 응답의 사유 — IdP 의 error_description([maskSent] 가 가린 것), 없거나 비었으면(공백뿐 포함) 그 응답의 HTTP 상태. Nimbus
-    // `ErrorObject` 는 JSON 이 아닌 오류 본문(503·400 HTML)과 `error` 만 있는 본문에 설명을 두지 않아 메시지가 「… failed: null」 이었고,
-    // 빈 설명은 「… failed: 」 였다(`TokenResponseClassTest`). 상태는 응답을 인용하지 않는다. Java `AuthClient.reason` 동형.
-    private fun reason(
-        err: ErrorObject,
-        sent: List<String?>,
-    ): String = maskSent(err.description, sent)?.takeUnless { it.isBlank() } ?: "HTTP ${err.httpStatusCode}"
+    // 오류 응답의 사유 — 그 응답의 HTTP 상태(응답을 인용하지 않는다). error_description 은 IdP 가 쓴 산문이라 요청이 보낸 토큰을
+    // 되울리거나 IdP 가 심은 토큰을 실을 수 있다 — 그래서 싣지 않는다. OAuth 코드는 `oauthError` 필드로 간다([OAuthErrorCode.carried]) —
+    // 자매 일곱 SDK 와 같다. Java `AuthClient.reason` 동형.
+    private fun reason(err: ErrorObject): String = "HTTP ${err.httpStatusCode}"
 
-    // SDK 가 이 요청에 실어 보낸 비밀 — 클라이언트 시크릿, 그것을 담은 Basic 자격, 호출자의 grant 값. 오류 응답의
-    // error_description 이 이것을 되울리면 [maskSent] 가 가린다(사유 문구 자체는 남는다). ⚠️ 값이 전송에서 바뀐 꼴(폼 인코딩 —
-    // 본문의 grant 값과 Basic 의 시크릿 · UTF-8 · Nimbus 의 §5.2 필터)은 [maskSent] 가 값마다 더한다 — 여기서 꼴을 따로 더하면
-    // 빠지는 값이 생긴다(grant 값에만 폼 인코딩 꼴을 더하던 때 시크릿의 그 꼴이 샜다 — `AuthEchoedValueMaskingTest`,
-    // `AuthMalformedResponseTest` e7·e8·f10).
+    // SDK 가 이 요청에 실어 보낸 비밀 — 클라이언트 시크릿, 그것을 담은 Basic 자격, 호출자의 grant 값. 오류 응답의 `error` 가
+    // 이것과 겹치면 [OAuthErrorCode.carried] 가 그 코드를 싣지 않는다.
     private fun sentSecrets(
         req: HTTPRequest,
         vararg inputs: String,
