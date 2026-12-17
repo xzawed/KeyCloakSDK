@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `dependency-license-transitive-unchecked` → `stale-comments-nobody-collates`. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `glob-bundled-minimatch`(되살릴 조건 재측정) → `jvm-admin-token-guard-residuals`. `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -494,7 +494,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 110건 (열림 9)
+## D. 원장 밖 — 110건 (열림 8)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -610,7 +610,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `release-provenance-four-lanes` **[M/M · 신규 2026-11-15 · 닫힘 2026-11-16 #1105]** 네 레인이 게시한 바이트를 증명한다 · `scripts/test/test-release-attestation.sh` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 닫힘 2026-12-15]** 게시 바이트 55 파일 증명 일치(dotnet DLL 2 · php 52 · ruby 1 · rust 1.2.0 은 없음) · 주간 `check-published-provenance.mjs` · 경계 ↔ 안내서는 자가테스트
 - [x] `dependency-license-claims-unverified` **[L/M · 닫힘 2026-12-16]** 여섯 「전부 …(호환)」 삭제(kotlin · ruby 실측 거짓) · 주간 `check-dependency-licenses.mjs` 가 런타임 직접 의존을 레지스트리와 대조 · 자가테스트 repo-hygiene
-- [ ] `dependency-license-transitive-unchecked` **[L/M · 신규 2026-12-16]** 위 가드는 직접 의존만 본다 — 전이 라이선스는 0 건. deps.dev 해석 그래프가 우리 게시본 중 npm · pypi 만 답했다 · `scripts/check-dependency-licenses.mjs:8`
+- [x] `dependency-license-transitive-unchecked` **[L/M · 닫힘 2026-12-17 · 위임 권장안]** `--transitive` 아홉 런타임 닫힘 · ALLOW 밖은 `REVIEWED`
 - [x] `repo-topics-omit-four-languages` **[L/S · 닫힘 2026-12-15]** `repository.topics` — 언어마다 하나 · 한도 20 을 `test-repo-config.sh` 가 트리와 대조(옛 목록 4 FAIL)
 - [x] `java-short-code-verifier-leaks-iae` **[M/S · 신규·닫힘 2026-09-25 #585]** JVM 짝의 로컬 거부를 전부 SDK 타입으로(변이 22/22) · `AuthClientInputBoundaryTest.java` · 서사: `git show c3ceebba:docs/superpowers/plans/remaining-work.md` 의 이 항목
 - [x] `jvm-config-values-leak-lower-exceptions` **[M/M · 신규·닫힘 2026-09-25 #588]** JVM 은 설정값을 생성 시점에 검증해 `KeycloakConfigException` 으로 낸다 — 검증 목록 · 판정 · 프로브 · 변이는 #588 이 소유한다 · `KeycloakConfig.java`

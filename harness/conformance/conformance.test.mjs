@@ -247,7 +247,11 @@ const server = createServer((req, res) => {
         brk = run.brk; st = run.st;
         [status, payload] = handle(req.method, new URL(`${m[2] || "/"}${u.search}`, ORIGIN), body);
       }
-    } catch (e) { status = 500; payload = { error: String(e) }; }
+    } catch (e) {
+      // 예외 본문은 응답에 싣지 않고 stderr 로만 남긴다(CodeQL js/stack-trace-exposure #32) — conformance.mjs 는 500 만 본다.
+      console.error(`가짜 서버 처리 예외: ${e?.stack || e}`);
+      status = 500; payload = { error: "fake server error" };
+    }
     if (payload === undefined) { res.writeHead(status); res.end(); return; }
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(payload));
