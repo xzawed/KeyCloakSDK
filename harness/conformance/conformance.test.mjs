@@ -27,44 +27,64 @@ const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.error(`FAIL
 
 // ── 가짜 앱 + 가짜 KC ────────────────────────────────────────────────────────
 // brk = 지금 켠 일탈 하나(null = 계약 준수). 상태는 실행마다 비운다.
+//
+// ⚠️ 일탈은 「그 판정식을 그럴듯하게 완화한 꼴이면 통과할 응답」으로 고른다. 정반대 값(active:false · 빈 목록)만
+// 두면 `=== true` → `!== false`, `some(일치)` → `length > 0` 같은 완화가 살아남는다(실측 — 약화 73종 중 40종이 SILENT 였다).
+//   · 정확한 상태코드 → 같은 부류의 다른 코드(`.status` · 403/400/410): 「범위」나 「코드 무시」로 완화하면 통과한다
+//   · `=== 값` → 참 같은 다른 값(문자열 "true" · null · 누락 · 접미 붙은 이름)
+//   · `> 0` → 0 과 음수 · `!!id` → null 과 ""
 let brk = null;
 let st;
 const reset = () => { st = { users: new Map(), clients: new Map(), groups: new Map(), roles: new Map(), gone: new Map(), session: false }; };
 let ORIGIN = "";
+const is = (f) => brk === f;
+// `<접두>.status` 일탈 — 정상 코드 대신 같은 2xx 부류의 다른 코드를 낸다.
+const code = (prefix, normal, alt) => (is(`${prefix}.status`) ? alt : normal);
+const exp = (prefix) => (is(`${prefix}.zero`) ? 0 : is(`${prefix}.neg`) ? -1 : 300);
 
 // 사용자·클라이언트·그룹은 같은 모양(내부 id 발급 → id 로 조회·삭제)이라 한 함수로 다룬다.
 const KINDS = { users: { key: "username", p: "user" }, clients: { key: "clientId", p: "client" }, groups: { key: "name", p: "group" } };
 
 function handle(method, url, body) {
   const path = url.pathname;
-  if (method === "GET" && path === "/healthz") return [200, { status: brk === "healthz.down" ? "down" : "ok" }];
-  if (method === "POST" && path === "/token") return [200, { expiresIn: brk === "token.zero" ? 0 : 300 }];
+  if (method === "GET" && path === "/healthz") return [code("healthz", 200, 201), { status: is("healthz.down") ? "down" : "ok" }];
+  if (method === "POST" && path === "/token") return [code("token", 200, 201), { expiresIn: exp("token") }];
   if (method === "POST" && path === KC_TOKEN_PATH) {
     // 자격을 실제로 본다 — conformance 가 보내는 client_credentials 폼이 바뀌면 여기서 드러난다.
     const f = new URLSearchParams(body);
     const good = f.get("grant_type") === "client_credentials" && f.get("client_id") === "it-client" && f.get("client_secret") === "it-secret";
-    if (!good || brk === "obtain.none") return [401, { error: "invalid_client" }];
-    return [200, { access_token: "fake.access.token", token_type: "Bearer", expires_in: 300 }];
+    if (!good || is("obtain.none")) return [401, { error: "invalid_client" }];
+    const tok = is("obtain.empty") ? "" : is("obtain.null") ? null : "fake.access.token";
+    return [200, { access_token: tok, token_type: "Bearer", expires_in: 300 }];
   }
   const j = (() => { try { return body ? JSON.parse(body) : {}; } catch { return {}; } })();
   if (method === "POST" && path === "/validate") {
     // ⚠️ 쓰레기 토큰만 거부하고 나머지는 받는다 — 토큰 취득 일탈이 validate·introspect 까지 번지지 않게(일탈은 그 검사에만 국소).
-    if (j.token === "not.a.jwt" && brk === "garbage.500") return [500, { error: "boom" }];
-    if (j.token === "not.a.jwt" && brk !== "garbage.200") return [401, { error: "invalid token" }];
+    if (j.token === "not.a.jwt" && !is("garbage.200")) {
+      return [is("garbage.500") ? 500 : is("garbage.403") ? 403 : 401, { error: "invalid token" }];
+    }
     const claims = { issuer: `${ORIGIN}/realms/it-realm`, audience: ["account"], subject: "sa" };
-    if (brk === "validate.noaud") claims.audience = [];
-    if (brk === "validate.audstring") claims.audience = "account";
-    if (brk === "validate.noissuer") delete claims.issuer;
-    return [200, claims];
+    if (is("validate.noaud")) claims.audience = [];
+    if (is("validate.audstring")) claims.audience = "account";
+    if (is("validate.noissuer")) delete claims.issuer;
+    if (is("validate.emptyissuer")) claims.issuer = "";
+    return [code("validate", 200, 201), claims];
   }
-  if (method === "POST" && path === "/introspect") return [200, { active: brk !== "introspect.inactive" }];
+  if (method === "POST" && path === "/introspect") {
+    const b = { active: true };
+    if (is("introspect.inactive")) b.active = false;
+    if (is("introspect.string")) b.active = "true";
+    if (is("introspect.null")) b.active = null;
+    if (is("introspect.missing")) delete b.active;
+    return [code("introspect", 200, 201), b];
+  }
   if (method === "GET" && path === "/authz-url") {
     const asked = url.searchParams.get("redirect_uri");
     const verifier = randomBytes(32).toString("base64url");
     const state = randomBytes(8).toString("hex");
     const q = new URLSearchParams({
       response_type: "code", client_id: "it-client",
-      redirect_uri: brk === "authz.fallback" ? "http://x/cb" : asked,
+      redirect_uri: is("authz.fallback") ? "http://x/cb" : asked,
       scope: "openid", state, nonce: randomBytes(8).toString("hex"),
       code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
     });
@@ -73,16 +93,20 @@ function handle(method, url, body) {
   if (method === "POST" && path === "/token/password") {
     if (j.username !== U || j.password !== P) return [401, { error: "invalid_grant" }];
     st.session = true;
-    return [200, { expiresIn: brk === "password.zero" ? 0 : 300, hasRefresh: brk !== "password.norefresh" }];
+    const b = { expiresIn: exp("password"), hasRefresh: true };
+    if (is("password.norefresh")) b.hasRefresh = false;
+    if (is("password.refreshstring")) b.hasRefresh = "true";
+    if (is("password.refreshmissing")) delete b.hasRefresh;
+    return [code("password", 200, 201), b];
   }
   if (method === "POST" && path === "/refresh") {
     if (!st.session) return [400, { error: "no session" }];
-    return [200, { expiresIn: brk === "refresh.zero" ? 0 : 300 }];
+    return [code("refresh", 200, 201), { expiresIn: exp("refresh") }];
   }
-  if (method === "POST" && path === "/logout") { st.session = false; return [brk === "logout.200" ? 200 : 204, brk === "logout.200" ? {} : undefined]; }
+  if (method === "POST" && path === "/logout") { st.session = false; return [is("logout.200") ? 200 : 204, is("logout.200") ? {} : undefined]; }
   if (method === "POST" && path === "/admin/realms") {
-    if (brk === "realms.201") return [201, { realm: j.realm }];
-    return brk === "realms.500" ? [500, { error: "boom" }] : [403, { error: "forbidden" }];
+    if (is("realms.201")) return [201, { realm: j.realm }];
+    return [is("realms.500") ? 500 : is("realms.401") ? 401 : 403, { error: "forbidden" }];
   }
 
   // 역할은 이름이 곧 경로 키다.
@@ -92,54 +116,72 @@ function handle(method, url, body) {
     if (method === "POST" && !name) {
       if (st.roles.has(j.name)) return [409, { error: "exists" }];
       st.roles.set(j.name, { name: j.name });
-      return [brk === "role.create200" ? 200 : 201, { name: brk === "role.create.wrongname" ? `${j.name}-x` : j.name }];
+      return [is("role.create200") ? 200 : 201, { name: is("role.create.wrongname") ? `${j.name}-x` : j.name }];
     }
     if (method === "GET" && name) {
       const r = st.roles.get(name);
-      return r ? [200, { name: brk === "role.get.wrong" ? "someone-else" : r.name }] : [404, { error: "not found" }];
+      if (!r) return [404, { error: "not found" }];
+      const shown = is("role.get.wrong") ? "someone-else" : is("role.get.suffix") ? `${r.name}-x` : r.name;
+      return [code("role.get", 200, 201), { name: shown }];
     }
     if (method === "DELETE" && name) {
       if (!st.roles.delete(name)) return [404, { error: "not found" }];
-      return brk === "role.delete200" ? [200, {}] : [204, undefined];
+      return is("role.delete200") ? [200, {}] : [204, undefined];
     }
   }
 
-  const m = path.match(/^\/admin\/(users|clients|groups)(?:\/([^/]+))?$/);
+  // ⚠️ 끝의 id 는 빈 문자열일 수 있다(`id: ""` 일탈이면 conformance 가 `/admin/users/` 로 부른다) — 그래서 `*` 와 undefined 비교.
+  const m = path.match(/^\/admin\/(users|clients|groups)(?:\/([^/]*))?$/);
   if (m) {
     const { key, p } = KINDS[m[1]];
     const store = st[m[1]];
-    const id = m[2] && decodeURIComponent(m[2]);
-    if (method === "POST" && !id) {
+    const id = m[2] === undefined ? undefined : decodeURIComponent(m[2]);
+    if (method === "POST" && id === undefined) {
       if ([...store.values()].some((x) => x[key] === j[key])) {
         // 중복 일탈은 「받은 척」만 한다 — 저장하지 않으므로 뒤 검사(조회·목록)는 원본 하나를 본다.
-        if (brk === `${p}.dup500`) return [500, { error: "boom" }];
-        return brk === `${p}.dup201` ? [201, { id: randomUUID() }] : [409, { error: "exists" }];
+        if (is(`${p}.dup500`)) return [500, { error: "boom" }];
+        if (is(`${p}.dup400`)) return [400, { error: "bad request" }];
+        return is(`${p}.dup201`) ? [201, { id: randomUUID() }] : [409, { error: "exists" }];
       }
-      // ⚠️ id 누락 일탈에서 conformance 는 `${undefined}` = "undefined" 로 조회·삭제한다 — 그 키로 저장해
-      // 일탈을 생성 응답 하나에 가둔다(안 그러면 조회·삭제까지 함께 떨어져 무엇이 잡혔는지 가릴 수 없다).
-      const noId = brk === `${p}.noid`;
-      const nid = noId ? "undefined" : randomUUID();
+      // ⚠️ id 일탈(누락·null·"")에서 conformance 는 그 값을 문자열로 끼워 조회·삭제한다(`${undefined}` = "undefined",
+      // `${null}` = "null", "" = 빈 꼬리) — 그 키로 저장해 일탈을 생성 응답 하나에 가둔다(안 그러면 조회·삭제까지
+      // 함께 떨어져 무엇이 잡혔는지 가릴 수 없다).
+      let nid = randomUUID(), shown = { id: nid };
+      if (is(`${p}.noid`)) { nid = "undefined"; shown = {}; }
+      if (is(`${p}.nullid`)) { nid = "null"; shown = { id: null }; }
+      if (is(`${p}.emptyid`)) { nid = ""; shown = { id: "" }; }
       store.set(nid, { id: nid, ...j });
-      return [brk === `${p}.create200` ? 200 : 201, noId ? {} : { id: nid }];
+      return [is(`${p}.create200`) ? 200 : 201, shown];
     }
-    if (method === "GET" && !id) {
+    if (method === "GET" && id === undefined) {
       const want = url.searchParams.get(key);
       const list = [...store.values()].filter((x) => want == null || String(x[key]).includes(want));
-      return [200, brk === `${p}.list.empty` ? [] : list];
+      if (is(`${p}.list.empty`)) return [200, []];
+      // 비어 있지 않지만 그 사용자는 없다 — `length > 0` 완화가 통과한다.
+      if (is(`${p}.list.others`)) return [200, [{ id: randomUUID(), [key]: "someone-else" }]];
+      // 이름이 다른 키에 있다 — 「직렬화에 이름이 보이는가」 완화가 통과한다.
+      if (is(`${p}.list.otherkey`)) return [200, list.map((x) => ({ id: x.id, name: x[key] }))];
+      // 접미가 붙은 이름 — `includes` 완화가 통과한다.
+      if (is(`${p}.list.nearmiss`)) return [200, list.map((x) => ({ ...x, [key]: `${x[key]}-x` }))];
+      return [200, list];
     }
-    if (method === "GET" && id) {
+    if (method === "GET") {
       const x = store.get(id);
-      if (x) return [200, { ...x, [key]: brk === `${p}.get.wrong` ? "someone-else" : x[key] }];
-      // 삭제 뒤 조회 일탈 — 지운 것을 여전히 200 으로 낸다.
-      if (st.gone.has(id) && brk === `${p}.getafterdelete200`) return [200, st.gone.get(id)];
-      if (st.gone.has(id) && brk === `${p}.getafterdelete500`) return [500, { error: "boom" }];
+      if (x) {
+        const shown = is(`${p}.get.wrong`) ? "someone-else" : is(`${p}.get.suffix`) ? `${x[key]}-x` : x[key];
+        return [code(`${p}.get`, 200, 201), { ...x, [key]: shown }];
+      }
+      // 삭제 뒤 조회 일탈 — 지운 것을 여전히 200 으로, 또는 404 가 아닌 오류로 낸다.
+      if (st.gone.has(id) && is(`${p}.getafterdelete200`)) return [200, st.gone.get(id)];
+      if (st.gone.has(id) && is(`${p}.getafterdelete500`)) return [500, { error: "boom" }];
+      if (st.gone.has(id) && is(`${p}.getafterdelete410`)) return [410, { error: "gone" }];
       return [404, { error: "not found" }];
     }
-    if (method === "DELETE" && id) {
+    if (method === "DELETE" && id !== undefined) {
       const x = store.get(id);
       if (!x) return [404, { error: "not found" }];
       store.delete(id); st.gone.set(id, x);
-      return brk === `${p}.delete200` ? [200, {}] : [204, undefined];
+      return is(`${p}.delete200`) ? [200, {}] : [204, undefined];
     }
   }
   return [404, { error: `no route ${method} ${path}` }];
@@ -180,44 +222,84 @@ function runConformance({ base, kc, outDir = TMP }) {
   });
 }
 
-// 검사 이름마다 최소 하나. 판정식이 여러 절이면 절마다 하나씩 더 둔다(한 절을 지워도 잡히게).
-// ⚠️ 4xx 를 정확히 요구하는 검사에는 5xx 일탈도 둔다 — 2xx 일탈만 있으면 `=== 403` → `>= 400` 같은 완화가 살아남는다(실측).
+// 검사 이름마다 최소 하나. 판정식이 여러 절이면 절마다, 그럴듯한 완화마다 그것을 통과할 일탈을 하나씩 둔다
+// (위 가짜 머리 주석의 세 부류). 약화 변이 73종을 돌려 SILENT 가 0 이 될 때까지 넣었다.
 const MODES = [
   ["healthz 200", "healthz.down", "healthz 가 status:down"],
+  ["healthz 200", "healthz.status", "healthz 가 201"],
   ["token(client-creds)", "token.zero", "client-creds 토큰 expiresIn 0"],
+  ["token(client-creds)", "token.neg", "client-creds 토큰 expiresIn -1"],
+  ["token(client-creds)", "token.status", "client-creds 토큰이 201"],
   ["obtain access_token", "obtain.none", "KC 토큰 엔드포인트가 access_token 없이 401"],
+  ["obtain access_token", "obtain.empty", "access_token 이 빈 문자열"],
+  ["obtain access_token", "obtain.null", "access_token 이 null"],
   ["validate 200", "validate.noaud", "audience 가 빈 배열"],
   ["validate 200", "validate.audstring", "audience 가 배열이 아닌 문자열"],
   ["validate 200", "validate.noissuer", "issuer 없음"],
+  ["validate 200", "validate.emptyissuer", "issuer 가 빈 문자열"],
+  ["validate 200", "validate.status", "validate 가 201"],
   ["validate rejects garbage 401", "garbage.200", "쓰레기 토큰을 200 으로 받음"],
   ["validate rejects garbage 401", "garbage.500", "쓰레기 토큰에 500(거부가 아니라 크래시)"],
+  ["validate rejects garbage 401", "garbage.403", "쓰레기 토큰에 403(401 이 아닌 4xx)"],
   ["introspect active", "introspect.inactive", "introspect active:false"],
+  ["introspect active", "introspect.missing", "introspect 에 active 없음"],
+  ["introspect active", "introspect.string", "introspect active:\"true\"(문자열)"],
+  ["introspect active", "introspect.null", "introspect active:null"],
+  ["introspect active", "introspect.status", "introspect 가 201"],
   ["authz-url S256", "authz.fallback", "요청한 redirect_uri 를 무시하고 폴백"],
   ["token/password", "password.norefresh", "hasRefresh false"],
+  ["token/password", "password.refreshstring", "hasRefresh \"true\"(문자열)"],
+  ["token/password", "password.refreshmissing", "hasRefresh 없음"],
   ["token/password", "password.zero", "password 토큰 expiresIn 0"],
+  ["token/password", "password.neg", "password 토큰 expiresIn -1"],
+  ["token/password", "password.status", "password 토큰이 201"],
   ["refresh", "refresh.zero", "refresh expiresIn 0"],
+  ["refresh", "refresh.neg", "refresh expiresIn -1"],
+  ["refresh", "refresh.status", "refresh 가 201"],
   ["logout 204", "logout.200", "logout 이 200"],
   ["user create 201", "user.noid", "201 인데 id 없음"],
+  ["user create 201", "user.nullid", "201 인데 id:null"],
+  ["user create 201", "user.emptyid", "201 인데 id:\"\""],
   ["user create 201", "user.create200", "생성이 200"],
   ["user duplicate 409", "user.dup201", "중복 username 을 201"],
   ["user duplicate 409", "user.dup500", "중복 username 에 500"],
+  ["user duplicate 409", "user.dup400", "중복 username 에 400(409 가 아닌 4xx)"],
   ["user get 200", "user.get.wrong", "조회한 username 이 다름"],
-  ["user list by username", "user.list.empty", "username 목록에 그 사용자 없음"],
+  ["user get 200", "user.get.suffix", "조회한 username 에 접미가 붙음"],
+  ["user get 200", "user.get.status", "조회가 201"],
+  ["user list by username", "user.list.empty", "username 목록이 비었음"],
+  ["user list by username", "user.list.others", "username 목록이 다른 사용자만 담음(비어 있지 않음)"],
+  ["user list by username", "user.list.otherkey", "username 목록의 원소가 이름을 다른 키(name)에 담음"],
+  ["user list by username", "user.list.nearmiss", "username 목록의 이름에 접미가 붙음"],
   ["user delete 204", "user.delete200", "삭제가 200"],
   ["user get-after-delete 404", "user.getafterdelete200", "삭제 뒤 조회가 200"],
   ["user get-after-delete 404", "user.getafterdelete500", "삭제 뒤 조회가 500"],
+  ["user get-after-delete 404", "user.getafterdelete410", "삭제 뒤 조회가 410(404 가 아닌 4xx)"],
   ["client create 201", "client.noid", "201 인데 id 없음"],
+  ["client create 201", "client.nullid", "201 인데 id:null"],
+  ["client create 201", "client.emptyid", "201 인데 id:\"\""],
+  ["client create 201", "client.create200", "생성이 200"],
   ["client get 200", "client.get.wrong", "조회한 clientId 가 다름"],
+  ["client get 200", "client.get.suffix", "조회한 clientId 에 접미가 붙음"],
+  ["client get 200", "client.get.status", "조회가 201"],
   ["client delete 204", "client.delete200", "삭제가 200"],
-  ["role create 201", "role.create.wrongname", "생성 응답의 name 이 다름"],
+  ["role create 201", "role.create.wrongname", "생성 응답의 name 에 접미가 붙음"],
   ["role create 201", "role.create200", "생성이 200"],
   ["role get 200", "role.get.wrong", "조회한 name 이 다름"],
+  ["role get 200", "role.get.suffix", "조회한 name 에 접미가 붙음"],
+  ["role get 200", "role.get.status", "조회가 201"],
   ["role delete 204", "role.delete200", "삭제가 200"],
   ["group create 201", "group.noid", "201 인데 id 없음"],
+  ["group create 201", "group.nullid", "201 인데 id:null"],
+  ["group create 201", "group.emptyid", "201 인데 id:\"\""],
+  ["group create 201", "group.create200", "생성이 200"],
   ["group get 200", "group.get.wrong", "조회한 name 이 다름"],
+  ["group get 200", "group.get.suffix", "조회한 name 에 접미가 붙음"],
+  ["group get 200", "group.get.status", "조회가 201"],
   ["group delete 204", "group.delete200", "삭제가 200"],
   ["realms create 403 (realm SA)", "realms.201", "realm 생성이 201"],
   ["realms create 403 (realm SA)", "realms.500", "realm 생성이 500(권한 거부가 아니라 크래시)"],
+  ["realms create 403 (realm SA)", "realms.401", "realm 생성이 401(403 이 아닌 4xx)"],
 ];
 
 async function main() {
