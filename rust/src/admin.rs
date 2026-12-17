@@ -142,7 +142,7 @@ fn last_segments(path: &str) -> (Option<&str>, &str) {
 /// 머리가 왔으니 상태가 답이다. ⚠️ 받은 바이트를 모으지 않는다 — 청크마다 세고 버린다.
 /// ⚠️ reqwest 가 압축을 풀면(이 crate 는 그 기능을 켜지 않는다 — 소비자 빌드의 기능 통합) 푼 본문의 길이를 미리 알 수
 /// 없어 `content_length()` 가 `None` 이다(`size_hint` 가 정확하지 않다) — 그 본문은 푼 바이트로 상한까지 비우고, 그
-/// 안에서 멈추면 기한까지 기다린다.
+/// 안에서 멈추면 기한까지 기다린다(gzip 을 켠 소비자 빌드로 잰다 — `tests/gzip_consumer`).
 async fn reject(mut resp: reqwest::Response) -> KeycloakError {
     let status = resp.status().as_u16();
     if resp

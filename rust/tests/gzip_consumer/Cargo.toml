@@ -1,0 +1,29 @@
+# 소비자 빌드가 reqwest 의 `gzip` 을 켠 경우 — 등록부 `wave4-hardening-rust`(「푼 바이트」 조항).
+#
+# SDK 는 reqwest 의 압축 기능을 켜지 않는다. 그러나 소비자의 다른 의존이 켜면 cargo 의 기능 통합으로 SDK 가 쓰는
+# reqwest 도 압축을 푼다 — 그때 상한(admin 오류 본문 · 토큰 응답 · JWKS)이 **푼 바이트**를 센다는 README·rustdoc 의
+# 주장을 이 패키지가 잰다. SDK 의 `[dev-dependencies]` 에 gzip 을 넣으면 SDK 의 모든 시험이 gzip 빌드로 돌아 기본 빌드
+# (기능 없음)가 시험에서 사라진다 — 그래서 따로 둔 소비자 패키지다. `rust/Cargo.toml` 의 `exclude = ["/tests"]` 로
+# .crate 에 실리지 않는다.
+#
+# 돌리는 법(CI `rust-ci.yml` 과 같다 — SDK 의 커밋된 락을 복사해 공통 의존의 판을 맞춘다):
+#   cp rust/Cargo.lock rust/tests/gzip_consumer/Cargo.lock
+#   cargo test --manifest-path rust/tests/gzip_consumer/Cargo.toml
+[package]
+name = "gzip-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# 바깥 `rust/Cargo.toml` 의 작업공간으로 잡히지 않게 — 이 패키지 혼자가 작업공간이다.
+[workspace]
+
+[dependencies]
+keycloak-sdk = { path = "../.." }
+# ⚠️ 이 줄이 이 패키지의 존재 이유다 — 소비자 쪽 reqwest 0.12 에 `gzip` 을 켜 SDK 의 reqwest 와 통합시킨다.
+reqwest = { version = "0.12", default-features = false, features = ["gzip"] }
+
+[dev-dependencies]
+tokio = { version = "1.52", features = ["rt-multi-thread", "macros", "time"] }
+async-trait = "0.1"
+flate2 = "1"
