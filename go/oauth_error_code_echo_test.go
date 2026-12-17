@@ -267,10 +267,10 @@ func TestOAuthErrorCodeOverlap(t *testing.T) {
 }
 
 // The rows all nine languages share: the overlap ignores ASCII case (an IdP or proxy that echoes the secret lowercased),
-// and the shape is exactly [a-z_]{1,64}.
+// sees an echo that also drops every char outside [a-z_], and the shape is exactly [a-z_]{1,64}.
 func TestOAuthErrorCodeSharedRows(t *testing.T) {
-	// V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree; a secret's
-	// non-ASCII letter is compared as itself.
+	// V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree: the sign is
+	// dropped (skeleton "ey"), where a Unicode lowercase would keep it as "k" (skeleton "key", which holds "ke").
 	kelvinEy := string(rune(0x212A)) + "ey"
 	for _, c := range []struct {
 		row, s string
@@ -281,9 +281,15 @@ func TestOAuthErrorCodeSharedRows(t *testing.T) {
 		{"V2 a truncated lowercased echo", "mysec", []string{"MySecret"}, ""},
 		{"V3 an extended lowercased echo", "invalid_mysecret_x", []string{"MySecret"}, ""},
 		{"V4 control", "invalid_grant", []string{"MySecret"}, "invalid_grant"},
-		{"V5 the fold is ASCII only", "key", []string{kelvinEy}, "key"},
+		{"V5 the fold is ASCII only", "ke", []string{kelvinEy}, "ke"},
 		{"V6 the shape", "invalid__grant", nil, "invalid__grant"},
 		{"V6 the shape", "_", nil, "_"},
+		{"V7 a projected echo", "abcde_f", []string{"Ab3.Cd-9e_F"}, ""},
+		{"V8 a truncated projected echo", "bcde", []string{"Ab3.Cd-9e_F"}, ""},
+		{"V9 an extended projected echo", "invalid_abcde_f", []string{"Ab3.Cd-9e_F"}, ""},
+		{"V10 the price: a skeleton inside the code", "unauthorized_client", []string{"Un4authorized"}, ""},
+		{"V11 control: a JWT's skeleton", "invalid_grant", []string{"eyJhbGciOiJIUzI1NiJ9.e30.sig"}, "invalid_grant"},
+		{"V12 a secret with no code char is not compared", "invalid_grant", []string{"1234-5678"}, "invalid_grant"},
 	} {
 		t.Run(c.row+" "+c.s, func(t *testing.T) {
 			if got := oauthErrorCode(c.s, c.sent...); got != c.want {
