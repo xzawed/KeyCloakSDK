@@ -172,11 +172,13 @@ function lexWords(text) {
   let cur = null
   let exp = false
   let bare = false // 따옴표 밖 전개 — 셸이 낱말을 다시 나눈다(게이트 명령줄 대조가 본다)
+  let ansi = false // 따옴표 밖 `$'…'` · `$"…"` — bash 가 `$` 를 지운다(이 모델은 `$` 를 글자로 남긴다)
   const flush = () => {
-    if (cur !== null) out.push({ w: cur, exp, bare })
+    if (cur !== null) out.push({ w: cur, exp, bare, ansi })
     cur = null
     exp = false
     bare = false
+    ansi = false
   }
   for (let i = 0; i < text.length; ) {
     const c = text[i]
@@ -210,6 +212,7 @@ function lexWords(text) {
       i += 2
     } else {
       if (c === '`' || (c === '$' && EXPANDS.test(text[i + 1] ?? ''))) exp = bare = true
+      if (c === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) ansi = true
       cur = (cur ?? '') + c
       i++
     }
@@ -1523,8 +1526,13 @@ function workflowJobs(rel, lang) {
               blk.push(rawOf(body[j]).trim())
             }
             steps.push({ line: body[k].line, run: blk.join(m[2].trim().startsWith('>') ? ' ' : '\n') })
-          } else if (/^["']/.test(m[2])) steps.push({ line: body[k].line, run: m[2], quotedYaml: true })
-          else steps.push({ line: body[k].line, run: m[2] })
+          } else {
+            // plain · 따옴표 스칼라도 더 들여쓴 다음 줄로 이어진다(YAML 접기 — 공백 하나로 잇는다). 첫 줄만 읽던 동안 이어지는
+            // 줄의 덮어쓰기가 안 보였다(Grok 레그).
+            const more = []
+            for (let j = k + 1; j < body.length && body[j].text.trim() !== '' && ind(body[j].text) > keyCol; j++) more.push(body[j].text.trim())
+            steps.push({ line: body[k].line, run: [m[2], ...more].join(' '), quotedYaml: /^["']/.test(m[2]) })
+          }
         }
       })
     }
@@ -1557,6 +1565,8 @@ const VALUE_OPTS = new Set(['-f', '--file', '--framework', '--results-directory'
 function checkExpansions(wo, site, id) {
   wo.forEach((x, i) => {
     if (/\$\{\{|\}\}/.test(x.w)) throw new Fatal(site, id, `게이트 명령에 모르는 식 \`${x.w}\` 가 있다 — GitHub 이 글자로 갈아 끼워 옵션을 늘릴 수 있다`)
+    // bash 의 `$'…'` · `$"…"` 는 `$` 를 지우고 안쪽을 옵션으로 낸다 — 이 셸 모델은 그 인용을 벗기지 않는다(Grok 레그).
+    if (x.ansi) throw new Fatal(site, id, `게이트 명령의 낱말 \`${x.w}\` 에 글자 \`$\` 가 있다 — \`$'…'\` 같은 인용은 이 가드가 벗기지 않는다`)
     if (!x.exp) return
     const glued = x.w.match(/^--?[A-Za-z][\w.-]*[=:]/)
     const ok = !x.bare && ((glued && x.w.indexOf('$') > glued[0].length - 1) || (i > 0 && !wo[i - 1].exp && VALUE_OPTS.has(wo[i - 1].w)))

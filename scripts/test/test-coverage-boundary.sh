@@ -520,6 +520,12 @@ gate_case "php 매트릭스 값이 옵션" "[php] 게이트 잡의 매트릭스 
 fresh; sed -i 's#"test:unit": "vitest run --coverage test/unit"#"test:unit": "yarn vitest run --coverage test/unit"#' "$T/node/package.json"
 printf '      - run: npx vitest run --coverage\n' >> "$CI/node-ci.yml"
 gate_case "node vitest 를 감싼 스크립트" "[node] npm 스크립트가 vitest 를 감싼다"
+# Grok 코드 레그 2 — bash `$'…'` 는 `$` 를 글자로 남긴 채 옵션을 만든다 · 여러 줄 plain 스칼라의 이어지는 줄도 명령이다.
+fresh; sed -i "s#verify -DskipITs=true#verify -DskipITs=true \$'-Djacoco.skip=true'#" "$CI/ci.yml"
+assert_contains "$(cat "$CI/ci.yml")" "\$'-Djacoco.skip=true'" "(변이가 착지했는지 먼저 본다)"
+gate_case "java \$'…' 인용" "[java] 게이트 명령의 낱말"
+fresh; sed -i 's#^        run: mvn -B -f java/pom.xml verify -DskipITs=true$#        run: mvn -B -f java/pom.xml\n          verify -DskipITs=true -Djacoco.skip=true#' "$CI/ci.yml"
+gate_case "java 여러 줄 plain 스칼라" "[java] 게이트 명령에 덮어쓰기 \`-Djacoco.skip=true\`"
 # 대조군 — 같은 뜻의 짧은 옵션은 거짓 FAIL 이 아니다.
 fresh; sed -i 's#--settings dotnet/coverlet.runsettings#-s dotnet/coverlet.runsettings#' "$CI/dotnet-ci.yml"
 run check "$T"
