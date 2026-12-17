@@ -52,7 +52,8 @@ export function carriedOAuthError(
   for (const secret of sent) {
     if (secret === undefined || secret === null) continue
     const skeleton = codeSkeleton(String(secret))
-    if (skeleton.length > 0 && (value.includes(skeleton) || skeleton.includes(value))) return undefined
+    if (skeleton.length > 0 && (value.includes(skeleton) || skeleton.includes(value)))
+      return undefined
   }
   return value
 }

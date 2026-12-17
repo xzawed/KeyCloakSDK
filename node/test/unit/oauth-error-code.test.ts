@@ -80,7 +80,12 @@ describe('carriedOAuthError — 보낸 비밀과의 겹침', () => {
     ['V8 잘린 뼈대 되울림', 'bcde', ['Ab3.Cd-9e_F'], undefined],
     ['V9 덧붙은 뼈대 되울림', 'invalid_abcde_f', ['Ab3.Cd-9e_F'], undefined],
     ['V10 값 — 뼈대가 코드 안에 있다', 'unauthorized_client', ['Un4authorized'], undefined],
-    ['V11 대조군 — JWT 의 뼈대', 'invalid_grant', ['eyJhbGciOiJIUzI1NiJ9.e30.sig'], 'invalid_grant'],
+    [
+      'V11 대조군 — JWT 의 뼈대',
+      'invalid_grant',
+      ['eyJhbGciOiJIUzI1NiJ9.e30.sig'],
+      'invalid_grant',
+    ],
     ['V12 코드 글자가 없는 비밀은 대지 않는다', 'invalid_grant', ['1234-5678'], 'invalid_grant'],
   ] as const)('%s — %s', (_row, value, sent, want) => {
     expect(carriedOAuthError(value, sent)).toBe(want)
