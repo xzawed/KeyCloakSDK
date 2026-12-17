@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=125107 max-raw-bytes=130095 -->
-<!-- max-bytes 125859 → 125107 · max-raw-bytes 131953 → 130095: error_description · gzip 상한 · aio 루프 경계 마감 — 닫힘 둘 · 진입점 후보 교체 · 옛 예산 이력 하나(discovery-roundtrip)는 git log 로. -->
+<!-- doc-budget: max-bytes=125059 max-raw-bytes=129979 -->
+<!-- max-bytes 125107 → 125059 · max-raw-bytes 130095 → 129979: OAuth 코드 뼈대 대조 · php 같은 줄 가지 기각 — 닫힘 둘 · 진입점 후보 교체. -->
 <!-- max-bytes 그대로(여유 300B 안) · max-raw-bytes 133217 → 131953: glob 번들 · JVM 토큰 가드 잔여 마감 — 닫힘 둘 · 진입점 후보 교체 · 옛 예산 이력 하나(config-validation-gaps)는 git log 로. -->
 <!-- max-bytes 126940 → 125859 · max-raw-bytes 134249 → 133217: 라이선스 단언 · 하네스 포트 둘 마감 — 닫힘 셋 · install 포트의 옛 실측 세 줄은 git log 로 · 새 항목 하나(전이 라이선스) · 체크박스 414 → 415 · 후보 교체. -->
 <!-- max-bytes 129233 → 129494 · max-raw-bytes 136526 → 136570: auth-surface 마감(표 + 가드) · 새 항목 하나(무효 워크플로 — #1439) · 후보 교체 · 체크박스 413 → 414. 옛 예산 이력 둘은 git log 로. -->
@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `oauth-error-echo-projection`(판정 — 위임 권장안) → `php-unit-unreached-same-line-branch`. `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `error-message-surface-unspecified`(먼저 `kid` 줄바꿈을 아홉 언어에서 잰다) → `auth-ropc-password-grant`(새 공개 API — 아홉 언어 minor). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -222,7 +222,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 241건 (열림 15)
+## C. 품질 부채 — 241건 (열림 14)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -265,7 +265,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `node-typeerror-cause-parse-as-transport` **[L/S · 닫힘 2026-11-21 #1196]** 「TypeError + Error cause = 전송」은 제 `code` 가 없는 TypeError(undici 의 fetch 실패)에만 — oauth4webapi 의 `CodedTypeError` 는 늘 code 를 단다
 - [x] `ruby-provider-parsing-error-admin-status` **[L/S · 닫힘 2026-11-21 #1197]** `BearerAuth` 가 공급자의 `Faraday::ParsingError` 만 `TransportError` 로 — 다른 공급자 오류는 그대로
 - [ ] `admin-create-no-id-shape-divergent` **[L/S · 신규 2026-11-21 · 유예 2026-11-23 — 다음 메이저 · 목표 = 오류]** create 의 「id 없음」 모양이 갈린다 — Node · .NET · Kotlin · Python 은 오류(계급도 갈린다 — python 은 상태 없는 `KeycloakTransportError`), Java · Go · Rust · Ruby 는 null · `""` · `None` · nil · 어느 쪽으로 맞춰도 MAJOR 다(Java · Go · Rust 의 API 문서가 그 값을 약속하고 나머지는 null 아닌 반환형 — 셋의 문서는 #1204) · 목표는 상태를 실은 오류(PM · Grok 일치) · 되살릴 조건: Java · Go · Rust · Ruby 의 다음 메이저 · `java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/CreatedIds.java`
-- [ ] `oauth-error-echo-projection` **[L/S · 신규 2026-11-20 · 판정 필요]** 소문자로 바꾸며 `[a-z_]` 밖 글자(JWT `.` · PKCE `-._~` · 숫자)를 지우는 되울림은 비연속이라 겹침이 못 본다 — 두 쪽을 `[a-z]` 로 깎아 대조하면 짧은 코드까지 잃는다(#1180 Grok) · `.claude/rules/security.md`
+- [x] `oauth-error-echo-projection` **[L/S · 닫힘 2026-12-18 · PM · Grok 일치]** 비밀의 뼈대(ASCII 소문자 `[a-z_]`)와 두 쪽 겹침 · 시험 `V1`–`V12` 공유 행 · 코드 글자까지 지운 부분열은 못 본다
 - [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 298행 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
 - [x] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 — 접음]** 참이고 더 넓었다 → `token-error-content-type-divergent`
 - [x] `rust-lowlevel-ctor-redirect-policy` **[L/S · 닫힘 2026-11-27 #1221 · 길 A]** rustdoc 으로 닫음 · 길 B `rust-lowlevel-ctor-builder` · 서사: #1221 본문
@@ -492,7 +492,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 110건 (열림 6)
+## D. 원장 밖 — 110건 (열림 5)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -569,7 +569,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `coverage-omit-no-ssot` **[M/M · 닫힘 2026-09-27 #662]** 조인 가드 `scripts/coverage-boundary.mjs check`(비-required 잡 `coverage-boundary`)가 언어별 SSOT 아홉을 모든 사본과 대조한다 · 잔여 SILENT 는 `coverage-boundary-guard-residuals`
 - [x] `coverage-boundary-guard-residuals` **[L/S · 신규 2026-09-27 · 닫힘 2026-12-17]** md 펜스 · 들여쓴 코드 · go 프로필 사슬 · jacoco `${…}`/skip · Kover `excludedSourceSets` · vitest `!` · spec_helper 밖 SimpleCov · 스윕 확장 → FAIL/DRIFT · 시험 `test-coverage-boundary.sh` 「잔여 자리」 절
 - [x] `coverage-gate-cli-overrides` **[L/S · 신규·닫힘 2026-12-17]** 가드 (4) 절 — 언어마다 게이트 명령을 찾고(0 이면 FAIL) 덮어쓰기 · 셸 전개 · 잡 환경 손잡이 · 대체 설정 파일을 FAIL · 시험 「게이트 명령줄」 절
-- [ ] `php-unit-unreached-same-line-branch` **[L/S · 신규 2026-11-18]** php 의 단위 미도달 장부는 줄만 센다 — PHPUnit 12.5.33 · Xdebug 3.5.3 `--path-coverage` 의 XML 에도 가지 · 경로 수가 없다 — 행복 경로가 도는 줄의 실패 갈래(`?? throw`)는 안 보인다(자가테스트가 고정) · `scripts/integration-coverage.mjs`
+- [x] `php-unit-unreached-same-line-branch` **[L/S · 기각 2026-12-18 · Grok 일치]** Xdebug 3.5.3 은 `??` · `?:` 를 가르지 않고 가지 적중이 줄과 어긋난다(`AdminClient::isTokenGrant` 진입) · rejected.md 「PHP 브랜치 커버리지 게이트」 · 되살릴 조건 = 그 둘을 가르고 줄과 맞는 드라이버가 잡 한도에 든다
 - [x] `readme-quickstarts-ungated` **[M/M · 닫힘 2026-11-15 #1099]** 다섯 언어 예제를 타입검사 · 정적분석 · 컴파일에(ruby 는 가짜 서버 실행) · `ruby/spec/unit/examples_quickstart_spec.rb`
 - [x] `examples-never-run-against-keycloak` **[L/M · 신규·닫힘 2026-11-15 #1102]** 설치 하네스가 README 예제 일곱을 실서버에 대고 돌린다 · `harness/install/consume/`
 - [x] `integration-ledger-blind-to-harness-runs` **[L/S · 신규 2026-11-15 · 닫힘 2026-11-16 #1104]** 장부가 `harness:install` 소유를 받는다 — 트리에서 확인한 연결만(조건은 `scripts/integration-coverage.mjs` 의 「하네스 소유」 절)
