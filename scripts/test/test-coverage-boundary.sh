@@ -483,6 +483,13 @@ gate_case "python 세 겹 따옴표 addopts" "[python] addopts 의 세 겹 따�
 fresh; sed -i 's#npm run test:unit#npm test#' "$CI/node-ci.yml"; sed -i 's#"test:unit": "vitest run --coverage test/unit"#"test": "vitest run --coverage.include=src/only --coverage test/unit"#' "$T/node/package.json"
 printf '      - run: npx vitest --coverage\n' >> "$CI/node-ci.yml"
 gate_case "node npm test 꼴" "[node] 게이트 명령에 덮어쓰기 \`--coverage.include=src/only\`"
+# Grok 코드 레그 5 — ini-values 블록 스칼라 · 확장자 붙은 실행 파일(`dotnet.exe`) · JSON 이 객체가 아닌 package.json.
+fresh; sed -i 's#^          coverage: pcov$#          coverage: pcov\n          ini-values: |\n            pcov.exclude=src/x#' "$CI/php-ci.yml"
+gate_case "php ini-values 블록" "[php] setup-php ini-values 가 pcov/xdebug 를 설정한다"
+fresh; printf '  other:\n    runs-on: windows-latest\n    steps:\n      - run: dotnet.exe test --collect:"XPlat Code Coverage" --settings alt.runsettings\n' >> "$CI/dotnet-ci.yml"
+gate_case "dotnet.exe 꼴" "[dotnet] 게이트는 \`--settings dotnet/coverlet.runsettings\` 하나를 읽어야 한다(찾음: alt.runsettings)"
+fresh; printf 'null' > "$T/node/package.json"
+gate_case "node package.json null" "[node] node/package.json 이 객체가 아니다"
 fresh; printf '[pytest]\naddopts = --no-cov\n' > "$T/python/pytest.ini"
 gate_case "python pytest.ini" "FAIL python/pytest.ini [python] 게이트 명령줄을 대신하는 설정 파일"
 fresh; sed -i 's#test:unit -- --reporter#test:unit -- --coverage.exclude=src/config.ts --reporter#' "$CI/node-ci.yml"

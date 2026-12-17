@@ -1576,7 +1576,8 @@ function checkExpansions(wo, site, id) {
 }
 // 값을 따로 받는 짧은 옵션은 붙인 꼴로도 낸다(`-D jacoco.skip=true` → `-Djacoco.skip=true`).
 const joinedTokens = (ws) => ws.flatMap((w, i) => (/^-[DPIpdocsx]$/.test(w) && ws[i + 1] !== undefined ? [w, w + ws[i + 1]] : [w]))
-const baseName = (w) => w.split('/').pop()
+// 실행 파일 확장자(`dotnet.exe` · `mvnw.cmd`)도 같은 도구다 — 안 벗기면 그 꼴의 두 번째 게이트가 안 보인다(Grok 레그).
+const baseName = (w) => w.split(/[\\/]/).pop().replace(/\.(exe|cmd|bat|ps1)$/i, '')
 const GATES = {
   java: {
     wf: '.github/workflows/ci.yml',
@@ -1690,6 +1691,7 @@ for (const [id, G] of Object.entries(GATES)) {
                   if (e instanceof Fatal) throw e
                   throw new Fatal('node/package.json', id, `node/package.json 을 JSON 으로 읽지 못했다 — ${e.message}`)
                 }
+                if (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) throw new Fatal('node/package.json', id, 'node/package.json 이 객체가 아니다')
                 const script = pkg.scripts?.[name]
                 if (typeof script !== 'string') throw new Fatal(site, id, `npm 스크립트 \`${name}\` 가 node/package.json 에 없다`)
                 // 스크립트가 다시 나뉘면(`a && b`) 첫 명령만 vitest 로 읽는다 — 그 밖은 이 가드가 모르는 모양이다.
@@ -1748,7 +1750,17 @@ for (const [id, G] of Object.entries(GATES)) {
       for (const w of l.text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [])
         if (envRe?.test(w)) throw new Fatal(`${G.wf}:${l.line}`, id, `게이트 잡에 환경 손잡이 \`${w}\` 가 나온다 — 게이트가 읽는 설정을 바깥에서 바꿀 수 있어 이 가드가 모델하지 않는다`)
     // setup-php 의 `ini-values` 는 php.ini 를 바꾼다(pcov.directory · pcov.exclude 가 재는 집합이다).
-    if (id === 'php') for (const l of gateJobs.flatMap((j) => j.lines)) if (/^\s*ini-values\s*:.*\b(pcov|xdebug)\./.test(l.text)) throw new Fatal(`${G.wf}:${l.line}`, id, 'setup-php ini-values 가 pcov/xdebug 를 설정한다 — 이 가드가 모델하지 않는다')
+    // 블록 스칼라(`ini-values: |`)의 다음 줄들도 값이다(Grok 레그).
+    if (id === 'php')
+      for (const j of gateJobs) {
+        let iv = -1
+        for (const l of j.lines) {
+          const ind = l.text.match(/^ */)[0].length
+          if (/^\s*ini-values\s*:/.test(l.text)) iv = ind
+          else if (iv >= 0 && l.text.trim() !== '' && ind <= iv) iv = -1
+          if (iv >= 0 && /\b(pcov|xdebug)\./.test(l.text)) throw new Fatal(`${G.wf}:${l.line}`, id, 'setup-php ini-values 가 pcov/xdebug 를 설정한다 — 이 가드가 모델하지 않는다')
+        }
+      }
     if (id === 'kotlin' && TRACKED.has('kotlin/gradle.properties'))
       read('kotlin/gradle.properties', 'kotlin').split('\n').forEach((t, i) => {
         if (!/^\s*[#!]/.test(t) && /kover/i.test(t)) throw new Fatal(`kotlin/gradle.properties:${i + 1}`, id, 'gradle.properties 에 kover 속성이 있다 — 이 가드가 모델하지 않는다')
