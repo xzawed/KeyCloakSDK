@@ -544,4 +544,69 @@ assert_eq "ok" "$(ok_if "$([ "$_ctr_hits" -ge 10 ] && echo 0 || echo 1)" "$_ctr_
 assert_eq "" "$(printf '%s' "$_ctr_bad" | sed 's/^ //')" \
   "[규칙10] 계수기를 손으로 되감는 자리가 있다 — \`_a_save\`/\`_a_restore\` 를 쓸 것(손 되감기는 파일 눈금을 남겨 서브셸 오라클을 거짓 양성으로 만든다)"
 
+# ---- 규칙 11: harness 의 판정 모듈은 **시험하는 파일이 있어야** 한다 ----
+# 규칙 3 은 「있는 *.test.mjs 가 도는가」만 본다 — 시험이 **아예 없는** 판정기는 그 스윕에 안 걸린다.
+# 실측(2026-12-17): `conformance.mjs` 의 `r.status === 409` 를 `>= 200` 으로 바꿔도 자가테스트 전부가 초록이었고,
+# `report/aggregate.mjs` 도 시험이 없었다. 둘 다 Docker 하네스 안에서만 돌아 아무도 판정식을 재지 않았다.
+# 판정: 추적되는 harness/**/*.{mjs,js,cjs}(시험 파일·harness/apps/ 제외)마다 형제 `<base>.test.mjs` 가 그 모듈을
+# **문자열 리터럴로** 가리키거나(import·spawn — 주석·빈 파일은 안 센다), 아래 면제표에 있어야 한다.
+# 면제표 한 줄 = 모듈|대신 시험하는 파일|그 파일이 담아야 할 문자열. 시험이 없는 것은 파일 자리에 `-` 와 사유.
+H11_EXEMPT='harness/conformance/authz-url.mjs|scripts/test/test-conformance-authz-url.sh|authz-url.mjs
+harness/security/probe.mjs|harness/security/probe.mjs|from "./verdict.mjs"
+harness/driver/scenarios.js|-|k6 스크립트 — 그 checks 의 판정은 report/aggregate.mjs(시험: aggregate.test.mjs)가 한다'
+# $1=루트 $2=모듈 경로 → 0 = 형제 시험이 그 모듈을 문자열 리터럴로 가리킨다.
+h11_sibling_ok() {
+  _h_f="$(basename "$2")"; _h_b="${_h_f%.*}"; _h_t="$1/$(dirname "$2")/$_h_b.test.mjs"
+  [ -f "$_h_t" ] || return 1
+  _h_re="$(printf '%s' "$_h_f" | sed 's/[].[^$*\\]/\\&/g')"
+  grep -v '^[[:space:]]*//' "$_h_t" | grep -qE "[\"'\`](\./)?$_h_re[\"'\`]"
+}
+# $1=루트 $2=추적 목록 $3=모듈 $4=대신 시험하는 파일(- = 없음) $5=그 파일이 담아야 할 문자열(또는 사유)
+# → 0 = 면제 줄이 유효하다. 모듈이 더는 추적되지 않으면 낡은 줄이므로 실패다.
+h11_row_ok() {
+  printf '%s\n' "$2" | grep -qxF "$3" || return 1
+  [ -n "$5" ] || return 1
+  [ "$4" = "-" ] && return 0
+  [ -f "$1/$4" ] || return 1
+  grep -vE '^[[:space:]]*(#|//)' "$1/$4" | grep -qF "$5"
+}
+H11_MODS="$(cd "$ROOT" && git ls-files -- 'harness/*.mjs' 'harness/*.js' 'harness/*.cjs' | grep -v '^harness/apps/' | grep -v '\.test\.mjs$' || true)"
+# 공허 방지 — 실측 8(2026-12-17). 목록이 줄면 스윕이 깨진 것이지 「전부 시험된다」가 아니다.
+_h11_n="$(printf '%s\n' "$H11_MODS" | grep -c . || true)"
+assert_eq "ok" "$(ok_if "$([ "$_h11_n" -ge 8 ] && echo 0 || echo 1)" "$_h11_n")" \
+  "[규칙11] harness 판정 모듈을 ${_h11_n}개만 찾았다(하한 8) — 스윕이 깨졌다"
+while IFS='|' read -r _hm _ht _hn; do
+  [ -n "$_hm" ] || continue
+  assert_eq "ok" "$(ok_if "$(h11_row_ok "$ROOT" "$H11_MODS" "$_hm" "$_ht" "$_hn" && echo 0 || echo 1)" "$_hm")" \
+    "[규칙11] 면제 줄이 유효하지 않다(모듈이 추적되지 않거나, 대신 시험하는 파일이 없거나 「$_hn」를 담지 않는다)"
+done <<EOF
+$H11_EXEMPT
+EOF
+for _hm in $H11_MODS; do
+  printf '%s\n' "$H11_EXEMPT" | cut -d'|' -f1 | grep -qxF "$_hm" && continue
+  assert_eq "ok" "$(ok_if "$(h11_sibling_ok "$ROOT" "$_hm" && echo 0 || echo 1)" "$_hm")" \
+    "[규칙11] 판정 모듈에 시험이 없다 — 형제 <base>.test.mjs 가 이 모듈을 import·spawn 하거나 면제표에 사유를 적을 것"
+done
+# 대조군 — 본체와 **같은 함수**를 임시 트리에 부른다(사본 정규식이면 본체가 썩어도 초록이다).
+_h11t="$(mktemp -d)"
+mkdir -p "$_h11t/harness/x"
+: > "$_h11t/harness/x/mod.mjs"
+assert_fails h11_sibling_ok "$_h11t" harness/x/mod.mjs                       # 형제 없음
+: > "$_h11t/harness/x/mod.test.mjs"
+assert_fails h11_sibling_ok "$_h11t" harness/x/mod.mjs                       # 빈 형제
+printf '%s\n' 'import { x } from "./other.mjs";' > "$_h11t/harness/x/mod.test.mjs"
+assert_fails h11_sibling_ok "$_h11t" harness/x/mod.mjs                       # 다른 모듈만 가리킨다
+printf '%s\n' '// 이 파일은 "./mod.mjs" 를 시험한다' > "$_h11t/harness/x/mod.test.mjs"
+assert_fails h11_sibling_ok "$_h11t" harness/x/mod.mjs                       # 주석 언급은 시험이 아니다
+printf '%s\n' 'import { x } from "./modXmjs";' > "$_h11t/harness/x/mod.test.mjs"
+assert_fails h11_sibling_ok "$_h11t" harness/x/mod.mjs                       # `.` 가 임의문자가 아니다
+printf '%s\n' 'import { x } from "./mod.mjs";' > "$_h11t/harness/x/mod.test.mjs"
+assert_ok    h11_sibling_ok "$_h11t" harness/x/mod.mjs                       # 정상 형제(오탐 방지)
+printf '%s\n' 'const M = new URL("./mod.mjs", import.meta.url);' > "$_h11t/harness/x/mod.test.mjs"
+assert_ok    h11_sibling_ok "$_h11t" harness/x/mod.mjs                       # spawn 경로도 센다
+assert_fails h11_row_ok "$ROOT" "$H11_MODS" harness/gone/old.mjs - '사유'     # 낡은 면제 줄
+assert_fails h11_row_ok "$ROOT" "$H11_MODS" harness/security/probe.mjs harness/security/probe.mjs 'from "./nope.mjs"'  # 담아야 할 문자열 없음
+assert_fails h11_row_ok "$ROOT" "$H11_MODS" harness/driver/scenarios.js - ''  # 사유 없는 면제
+rm -rf "$_h11t"
+
 assert_report

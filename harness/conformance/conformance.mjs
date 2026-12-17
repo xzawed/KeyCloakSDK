@@ -4,6 +4,9 @@ import { judgeAuthzUrl } from "./authz-url.mjs";
 const BASE = process.env.BASE, LANG = process.env.LANG || "unknown";
 const U = process.env.KC_USER || "alice", P = process.env.KC_PASS || "alice-password";
 const checks = [];
+// ⚠️ 결과를 쓰기 전에 루프가 비면 exit 0 이 된다 — 응답 없이 닫힌 연결에서 fetch 가 settle 하지 않은 채 실측됐다.
+// 정상 경로는 process.exit 로 끝나 beforeExit 가 불리지 않으므로, 이것이 불렸다면 결과 없는 종료다 → 크래시(2).
+process.on("beforeExit", () => { console.error(`[conformance ${LANG}] 결과를 쓰기 전에 이벤트 루프가 비었다(응답 없는 연결?)`); process.exit(2); });
 const rec = (name, ok, detail = "") => { checks.push({ name, ok, detail: String(detail).slice(0, 300) }); };
 const J = { "content-type": "application/json" };
 // ⚠️ 이 값은 시크릿이 아니라 **테스트 리소스 이름의 충돌 회피용**이다(`cf-xxxx`). 그래도
@@ -78,7 +81,9 @@ const run = async () => {
 
   const passed = checks.filter(c => c.ok).length, failed = checks.length - passed;
   const out = { lang: LANG, passed, failed, checks };
-  const fs = await import("node:fs"); fs.writeFileSync(`/out/${LANG}.conformance.json`, JSON.stringify(out, null, 2));
+  // 출력 디렉터리는 자가테스트(conformance.test.mjs)가 임시 디렉터리로 돌리려고 덮어쓴다 — 미설정이면 컨테이너의 /out.
+  const OUT_DIR = process.env.CONFORMANCE_OUT_DIR || "/out";
+  const fs = await import("node:fs"); fs.writeFileSync(`${OUT_DIR}/${LANG}.conformance.json`, JSON.stringify(out, null, 2));
   console.log(`[conformance ${LANG}] ${passed}/${checks.length} passed`);
   process.exit(failed > 0 ? 1 : 0);
 };

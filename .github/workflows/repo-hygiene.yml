@@ -510,6 +510,8 @@ jobs:
         run: |
           node harness/install/report/install-matrix.test.mjs
           node harness/report/score.test.mjs
+          node harness/report/aggregate.test.mjs
+          node harness/conformance/conformance.test.mjs
           node harness/security/verdict.test.mjs
 
       - name: 렐름 사본 가드 자가테스트(각 사본 ⊇ go 핵심)

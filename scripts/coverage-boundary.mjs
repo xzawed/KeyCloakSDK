@@ -171,10 +171,14 @@ function lexWords(text) {
   const out = []
   let cur = null
   let exp = false
+  let bare = false // 따옴표 밖 전개 — 셸이 낱말을 다시 나눈다(게이트 명령줄 대조가 본다)
+  let ansi = false // 따옴표 밖 `$'…'` · `$"…"` — bash 가 `$` 를 지운다(이 모델은 `$` 를 글자로 남긴다)
   const flush = () => {
-    if (cur !== null) out.push({ w: cur, exp })
+    if (cur !== null) out.push({ w: cur, exp, bare, ansi })
     cur = null
     exp = false
+    bare = false
+    ansi = false
   }
   for (let i = 0; i < text.length; ) {
     const c = text[i]
@@ -207,7 +211,8 @@ function lexWords(text) {
       cur = (cur ?? '') + (text[i + 1] ?? '')
       i += 2
     } else {
-      if (c === '`' || (c === '$' && EXPANDS.test(text[i + 1] ?? ''))) exp = true
+      if (c === '`' || (c === '$' && EXPANDS.test(text[i + 1] ?? ''))) exp = bare = true
+      if (c === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) ansi = true
       cur = (cur ?? '') + c
       i++
     }
@@ -1247,7 +1252,8 @@ function tomlKeyLine(text, section, key) {
   const L = text.split('\n')
   for (let i = 0; i < L.length; i++) {
     const l = L[i].replace(/^\s*#.*$/, '')
-    if (/^\s*\[[^\]]+\]\s*$/.test(l)) inSec = l.trim() === `[${section}]`
+    // 표 머리 뒤의 주석(`[sec] # …`)도 머리다 — 못 읽으면 앞 표가 이어지는 것으로 잘못 센다(Grok 레그).
+    if (/^\s*\[[^\]]+\]\s*(#.*)?$/.test(l)) inSec = l.replace(/#.*$/, '').trim() === `[${section}]`
     else if (inSec && new RegExp(`^\\s*${esc(key)}\\s*=`).test(l)) return i + 1
   }
   return 0
@@ -1465,12 +1471,334 @@ guard(() => {
   }
 })
 
+// (4) 게이트 명령줄 — 설정 파일 밖에서 게이트를 끄거나 재는 집합을 바꾸는 손잡이(등록부 coverage-gate-cli-overrides).
+//     위 SSOT 는 설정 파일이라, 게이트 명령 · 그 잡의 환경이 그것을 덮으면 설정은 그대로인데 게이트가 꺼진다(실측:
+//     ci.yml 게이트에 `-Djacoco.skip=true` 를 붙여도 이 가드 rc 0 이었다). 언어마다 게이트 명령을 찾고(0 개면 FAIL — 공허),
+//     그 명령의 덮어쓰기 · 그 잡과 워크플로 머리에 나오는 환경 손잡이 이름 · 명령줄을 대신하는 설정 파일을 FAIL 로 낸다.
+//     이름 대조는 잡 전체(주석 밖)다 — 단계 `env:` · 인라인 `X=… cmd` · `export` · `$GITHUB_ENV` 쓰기가 다 그 잡 안이다.
+//     go · rust 는 게이트 명령 자체가 SSOT 라(위 (1) · 사슬) 여기서는 그 밖의 손잡이만 본다.
+const stripYamlLine = (s) => {
+  let q = null
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (q) {
+      if (c === '\\' && q === '"') i++
+      else if (c === q) q = null
+    } else if (c === "'" || c === '"') q = c
+    else if (c === '#' && (i === 0 || /\s/.test(s[i - 1]))) return s.slice(0, i)
+  }
+  return s
+}
+// 워크플로 → { top: 잡 밖 줄, jobs: [{ name, lines, steps: [{ line, run }] }] } — 들여쓰기만으로 나눈다.
+function workflowJobs(rel, lang) {
+  const L = read(rel, lang).split('\n')
+  const ind = (s) => s.match(/^ */)[0].length
+  const code = (i) => stripYamlLine(L[i]).trimEnd()
+  const jobsAt = L.findIndex((_, i) => /^jobs\s*:$/.test(code(i)))
+  if (jobsAt < 0) throw new Fatal(rel, lang, '`jobs:` 를 찾지 못했다 — 게이트 단계를 읽을 수 없다')
+  const top = L.slice(0, jobsAt).map((t, i) => ({ line: i + 1, text: code(i) }))
+  const jobs = []
+  for (let i = jobsAt + 1; i < L.length; i++) {
+    const h = code(i).match(/^ {2}([\w-]+)\s*:$/)
+    if (!h) continue
+    let end = i + 1
+    while (end < L.length && (code(end).trim() === '' || ind(L[end]) > 2)) end++
+    const lines = []
+    for (let k = i; k < end; k++) lines.push({ line: k + 1, text: code(k) })
+    const steps = []
+    const at = lines.findIndex((l) => /^\s+steps\s*:$/.test(l.text))
+    if (at >= 0) {
+      const first = lines.slice(at + 1).find((l) => l.text.trim() !== '')
+      const si = first ? ind(first.text) : -1
+      const starts = lines.map((l, k) => (k > at && ind(l.text) === si && /^\s*-\s/.test(l.text) ? k : -1)).filter((k) => k >= 0)
+      starts.forEach((s, n) => {
+        const body = lines.slice(s, starts[n + 1] ?? lines.length)
+        for (let k = 0; k < body.length; k++) {
+          const m = body[k].text.match(/^(\s*)(?:-\s+)?run\s*:\s*(.*)$/)
+          if (!m) continue
+          const keyCol = body[k].text.indexOf('run')
+          // 블록 스칼라는 원문 줄로 읽는다(셸 `#` 주석은 셸 낱말 나누기가 걷는다).
+          const rawOf = (x) => L[x.line - 1]
+          if (/^[|>][-+0-9]*$/.test(m[2].trim())) {
+            const blk = []
+            for (let j = k + 1; j < body.length; j++) {
+              if (body[j].text.trim() === '' && rawOf(body[j]).trim() === '') continue
+              if (ind(rawOf(body[j])) <= keyCol) break
+              blk.push(rawOf(body[j]).trim())
+            }
+            steps.push({ line: body[k].line, run: blk.join(m[2].trim().startsWith('>') ? ' ' : '\n') })
+          } else {
+            // plain · 따옴표 스칼라도 더 들여쓴 다음 줄로 이어진다(YAML 접기 — 공백 하나로 잇는다). 첫 줄만 읽던 동안 이어지는
+            // 줄의 덮어쓰기가 안 보였다(Grok 레그).
+            const more = []
+            for (let j = k + 1; j < body.length && body[j].text.trim() !== '' && ind(body[j].text) > keyCol; j++) more.push(body[j].text.trim())
+            steps.push({ line: body[k].line, run: [m[2], ...more].join(' '), quotedYaml: /^["']/.test(m[2]) })
+          }
+        }
+      })
+    }
+    jobs.push({ name: h[1], lines, steps })
+    i = end - 1
+  }
+  return { top, jobs }
+}
+// 실행 문자열 → 단순 명령(낱말 배열)들. 줄 이음(`\`)을 잇고 연산자에서 끊는다.
+// GitHub 이 셸보다 먼저 글자로 갈아 끼우는 `${{ }}` 중 값이 이 저장소의 것인 식만 낱말 하나로 둔다(`matrix.*` 값은 아래에서
+// 따로 본다). 나머지 식은 그대로 남아 게이트 명령에서 FAIL 이다 — 따옴표도 그 값을 막지 못한다(글자 치환이라).
+const SAFE_GH = /\$\{\{\s*(runner\.temp|matrix\.[\w-]+|github\.(run_id|run_attempt|job|workspace)|strategy\.job-index)\s*\}\}/g
+function simpleCommands(run) {
+  const out = []
+  for (const line of run.replace(SAFE_GH, 'GH_EXPR').replace(/\\\r?\n/g, ' ').split('\n')) {
+    let cur = []
+    for (const x of lexWords(line)) {
+      if (x.op) {
+        if (cur.length) out.push(cur)
+        cur = []
+      } else cur.push(x)
+    }
+    if (cur.length) out.push(cur)
+  }
+  return out
+}
+// 게이트 명령의 전개 낱말 — 거부 목록은 글자만 본다. 허용은 따옴표 안 전개가 (a) 글자 옵션에 붙은 값(`--out=…`)이거나
+// (b) 값을 받는 글자 옵션 바로 뒤의 값일 때뿐이다. 따옴표 밖 전개는 셸이 낱말을 다시 나눠 옵션을 늘린다(Grok 레그).
+const VALUE_OPTS = new Set(['-f', '--file', '--framework', '--results-directory', '--logger', '--settings', '-s', '--log-junit', '--coverage-clover', '--out', '--junitxml'])
+function checkExpansions(wo, site, id) {
+  wo.forEach((x, i) => {
+    if (/\$\{\{|\}\}/.test(x.w)) throw new Fatal(site, id, `게이트 명령에 모르는 식 \`${x.w}\` 가 있다 — GitHub 이 글자로 갈아 끼워 옵션을 늘릴 수 있다`)
+    // bash 의 `$'…'` · `$"…"` 는 `$` 를 지우고 안쪽을 옵션으로 낸다 — 이 셸 모델은 그 인용을 벗기지 않는다(Grok 레그).
+    if (x.ansi) throw new Fatal(site, id, `게이트 명령의 낱말 \`${x.w}\` 에 글자 \`$\` 가 있다 — \`$'…'\` 같은 인용은 이 가드가 벗기지 않는다`)
+    if (!x.exp) return
+    const glued = x.w.match(/^--?[A-Za-z][\w.-]*[=:]/)
+    const ok = !x.bare && ((glued && x.w.indexOf('$') > glued[0].length - 1) || (i > 0 && !wo[i - 1].exp && VALUE_OPTS.has(wo[i - 1].w)))
+    if (!ok) throw new Fatal(site, id, `게이트 명령의 셸 전개 \`${x.w}\` 는 ${x.bare ? '따옴표 밖이라 낱말이 다시 나뉜다' : '옵션 값이 아니다'} — 그 값이 덮어쓰기일 수 있다`)
+  })
+}
+// 값을 따로 받는 짧은 옵션은 붙인 꼴로도 낸다(`-D jacoco.skip=true` → `-Djacoco.skip=true`).
+const joinedTokens = (ws) => ws.flatMap((w, i) => (/^-[DPIpdocsx]$/.test(w) && ws[i + 1] !== undefined ? [w, w + ws[i + 1]] : [w]))
+// 실행 파일 확장자(`dotnet.exe` · `mvnw.cmd`)도 같은 도구다 — 안 벗기면 그 꼴의 두 번째 게이트가 안 보인다(Grok 레그).
+const baseName = (w) => w.split(/[\\/]/).pop().replace(/\.(exe|cmd|bat|ps1)$/i, '')
+const GATES = {
+  java: {
+    wf: '.github/workflows/ci.yml',
+    tool: (ws) => ws.findIndex((w) => /^mvnw?(\.cmd)?$/.test(baseName(w))),
+    // check 골은 verify 단계에 걸린다 — 그 단계에 이르면서 테스트를 도는 실행이 게이트다. release-bundle 의 `-Prelease deploy
+    // -DskipTests … -Djacoco.skip=true` 는 게이트가 아니다(처음 판은 그것을 게이트로 읽었다 — Grok 레그). 게이트에 skip 을
+    // 붙이면 게이트가 0 개가 되어 아래 공허 FAIL 로 드러난다.
+    isGate: (a) => a.some((w) => /^(verify|install|deploy)$/.test(w)) && !joinedTokens(a).some((w) => /^-D(skipTests|maven\.test\.skip)(=true)?$/.test(w)),
+    // `-Dtest=… -Dsurefire.failIfNoSpecifiedTests=false` 는 테스트 0 → exec 파일 없음 → check 가 「건너뜀」으로 초록이다.
+    deny: [/^-Djacoco\./, /^-D(skipTests|maven\.test\.skip|test=|it\.test=|surefire\.|failsafe\.)/, /^(-pl|--projects|-rf|--resume-from|-P|--activate-profiles|-N|--non-recursive|--define)(=|$)/, /^-P./],
+    env: /^(MAVEN_OPTS|MAVEN_ARGS|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS)$/,
+    files: ['java/.mvn/maven.config', 'java/.mvn/jvm.config', '.mvn/maven.config', '.mvn/jvm.config'],
+  },
+  kotlin: {
+    wf: '.github/workflows/kotlin-ci.yml',
+    tool: (ws) => ws.findIndex((w) => /^gradlew?(\.bat)?$/.test(baseName(w))),
+    isGate: (a) => a.some((w) => /(^|:)(koverVerify|check|build)$/.test(w)),
+    deny: [/^(-x|--exclude-task)(=|$)/, /^-x./, /^-[PD].*kover/i, /^(-I|--init-script|-m|--dry-run|--project-prop|--system-prop)(=|$)/, /^-I./],
+    env: /^(GRADLE_OPTS|ORG_GRADLE_PROJECT_\w+|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS)$/,
+  },
+  python: {
+    wf: '.github/workflows/python-ci.yml',
+    tool: (ws) => ws.findIndex((w, i) => /^py\.?test$/.test(baseName(w)) || (w === 'pytest' && ws[i - 1] === '-m')),
+    isGate: (a) => a.some((w) => /^--cov(=|$)/.test(w)),
+    deny: [/^--no-cov$/, /^--cov-(config|fail-under|reset)/, /^-pno:(pytest_)?cov$/, /^(-o|--override-ini|-c|--config-file|--rootdir)(=|$)/, /^-[oc]./],
+    env: /^(PYTEST_ADDOPTS|PYTEST_PLUGINS|PYTEST_DISABLE_PLUGIN_AUTOLOAD|COVERAGE_\w+|COV_CORE_\w+)$/,
+    files: ['python/pytest.ini', 'python/.pytest.ini', 'python/pytest.toml', 'python/.pytest.toml'],
+  },
+  node: {
+    wf: '.github/workflows/node-ci.yml',
+    tool: (ws) => ws.findIndex((w) => w === 'npm' || baseName(w) === 'vitest'),
+    isGate: (a) => a[0] === 'vitest' && a.some((w) => /^--coverage/.test(w)),
+    deny: [/^--coverage[.=]/, /^--no-coverage/, /^(-c|--config|-r|--root|--dir)(=|$)/],
+  },
+  dotnet: {
+    wf: '.github/workflows/dotnet-ci.yml',
+    tool: (ws) => ws.findIndex((w, i) => baseName(w) === 'dotnet' && ws[i + 1] === 'test'),
+    isGate: (a) => a.some((w) => /^--collect/.test(w)),
+    // 맨 `--` 뒤는 runsettings 덮어쓰기(`DataCollectionRunSettings.…Exclude=…`)다.
+    deny: [/^--$/, /^[-/]p(roperty)?:/i, /^--property/],
+  },
+  php: {
+    wf: '.github/workflows/php-ci.yml',
+    tool: (ws) => ws.findIndex((w) => baseName(w) === 'phpunit'),
+    isGate: (a) => a.some((w) => /^--coverage-/.test(w)),
+    deny: [/^--no-coverage$/, /^--coverage-filter/, /^(-c|--configuration|--no-configuration)(=|$)/, /^-c./, /^-d(pcov|xdebug)\./],
+    env: /^(PHPRC|PHP_INI_SCAN_DIR|XDEBUG_MODE|XDEBUG_CONFIG)$/,
+  },
+  ruby: {
+    wf: '.github/workflows/ruby-ci.yml',
+    tool: (ws) => ws.findIndex((w) => baseName(w) === 'rspec'),
+    isGate: () => true,
+    deny: [],
+    env: /^(RUBYOPT|SPEC_OPTS)$/, // + spec_helper 가 읽는 ENV 이름(아래) — RUN_INTEGRATION 은 게이트를 끈다
+  },
+  rust: {
+    wf: '.github/workflows/rust-ci.yml',
+    tool: (ws) => ws.findIndex((w, i) => w === 'llvm-cov' && baseName(ws[i - 1] ?? '') === 'cargo'),
+    isGate: (a) => a.some((w) => /^--fail-under/.test(w)),
+    deny: [/^--exclude/, /^(-p|--package)(=|$)/, /^-p./],
+    env: /^(CARGO_LLVM_COV\w*|LLVM_PROFILE_FILE)$/,
+  },
+  go: { wf: '.github/workflows/go-ci.yml', env: /^GOFLAGS$/ },
+}
+const GATE_FOUND = {}
+for (const [id, G] of Object.entries(GATES)) {
+  if (!S[id]) continue
+  guard(() => {
+    for (const f of G.files ?? []) if (TRACKED.has(f)) throw new Fatal(f, id, '게이트 명령줄을 대신하는 설정 파일이 있다 — 이 가드는 그 안의 덮어쓰기를 읽지 않는다')
+    const wf = workflowJobs(G.wf, id)
+    let envRe = G.env
+    if (id === 'ruby') {
+      // spec_helper 가 읽는 ENV 이름이 게이트 스위치다(`minimum_coverage … unless ENV["RUN_INTEGRATION"]`). 모르는 읽기 꼴
+      // (`ENV.to_h` · 변수 키 …)이 하나라도 있으면 이름 목록이 모자랄 수 있다 → FAIL.
+      // 주석은 위 ruby SSOT 와 같은 근사로 벗긴다(줄머리 또는 공백 뒤의 `#` 부터).
+      const helper = read('ruby/spec/spec_helper.rb', 'ruby')
+        .split('\n')
+        .map((l) => l.replace(/(^|\s)#.*$/, ''))
+        .join('\n')
+      const names = [...helper.matchAll(/\bENV(?:\[|\.fetch\(|\.key\?\()\s*["']([^"'\\]+)["']\s*[\],)]/g)].map((m) => m[1])
+      const uses = (helper.match(/\bENV\b/g) ?? []).length
+      if (uses !== names.length) throw new Fatal('ruby/spec/spec_helper.rb', 'ruby', `ENV 를 ${uses} 번 쓰는데 이름을 읽은 것은 ${names.length} 개다 — \`ENV["X"]\` · \`ENV.fetch("X")\` · \`ENV.key?("X")\` 밖의 꼴은 이 가드가 모른다`)
+      envRe = new RegExp(`^(RUBYOPT|SPEC_OPTS${names.map((n) => '|' + esc(n)).join('')})$`)
+    }
+    const gateJobs = []
+    let found = 0
+    if (G.tool) {
+      for (const job of wf.jobs)
+        for (const st of job.steps)
+          for (const cmdWords of simpleCommands(st.run)) {
+            const ws = cmdWords.map((x) => x.w)
+            const at = G.tool(ws)
+            if (at < 0) continue
+            let args = ws.slice(at + 1)
+            let argObjs = cmdWords.slice(at + 1)
+            let site = `${G.wf}:${st.line}`
+            if (id === 'node') {
+              if (ws[at] === 'npm') {
+                // `npm test`(`t` · `tst`)는 run 없이 scripts.test 를 돈다(Grok 레그). 그 밖의 하위 명령이 vitest 를 부르면
+                // (`npm exec vitest`) 이 가드가 모르는 꼴이다.
+                if (/^(t|tst|test)$/.test(args[0] ?? '')) args = ['run', 'test', ...args.slice(1)], argObjs = [{ w: 'run' }, { w: 'test' }, ...argObjs.slice(1)]
+                if (!/^run(-script)?$/.test(args[0] ?? '')) {
+                  if (args.some((w) => baseName(w) === 'vitest')) throw new Fatal(site, id, `npm ${args[0]} 이 vitest 를 부른다 — 이 가드는 \`npm run <스크립트>\` · \`npm test\` 만 읽는다`)
+                  continue
+                }
+                const name = args[1]
+                let pkg
+                try {
+                  pkg = JSON.parse(read('node/package.json', 'node'))
+                } catch (e) {
+                  if (e instanceof Fatal) throw e
+                  throw new Fatal('node/package.json', id, `node/package.json 을 JSON 으로 읽지 못했다 — ${e.message}`)
+                }
+                if (pkg === null || typeof pkg !== 'object' || Array.isArray(pkg)) throw new Fatal('node/package.json', id, 'node/package.json 이 객체가 아니다')
+                const script = pkg.scripts?.[name]
+                if (typeof script !== 'string') throw new Fatal(site, id, `npm 스크립트 \`${name}\` 가 node/package.json 에 없다`)
+                // 스크립트가 다시 나뉘면(`a && b`) 첫 명령만 vitest 로 읽는다 — 그 밖은 이 가드가 모르는 모양이다.
+                const sw = lexWords(script)
+                if (sw.some((x) => x.op)) throw new Fatal(`node/package.json scripts.${name}`, id, '게이트 스크립트에 셸 연산자가 있다 — 이 가드는 명령 하나만 읽는다')
+                // vitest 를 감싸는 스크립트(`yarn vitest …`)는 게이트로 못 읽는다 — 건너뛰면 다른 vitest 실행이 게이트 수를
+                // 채우고 진짜 게이트의 덮어쓰기는 안 보인다(Grok 레그).
+                if (baseName(sw[0]?.w ?? '') !== 'vitest' && sw.some((x) => baseName(x.w ?? '') === 'vitest'))
+                  throw new Fatal(`node/package.json scripts.${name}`, id, 'npm 스크립트가 vitest 를 감싼다 — 이 가드는 `vitest …` 로 시작하는 스크립트만 게이트로 읽는다')
+                const dd = args.indexOf('--')
+                argObjs = [...sw, ...(dd >= 0 ? argObjs.slice(dd + 1) : [])]
+                args = argObjs.map((x) => x.w)
+                site = `${site} (node/package.json scripts.${name})`
+              } else {
+                args = ['vitest', ...args]
+                argObjs = [{ w: 'vitest' }, ...argObjs]
+              }
+            }
+            if (!G.isGate(args)) continue
+            if (st.quotedYaml) throw new Fatal(site, id, 'YAML 따옴표 스칼라 안의 게이트 명령이다 — 이 가드는 그 이스케이프를 벗기지 않는다')
+            found++
+            if (!gateJobs.includes(job)) gateJobs.push(job)
+            checkExpansions([...cmdWords.slice(0, at), ...argObjs], site, id)
+            const raw = [...ws.slice(0, at), ...args]
+            const toks = joinedTokens(raw)
+            for (const t of toks) for (const re of G.deny) if (re.test(t)) throw new Fatal(site, id, `게이트 명령에 덮어쓰기 \`${t}\` 가 있다 — 설정 파일의 SSOT 를 명령줄이 덮는다`)
+            // `check`·`build` 가 게이트인 것은 빌드 스크립트가 `check` 를 `koverVerify` 에 매달 때뿐이다(Gradle 기본이 아니다).
+            // 그 배선을 안 보면 배선을 지우고 명령줄에서 koverVerify 를 빼도 통과한다(Grok 레그). 주석만 걷고(문자열은 둔다) 찾는다.
+            if (id === 'kotlin' && !args.some((w) => /(^|:)koverVerify$/.test(w))) {
+              const kts = read('kotlin/build.gradle.kts', 'kotlin').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n')
+              if (!/tasks\.named\(\s*"check"\s*\)\s*\{\s*dependsOn\(\s*"koverVerify"\s*\)\s*\}/.test(kts))
+                throw new Fatal(site, id, '게이트 명령에 koverVerify 가 없고 kotlin/build.gradle.kts 에 `tasks.named("check") { dependsOn("koverVerify") }` 도 없다')
+            }
+            if (id === 'node' && args.filter((w) => w === '--coverage').length !== 1) throw new Fatal(site, id, 'vitest 게이트에 맨 `--coverage` 가 정확히 하나여야 한다')
+            if (id === 'dotnet') {
+              const sets = raw.flatMap((w, i) => (/^(--settings|-s)$/.test(w) ? [raw[i + 1]] : /^--settings[:=]/.test(w) ? [w.slice(11)] : []))
+              if (sets.length !== 1 || sets[0] !== 'dotnet/coverlet.runsettings') throw new Fatal(site, id, `게이트는 \`--settings dotnet/coverlet.runsettings\` 하나를 읽어야 한다(찾음: ${sets.join(', ') || '없음'})`)
+            }
+            if (id === 'python') {
+              const addopts = pytestAddopts()
+              for (const t of joinedTokens(addopts.words)) for (const re of G.deny) if (re.test(t)) throw new Fatal(addopts.site, id, `pytest addopts 에 덮어쓰기 \`${t}\` 가 있다`)
+              const covs = joinedTokens([...args, ...addopts.words]).flatMap((w, i, a) => (w === '--cov' ? [a[i + 1] ?? ''] : w.startsWith('--cov=') ? [w.slice(6)] : []))
+              if (covs.length !== 1 || covs[0] !== 'keycloak_sdk') throw new Fatal(site, id, `게이트의 \`--cov\` 는 keycloak_sdk 하나여야 한다(찾음: ${covs.join(', ') || '없음'}) — 그 값이 재는 집합의 뿌리다`)
+            }
+          }
+      GATE_FOUND[id] = found
+      if (!found) throw new Fatal(G.wf, id, '게이트 명령을 하나도 찾지 못했다 — 모양이 바뀌었으면 이 대조가 공허해진다')
+    } else gateJobs.push(...wf.jobs)
+    // 매트릭스 값은 `${{ matrix.* }}` 로 게이트 명령에 글자 그대로 들어간다 — 옵션처럼 보이는 값(`-` 머리)은 FAIL.
+    for (const j of gateJobs) {
+      let mi = -1
+      j.lines.forEach((l, k) => {
+        const ind = l.text.match(/^ */)[0].length
+        if (/\bmatrix\s*:/.test(l.text)) mi = ind
+        else if (mi >= 0 && l.text.trim() !== '' && ind <= mi) mi = -1
+        if (mi < 0 && !/\bmatrix\s*:/.test(l.text)) return
+        const body = l.text.slice(l.text.search(/\bmatrix\s*:/) >= 0 ? l.text.search(/\bmatrix\s*:/) : 0)
+        for (const tok of body.split(/[\s'"`,\[\]{}]+/)) if (/^-./.test(tok)) throw new Fatal(`${G.wf}:${l.line}`, id, `게이트 잡의 매트릭스 값 \`${tok}\` 가 옵션처럼 보인다 — \${{ matrix.* }} 로 게이트 명령에 들어갈 수 있다`)
+      })
+    }
+    // 환경 손잡이 이름 — 게이트 잡 전체와 워크플로 머리(잡 밖)의 주석 밖 낱말.
+    for (const l of [...wf.top, ...gateJobs.flatMap((j) => j.lines)])
+      for (const w of l.text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [])
+        if (envRe?.test(w)) throw new Fatal(`${G.wf}:${l.line}`, id, `게이트 잡에 환경 손잡이 \`${w}\` 가 나온다 — 게이트가 읽는 설정을 바깥에서 바꿀 수 있어 이 가드가 모델하지 않는다`)
+    // setup-php 의 `ini-values` 는 php.ini 를 바꾼다(pcov.directory · pcov.exclude 가 재는 집합이다).
+    // 블록 스칼라(`ini-values: |`)의 다음 줄들도 값이다(Grok 레그).
+    if (id === 'php')
+      for (const j of gateJobs) {
+        let iv = -1
+        for (const l of j.lines) {
+          const ind = l.text.match(/^ */)[0].length
+          if (/^\s*ini-values\s*:/.test(l.text)) iv = ind
+          else if (iv >= 0 && l.text.trim() !== '' && ind <= iv) iv = -1
+          if (iv >= 0 && /\b(pcov|xdebug)\./.test(l.text)) throw new Fatal(`${G.wf}:${l.line}`, id, 'setup-php ini-values 가 pcov/xdebug 를 설정한다 — 이 가드가 모델하지 않는다')
+        }
+      }
+    if (id === 'kotlin' && TRACKED.has('kotlin/gradle.properties'))
+      read('kotlin/gradle.properties', 'kotlin').split('\n').forEach((t, i) => {
+        if (!/^\s*[#!]/.test(t) && /kover/i.test(t)) throw new Fatal(`kotlin/gradle.properties:${i + 1}`, id, 'gradle.properties 에 kover 속성이 있다 — 이 가드가 모델하지 않는다')
+      })
+  })
+}
+// pyproject 의 `[tool.pytest.ini_options] addopts` — 게이트 명령에 붙는 낱말(문자열 하나 또는 배열).
+function pytestAddopts() {
+  const site = 'python/pyproject.toml'
+  const text = read(site, 'python')
+  // pytest 9 는 네이티브 `[tool.pytest]` 표도 설정으로 읽는다 — 이 가드는 `ini_options` 만 펼친다.
+  const nat = text.split('\n').findIndex((l) => /^\s*\[\s*tool\.pytest\s*\]\s*(#.*)?$/.test(l))
+  if (nat >= 0) throw new Fatal(`${site}:${nat + 1}`, 'python', 'pyproject 에 [tool.pytest] 표가 있다 — pytest 9 가 읽는 설정인데 이 가드는 [tool.pytest.ini_options] 만 펼친다')
+  const ln = tomlKeyLine(text, 'tool.pytest.ini_options', 'addopts')
+  if (!ln) return { site, words: [] }
+  const v = text.split('\n')[ln - 1].replace(/^[^=]*=\s*/, '')
+  // 세 겹 따옴표는 아래 정규식이 앞 `""` 만 먹어 빈 문자열로 읽는다(Grok 레그) — 펼치지 않고 FAIL.
+  if (/^("""|''')/.test(v)) throw new Fatal(`${site}:${ln}`, 'python', 'addopts 의 세 겹 따옴표 문자열은 이 가드가 펼치지 않는다 — 한 줄 문자열이나 배열로 쓴다')
+  if (v.startsWith('[')) return { site: `${site}:${ln}`, words: tomlStrings(text, 'tool.pytest.ini_options', 'addopts').flatMap((s) => lexWords(s.pattern).map((x) => x.w ?? '')) }
+  const m = v.match(/^"((?:[^"\\]|\\.)*)"|^'([^']*)'/)
+  if (!m) throw new Fatal(`${site}:${ln}`, 'python', 'addopts 를 읽지 못했다(문자열 · 배열이 아니다)')
+  return { site: `${site}:${ln}`, words: lexWords(m[1] ?? m[2]).map((x) => x.w ?? '') }
+}
+
 const order = { FAIL: 0, DRIFT: 1 }
 findings.sort((a, b) => order[a.kind] - order[b.kind] || String(a.lang).localeCompare(String(b.lang)) || a.site.localeCompare(b.site))
 for (const f of findings) console.log(`${f.kind} ${f.site} [${f.lang ?? '-'}] ${f.msg}`)
 const nFail = findings.filter((f) => f.kind === 'FAIL').length
 const nDrift = findings.length - nFail
 const counts = LANG_IDS.map((id) => `${id} ${S[id] ? S[id].set.size : '?'}`).join(' · ')
+console.log(`gate commands: ${Object.entries(GATE_FOUND).map(([k, v]) => `${k} ${v}`).join(" · ")}`)
 if (!findings.length) console.log(`coverage-boundary: OK — 9 SSOT ↔ copies agree (omitted files: ${counts})`)
 else console.log(`coverage-boundary: ${nDrift} drift · ${nFail} fail (omitted files: ${counts})`)
 process.exit(nFail ? 2 : nDrift ? 1 : 0)

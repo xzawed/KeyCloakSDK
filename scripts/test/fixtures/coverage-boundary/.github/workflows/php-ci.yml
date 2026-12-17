@@ -1,0 +1,13 @@
+name: php-ci
+on: { pull_request: { paths: ['php/**'] } }
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: php } }
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: pcov
+      - run: |
+          vendor/bin/phpunit --testsuite unit --coverage-clover clover.xml
