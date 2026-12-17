@@ -10,6 +10,7 @@ import io.github.xzawed.keycloak.adminSentValues
 import io.github.xzawed.keycloak.errorStatusCode
 import io.github.xzawed.keycloak.isJsonMediaType
 import io.github.xzawed.keycloak.judgedTokenBody
+import io.github.xzawed.keycloak.progressed
 import io.github.xzawed.keycloak.readWithinCap
 import io.github.xzawed.keycloak.readableMediaType
 import io.github.xzawed.keycloak.refuseUnlessOk
@@ -99,7 +100,8 @@ internal class TokenResponseGuard :
         if (!token) return // 2xx logout 은 RESTEasy 의 void 추출기가 읽지 않고 닫는다
         // 200 이 아닌 2xx 는 판정하지 않고 그 상태의 오류 응답으로 거부한다([refuseUnlessOk] — 토큰 응답의 성공은 200 뿐이다). 한 줄에 둔다 —
         // 실 Keycloak 은 200 이라 람다가 돌지 않는다(이 파일은 통합 전용 경계 커버리지의 경계 파일이다). 200 이면 엔티티를 건드리지 않는다.
-        refuseUnlessOk(response.status, { response.entityStream }, { capPlusOne(it) }, { sentBy(request) }) { release(it, exchange) }
+        val cap = { body: InputStream -> capPlusOne(body, exchange) } // 0 을 돌려주는 스트림이면 교환을 놓는다([NoEmptyReads])
+        refuseUnlessOk(response.status, { response.entityStream }, cap, { sentBy(request) }) { release(it, exchange) }
         if (readableMediaType(response)) {
             request.setProperty(JUDGE_ENTITY, true) // 결합이 읽는 바이트(해제 뒤)는 aroundReadFrom 이 판정한다
             request.setProperty(STATUS, response.status)
@@ -174,6 +176,9 @@ internal class TokenResponseGuard :
         // 2xx 본문이 UTF-8 로 보낼 수 없는 값을 품었다([holdsUnpairedSurrogate]) — 응답을 인용하지 않는다.
         internal const val UNPAIRED_SURROGATE = "token endpoint response holds an unpaired surrogate escape"
 
+        // 본문 스트림이 길이가 있는 읽기에 0 을 돌려줬다([NoEmptyReads]) — 다 읽지 않은 응답이라 전송 실패다. 응답을 인용하지 않는다.
+        internal const val NO_PROGRESS = "token endpoint response stream returned no bytes for a non-empty read"
+
         // 끝까지 온 2xx 본문의 content-coding 을 풀지 못했다(resteasy.allowGzip) — 응답을 인용하지 않는다.
         internal const val UNDECODABLE = "token endpoint response could not be decoded"
 
@@ -194,7 +199,7 @@ internal class TokenResponseGuard :
             sent: List<String>,
             json: Boolean,
         ): ByteArrayInputStream? =
-            judgedTokenBody(status, { if (input == null) ByteArray(0) else capPlusOne(input) }, ::carriesUsableAccessToken, sent, json) {
+            judgedTokenBody(status, { capPlusOne(input, exchange) }, ::carriesUsableAccessToken, sent, json) {
                 release(input, exchange)
             }
 
@@ -204,7 +209,7 @@ internal class TokenResponseGuard :
             what: String,
             exchange: Any?,
         ): ByteArray {
-            val body = capPlusOne(input)
+            val body = capPlusOne(input, exchange)
             if (body == null) {
                 release(input, exchange)
                 throw ResponseTooLargeException(what)
@@ -212,8 +217,12 @@ internal class TokenResponseGuard :
             return body
         }
 
-        // [readWithinCap] — 다만 길이 0 의 읽기는 스트림에 넘기지 않는다([NoEmptyReads]).
-        private fun capPlusOne(input: InputStream): ByteArray? = readWithinCap(NoEmptyReads(input))
+        // [readWithinCap] — 다만 길이 0 의 읽기는 스트림에 넘기지 않고, 0 을 돌려주는 스트림은 교환을 놓고 거부한다([NoEmptyReads]).
+        // 엔티티가 없으면 빈 본문이다. ⚠️ 몸통은 한 줄이다 — 이 파일은 통합 전용 경계 커버리지의 경계 파일이고 실 Keycloak 은 0 을 돌려주지 않는다.
+        private fun capPlusOne(
+            input: InputStream?,
+            exchange: Any?,
+        ): ByteArray? = if (input == null) ByteArray(0) else readWithinCap(NoEmptyReads(input) { release(input, exchange) })
 
         // 거부하기 전에 그 교환을 놓는다 — 엔진이 단 손잡이([AdminEngine.EXCHANGE])로 연결을 **읽지 않고** 끊은 뒤 스트림을 닫는다(Java
         // 동형). 끊지 않고 닫으면 HttpCore 의 닫기가 나머지를 EOF 까지 비웠다(거부한 64 MiB 를 서버가 끝까지 썼다 — 실측
@@ -296,14 +305,17 @@ internal class UnusableTokenResponse(
 /**
  * 길이 0 의 읽기는 감싼 스트림에 넘기지 않고 0 이다. JDK 의 `readNBytes` 는 다 채운 뒤 길이 0 으로 한 번 더 묻고, HttpCore 의 버퍼는 비었을
  * 때 그것도 소켓에서 기다린다 — 상한+1 바이트 뒤 멈춘 서버 앞에서 거부가 읽기 타임아웃을 기다렸다(실측 `AdminRejectedResponseCutTest` —
- * auth 레인의 `BoundedTransport` 본문 스트림과 같은 처방). 판정이 본문을 읽는 동안만 산다.
+ * auth 레인의 `BoundedTransport` 본문 스트림과 같은 처방). 판정이 본문을 읽는 동안만 산다. 길이가 있는 읽기가 0 을 돌려주면(InputStream
+ * 계약 위반) [onStall](교환을 놓는다) 뒤 [TokenResponseGuard.NO_PROGRESS] 로 거부한다 — `readNBytes` 는 그 스트림 앞에서 조각을 새로
+ * 할당하며 끝없이 돌았다(등록부 `jvm-admin-token-guard-residuals` (2) · Java 동형).
  */
 private class NoEmptyReads(
     input: InputStream,
+    private val onStall: () -> Unit,
 ) : FilterInputStream(input) {
     override fun read(
         b: ByteArray,
         off: Int,
         len: Int,
-    ): Int = if (len == 0) 0 else super.read(b, off, len)
+    ): Int = if (len == 0) 0 else progressed(super.read(b, off, len), TokenResponseGuard.NO_PROGRESS, onStall)
 }

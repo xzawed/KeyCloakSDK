@@ -282,6 +282,21 @@ internal fun readWithinCap(input: InputStream): ByteArray? {
 }
 
 /**
+ * 길이가 있는 읽기가 돌려준 [n] — 0 이면(InputStream 계약 위반) [onStall] 뒤 [message] 로 거부한다. 그 앞에서 `readNBytes` 는 조각을
+ * 새로 할당하며 끝없이 돌았다(등록부 `jvm-admin-token-guard-residuals` (2)). 판정을 여기 둔다 — admin 의 [readWithinCap] 감싸개는 통합
+ * 전용 경계 파일에 있고 실 Keycloak 은 0 을 돌려주지 않는다(그 줄은 통합 커버리지 하한을 내린다 — `scripts/integration-coverage.mjs` 머리).
+ */
+internal fun progressed(
+    n: Int,
+    message: String,
+    onStall: () -> Unit,
+): Int {
+    if (n != 0) return n
+    onStall()
+    throw IOException(message)
+}
+
+/**
  * Nimbus `HTTPRequest.send()` 와 같은 일을 하되 응답 본문을 [TOKEN_RESPONSE_MAX_BYTES] 까지만 읽는 송신기 — auth 레인의 logout 요청은
  * `HTTPRequest.send(HTTPRequestSender)` 로, 토큰(세 그랜트)·introspection 요청은 판정([JudgedResponse])을 잃지 않게 [send] 를 바로 부른다.
  *

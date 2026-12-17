@@ -119,6 +119,12 @@ internal object BoundedTransport {
     /** 본문 읽기 한 번이 소켓에 요청하는 최대 바이트 — 그 사이에 받은 바이트를 센다([wireBounded]). */
     const val MAX_READ: Int = 16 * 1024
 
+    /**
+     * 본문 스트림이 길이가 있는 읽기에 0 을 돌려줬다(InputStream 계약 위반) — 그 앞에서 `readNBytes` 는 조각을 새로 할당하며 끝없이 돈다
+     * (등록부 `jvm-admin-token-guard-residuals` (2) · Java 동형). 읽기 실패와 같이 연결을 버린다([wireBounded]).
+     */
+    const val NO_PROGRESS: String = "HTTP response body stream returned no bytes for a non-empty read"
+
     /** 경로(호스트·포트·프록시) 하나에 동시에 여는 연결의 상한 — admin 레인의 RESTEasy 풀(경로당 50)과 같다. 넘는 호출은 기다린다. */
     const val MAX_PER_ROUTE: Int = 50
 
@@ -875,6 +881,7 @@ internal object BoundedTransport {
             try {
                 val n = super.read(buffer, offset, minOf(length, MAX_READ))
                 requireWithinBudget()
+                if (n == 0) throw IOException(NO_PROGRESS)
                 return n
             } catch (e: IOException) {
                 quiet(connection)

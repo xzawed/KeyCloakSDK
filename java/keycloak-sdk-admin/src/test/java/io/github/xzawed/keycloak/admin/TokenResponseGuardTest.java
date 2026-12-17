@@ -527,6 +527,55 @@ class TokenResponseGuardTest {
     }
   }
 
+  /**
+   * 길이가 있는 읽기에 0 을 돌려주는 스트림(InputStream 계약 위반) — 수정 전 {@code readNBytes} 는 그 앞에서 조각을 새로 할당하며 끝없이
+   * 돌았다(등록부 {@code jvm-admin-token-guard-residuals} (2)). 네 진입점(오류 상태 · 200 이 아닌 2xx · 미디어 타입 없는 200 · 결합 앞)
+   * 모두 상수 메시지로 거부하고, 그 전에 교환을 끊고 스트림을 한 번 닫는다.
+   */
+  @Test void aStreamThatReadsZeroBytes_isRejectedNotSpunOn() throws IOException {
+    for (Response.Status status : List.of(Response.Status.BAD_REQUEST, Response.Status.ACCEPTED, Response.Status.OK)) {
+      ZeroReadBody body = new ZeroReadBody();
+      org.apache.http.client.methods.HttpPost post = new org.apache.http.client.methods.HttpPost(TOKEN);
+      ClientRequestContext req = request("POST", TOKEN);
+      when(req.getProperty(AdminEngine.EXCHANGE)).thenReturn(new AdminEngine.Exchange(post, 1000));
+      IOException e = assertThrows(IOException.class, () -> new TokenResponseGuard().filter(req, response(status, body)));
+      assertEquals(TokenResponseGuard.NO_PROGRESS, e.getMessage(), status.toString());
+      assertNull(e.getCause());
+      assertTrue(body.reads <= 1, status + ": 읽기 " + body.reads + " 번");
+      assertTrue(body.closes >= 1, status + ": 거부 전에 스트림을 닫아야 한다");
+      assertTrue(post.isAborted(), status + ": 거부 전에 교환을 끊어야 한다");
+    }
+    ZeroReadBody body = new ZeroReadBody();
+    org.apache.http.client.methods.HttpPost post = new org.apache.http.client.methods.HttpPost(TOKEN);
+    ReaderInterceptorContext ctx = readContext(Boolean.TRUE, body);
+    when(ctx.getProperty(AdminEngine.EXCHANGE)).thenReturn(new AdminEngine.Exchange(post, 1000));
+    IOException e = assertThrows(IOException.class, () -> new TokenResponseGuard().aroundReadFrom(ctx));
+    assertEquals(TokenResponseGuard.NO_PROGRESS, e.getMessage());
+    assertTrue(body.reads <= 1, "읽기 " + body.reads + " 번");
+    assertTrue(body.closes >= 1, "거부 전에 스트림을 닫아야 한다");
+    assertTrue(post.isAborted(), "거부 전에 교환을 끊어야 한다");
+    verify(ctx, never()).proceed();
+  }
+
+  /** 길이가 있는 읽기마다 0 — 수정 전의 회전을 시험 실패로 바꾸려고 일정 횟수를 넘으면 던진다. */
+  private static final class ZeroReadBody extends InputStream {
+    int reads;
+    int closes;
+
+    @Override public int read() {
+      throw new AssertionError("한 바이트 읽기는 쓰지 않는다");
+    }
+
+    @Override public int read(byte[] b, int off, int len) {
+      if (len > 0 && ++reads > 10_000) throw new AssertionError("0 을 돌려주는 스트림 앞에서 " + reads + " 번 읽었다");
+      return 0;
+    }
+
+    @Override public void close() {
+      closes++;
+    }
+  }
+
   /** 경계 — 정확히 상한인 본문은 바이트 그대로 넘기고, 한 바이트 더 크면 거부한다(두 진입점). */
   @Test void bodyOfExactlyTheCap_isHandedOn_oneByteMoreIsRejected() throws IOException {
     byte[] atCap = padded(CAP);
