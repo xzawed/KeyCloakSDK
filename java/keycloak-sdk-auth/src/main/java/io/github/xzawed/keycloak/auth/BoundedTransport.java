@@ -130,6 +130,11 @@ final class BoundedTransport {
   static final int WIRE_FACTOR = 8;
   /** 본문 읽기 한 번이 소켓에 요청하는 최대 바이트 — 그 사이에 받은 바이트를 센다({@link #wireBounded}). */
   static final int MAX_READ = 16 * 1024;
+  /**
+   * 본문 스트림이 길이가 있는 읽기에 0 을 돌려줬다(InputStream 계약 위반) — 그 앞에서 {@code readNBytes} 는 조각을 새로 할당하며 끝없이
+   * 돈다(등록부 {@code jvm-admin-token-guard-residuals} (2)). 읽기 실패와 같이 연결을 버린다({@link #wireBounded}).
+   */
+  static final String NO_PROGRESS = "HTTP response body stream returned no bytes for a non-empty read";
   /** 경로(호스트·포트·프록시) 하나에 동시에 여는 연결의 상한 — admin 레인의 RESTEasy 풀(경로당 50)과 같다. 넘는 호출은 기다린다. */
   static final int MAX_PER_ROUTE = 50;
   /** 쉬는 연결의 수명 — HttpURLConnection 의 기본(KeepAliveCache 5 초). */
@@ -488,6 +493,7 @@ final class BoundedTransport {
         try {
           int n = super.read(buffer, offset, Math.min(length, MAX_READ));
           check();
+          if (n == 0) throw new IOException(NO_PROGRESS);
           return n;
         } catch (IOException e) {
           quiet(connection);

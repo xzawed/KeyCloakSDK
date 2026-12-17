@@ -151,6 +151,31 @@ class BoundedTransportTest {
     assertEquals(0, BoundedTransport.wireBounded(socket, connection(() -> 0, new ArrayList<>()), 1_000).read(new byte[4], 4, 0));
   }
 
+  /**
+   * 길이가 있는 읽기에 0 을 돌려주는 스트림(InputStream 계약 위반)은 상수 메시지로 거부하고 연결의 읽기 타임아웃을 0 으로 둔다 — 그
+   * 위의 {@code readNBytes}(본문 상한 읽기)가 끝없이 돌지 않는다(등록부 {@code jvm-admin-token-guard-residuals} (2)).
+   */
+  @Test void wireBounded_aStreamThatReadsZeroBytesIsRefused() {
+    int[] reads = {0};
+    java.io.InputStream socket = new java.io.InputStream() {
+      @Override public int read() {
+        throw new AssertionError("한 바이트 읽기는 쓰지 않는다");
+      }
+
+      @Override public int read(byte[] b, int off, int len) {
+        if (++reads[0] > 10_000) throw new AssertionError("0 을 돌려주는 스트림 앞에서 " + reads[0] + " 번 읽었다");
+        return 0;
+      }
+    };
+    List<Integer> timeouts = new ArrayList<>();
+    java.io.InputStream body = BoundedTransport.wireBounded(socket, connection(() -> 0, timeouts), 1_048_576);
+    IOException e = assertThrows(IOException.class, () -> CappedResponseSender.readWithinCap(body));
+    assertEquals(BoundedTransport.NO_PROGRESS, e.getMessage());
+    assertNull(e.getCause());
+    assertEquals(1, reads[0]);
+    assertEquals(List.of(0), timeouts, "거부하며 읽기 타임아웃을 0 으로");
+  }
+
   /** 읽기가 실패하면(읽기 타임아웃 등) 그 예외 그대로 — 연결의 읽기 타임아웃은 0 으로(HttpClient 가 곧 닫는다). */
   @Test void wireBounded_aFailedReadQuietsTheConnection() {
     SocketTimeoutException timedOut = new SocketTimeoutException("Read timed out");

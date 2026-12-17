@@ -754,6 +754,67 @@ internal class TokenResponseGuardTest {
         }
     }
 
+    // 길이가 있는 읽기에 0 을 돌려주는 스트림(InputStream 계약 위반) — 수정 전 readNBytes 는 그 앞에서 조각을 새로 할당하며 끝없이
+    // 돌았다(등록부 jvm-admin-token-guard-residuals (2)). 진입점마다(토큰 · logout 의 오류 상태 · 200 이 아닌 2xx · 미디어 타입 없는 200 ·
+    // 결합 앞) 상수 메시지로 거부하고, 그 전에 교환을 끊고 스트림을 닫는다. Java 동형.
+    @Test
+    fun `a stream that reads zero bytes is rejected, not spun on`() {
+        val cells =
+            listOf(
+                TRG_TOKEN to Response.Status.BAD_REQUEST,
+                TRG_LOGOUT to Response.Status.BAD_REQUEST,
+                TRG_TOKEN to Response.Status.ACCEPTED,
+                TRG_TOKEN to Response.Status.OK,
+            )
+        for ((uri, status) in cells) {
+            val body = ZeroReadBody()
+            val post =
+                org.apache.http.client.methods
+                    .HttpPost(uri)
+            val req = request("POST", uri)
+            every { req.getProperty(AdminEngine.EXCHANGE) } returns AdminEngine.Exchange(post, 1000)
+            val e = assertFailsWith<IOException> { TokenResponseGuard().filter(req, response(status, body)) }
+            assertEquals(TokenResponseGuard.NO_PROGRESS, e.message, "$uri $status")
+            assertNull(e.cause)
+            assertTrue(body.reads <= 1, "$uri $status: 읽기 ${body.reads} 번")
+            assertTrue(body.closes >= 1, "$uri $status: 거부 전에 스트림을 닫아야 한다")
+            assertTrue(post.isAborted, "$uri $status: 거부 전에 교환을 끊어야 한다")
+        }
+        val body = ZeroReadBody()
+        val post =
+            org.apache.http.client.methods
+                .HttpPost(TRG_TOKEN)
+        val ctx = readContext(true, body)
+        every { ctx.getProperty(AdminEngine.EXCHANGE) } returns AdminEngine.Exchange(post, 1000)
+        val e = assertFailsWith<IOException> { TokenResponseGuard().aroundReadFrom(ctx) }
+        assertEquals(TokenResponseGuard.NO_PROGRESS, e.message)
+        assertTrue(body.reads <= 1, "읽기 ${body.reads} 번")
+        assertTrue(body.closes >= 1, "거부 전에 스트림을 닫아야 한다")
+        assertTrue(post.isAborted, "거부 전에 교환을 끊어야 한다")
+        verify(exactly = 0) { ctx.proceed() }
+    }
+
+    // 길이가 있는 읽기마다 0 — 수정 전의 회전을 시험 실패로 바꾸려고 일정 횟수를 넘으면 던진다.
+    private class ZeroReadBody : InputStream() {
+        var reads = 0
+        var closes = 0
+
+        override fun read(): Int = throw AssertionError("한 바이트 읽기는 쓰지 않는다")
+
+        override fun read(
+            b: ByteArray,
+            off: Int,
+            len: Int,
+        ): Int {
+            if (len > 0 && ++reads > 10_000) throw AssertionError("0 을 돌려주는 스트림 앞에서 $reads 번 읽었다")
+            return 0
+        }
+
+        override fun close() {
+            closes++
+        }
+    }
+
     // 머리가 깨진 gzip — resteasy.allowGzip 의 GZIPDecodingInterceptor 는 스트림을 감쌀 때 머리를 읽어, 그 ZipException 은 가장 안쪽
     // 판정에 닿지 않는다. 그 바깥의 TokenCodingGuard 가 같은 거부로 바꾸고 스트림을 닫는다. 잘린 머리의 EOFException 은 그대로다(끊긴
     // 연결과 가를 수 없다 — 등록부 판정 Q1). 표시가 없는 엔티티(admin 자원)는 건드리지 않는다. Java 동형.

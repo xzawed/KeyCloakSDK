@@ -276,6 +276,33 @@ internal class BoundedTransportTest {
         assertEquals(0, BoundedTransport.wireBounded(socket, btConnection({ 0 }, mutableListOf()), 1_000).read(ByteArray(4), 4, 0))
     }
 
+    // 길이가 있는 읽기에 0 을 돌려주는 스트림(InputStream 계약 위반)은 상수 메시지로 거부하고 연결의 읽기 타임아웃을 0 으로 둔다 — 그
+    // 위의 readNBytes(본문 상한 읽기)가 끝없이 돌지 않는다(등록부 jvm-admin-token-guard-residuals (2) · Java 동형).
+    @Test
+    fun `wireBounded - a stream that reads zero bytes is refused`() {
+        var reads = 0
+        val socket =
+            object : InputStream() {
+                override fun read(): Int = throw AssertionError("한 바이트 읽기는 쓰지 않는다")
+
+                override fun read(
+                    b: ByteArray,
+                    off: Int,
+                    len: Int,
+                ): Int {
+                    if (++reads > 10_000) throw AssertionError("0 을 돌려주는 스트림 앞에서 $reads 번 읽었다")
+                    return 0
+                }
+            }
+        val timeouts = mutableListOf<Int>()
+        val body = BoundedTransport.wireBounded(socket, btConnection({ 0 }, timeouts), 1_048_576)
+        val e = assertFailsWith<IOException> { readWithinCap(body) }
+        assertEquals(BoundedTransport.NO_PROGRESS, e.message)
+        assertNull(e.cause)
+        assertEquals(1, reads)
+        assertEquals(listOf(0), timeouts, "거부하며 읽기 타임아웃을 0 으로")
+    }
+
     // 읽기가 실패하면(읽기 타임아웃 등) 그 예외 그대로 — 연결의 읽기 타임아웃은 0 으로(HttpClient 가 곧 닫는다).
     @Test
     fun `wireBounded - a failed read quiets the connection`() {

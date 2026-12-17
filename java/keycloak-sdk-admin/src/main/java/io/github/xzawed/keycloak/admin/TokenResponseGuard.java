@@ -122,6 +122,8 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   static final String UNDECODABLE = "token endpoint response could not be decoded";
   /** 본문이 상한을 넘을 때의 거부(2xx · 오류 상태 모두) — 다 읽지 않은 응답이라 전송 실패다. 응답을 인용하지 않는다. */
   static final String TOO_LARGE = "token endpoint response exceeds " + ResponseLimits.MAX_TOKEN_RESPONSE_BYTES + " bytes";
+  /** 본문 스트림이 길이가 있는 읽기에 0 을 돌려줬다({@link #capPlusOne}) — 다 읽지 않은 응답이라 전송 실패다. 응답을 인용하지 않는다. */
+  static final String NO_PROGRESS = "token endpoint response stream returned no bytes for a non-empty read";
   /** 오류가 아닌 200 의 미디어 타입이 {@code application/json} 이 아니다({@link NotJson}) — auth 레인 {@code TokenResponses.NOT_JSON} 과 같은 문장. */
   static final String NOT_JSON = "token response Content-Type is not application/json";
   /** 200 토큰 응답의 객체가 같은 멤버 이름을 두 번 쓸 때 메시지의 끝 — auth 레인과 같은 말이다. */
@@ -405,7 +407,7 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   private static byte[] judged(InputStream in, Object exchange, int status, List<String> sent) throws IOException {
     byte[] body;
     try {
-      body = in == null ? new byte[0] : capPlusOne(in);
+      body = in == null ? new byte[0] : capPlusOne(in, exchange);
     } catch (ZipException corrupt) {
       // resteasy.allowGzip — GZIPDecodingInterceptor 가 끝까지 온 본문을 풀지 못했다(깨진 deflate · CRC). 잘린 gzip 의 EOFException 은
       // 끊긴 연결과 가를 수 없어 전송 실패 그대로다(등록부 판정 Q1, 2026-11-11). 원인은 달지 않는다 — 메시지는 상수다.
@@ -588,7 +590,7 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
 
   /** 오류 상태의 본문 — 상한+1 바이트까지만 읽어 넘치면 거부, 아니면 읽은 바이트를 그대로 돌려준다(판정은 하지 않는다). */
   private static byte[] withinCapOrReject(InputStream in, Object exchange) throws IOException {
-    byte[] body = capPlusOne(in);
+    byte[] body = capPlusOne(in, exchange);
     if (body.length > ResponseLimits.MAX_TOKEN_RESPONSE_BYTES) {
       release(in, exchange);
       throw new IOException(TOO_LARGE);
@@ -609,12 +611,20 @@ final class TokenResponseGuard implements ClientResponseFilter, ReaderIntercepto
   /**
    * {@code readNBytes(상한+1)} — 다만 길이 0 의 읽기는 스트림에 넘기지 않고 0 이다. JDK 의 {@code readNBytes} 는 다 채운 뒤 길이 0 으로
    * 한 번 더 묻고, HttpCore 의 버퍼는 비었을 때 그것도 소켓에서 기다린다 — 상한+1 바이트 뒤 멈춘 서버 앞에서 거부가 읽기 타임아웃을
-   * 기다렸다(실측 {@code AdminRejectedResponseCutTest} — auth 레인의 {@code BoundedTransport.wireBounded} 와 같은 처방).
+   * 기다렸다(실측 {@code AdminRejectedResponseCutTest} — auth 레인의 {@code BoundedTransport.wireBounded} 와 같은 처방). 길이가 있는
+   * 읽기가 0 을 돌려주면(InputStream 계약 위반) 교환을 놓고 {@link #NO_PROGRESS} 로 거부한다 — {@code readNBytes} 는 그 스트림 앞에서
+   * 조각을 새로 할당하며 끝없이 돌았다(200 ms 에 1.5 GB · 등록부 {@code jvm-admin-token-guard-residuals} (2)).
    */
-  private static byte[] capPlusOne(InputStream in) throws IOException {
+  private static byte[] capPlusOne(InputStream in, Object exchange) throws IOException {
     return new FilterInputStream(in) {
       @Override public int read(byte[] b, int off, int len) throws IOException {
-        return len == 0 ? 0 : super.read(b, off, len);
+        if (len == 0) return 0;
+        int n = super.read(b, off, len);
+        if (n == 0) {
+          release(in, exchange);
+          throw new IOException(NO_PROGRESS);
+        }
+        return n;
       }
     }.readNBytes(ResponseLimits.MAX_TOKEN_RESPONSE_BYTES + 1);
   }

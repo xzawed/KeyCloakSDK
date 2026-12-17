@@ -1,11 +1,11 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=125859 max-raw-bytes=133217 -->
+<!-- doc-budget: max-bytes=125859 max-raw-bytes=131953 -->
+<!-- max-bytes 그대로(여유 300B 안) · max-raw-bytes 133217 → 131953: glob 번들 · JVM 토큰 가드 잔여 마감 — 닫힘 둘 · 진입점 후보 교체 · 옛 예산 이력 하나(config-validation-gaps)는 git log 로. -->
 <!-- max-bytes 126940 → 125859 · max-raw-bytes 134249 → 133217: 라이선스 단언 · 하네스 포트 둘 마감 — 닫힘 셋 · install 포트의 옛 실측 세 줄은 git log 로 · 새 항목 하나(전이 라이선스) · 체크박스 414 → 415 · 후보 교체. -->
 <!-- max-bytes 129233 → 129494 · max-raw-bytes 136526 → 136570: auth-surface 마감(표 + 가드) · 새 항목 하나(무효 워크플로 — #1439) · 후보 교체 · 체크박스 413 → 414. 옛 예산 이력 둘은 git log 로. -->
 <!-- max-bytes 129598 → 129233 · max-raw-bytes 137097 → 136526: 출처 증명 · 패키징 · admin 범위 · php 트레이스(#622 가 이미 닫음) 마감 — 닫힘 넷 · 진입점 후보 교체 · 옛 예산 이력 하나(포트 글자)는 git log 로. -->
 <!-- max-bytes 129307 → 129598 · max-raw-bytes 137211 그대로: issuer 정규형 · php 위임 드리프트 마감 — 닫힘 둘(시험 `config.?server.?url` · 아홉 실측) · 새 항목 둘 · 진입점 후보 교체 · 체크박스 411 → 413. 옛 예산 이력 둘(물결 9 · 묶음 v)은 git log 로. -->
 <!-- max-bytes 129104 → 129307 · max-raw-bytes 136922 → 137211: discovery-roundtrip-divergence 마감 — 닫힘 하나(아홉 실측 · 시험 `discovery.?document.?never.?fetched`) · 진입점 후보 교체 · issuer 정규화 항목에 한 구절. 옛 예산 이력 하나(묶음 z1)는 git log 로. -->
-<!-- max-bytes 128824 → 129104 · max-raw-bytes 137159 → 136922: config-validation-gaps 마감 — 닫힘 하나(아홉 언어 · 시험 `config.?server.?url` · `expected.?audience.?empty`) · 새 항목 하나 · close-path-leaks 줄을 #1428 포인터로 · rust-lowlevel-ctor-builder 에 config 재판정 한 구절. 옛 예산 이력 둘(묶음 t · u)은 git log 로. -->
 
 <!-- max-bytes 131601 → 129703 · max-raw-bytes 142667 → 140593: 묶음 마감 — 다섯 닫음(#1127–#1131) · 새 항목 넷. probe 항목의
      하위 서사 일곱 줄(손 프로브 함정 · 되살릴 조건 · 2차 기본값 자리 — 그 축은 가드의 파생 반쪽이 받는다)은 3ce519b1 의 이 파일로
@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `glob-bundled-minimatch`(되살릴 조건 재측정) → `jvm-admin-token-guard-residuals`. `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `wave4-hardening-rust` → `error-description-foreign-token-residue`(판정 — 위임 권장안). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -222,7 +222,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 241건 (열림 17)
+## C. 품질 부채 — 241건 (열림 16)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -303,8 +303,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `token-response-size-unbounded` **[M/M · 닫힘 2026-10-05 #714–#723]** 아홉 언어가 토큰 응답을 1,048,576 B 까지만 받는다 — 가드는 #724 의 축 1e. 상한 밖에서 읽히는 바이트는 아래 신규 셋
 - [x] `jwks-forced-refetch-window-burned` **[M/S · 닫힘 2026-10-05 #714 #715 #717 #719 #720 #721]** 호출자 취소는 창을 쓰지 않는다
 - [x] `dotnet-unpaired-surrogate-escapes` **[M/S · 닫힘 2026-10-05 #714]** 디코드·인코딩 못 하는 값이 SDK 예외가 됐다
-- [ ] `jvm-admin-token-guard-residuals` **[L/S · 신규 2026-10-03 · java·kotlin]** 0 을 돌려주는 스트림에서 회전한다(main 동일) · HttpCore 프레이밍 예외가 응답 바이트를 인용한다 · `java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/TokenResponseGuard.java`
-<!-- jvm-admin-token-guard-residuals: (1) 은 close-drain-time-unbounded 로 옮겼다 — 서버가 16 MiB 를 다 썼다(가드 1,048,577 · close 가 나머지) — 끊기(abortConnection)는 풀 재사용을 잃는다 — #769 가 거부한 응답만 끊어 닫았다(끝까지 읽은 응답은 그대로 풀로). (2) read 가 0 을 돌려주면 readNBytes 가 200 ms 에 1.5 GB 할당(InputStream 계약 위반 스트림, 운송 경로에서 미발견). (3) MalformedChunkCodingException 「Bad chunk header: <줄>」 — 정화 트리거는 ResponseProcessingException·파서 예외뿐(WithheldCauses), 후보: RESTEasy ClientInvocation.extractResult 의 finally close(2xx·미디어 타입 없음). (4) JVM 은 Nimbus 가 문법 밖 OAuth 코드를 버려 줄바꿈이 안 실리지만 고정하는 시험이 없다(#710 재스캔). -->
+- [x] `jvm-admin-token-guard-residuals` **[L/S · 닫힘 2026-12-17]** 길이 있는 읽기의 0 은 상수 거부(admin·auth · 시험 `*ReadsZeroBytes*`) · 틀 인용은 #756(`AdminResponseFramingTest`) · CR/LF 코드는 `aCodeWithALineBreakIsNeverCarried`
 - [x] `python-admin-guard-send-time` **[L/S · 닫힘 2026-11-18 #1141]** bearer 는 송신 때 · 공개 세터 연결은 끼우기 전 하드닝
 - [x] `jvm-chunked-trailers-unbounded` **[H/M · 닫힘 2026-10-09 #756 #761]** JVM 둘의 운송이 응답 틀을 상한 안에서 읽는다
 - [x] `close-drain-time-unbounded` **[M/M · 신규 2026-10-05 · 닫힘 2026-10-27 #756 #761 #769 #833 #848]** 끝없는 본문의 `close()`·취소 — 일곱의 닫기는 재스캔 · 취소 API 가 있는 넷은 곧 돌아온다(실측 · kotlin 은 `response-read-deadline-divergent`)
@@ -494,7 +493,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 110건 (열림 8)
+## D. 원장 밖 — 110건 (열림 7)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -508,7 +507,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `java-lint-gate-revived` **[M/M · 닫힘 2026-12-02 #1260 — 사람 판정 「둔다」]** Error Prone `-Perrorprone` · ci.yml `static-analysis`
 - [x] `sonar-suppression-premises` **[M/M · 닫힘 2026-12-01 #1259 — 전제 소멸]** SonarCloud 퇴역으로 억제 셋이 설정 파일째 나갔다
 - [x] `vitest-v4-migration` **[L/M · 닫힘 2026-09-10 #450]** vitest 3에 묶인 유일한 이유가 테스트 두 파일의 `vi.mock` 클래스 팩토리 셋이었다 · `node/test/unit/client.test.ts:1`
-- [ ] `glob-bundled-minimatch` **[L/S · 신규 2026-12-02 #1261]** glob 15.0.0 CJS 번들이 minimatch 11.0.5 를 내장 — 경보 #61(GHSA-c859) `escape()` 잔존(호출 0 · Dependabot 은 못 본다) · 되살릴 조건: scratch 에 최신 glob(`npm view glob version`)을 깔아 `require('glob').escape('!x').length === 3`(지금 2) · `node/package.json`
+- [x] `glob-bundled-minimatch` **[L/S · 닫힘 2026-12-17]** 번들이 고친 첫 판 15.0.1(`require('glob').escape('!x').length === 3`) — override `^15.0.1` · 잠금 15.0.5 · `node/package.json`
 - [x] `tenth-language-deferrals` **[L/S · 재판정으로 닫힘 2026-12-15]** 한 곳이 있다 — 언어를 하나 심으면 `revive-watch.mjs --tree`(repo-hygiene · PR 마다)가 그 트리거의 기각 행 셋을 다 짚는다(실측 rc 0 → 1). 코드 속 유예는 손 목록 가드가 시끄럽게 실패한다(`test-lang-universe.sh`)
 - [x] `release-readiness-remote-tag-print` **[L/S · 재판정으로 닫힘 2026-12-15]** 기각 행 「원격 태그 대조」가 소유한다 — 사건 조건은 아직 없다(아홉 접두 로컬 = 원격 실측)
 - [ ] `dotnet-eol-dependency-lines` **[M/M · 신규 2026-11-13 · 판정 2026-11-13 유예 유지]** .NET 9 EOL(2026-11-10)로 `DI.Abstractions` 9.x 가 끝났다(9.0.23 마지막) — 10.x 는 net8.0 묶음이 있으나 올리면 net8 소비자의 전이 하한이 오른다(#57 · #1049 가 메이저를 무시로 닫음). admin `Keycloak.AuthServices.Sdk` 는 net8.0 을 싣는 마지막 판이 2.7.0 이다(2.8.0 부터 net10.0 전용 — NuGet 등록 `dependencyGroups`). 되살릴 조건: 9.x · 2.7.0 취약점이나 지원 종료 공지, 또는 net8.0 대상 제거 — 판정 2026-11-13 셋 다 아니다(GHSA `gh api '/advisories?ecosystem=nuget&affects=<패키지>'` 0 · dotnet-ci 전이 취약 감사 0 · 상류 릴리스 노트에 공지 없음 · 대상 `net8.0;net10.0`) · `dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj`

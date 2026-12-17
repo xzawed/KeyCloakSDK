@@ -54,6 +54,6 @@
     "vitest": "~5.1.0"
   },
   "overrides": {
-    "archiver-utils": { "glob": "^15.0.0" }
+    "archiver-utils": { "glob": "^15.0.1" }
   }
 }

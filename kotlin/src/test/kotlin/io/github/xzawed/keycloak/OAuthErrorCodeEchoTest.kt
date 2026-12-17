@@ -267,6 +267,37 @@ class OAuthErrorCodeEchoTest {
         }
     }
 
+    // A CR or LF in the IdP's `error` — JSON-escaped, so the body is valid JSON — is never carried, and no rendering shows the
+    // line after it, on every surface at an error status and at 200 (registry `jvm-admin-token-guard-residuals` (4): the auth
+    // lane leaned on Nimbus dropping it and the admin grant on `OAuthErrorCode` — neither was pinned on a lane). Java twin.
+    @Test
+    fun aCodeWithALineBreakIsNeverCarried() {
+        val wrong = mutableListOf<String>()
+        val escapes =
+            listOf(
+                "invalid_grant\\n",
+                "invalid_grant\\r\\n",
+                "invalid_grant\\rinjected_line",
+                "invalid_grant\\ninjected_line",
+                "invalid_grant\\u000ainjected_line",
+            )
+        for (cellStatus in listOf(400, 401, 200)) {
+            status = cellStatus
+            for (escaped in escapes) {
+                errorJson = { "\"$escaped\"" }
+                for (surface in surfaces.keys) {
+                    val e = failing(surface)
+                    val cell = "$cellStatus · $surface · $escaped"
+                    e.oauthError?.let { wrong += "$cell: oauthError ${it.replace("\r", "\\r").replace("\n", "\\n")}" }
+                    for (text in renderings(e)) {
+                        if (text.contains("injected_line")) wrong += "$cell: a rendering shows the injected line: $text"
+                    }
+                }
+            }
+        }
+        assertTrue(wrong.isEmpty(), "${wrong.size} cells:\n" + wrong.joinToString("\n"))
+    }
+
     @Test
     fun aCodeThatOverlapsNothingSentIsCarried() {
         for (surface in surfaces.keys) {
