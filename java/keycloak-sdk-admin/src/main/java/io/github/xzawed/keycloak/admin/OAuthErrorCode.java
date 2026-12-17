@@ -4,7 +4,8 @@ import java.util.List;
 
 /**
  * admin 자기 그랜트의 {@code KeycloakAuthException.getError()} 가 싣는 IdP 의 {@code error} — {@code [a-z_]{1,64}} 이고 그 요청이
- * 보낸 비어 있지 않은 비밀 어느 것과도 겹치지 않을 때(어느 쪽도 다른 쪽을 품지 않을 때 — ASCII 대소문자는 무시한다)만. auth 레인
+ * 보낸 비밀 어느 것의 뼈대({@code codeSkeleton} — ASCII 소문자로 접고 {@code [a-z_]} 밖 글자를 지운 것, 비어 있지 않을 때)와도
+ * 겹치지 않을 때(어느 쪽도 다른 쪽을 품지 않을 때)만. auth 레인
  * {@code io.github.xzawed.keycloak.auth.OAuthErrorCode} 의 쌍둥이다 — 두 모듈은 서로를 모르고(§4) core 에 두면 공개 API 가 된다
  * ({@link TokenResponseGuard#isUtf8} 와 같은 까닭). 규칙은 아홉 언어가 함께 움직이므로 바꾸면 둘을 함께 바꾼다 — 같은 공유 행이
  * 둘을 고정한다({@code OAuthErrorCodeTest} 둘).
@@ -24,22 +25,26 @@ final class OAuthErrorCode {
       if ((c < 'a' || c > 'z') && c != '_') return null;
     }
     for (String secret : sent) {
-      if (secret == null || secret.isEmpty()) continue;
-      String folded = asciiLower(secret);
-      if (value.contains(folded) || folded.contains(value)) return null;
+      if (secret == null) continue;
+      String skeleton = codeSkeleton(secret);
+      if (!skeleton.isEmpty() && (value.contains(skeleton) || skeleton.contains(value))) return null;
     }
     return value;
   }
 
   /**
-   * A–Z → a–z, every other char as it is, so the nine languages agree — a Unicode lowercase maps U+212A KELVIN SIGN to
-   * {@code k}.
+   * What an echo that lowercases and keeps only code characters leaves of {@code secret}: A–Z → a–z (ASCII only, so the
+   * nine languages agree — a Unicode lowercase maps U+212A KELVIN SIGN to {@code k}), then every char outside
+   * {@code [a-z_]} dropped. It contains every {@code [a-z_]} run of the case-folded secret, so it withholds all that
+   * comparing the folded secret did. An echo that also drops code characters is a subsequence and stays unseen.
    */
-  private static String asciiLower(String s) {
-    char[] out = s.toCharArray();
-    for (int i = 0; i < out.length; i++) {
-      if (out[i] >= 'A' && out[i] <= 'Z') out[i] = (char) (out[i] + ('a' - 'A'));
+  private static String codeSkeleton(String s) {
+    StringBuilder out = new StringBuilder(s.length());
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c >= 'A' && c <= 'Z') c = (char) (c + ('a' - 'A'));
+      if ((c >= 'a' && c <= 'z') || c == '_') out.append(c);
     }
-    return new String(out);
+    return out.toString();
   }
 }
