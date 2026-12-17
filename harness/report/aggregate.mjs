@@ -2,6 +2,8 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 
 const langs = process.argv.slice(2);
+// 행이 0 개인 표는 「전부 통과」와 구분되지 않는다 — 사용 오류로 끊는다(run.sh 는 늘 하나 이상을 넘긴다).
+if (langs.length === 0) { console.error('aggregate.mjs: 언어 인자가 없다 — usage: node aggregate.mjs <lang> [<lang>…]'); process.exit(2); }
 const rows = [];
 let anyFail = false;
 
