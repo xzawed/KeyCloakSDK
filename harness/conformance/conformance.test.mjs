@@ -49,6 +49,7 @@ function handle(method, url, body) {
   const j = (() => { try { return body ? JSON.parse(body) : {}; } catch { return {}; } })();
   if (method === "POST" && path === "/validate") {
     // ⚠️ 쓰레기 토큰만 거부하고 나머지는 받는다 — 토큰 취득 일탈이 validate·introspect 까지 번지지 않게(일탈은 그 검사에만 국소).
+    if (j.token === "not.a.jwt" && brk === "garbage.500") return [500, { error: "boom" }];
     if (j.token === "not.a.jwt" && brk !== "garbage.200") return [401, { error: "invalid token" }];
     const claims = { issuer: `${ORIGIN}/realms/it-realm`, audience: ["account"], subject: "sa" };
     if (brk === "validate.noaud") claims.audience = [];
@@ -79,7 +80,10 @@ function handle(method, url, body) {
     return [200, { expiresIn: brk === "refresh.zero" ? 0 : 300 }];
   }
   if (method === "POST" && path === "/logout") { st.session = false; return [brk === "logout.200" ? 200 : 204, brk === "logout.200" ? {} : undefined]; }
-  if (method === "POST" && path === "/admin/realms") return brk === "realms.201" ? [201, { realm: j.realm }] : [403, { error: "forbidden" }];
+  if (method === "POST" && path === "/admin/realms") {
+    if (brk === "realms.201") return [201, { realm: j.realm }];
+    return brk === "realms.500" ? [500, { error: "boom" }] : [403, { error: "forbidden" }];
+  }
 
   // 역할은 이름이 곧 경로 키다.
   const role = path.match(/^\/admin\/roles(?:\/([^/]+))?$/);
@@ -108,6 +112,7 @@ function handle(method, url, body) {
     if (method === "POST" && !id) {
       if ([...store.values()].some((x) => x[key] === j[key])) {
         // 중복 일탈은 「받은 척」만 한다 — 저장하지 않으므로 뒤 검사(조회·목록)는 원본 하나를 본다.
+        if (brk === `${p}.dup500`) return [500, { error: "boom" }];
         return brk === `${p}.dup201` ? [201, { id: randomUUID() }] : [409, { error: "exists" }];
       }
       // ⚠️ id 누락 일탈에서 conformance 는 `${undefined}` = "undefined" 로 조회·삭제한다 — 그 키로 저장해
@@ -127,6 +132,7 @@ function handle(method, url, body) {
       if (x) return [200, { ...x, [key]: brk === `${p}.get.wrong` ? "someone-else" : x[key] }];
       // 삭제 뒤 조회 일탈 — 지운 것을 여전히 200 으로 낸다.
       if (st.gone.has(id) && brk === `${p}.getafterdelete200`) return [200, st.gone.get(id)];
+      if (st.gone.has(id) && brk === `${p}.getafterdelete500`) return [500, { error: "boom" }];
       return [404, { error: "not found" }];
     }
     if (method === "DELETE" && id) {
@@ -175,6 +181,7 @@ function runConformance({ base, kc, outDir = TMP }) {
 }
 
 // 검사 이름마다 최소 하나. 판정식이 여러 절이면 절마다 하나씩 더 둔다(한 절을 지워도 잡히게).
+// ⚠️ 4xx 를 정확히 요구하는 검사에는 5xx 일탈도 둔다 — 2xx 일탈만 있으면 `=== 403` → `>= 400` 같은 완화가 살아남는다(실측).
 const MODES = [
   ["healthz 200", "healthz.down", "healthz 가 status:down"],
   ["token(client-creds)", "token.zero", "client-creds 토큰 expiresIn 0"],
@@ -183,6 +190,7 @@ const MODES = [
   ["validate 200", "validate.audstring", "audience 가 배열이 아닌 문자열"],
   ["validate 200", "validate.noissuer", "issuer 없음"],
   ["validate rejects garbage 401", "garbage.200", "쓰레기 토큰을 200 으로 받음"],
+  ["validate rejects garbage 401", "garbage.500", "쓰레기 토큰에 500(거부가 아니라 크래시)"],
   ["introspect active", "introspect.inactive", "introspect active:false"],
   ["authz-url S256", "authz.fallback", "요청한 redirect_uri 를 무시하고 폴백"],
   ["token/password", "password.norefresh", "hasRefresh false"],
@@ -192,10 +200,12 @@ const MODES = [
   ["user create 201", "user.noid", "201 인데 id 없음"],
   ["user create 201", "user.create200", "생성이 200"],
   ["user duplicate 409", "user.dup201", "중복 username 을 201"],
+  ["user duplicate 409", "user.dup500", "중복 username 에 500"],
   ["user get 200", "user.get.wrong", "조회한 username 이 다름"],
   ["user list by username", "user.list.empty", "username 목록에 그 사용자 없음"],
   ["user delete 204", "user.delete200", "삭제가 200"],
   ["user get-after-delete 404", "user.getafterdelete200", "삭제 뒤 조회가 200"],
+  ["user get-after-delete 404", "user.getafterdelete500", "삭제 뒤 조회가 500"],
   ["client create 201", "client.noid", "201 인데 id 없음"],
   ["client get 200", "client.get.wrong", "조회한 clientId 가 다름"],
   ["client delete 204", "client.delete200", "삭제가 200"],
@@ -207,6 +217,7 @@ const MODES = [
   ["group get 200", "group.get.wrong", "조회한 name 이 다름"],
   ["group delete 204", "group.delete200", "삭제가 200"],
   ["realms create 403 (realm SA)", "realms.201", "realm 생성이 201"],
+  ["realms create 403 (realm SA)", "realms.500", "realm 생성이 500(권한 거부가 아니라 크래시)"],
 ];
 
 async function main() {
