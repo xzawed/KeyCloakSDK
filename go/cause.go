@@ -152,7 +152,7 @@ func oauthErrorCode(s string, sent ...string) string {
 
 // codeSkeleton is what an echo that lowercases and keeps only code characters leaves of s: A–Z → a–z byte by byte
 // (ASCII only, so the nine languages agree — a Unicode lowercase maps U+212A KELVIN SIGN to "k"), then every byte
-// outside [a-z_] dropped, every non-ASCII byte included. An echo that also drops code characters is a subsequence and
+// outside [a-z_] dropped (non-ASCII bytes too). An echo that also drops code characters is a subsequence and
 // stays unseen.
 func codeSkeleton(s string) string {
 	b := make([]byte, 0, len(s))

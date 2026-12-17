@@ -75,7 +75,7 @@ final class OAuthErrorCode
     /**
      * What an echo that lowercases and keeps only code characters leaves of `$secret`: A–Z → a–z (`strtolower` is
      * ASCII-only since PHP 8.2, so the nine languages agree — a Unicode lowercase maps U+212A KELVIN SIGN to `k`), then
-     * every byte outside `[a-z_]` dropped, every non-ASCII byte included. An echo that also drops code characters is a
+     * every byte outside `[a-z_]` dropped (non-ASCII bytes too). An echo that also drops code characters is a
      * subsequence and stays unseen.
      */
     private static function codeSkeleton(#[\SensitiveParameter] string $secret): string

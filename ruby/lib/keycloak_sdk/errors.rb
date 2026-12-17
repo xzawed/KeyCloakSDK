@@ -50,7 +50,7 @@ module KeycloakSdk
 
     # What an echo that lowercases and keeps only code characters leaves of `secret`: A–Z → a–z byte by byte (ASCII
     # only, so the nine languages agree — `downcase` maps U+212A KELVIN SIGN to "k"), then every byte outside `[a-z_]`
-    # dropped, every non-ASCII byte included. An echo that also drops code characters is a subsequence and stays unseen.
+    # dropped (non-ASCII bytes too). An echo that also drops code characters is a subsequence and stays unseen.
     def self.code_skeleton(secret)
       secret.b.downcase(:ascii).delete("^a-z_")
     end
