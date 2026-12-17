@@ -631,7 +631,7 @@ internal class TokenResponseClassTest {
     // ───────────── 성공 상태의 OAuth error(등록부 auth-2xx-error-code-divergent · Java 동형) ─────────────
 
     // 성공 상태(200)의 본문이 비어 있지 않은 문자열 error 를 실으면 그것은 그 레인의 OAuth 오류 응답이다 — 같은 본문을 실은 400 과 같은
-    // 타입 · 같은 메시지 꼴(설명 「d」, 없으면 상태) · OAuth 코드(아홉 언어의 규칙). 400 행이 그 기준이다(바뀌지 않는다) — admin 의 자기
+    // 타입 · 같은 메시지 꼴(상태 — 설명 「d」 는 싣지 않는다) · OAuth 코드(아홉 언어의 규칙). 400 행이 그 기준이다(바뀌지 않는다) — admin 의 자기
     // 그랜트도 400 에서 같은 코드를 싣는다(등록부 oauth-error-code-surface-divergent — 그 전에는 null). 수정 전에는 B1 이 코드 없는 「Malformed …」 ·
     // 「(unusable token response)」 였고 B2 는 성공이었다 — 토큰을 돌려주고, admin 요청을 보내고, introspection 을 활성으로 읽었다.
     @Test
@@ -647,7 +647,7 @@ internal class TokenResponseClassTest {
                 )) {
                     tokens(trxJson(status, TRX_B1))
                     val b1 = call(block = op)
-                    trxExpect("$label $status B1", b1, KeycloakAuthException::class.java, "${prefix}d", wrong)
+                    trxExpect("$label $status B1", b1, KeycloakAuthException::class.java, "${prefix}HTTP $status", wrong)
                     trxExpectCode("$label $status B1", b1, "invalid_grant", wrong)
                     tokens(trxJson(status, TRX_B2))
                     val b2 = call(block = op)
@@ -720,7 +720,7 @@ internal class TokenResponseClassTest {
                 )
             val o = call(echoing, cc)
             val wrong = mutableListOf<String>()
-            trxExpect("S1 200 되울린 시크릿", o, KeycloakAuthException::class.java, "Client credentials failed: d", wrong)
+            trxExpect("S1 200 되울린 시크릿", o, KeycloakAuthException::class.java, "Client credentials failed: HTTP 200", wrong)
             trxExpectCode("S1 200 되울린 시크릿", o, null, wrong)
             val printed = o.thrown?.let { it.stackTraceToString().lowercase() } ?: ""
             if ("echoedsecret" in printed) wrong += "S1 200 되울린 시크릿: 오류가 그 값을 찍었다"
@@ -779,7 +779,7 @@ internal class TokenResponseClassTest {
             // Content-Type 은 판정을 바꾸지 않는다 — text/plain 의 B1 도 400 처럼 실패하고 코드를 싣는다(칸 전부는 TokenContentTypeTest)
             tokens(TrxReply(200, "text/plain", TRX_B1.toByteArray()))
             val plain = call(block = cc)
-            trxExpect("S1 200 text/plain", plain, KeycloakAuthException::class.java, "Client credentials failed: d", wrong)
+            trxExpect("S1 200 text/plain", plain, KeycloakAuthException::class.java, "Client credentials failed: HTTP 200", wrong)
             trxExpectCode("S1 200 text/plain", plain, "invalid_grant", wrong)
             assertNone(wrong)
         }
@@ -848,12 +848,12 @@ internal class TokenResponseClassTest {
                     }
                 }
             }
-            // 201 이 OAuth error 를 실으면 400 이 실었을 때와 같다 — 설명 「d」 · 코드 invalid_grant(introspection 은 상태 · invalid_token)
+            // 201 이 OAuth error 를 실으면 400 이 실었을 때와 같다 — 상태 · 코드 invalid_grant(introspection 은 상태 · invalid_token)
             for ((label, op, message) in listOf(
-                Triple("S1", cc, "Client credentials failed: d"),
-                Triple("S2", prov, "Client credentials failed: d"),
-                Triple("refresh", rf, "Token refresh failed: d"),
-                Triple("code exchange", codeExchange, "Authorization code exchange failed: d"),
+                Triple("S1", cc, "Client credentials failed: HTTP 201"),
+                Triple("S2", prov, "Client credentials failed: HTTP 201"),
+                Triple("refresh", rf, "Token refresh failed: HTTP 201"),
+                Triple("code exchange", codeExchange, "Authorization code exchange failed: HTTP 201"),
             )) {
                 tokens(trxJson(201, TRX_B1))
                 val b1 = call(block = op)

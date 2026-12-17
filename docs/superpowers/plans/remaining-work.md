@@ -1,11 +1,11 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=125859 max-raw-bytes=131953 -->
+<!-- doc-budget: max-bytes=125107 max-raw-bytes=130095 -->
+<!-- max-bytes 125859 → 125107 · max-raw-bytes 131953 → 130095: error_description · gzip 상한 · aio 루프 경계 마감 — 닫힘 둘 · 진입점 후보 교체 · 옛 예산 이력 하나(discovery-roundtrip)는 git log 로. -->
 <!-- max-bytes 그대로(여유 300B 안) · max-raw-bytes 133217 → 131953: glob 번들 · JVM 토큰 가드 잔여 마감 — 닫힘 둘 · 진입점 후보 교체 · 옛 예산 이력 하나(config-validation-gaps)는 git log 로. -->
 <!-- max-bytes 126940 → 125859 · max-raw-bytes 134249 → 133217: 라이선스 단언 · 하네스 포트 둘 마감 — 닫힘 셋 · install 포트의 옛 실측 세 줄은 git log 로 · 새 항목 하나(전이 라이선스) · 체크박스 414 → 415 · 후보 교체. -->
 <!-- max-bytes 129233 → 129494 · max-raw-bytes 136526 → 136570: auth-surface 마감(표 + 가드) · 새 항목 하나(무효 워크플로 — #1439) · 후보 교체 · 체크박스 413 → 414. 옛 예산 이력 둘은 git log 로. -->
 <!-- max-bytes 129598 → 129233 · max-raw-bytes 137097 → 136526: 출처 증명 · 패키징 · admin 범위 · php 트레이스(#622 가 이미 닫음) 마감 — 닫힘 넷 · 진입점 후보 교체 · 옛 예산 이력 하나(포트 글자)는 git log 로. -->
 <!-- max-bytes 129307 → 129598 · max-raw-bytes 137211 그대로: issuer 정규형 · php 위임 드리프트 마감 — 닫힘 둘(시험 `config.?server.?url` · 아홉 실측) · 새 항목 둘 · 진입점 후보 교체 · 체크박스 411 → 413. 옛 예산 이력 둘(물결 9 · 묶음 v)은 git log 로. -->
-<!-- max-bytes 129104 → 129307 · max-raw-bytes 136922 → 137211: discovery-roundtrip-divergence 마감 — 닫힘 하나(아홉 실측 · 시험 `discovery.?document.?never.?fetched`) · 진입점 후보 교체 · issuer 정규화 항목에 한 구절. 옛 예산 이력 하나(묶음 z1)는 git log 로. -->
 
 <!-- max-bytes 131601 → 129703 · max-raw-bytes 142667 → 140593: 묶음 마감 — 다섯 닫음(#1127–#1131) · 새 항목 넷. probe 항목의
      하위 서사 일곱 줄(손 프로브 함정 · 되살릴 조건 · 2차 기본값 자리 — 그 축은 가드의 파생 반쪽이 받는다)은 3ce519b1 의 이 파일로
@@ -75,7 +75,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 ⚠️ **`main` 이 아닌 브랜치에서 시작했다면 먼저 `main` 으로 간다** — 함정 (e)가 그것이다. ⚠️ **에이전트의 세션 메모리는 PC를 넘어가지 않는다.** 넘어가야 하는 것은 전부 이 문서와 `.claude/rules/*.md`·`docs/guides/development-setup.md` 에 있어야 하고, 새로 배운 것도 거기 적는다.
 
-### 다음 세션 진입점 (2026-12-15 · 출처 증명 · 패키징 · admin 범위 반영)
+### 다음 세션 진입점 (2026-12-17 · error_description · gzip 상한 · aio 루프 경계 반영)
 
 **지금 상태** — 마지막 물결 9(2026-12-06): 아홉 다 **LIVE**(#1335 – #1345). 미출시 노트는 `changelog.d/` 조각(`node scripts/changelog.mjs preview`) — 릴리스는 먼저 권하지 않는다(사용자 2026-11-10 「잦다」), 태그는 물결마다 묻는다. 배포 시크릿 만료는 물결 전에 본다(dotnet · rust 는 #1350 부터 없음).
 
@@ -83,7 +83,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `wave4-hardening-rust` → `error-description-foreign-token-residue`(판정 — 위임 권장안). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `oauth-error-echo-projection`(판정 — 위임 권장안) → `php-unit-unreached-same-line-branch`. `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -222,7 +222,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 241건 (열림 16)
+## C. 품질 부채 — 241건 (열림 15)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -338,8 +338,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `dotnet-admin-bogus-charset-escape` **[M/S · 닫힘 2026-10-09 #740]** 풀지 못하는 charset 이 SDK 예외가 됐다. 메시지 삽입은 `error-message-surface-unspecified`
 - [x] `wave4-hardening-dotnet` **[L/S · 신규 2026-10-05 · 닫힘 2026-10-29 · #765 #876 · (2) 판정 「그대로」]** 요청 본문의 짝 없는 서로게이트 → U+FFFD 는 직렬화기 동작이고 새는 것이 없다
 - [x] `wave4-hardening-go` **[L/S · 신규 2026-10-05 · 닫힘 2026-10-29 · #764 #883]** 동점은 준비된 결과 · 공개 provider 는 못 쓰는 토큰을 캐시하지 않는다 · (2) 는 비공개 ctx 로만 닿아 「그대로」
-- [ ] `wave4-hardening-rust` **[L/S · 신규 2026-10-05 · (1)(5) 닫힘 #768 · (2) 닫힘 #877 · (4) 전제 거짓 #877 · (3) bearer 판정으로 닫힘]** 남은 것 — reqwest 디코딩을 안 켜 「푼 바이트」 조항이 시험되지 않는다 · python README·aio CHANGELOG 의 「끝까지 간다」는 미측정 · `rust/src/`
-<!-- wave4-hardening-rust(2026-10-05 rust 구현·검증 레그): (3) U+00FF 위 문자를 담은 bearer 를 admin 레인이 날 UTF-8 헤더로 보낸다(누출·이스케이프 없음, bearer-token-grammar-divergent). (4) 전제 거짓(#877 재측정) — 형식이 틀린 400/401 본문은 비 JSON·잘린 JSON·짝 없는 서로게이트·빈 본문 모두 고정 문구의 Transport 로 일관된다. 닫힌 칸의 경위는 #768 · #877((1) 의 고정 시험 포함) 본문. 남은 것: python/README.md:7 과 aio CHANGELOG 도 「끝까지 간다」고 적는다(asyncio.run 을 호출마다 쓰는 동작은 미측정) · reqwest 디코딩 기능을 안 켜 「푼 바이트」 조항은 시험되지 않는다 · rust.md 함정 후보(예산): 「oauth2 5.0 은 end() 를 부르지 않는다 — 값 뒤 검사는 CappedHttp 가 한다」. admin 토큰 실패가 401 로 뭉개지는 것은 rust-admin-error-cause-flattened. -->
+- [x] `wave4-hardening-rust` **[L/S · 신규 2026-10-05 · 닫힘 2026-12-17 #1469]** 「푼 바이트」 상한은 gzip 소비자 빌드로 잰다(`rust/tests/gzip_consumer`) · python aio 「끝까지 간다」는 루프가 살아 있는 동안만(시험 · docstring)
 - [x] `wave4-hardening-python` **[L/S · 신규 2026-10-05 · 닫힘 2026-10-29 · #770 #879 · (1)(4) 판정 「그대로」]** 생성 때만 거는 auth 상한은 비공개 속성으로만 풀리고, 짝 없는 서로게이트는 IdP 가 준 값 그대로다
 - [x] `wave4-hardening-node` **[L/S · 신규 2026-10-05 · 닫힘 2026-10-29 · #768 #772]** bearer 끝 공백 다듬기를 SDK 가 맡는다(bearer 판정) · 폼 본문 U+FFFD 는 「그대로」
 - [x] `wave4-hardening-ruby` **[L/S · 신규 2026-10-05 · 닫힘 2026-10-29 · #763 #874]** 전역 `Rack::OAuth2.http_config` 를 걸지 않는다(판정) — ASCII 밖 bearer 는 bearer 판정이 닫는다
@@ -493,7 +492,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 110건 (열림 7)
+## D. 원장 밖 — 110건 (열림 6)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -626,8 +625,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `probe-verdict-line-glued-or-name-split` **[L/S · 닫힘 2026-09-26 #595]** 끝 개행 없는 새 파일의 판정 줄 붙음 · 공백 든 이름의 거짓 INVALID — 자가테스트 20/20 · `scripts/probe.sh` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `node-error-cause-carries-response-tokens` **[M/S · 닫힘 2026-09-26 #603]** 오류의 `cause` 사슬이 토큰을 찍었다 — `KeycloakError` 가 cause 를 사본으로 바꾼다 · `node/src/errors.ts` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `error-cause-chain-carries-response-body-crosslang` **[M/M · 닫힘 2026-09-26 #617–#624]** 여덟 전부 원인 사슬이 응답 본문 · 보낸 비밀을 실었다 — 경계에서 원인을 타입 이름 · 프레임 사본으로, 비밀은 `***` · 언어별 경로는 그 PR 들이 소유한다
-- [ ] `error-description-foreign-token-residue` **[L/S · 신규 2026-09-26]** 위 수정이 **설계상 남긴** 자리 일곱 — `KNOWN_LEAKS` 가 고정한다(낡으면 실패): java 셋(보내지 않은 20 자 미만 값·소문자만의 긴 값이 `error_description` 에 — 산문 식별자와 가를 수 없다), kotlin 둘(남의 토큰을 되울린 `error_description`), .NET 둘(서버가 OAuth `error` **코드 자리**에 토큰을 넣음 — 코드 모양이면 그대로 둔다). 모두 IdP 가 이미 가진 값이나 적대적 IdP 가 심은 값이다 — 더 좁히려면 오류 설명을 통째로 버리는 결정이 필요하다 · `*/…MalformedTokenResponse*`
-<!-- 2026-10-05(kotlin 물결 4 구현 레그, 소스 판독 — 미측정): java 는 보낸 시크릿과 10 자 창을 공유하는 런과 20 자 이상의 토큰 모양 런까지 가리고(AuthClient.java:346-420) kotlin 은 정확한 꼴(+ #718 의 되울림 꼴)만 가린다 — 잘리거나 다시 인코딩된 되울림은 kotlin 메시지에 남을 수 있다. -->
+- [x] `error-description-foreign-token-residue` **[L/S · 신규 2026-09-26 · 닫힘 2026-12-17 #1469 — 판정 위임(PM Z · Grok X)]** JVM 도 `error_description` 을 싣지 않는다 — 일곱은 이미 코드 · 상태만(`error.?description.?never.?carried`)
 - [x] `rust-admin-unreachable-classified-admin` **[L/S · 닫힘 2026-11-10 #1009]** `Transport` 다(`facade_dump.rs`)
 - [x] `java-admin-token-401-classified-transport` **[L/S · 닫힘 2026-11-10 #1008]** `KeycloakAuthException` 이다(실 Keycloak — `AdminOpsIT`)
 - [x] `token-type-library-behaviour-unpinned` **[M/S · 닫힘 2026-09-25 #581]** 비문자열 `access_token` 거절을 라이브러리에 맡긴 go · java · kotlin 을 표 시험으로 고정 · `go/auth_test.go` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄

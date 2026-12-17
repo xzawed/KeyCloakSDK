@@ -209,3 +209,39 @@ async def test_a_refetch_that_fails_after_its_caller_left_is_not_reported_as_unr
         loop.set_exception_handler(previous)
 
     assert not [m for m in reported if "never retrieved" in m], reported
+
+
+def test_a_refetch_ends_with_the_event_loop_that_started_it(ajwks: Any) -> None:
+    """⚠️ 「끝까지 간다」의 경계 — fetch 는 그것을 띄운 이벤트 루프가 살아 있을 때만 끝까지 간다.
+
+    호출마다 `asyncio.run` 을 쓰고 시간 초과로 끊는 sync 래퍼에서는 `asyncio.run` 이 루프를 닫으며
+    남은 태스크(그 fetch)를 취소한다. 도장은 남으므로 창(30초) 안의 다음 호출은 IdP 에 묻지 않고
+    낡은 캐시로 새 키의 정상 토큰을 거부한다(`TokenKeyError`). rust 의 같은 경계(런타임과 함께
+    끝난다 — `AuthClient::validate` rustdoc)와 동형이다 — 그런 래퍼는 루프를 다시 쓴다.
+    이 시험은 그 경계를 고정한다(`validate` docstring 이 이것을 적는다) — 「고쳐지면」
+    docstring 과 함께 바꾼다.
+    """
+    idp = _Idp(_K1)
+    ajwks.side_effect = idp.fetch
+    client = AsyncAuthClient(_CONFIG, OidcEndpoints.for_realm(_CONFIG), openid=MagicMock())
+    assert asyncio.run(client.validate(_token(_K1, "k1", "user-k1"))).subject == "user-k1"
+    idp.jwks = {"keys": [_K2.as_dict(private=False)]}
+    k2_token = _token(_K2, "k2", "user-k2")
+
+    async def slow_idp(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        idp.hits += 1
+        await asyncio.sleep(5)  # 루프가 닫힐 때까지 답하지 않는다
+        return idp.jwks
+
+    async def cut_off() -> None:
+        await asyncio.wait_for(client.validate(k2_token), 0.05)
+
+    ajwks.side_effect = slow_idp
+    with pytest.raises(asyncio.TimeoutError):
+        asyncio.run(cut_off())  # 루프가 닫히며 fetch 태스크를 취소한다
+    assert idp.hits == 2
+
+    ajwks.side_effect = idp.fetch  # IdP 는 이제 곧바로 k2 를 준다
+    with pytest.raises(TokenKeyError):
+        asyncio.run(client.validate(k2_token))  # 창 안 — 묻지 않고 낡은 캐시로 거부한다
+    assert idp.hits == 2, "the window was spent on the fetch the closed loop cancelled"

@@ -45,15 +45,15 @@ class AuthClientTokenTypeTest {
   }
 
   // 성공 상태(200)의 본문이 비어 있지 않은 문자열 error 를 실으면 그 레인의 OAuth 오류 응답이다 — 400 이 같은 본문을 실었을 때와 같은
-  // 메시지(설명 「d」, 없으면 상태)와 코드. 토큰이 함께 실려도 돌려주지 않고 active 가 참이어도 활성으로 읽지 않는다. 수정 전에는 B1 이 코드
+  // 메시지(상태 — 설명 「d」 는 싣지 않는다)와 코드. 토큰이 함께 실려도 돌려주지 않고 active 가 참이어도 활성으로 읽지 않는다. 수정 전에는 B1 이 코드
   // 없는 「… request error」 였고 B2 는 성공이었다(등록부 auth-2xx-error-code-divergent — 레인 전체는 keycloak-sdk 의 TokenResponseClassTest).
   @Test void successStatusOAuthError_failsAsTheErrorResponse() throws Exception {
     String b1 = "{\"error\":\"invalid_grant\",\"error_description\":\"d\"}";
     String b2 = "{\"error\":\"invalid_grant\",\"access_token\":\"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXZhbHVl\","
         + "\"token_type\":\"Bearer\",\"expires_in\":300}";
     AuthClient client = clientServing("application/json", b1, "{\"error\":\"invalid_token\"}");
-    assertError("Client credentials failed: d", "invalid_grant", client::clientCredentialsToken);
-    assertError("Authorization code exchange failed: d", "invalid_grant",
+    assertError("Client credentials failed: HTTP 200", "invalid_grant", client::clientCredentialsToken);
+    assertError("Authorization code exchange failed: HTTP 200", "invalid_grant",
         () -> client.exchangeCode("code-1", java.net.URI.create("https://app.example/cb"), VERIFIER));
     assertError("Introspection failed: HTTP 200", "invalid_token", () -> client.introspect("tok-1"));
     server.stop(0);
@@ -93,7 +93,7 @@ class AuthClientTokenTypeTest {
     AuthClient plain = clientServing("text/plain", b1, "{\"error\":\"invalid_token\"}");
     // 토큰 · introspection 응답은 Content-Type 과 무관하게 판정한다(TokenContentTypeTest · IntrospectionContentTypeTest d1 — 묶음 q
     // 계약 C-I. 전: introspection 은 「Introspection request error」 · 코드 없음)
-    assertError("Client credentials failed: d", "invalid_grant", plain::clientCredentialsToken);
+    assertError("Client credentials failed: HTTP 200", "invalid_grant", plain::clientCredentialsToken);
     assertError("Introspection failed: HTTP 200", "invalid_token", () -> plain.introspect("tok-1"));
   }
 

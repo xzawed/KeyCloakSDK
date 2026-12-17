@@ -1051,7 +1051,7 @@ class HostilePathMatrixTest {
   }
 
   // 수식어·반환 타입은 한 글자 클래스의 반복으로만 건넌다 — 그룹 반복은 Java 정규식이 반복마다 재귀한다(Sonar S5998,
-  // AuthClient.describe 의 교훈). `(`·`{`·`;`·`=` 를 못 건너므로 필드·클래스 선언에는 걸리지 않는다.
+  // 지금은 지운 error_description 가리개의 교훈). `(`·`{`·`;`·`=` 를 못 건너므로 필드·클래스 선언에는 걸리지 않는다.
   private static final Pattern DECL = Pattern.compile("\\bpublic\\b[^;{}()=]*?\\b(\\w+)\\s*\\(([^()]*)\\)");
 
   /** 소스 선언(공개 메서드·생성자) — 이름, 지운 타입의 단순 이름 목록, 파라미터 이름 목록. */

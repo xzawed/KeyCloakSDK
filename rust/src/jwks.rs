@@ -42,7 +42,7 @@ pub(crate) const TOKEN_RESPONSE_MAX_BYTES: usize = 1_048_576;
 ///
 /// ⚠️ 쥐는 본문은 많아야 `cap` 바이트다 — 넘기는 청크는 복사하지 않고, 벡터는 읽은 만큼만 자라며(선할당 금지)
 /// 용량도 `cap` 에서 멈춘다. 청크 크기는 hyper 가 정한다(읽기 버퍼 최대 8192 + 4096 × 100 = 417,792 바이트) —
-/// 판정 순간 그 한 청크가 더 있을 수 있다. reqwest 가 디코딩하면 `chunk()` 가 푼 바이트를 준다.
+/// 판정 순간 그 한 청크가 더 있을 수 있다. reqwest 가 디코딩하면 `chunk()` 가 푼 바이트를 준다(`tests/gzip_consumer`).
 /// 오류는 `bytes()` 와 같다(둘 다 reqwest 의 `decode`).
 pub(crate) async fn read_capped(
     resp: &mut reqwest::Response,

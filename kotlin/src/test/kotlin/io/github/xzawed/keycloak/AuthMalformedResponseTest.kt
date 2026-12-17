@@ -78,20 +78,11 @@ private fun form(v: String): String = URLEncoder.encode(v, StandardCharsets.UTF_
 /**
  * 알려진 누출 — `"변형|호출|카나리아"` → 사유. ⚠️ 더 안 새면 **여기서 지워야 통과한다**(낡은 항목 검사).
  *
- * error_description 은 IdP 가 쓴 문구이고 SDK 는 그것을 메시지에 옮긴다 — Keycloak 이 주는 유일한 사람용 사유다
- * (「Invalid client or Invalid client credentials」). SDK 가 **그 요청에 실어 보낸** 비밀(클라이언트 시크릿·
- * Basic 자격·refresh/introspect 토큰·code·verifier — 원문과 폼 인코딩된 꼴)은 가린다(e2–e4·e7·e8·f6·f10). 보낸
- * 적 없는 값은 사유 문구와 구별할 수 없어 남는다(e1·f9). admin 은 사유를 메시지에 싣지 않는다(본문은 `keycloakError`
- * 필드 — 아래 두 번째 테스트 · 자기 토큰 그랜트의 실패는 상태만 싣는다). 폼 인코딩된 오류 본문은 Nimbus 가 읽지 않는다(e9 — 사유
- * 대신 HTTP 상태가 실린다 — `TokenResponseClassTest`).
+ * 비었다 — error_description 은 메시지에 싣지 않는다(오류의 OAuth 코드는 `oauthError` 필드, 메시지는 HTTP 상태 — 자매 일곱 SDK 와
+ * 같다). 한때 보낸 적 없는 값을 되울린 e1·f9 가 여기서 「설계상 남긴다」였다. admin 도 사유를 메시지에 싣지 않는다(본문은
+ * `keycloakError` 필드 — 아래 두 번째 테스트).
  */
-private const val MAL_FOREIGN =
-    "IdP-authored error_description forwarded by design; a value the SDK never sent is indistinguishable from prose"
-
-private val MAL_KNOWN_LEAKS: Map<String, String> =
-    listOf(MalCall.CLIENT_CREDENTIALS, MalCall.REFRESH, MalCall.EXCHANGE, MalCall.EXCHANGE_NONCE).associate {
-        "e1 400 error_description echoes a foreign token|$it|DESC" to MAL_FOREIGN
-    } + ("f9 introspect 401 error_description echoes a foreign token|INTROSPECT|DESC" to MAL_FOREIGN)
+private val MAL_KNOWN_LEAKS: Map<String, String> = emptyMap()
 
 private enum class MalCall { CLIENT_CREDENTIALS, REFRESH, EXCHANGE, EXCHANGE_NONCE, INTROSPECT, ADMIN }
 
@@ -658,6 +649,45 @@ internal class AuthMalformedResponseTest {
                 server.stop()
             }
         }
+
+    // error_description 은 어느 레인에서도 오류에 실리지 않는다 — OAuth 코드는 `oauthError` 로, 메시지는 상태로 끝난다(자매 일곱
+    // SDK 와 같다). 설명의 낱말도 토큰 모양 조각도 메시지 · toString · 원인 사슬 어디에도 없다.
+    @Test
+    fun errorDescriptionIsNeverCarried() =
+        runTest(timeout = 60.seconds) {
+            val server = WireMockServer(wireMockConfig().dynamicPort())
+            server.start()
+            try {
+                val desc = "Invalid client credentials ZQDESC-0001"
+
+                fun reply(
+                    status: Int,
+                    code: String,
+                ) = aResponse()
+                    .withStatus(status)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody("""{"error":"$code","error_description":"$desc"}""")
+                server.stubFor(post(urlEqualTo(MAL_TOKEN)).willReturn(reply(400, "invalid_client")))
+                server.stubFor(post(urlEqualTo(MAL_INTROSPECT)).willReturn(reply(401, "invalid_token")))
+                val auth = AuthClient(KeycloakConfig(server.baseUrl(), "r", "c", MAL_SECRET.toCharArray()))
+                val cases =
+                    listOf(
+                        Triple(assertFailsWith<KeycloakAuthException> { auth.clientCredentialsToken() }, "invalid_client", "HTTP 400"),
+                        Triple(assertFailsWith<KeycloakAuthException> { auth.introspect("at-0001") }, "invalid_token", "HTTP 401"),
+                    )
+                for ((e, code, status) in cases) {
+                    assertEquals(code, e.oauthError)
+                    assertTrue(e.message.orEmpty().endsWith(status), "메시지가 $status 로 끝나지 않는다: ${e.message}")
+                    val causes = chainOf(e).drop(1).flatMap { listOf(it.message.orEmpty(), it.toString()) }
+                    val printed = (listOf(e.message.orEmpty(), e.toString(), e.stackTraceToString()) + causes).joinToString("\n")
+                    for (needle in listOf("ZQDESC-0001", "Invalid client credentials")) {
+                        assertFalse(needle in printed, "「$needle」 가 실렸다:\n$printed")
+                    }
+                }
+            } finally {
+                server.stop()
+            }
+        }
 }
 
 // 가리는 것이 디버깅 정보까지 지우지 않는다 — SDK 메시지·OAuth 오류 코드·하위 예외의 **타입 이름**은 남는다.
@@ -692,8 +722,8 @@ private fun assertDebugInfoKept(failures: Map<String, Throwable>) {
     assertEquals("Malformed introspection response", at("f2 introspect 200 long non-JSON body|INTROSPECT").message)
     assertEquals("Admin token request failed: HTTP 200 (unusable token response)", at("d2 200 long non-JSON body|ADMIN").message)
     val echoed = at("e3 400 error_description echoes the sent refresh token|REFRESH") as KeycloakAuthException
-    assertEquals("Token refresh failed: Invalid refresh token: *** (client ***)", echoed.message)
+    assertEquals("Token refresh failed: HTTP 400", echoed.message)
     assertEquals("invalid_grant", echoed.oauthError)
     val foreign = at("e1 400 error_description echoes a foreign token|CLIENT_CREDENTIALS") as KeycloakAuthException
-    assertEquals("Client credentials failed: Token E1DESCLEAK-echoed-0001 is not active", foreign.message)
+    assertEquals("Client credentials failed: HTTP 400", foreign.message)
 }

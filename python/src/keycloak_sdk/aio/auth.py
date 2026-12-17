@@ -297,7 +297,10 @@ class AsyncAuthClient:
         signature (`TokenSignatureError`) is not refetched (blocking DoS amplification), and the
         refetch is rate-limited to the `_jwks_min_refetch` interval. Even if this call is
         cancelled (timeouts included), a refetch that has already started runs to completion and
-        fills the cache (`_load_jwks`).
+        fills the cache (`_load_jwks`) — but only while the event loop that started it keeps
+        running: `asyncio.run` cancels it when it closes the loop, and tokens signed with the new
+        key are then rejected (`TokenKeyError`) until the refetch interval passes. A sync wrapper
+        that calls `asyncio.run` per call and cuts it off on a timeout should reuse one loop.
         """
         # `expected_audience`가 설정되면 그 값을, 아니면 client_id를 기대한다(sync 동형).
         return await self._validate_for(
@@ -361,7 +364,9 @@ class AsyncAuthClient:
 
         ⚠️ **fetch 는 호출자가 아니라 이 인스턴스의 태스크다**(`_refetch_jwks`). 호출자가 그것을
         `asyncio.shield` 너머로 기다리므로, 창에 도장을 찍은 뒤 호출자가 취소돼도(시간 초과 포함)
-        fetch 는 SDK 의 HTTP 타임아웃 안에서 끝까지 가서 캐시를 채운다. 예전에는 fetch 가 호출자
+        fetch 는 SDK 의 HTTP 타임아웃 안에서 끝까지 가서 캐시를 채운다 — 그 루프가 살아 있는
+        동안만이다(`asyncio.run` 이 루프를 닫으며 취소한다 — 시험
+        `test_a_refetch_ends_with_the_event_loop_that_started_it`). 예전에는 fetch 가 호출자
         안에서 돌아 취소와 함께 버려졌고, 도장은 남아 창 30초 동안 회전한 키의 정상 토큰이
         거부됐다(실측: 요청이 IdP 에 닿기 전·도중 취소 모두). 창 안의 강제 호출자는 낡은 캐시 대신
         진행 중인 그 fetch 를 기다린다. ⚠️ 도장을 되돌리는 것으로 고치지 말 것 — 느린 IdP 앞에서

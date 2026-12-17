@@ -25,8 +25,8 @@ import kotlin.test.assertTrue
 // 폼, 공백과 + 가 뒤섞인 것, 한 겹 더 인코딩된 것, %uXXXX) · Basic 자격(base64) · 그것을 푼 userinfo(c:<폼 인코딩된 시크릿>)와 그것을
 // 한 번 더 인코딩한 꼴.
 //
-// ⚠️ 메시지를 **통째로** 대조한다 — 꼴마다 「그 문자열이 없다」만 보면 부분 누출(첫 낱말만 남은 꼴)이 통과한다. 사유 문구
-// (Bad credentials:)가 남는 것도 같은 대조가 본다. 인코더는 이 시험이 따로 만든다(SDK 의 것을 빌리면 같은 실수를 함께 한다).
+// ⚠️ 메시지를 **통째로** 대조한다 — SDK 는 error_description 을 싣지 않으므로 메시지는 「<레인>: HTTP 401」 뿐이다(자매 일곱
+// SDK 와 같다). 꼴마다 「그 문자열이 없다」도 따로 본다. 인코더는 이 시험이 따로 만든다(SDK 의 것을 빌리면 같은 실수를 함께 한다).
 // 공개 API 만 부른다. 네트워크는 루프백만.
 private const val EF_CLIENT_ID = "c"
 private const val EF_SECRET = "sec ret/+=~0005é"
@@ -143,14 +143,6 @@ private fun efBasicForms(secret: String): Set<String> {
     val userinfo = String(Base64.getDecoder().decode(credential), StandardCharsets.UTF_8)
     return efForms(secret) + credential + userinfo + EF_PCT.apply(userinfo)
 }
-
-// 꼴마다 메시지에 남아야 할 꼬리 — 시크릿이 있던 자리만 *** 다(client id 와 인코딩된 : 는 비밀이 아니다).
-private fun efMasked(variant: String): String =
-    when (variant) {
-        "userinfo" -> "$EF_CLIENT_ID:***"
-        "userinfo-pct" -> "$EF_CLIENT_ID%3A***"
-        else -> "***"
-    }
 
 internal class AuthEchoedSecretFormsTest {
     private lateinit var server: HttpServer
@@ -280,7 +272,7 @@ internal class AuthEchoedSecretFormsTest {
             for ((prefix, call) in lanes) {
                 for (v in EF_VARIANTS + EF_BASIC_ONLY) {
                     variant = v
-                    val expected = if (prefix == "Logout failed") "Logout failed (HTTP 401)" else "$prefix: Bad credentials: ${efMasked(v)}"
+                    val expected = if (prefix == "Logout failed") "Logout failed (HTTP 401)" else "$prefix: HTTP 401"
                     check("$prefix · secret $v", failureOf { call(auth()) }, expected, forms, wrong, table)
                 }
             }
@@ -318,7 +310,7 @@ internal class AuthEchoedSecretFormsTest {
                 for (v in EF_VARIANTS) {
                     variant = v
                     val expected =
-                        if (c.prefix == "Logout failed") "Logout failed (HTTP 401)" else "${c.prefix}: Bad credentials: ***"
+                        if (c.prefix == "Logout failed") "Logout failed (HTTP 401)" else "${c.prefix}: HTTP 401"
                     check("${c.label} $v", failureOf { c.call(auth()) }, expected, efForms(c.value), wrong, table)
                 }
             }
@@ -339,7 +331,7 @@ internal class AuthEchoedSecretFormsTest {
                 check(
                     "cc · surrogate secret $v",
                     failureOf { auth(surrogate).clientCredentialsToken() },
-                    "Client credentials failed: Bad credentials: ***",
+                    "Client credentials failed: HTTP 401",
                     efBasicForms(surrogate),
                     wrong,
                     table,

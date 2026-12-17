@@ -93,18 +93,8 @@ class MalformedIdpResponseTest {
   static final Map<String, String> KNOWN_LEAKS = knownLeaks();
 
   private static Map<String, String> knownLeaks() {
-    // ⚠️ 설계 경계: error_description 은 IdP 가 쓴 산문이라 메시지에 싣는다(진단 가치 — 아홉 언어 공통). SDK 가 가리는
-    // 것은 이 요청이 보낸 비밀과 그와 겹치는 조각, 토큰 모양의 20 자 이상 연속이다(`AuthClient.describe`). 보내지 않았고
-    // 토큰 모양도 아닌 값은 낱말과 못 가른다 — 가리려면 산문을 버려야 하고, 그러면 메시지의 뜻이 바뀐다.
-    String shortWhy = "IdP prose kept by design; an unsent value under 20 chars is indistinguishable from a word";
-    String lowerWhy = "IdP prose kept by design; an unsent lowercase-only value reads like code_challenge_method";
-    Map<String, String> out = new LinkedHashMap<>();
-    for (String call : List.of(CC, EX, EXN, RF, PROV, IN)) {
-      out.put("e6|" + call + "|Ze6sQwErTy", shortWhy);
-      out.put("h1|" + call + "|eyJhbGciOi", shortWhy);   // Grok 레그: 보내지 않은 19 자
-      out.put("h4|" + call + "|qwertyuiop", lowerWhy);   // Grok 레그: 보내지 않은 소문자 26 자
-    }
-    return Map.copyOf(out);
+    // 비었다 — error_description 은 메시지에 싣지 않는다(자매 일곱 SDK 와 같다). 한때 e6·h1·h4 가 여기서 「설계상 남긴다」였다.
+    return Map.of();
   }
 
   /** 모든 카나리아는 첫 10 자가 서로 다르다 — 접두 누출을 이름으로 가려낸다. {@code -} 가 든다. */
@@ -476,7 +466,7 @@ class MalformedIdpResponseTest {
   }
 
   /**
-   * 가린 뒤에도 진단은 남는다 — SDK 메시지·분류(auth/transport)·OAuth 오류 코드·IdP 산문, 그리고 원인 사슬의 하위
+   * 가린 뒤에도 진단은 남는다 — SDK 메시지·분류(auth/transport)·OAuth 오류 코드·HTTP 상태, 그리고 원인 사슬의 하위
    * **타입 이름**. 하위 타입 인스턴스 자체는 원인으로 새지 않는다(§4).
    */
   @Test
@@ -516,10 +506,40 @@ class MalformedIdpResponseTest {
       KeycloakAuthException echo = assertInstanceOf(KeycloakAuthException.class,
           run(idp, idp.variants.get("e1"), CALLS.get(RF)));
       assertEquals("invalid_grant", echo.getError());
-      assertEquals("Token refresh failed: rejected *** ***", echo.getMessage()); // refresh 토큰 · Basic 자격
+      assertEquals("Token refresh failed: HTTP 400", echo.getMessage()); // 되울린 설명은 싣지 않는다
       KeycloakAuthException prefix = assertInstanceOf(KeycloakAuthException.class,
           run(idp, idp.variants.get("e7"), CALLS.get(IN)));
-      assertEquals("Introspection failed: rejected ***... ***...", prefix.getMessage()); // 잘린 되울림
+      assertEquals("Introspection failed: HTTP 400", prefix.getMessage());
+    }
+  }
+
+  /**
+   * error_description 은 어느 레인에서도 오류에 실리지 않는다 — OAuth 코드는 {@code getError()} 로, 메시지는 상태로 끝난다
+   * (자매 일곱 SDK 와 같다). 설명의 낱말도 토큰 모양 조각도 메시지 · toString · 원인 사슬 어디에도 없다.
+   */
+  @Test
+  void errorDescriptionIsNeverCarried() throws Exception {
+    RSAKey key = new RSAKeyGenerator(2048).keyID("k1").generate();
+    try (FakeIdp idp = new FakeIdp(key)) {
+      Reply tokenErr = json(400, "{\"error\":\"invalid_client\",\"error_description\":\"Invalid client credentials ZQDESC-0001\"}");
+      Reply introErr = json(401, "{\"error\":\"invalid_token\",\"error_description\":\"Invalid client credentials ZQDESC-0001\"}");
+      Variant v = new Variant("zq", "error_description never carried", tokenErr, introErr, LOGOUT_OK, List.of(CC, IN),
+          Map.of());
+      idp.variants.put(v.id(), v);
+      Map<String, String[]> cases = new LinkedHashMap<>();
+      cases.put(CC, new String[] {"invalid_client", "Client credentials failed: HTTP 400"});
+      cases.put(IN, new String[] {"invalid_token", "Introspection failed: HTTP 401"});
+      for (Map.Entry<String, String[]> c : cases.entrySet()) {
+        KeycloakAuthException e = assertInstanceOf(KeycloakAuthException.class, run(idp, v, CALLS.get(c.getKey())));
+        assertEquals(c.getValue()[0], e.getError(), c.getKey());
+        assertEquals(c.getValue()[1], e.getMessage(), c.getKey());
+        StringBuilder all = new StringBuilder(e.getMessage()).append('\n').append(e).append('\n')
+            .append(render(e).get("printStackTrace"));
+        for (Throwable t = e.getCause(); t != null; t = t.getCause()) all.append('\n').append(t.getMessage()).append('\n').append(t);
+        for (String needle : List.of("ZQDESC-0001", "Invalid client credentials")) {
+          assertFalse(all.indexOf(needle) >= 0, () -> c.getKey() + ": 「" + needle + "」 가 실렸다:\n" + all);
+        }
+      }
     }
   }
 
