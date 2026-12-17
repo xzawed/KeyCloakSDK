@@ -64,17 +64,23 @@ describe('carriedOAuthError — 보낸 비밀과의 겹침', () => {
     expect(carriedOAuthError(value, sent)).toBe(want)
   })
 
-  // 아홉 언어가 함께 가진 행 — 겹침은 ASCII 대소문자를 무시하고(비밀을 소문자로 되울리는 IdP · 프록시), 모양은 정확히
-  // [a-z_]{1,64} 다. V5 는 U+212A KELVIN SIGN 뒤에 "ey" 를 코드 포인트로 만든다 — 접기는 ASCII 라 아홉이 같은 답을 내고,
-  // 비밀의 비 ASCII 글자는 그 글자 그대로 댄다.
+  // 아홉 언어가 함께 가진 행 — 겹침은 ASCII 대소문자를 무시하고(비밀을 소문자로 되울리는 IdP · 프록시), [a-z_] 밖 글자까지
+  // 지운 되울림도 보며, 모양은 정확히 [a-z_]{1,64} 다. V5 는 U+212A KELVIN SIGN 뒤에 "ey" 를 코드 포인트로 만든다 — 접기는
+  // ASCII 라 아홉이 같은 답을 낸다: 그 글자는 지워지고(뼈대 "ey"), 유니코드 소문자라면 "k" 로 남는다(뼈대 "key" — "ke" 를 품는다).
   it.each([
     ['V1 소문자로 되울림', 'mysecret', ['MySecret'], undefined],
     ['V2 잘린 소문자 되울림', 'mysec', ['MySecret'], undefined],
     ['V3 덧붙은 소문자 되울림', 'invalid_mysecret_x', ['MySecret'], undefined],
     ['V4 대조군', 'invalid_grant', ['MySecret'], 'invalid_grant'],
-    ['V5 접기는 ASCII 만', 'key', [`${String.fromCodePoint(0x212a)}ey`], 'key'],
+    ['V5 접기는 ASCII 만', 'ke', [`${String.fromCodePoint(0x212a)}ey`], 'ke'],
     ['V6 모양', 'invalid__grant', [], 'invalid__grant'],
     ['V6 모양', '_', [], '_'],
+    ['V7 뼈대 되울림', 'abcde_f', ['Ab3.Cd-9e_F'], undefined],
+    ['V8 잘린 뼈대 되울림', 'bcde', ['Ab3.Cd-9e_F'], undefined],
+    ['V9 덧붙은 뼈대 되울림', 'invalid_abcde_f', ['Ab3.Cd-9e_F'], undefined],
+    ['V10 값 — 뼈대가 코드 안에 있다', 'unauthorized_client', ['Un4authorized'], undefined],
+    ['V11 대조군 — JWT 의 뼈대', 'invalid_grant', ['eyJhbGciOiJIUzI1NiJ9.e30.sig'], 'invalid_grant'],
+    ['V12 코드 글자가 없는 비밀은 대지 않는다', 'invalid_grant', ['1234-5678'], 'invalid_grant'],
   ] as const)('%s — %s', (_row, value, sent, want) => {
     expect(carriedOAuthError(value, sent)).toBe(want)
   })
