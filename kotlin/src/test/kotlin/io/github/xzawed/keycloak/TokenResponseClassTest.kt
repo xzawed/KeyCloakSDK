@@ -309,6 +309,7 @@ internal class TokenResponseClassTest {
     private val codeExchange: suspend (KeycloakClient) -> Any? = {
         it.auth.exchangeCode("code-1", TRX_VERIFIER, "https://app.example/cb").accessToken
     }
+
     // 보낸 토큰의 뼈대가 기대 코드와 겹치지 않게 — "tok-1" 의 뼈대 "tok" 는 invalid_token 안에 있어 그 코드를 거둔다.
     private val introspect: suspend (KeycloakClient) -> Any? = { it.auth.introspect("opaque-1").username }
     private val admin: suspend (KeycloakClient) -> Any? = { kc ->
