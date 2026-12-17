@@ -171,10 +171,12 @@ function lexWords(text) {
   const out = []
   let cur = null
   let exp = false
+  let bare = false // 따옴표 밖 전개 — 셸이 낱말을 다시 나눈다(게이트 명령줄 대조가 본다)
   const flush = () => {
-    if (cur !== null) out.push({ w: cur, exp })
+    if (cur !== null) out.push({ w: cur, exp, bare })
     cur = null
     exp = false
+    bare = false
   }
   for (let i = 0; i < text.length; ) {
     const c = text[i]
@@ -207,7 +209,7 @@ function lexWords(text) {
       cur = (cur ?? '') + (text[i + 1] ?? '')
       i += 2
     } else {
-      if (c === '`' || (c === '$' && EXPANDS.test(text[i + 1] ?? ''))) exp = true
+      if (c === '`' || (c === '$' && EXPANDS.test(text[i + 1] ?? ''))) exp = bare = true
       cur = (cur ?? '') + c
       i++
     }
@@ -1532,19 +1534,34 @@ function workflowJobs(rel, lang) {
   return { top, jobs }
 }
 // 실행 문자열 → 단순 명령(낱말 배열)들. 줄 이음(`\`)을 잇고 연산자에서 끊는다.
+// GitHub 이 셸보다 먼저 글자로 갈아 끼우는 `${{ }}` 중 값이 이 저장소의 것인 식만 낱말 하나로 둔다(`matrix.*` 값은 아래에서
+// 따로 본다). 나머지 식은 그대로 남아 게이트 명령에서 FAIL 이다 — 따옴표도 그 값을 막지 못한다(글자 치환이라).
+const SAFE_GH = /\$\{\{\s*(runner\.temp|matrix\.[\w-]+|github\.(run_id|run_attempt|job|workspace)|strategy\.job-index)\s*\}\}/g
 function simpleCommands(run) {
   const out = []
-  for (const line of run.replace(/\\\r?\n/g, ' ').split('\n')) {
+  for (const line of run.replace(SAFE_GH, 'GH_EXPR').replace(/\\\r?\n/g, ' ').split('\n')) {
     let cur = []
     for (const x of lexWords(line)) {
       if (x.op) {
         if (cur.length) out.push(cur)
         cur = []
-      } else cur.push(x.w)
+      } else cur.push(x)
     }
     if (cur.length) out.push(cur)
   }
   return out
+}
+// 게이트 명령의 전개 낱말 — 거부 목록은 글자만 본다. 허용은 따옴표 안 전개가 (a) 글자 옵션에 붙은 값(`--out=…`)이거나
+// (b) 값을 받는 글자 옵션 바로 뒤의 값일 때뿐이다. 따옴표 밖 전개는 셸이 낱말을 다시 나눠 옵션을 늘린다(Grok 레그).
+const VALUE_OPTS = new Set(['-f', '--file', '--framework', '--results-directory', '--logger', '--settings', '-s', '--log-junit', '--coverage-clover', '--out', '--junitxml'])
+function checkExpansions(wo, site, id) {
+  wo.forEach((x, i) => {
+    if (/\$\{\{|\}\}/.test(x.w)) throw new Fatal(site, id, `게이트 명령에 모르는 식 \`${x.w}\` 가 있다 — GitHub 이 글자로 갈아 끼워 옵션을 늘릴 수 있다`)
+    if (!x.exp) return
+    const glued = x.w.match(/^--?[A-Za-z][\w.-]*[=:]/)
+    const ok = !x.bare && ((glued && x.w.indexOf('$') > glued[0].length - 1) || (i > 0 && !wo[i - 1].exp && VALUE_OPTS.has(wo[i - 1].w)))
+    if (!ok) throw new Fatal(site, id, `게이트 명령의 셸 전개 \`${x.w}\` 는 ${x.bare ? '따옴표 밖이라 낱말이 다시 나뉜다' : '옵션 값이 아니다'} — 그 값이 덮어쓰기일 수 있다`)
+  })
 }
 // 값을 따로 받는 짧은 옵션은 붙인 꼴로도 낸다(`-D jacoco.skip=true` → `-Djacoco.skip=true`).
 const joinedTokens = (ws) => ws.flatMap((w, i) => (/^-[DPIpdocsx]$/.test(w) && ws[i + 1] !== undefined ? [w, w + ws[i + 1]] : [w]))
@@ -1638,10 +1655,12 @@ for (const [id, G] of Object.entries(GATES)) {
     if (G.tool) {
       for (const job of wf.jobs)
         for (const st of job.steps)
-          for (const ws of simpleCommands(st.run)) {
+          for (const cmdWords of simpleCommands(st.run)) {
+            const ws = cmdWords.map((x) => x.w)
             const at = G.tool(ws)
             if (at < 0) continue
             let args = ws.slice(at + 1)
+            let argObjs = cmdWords.slice(at + 1)
             let site = `${G.wf}:${st.line}`
             if (id === 'node') {
               if (ws[at] === 'npm') {
@@ -1653,20 +1672,30 @@ for (const [id, G] of Object.entries(GATES)) {
                 // 스크립트가 다시 나뉘면(`a && b`) 첫 명령만 vitest 로 읽는다 — 그 밖은 이 가드가 모르는 모양이다.
                 const sw = lexWords(script)
                 if (sw.some((x) => x.op)) throw new Fatal(`node/package.json scripts.${name}`, id, '게이트 스크립트에 셸 연산자가 있다 — 이 가드는 명령 하나만 읽는다')
+                // vitest 를 감싸는 스크립트(`yarn vitest …`)는 게이트로 못 읽는다 — 건너뛰면 다른 vitest 실행이 게이트 수를
+                // 채우고 진짜 게이트의 덮어쓰기는 안 보인다(Grok 레그).
+                if (baseName(sw[0]?.w ?? '') !== 'vitest' && sw.some((x) => baseName(x.w ?? '') === 'vitest'))
+                  throw new Fatal(`node/package.json scripts.${name}`, id, 'npm 스크립트가 vitest 를 감싼다 — 이 가드는 `vitest …` 로 시작하는 스크립트만 게이트로 읽는다')
                 const dd = args.indexOf('--')
-                args = [...sw.map((x) => x.w), ...(dd >= 0 ? args.slice(dd + 1) : [])]
+                argObjs = [...sw, ...(dd >= 0 ? argObjs.slice(dd + 1) : [])]
+                args = argObjs.map((x) => x.w)
                 site = `${site} (node/package.json scripts.${name})`
-              } else args = ['vitest', ...args]
+              } else {
+                args = ['vitest', ...args]
+                argObjs = [{ w: 'vitest' }, ...argObjs]
+              }
             }
             if (!G.isGate(args)) continue
             if (st.quotedYaml) throw new Fatal(site, id, 'YAML 따옴표 스칼라 안의 게이트 명령이다 — 이 가드는 그 이스케이프를 벗기지 않는다')
             found++
             if (!gateJobs.includes(job)) gateJobs.push(job)
-            const toks = joinedTokens([...ws.slice(0, at), ...args])
+            checkExpansions([...cmdWords.slice(0, at), ...argObjs], site, id)
+            const raw = [...ws.slice(0, at), ...args]
+            const toks = joinedTokens(raw)
             for (const t of toks) for (const re of G.deny) if (re.test(t)) throw new Fatal(site, id, `게이트 명령에 덮어쓰기 \`${t}\` 가 있다 — 설정 파일의 SSOT 를 명령줄이 덮는다`)
             if (id === 'node' && args.filter((w) => w === '--coverage').length !== 1) throw new Fatal(site, id, 'vitest 게이트에 맨 `--coverage` 가 정확히 하나여야 한다')
             if (id === 'dotnet') {
-              const sets = toks.flatMap((w, i) => (/^(--settings|-s)$/.test(w) ? [toks[i + 1]] : /^--settings[:=]/.test(w) ? [w.slice(11)] : []))
+              const sets = raw.flatMap((w, i) => (/^(--settings|-s)$/.test(w) ? [raw[i + 1]] : /^--settings[:=]/.test(w) ? [w.slice(11)] : []))
               if (sets.length !== 1 || sets[0] !== 'dotnet/coverlet.runsettings') throw new Fatal(site, id, `게이트는 \`--settings dotnet/coverlet.runsettings\` 하나를 읽어야 한다(찾음: ${sets.join(', ') || '없음'})`)
             }
             if (id === 'python') {
@@ -1679,6 +1708,18 @@ for (const [id, G] of Object.entries(GATES)) {
       GATE_FOUND[id] = found
       if (!found) throw new Fatal(G.wf, id, '게이트 명령을 하나도 찾지 못했다 — 모양이 바뀌었으면 이 대조가 공허해진다')
     } else gateJobs.push(...wf.jobs)
+    // 매트릭스 값은 `${{ matrix.* }}` 로 게이트 명령에 글자 그대로 들어간다 — 옵션처럼 보이는 값(`-` 머리)은 FAIL.
+    for (const j of gateJobs) {
+      let mi = -1
+      j.lines.forEach((l, k) => {
+        const ind = l.text.match(/^ */)[0].length
+        if (/\bmatrix\s*:/.test(l.text)) mi = ind
+        else if (mi >= 0 && l.text.trim() !== '' && ind <= mi) mi = -1
+        if (mi < 0 && !/\bmatrix\s*:/.test(l.text)) return
+        const body = l.text.slice(l.text.search(/\bmatrix\s*:/) >= 0 ? l.text.search(/\bmatrix\s*:/) : 0)
+        for (const tok of body.split(/[\s'"`,\[\]{}]+/)) if (/^-./.test(tok)) throw new Fatal(`${G.wf}:${l.line}`, id, `게이트 잡의 매트릭스 값 \`${tok}\` 가 옵션처럼 보인다 — \${{ matrix.* }} 로 게이트 명령에 들어갈 수 있다`)
+      })
+    }
     // 환경 손잡이 이름 — 게이트 잡 전체와 워크플로 머리(잡 밖)의 주석 밖 낱말.
     for (const l of [...wf.top, ...gateJobs.flatMap((j) => j.lines)])
       for (const w of l.text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [])

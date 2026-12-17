@@ -506,6 +506,24 @@ gate_case "php --no-configuration" "[php] 게이트 명령에 덮어쓰기 \`--n
 fresh; sed -i 's#unless ENV\["RUN_INTEGRATION"\]#unless ENV.to_h["RUN_INTEGRATION"]#' "$T/ruby/spec/spec_helper.rb"
 assert_contains "$(cat "$T/ruby/spec/spec_helper.rb")" 'ENV.to_h["RUN_INTEGRATION"]' "(변이가 착지했는지 먼저 본다)"
 gate_case "ruby 모르는 ENV 꼴" "FAIL ruby/spec/spec_helper.rb [ruby] ENV 를 1 번 쓰는데 이름을 읽은 것은 0 개다"
+# Grok 코드 레그 — 셸 전개 · 매트릭스 값은 거부 목록이 글자로 못 본다. 따옴표 밖 전개 · 옵션 값이 아닌 전개 · 모르는 `${{ }}` ·
+# `-` 로 시작하는 매트릭스 값은 FAIL 이다(대조군: 정상 픽스처의 `"$RUNNER_TEMP/x.xml"` 값은 통과한다 — 위 대조군).
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true "$(echo -Djacoco.skip=true)"#' "$CI/ci.yml"
+gate_case "java 옵션 값이 아닌 전개" "[java] 게이트 명령의 셸 전개"
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true $EXTRA#' "$CI/ci.yml"
+gate_case "java 따옴표 밖 전개" "[java] 게이트 명령의 셸 전개"
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true ${{ inputs.flags }}#' "$CI/ci.yml"
+gate_case "java 모르는 \${{ }}" "[java] 게이트 명령에 모르는 식"
+fresh; sed -i 's#^  build-test:$#  build-test:\n    strategy: { matrix: { extra: ["--coverage-filter=src/Config.php"] } }#' "$CI/php-ci.yml"
+gate_case "php 매트릭스 값이 옵션" "[php] 게이트 잡의 매트릭스 값"
+# 진짜 게이트가 게이트 모양이 아닐 때 다른 명령이 게이트 수를 채우면 안 된다.
+fresh; sed -i 's#"test:unit": "vitest run --coverage test/unit"#"test:unit": "yarn vitest run --coverage test/unit"#' "$T/node/package.json"
+printf '      - run: npx vitest run --coverage\n' >> "$CI/node-ci.yml"
+gate_case "node vitest 를 감싼 스크립트" "[node] npm 스크립트가 vitest 를 감싼다"
+# 대조군 — 같은 뜻의 짧은 옵션은 거짓 FAIL 이 아니다.
+fresh; sed -i 's#--settings dotnet/coverlet.runsettings#-s dotnet/coverlet.runsettings#' "$CI/dotnet-ci.yml"
+run check "$T"
+assert_eq 0 "$RC" "[게이트 dotnet -s] 짧은 꼴은 통과 — 출력: $(printf '%s' "$OUT" | grep -E '^FAIL' | head -1)"
 
 # ── 겹친 문자열 템플릿 — 소스 훑기는 재귀다. K_DEEP(100) 겹까지는 읽고, 넘으면 스택이 넘치기 전에 그 언어가 FAIL 이다 ──
 # (묶기 전: 20000 겹 kotlin 파일 하나가 RangeError 로 프로세스를 죽였다 — exit 1, 다른 언어의 판정도 없이.)
