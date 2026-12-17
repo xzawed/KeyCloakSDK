@@ -283,6 +283,31 @@ class OAuthErrorCodeEchoTest {
     }
   }
 
+  /**
+   * A CR or LF in the IdP's {@code error} — JSON-escaped, so the body is valid JSON — is never carried, and no rendering shows
+   * the line after it, on every surface at an error status and at 200 (registry {@code jvm-admin-token-guard-residuals} (4):
+   * the auth lane leaned on Nimbus dropping it and the admin grant on {@code OAuthErrorCode} — neither was pinned on a lane).
+   */
+  @Test void aCodeWithALineBreakIsNeverCarried() {
+    List<String> wrong = new ArrayList<>();
+    for (int cellStatus : new int[] {400, 401, 200}) {
+      status = cellStatus;
+      for (String escaped : List.of("invalid_grant\\n", "invalid_grant\\r\\n", "invalid_grant\\rinjected_line",
+          "invalid_grant\\ninjected_line", "invalid_grant\\u000ainjected_line")) {
+        errorJson = s -> "\"" + escaped + "\"";
+        for (String surface : SURFACES.keySet()) {
+          KeycloakAuthException e = failing(surface, SECRET);
+          String cell = cellStatus + " · " + surface + " · " + escaped;
+          if (e.getError() != null) wrong.add(cell + ": getError() " + e.getError().replace("\r", "\\r").replace("\n", "\\n"));
+          for (String text : renderings(e)) {
+            if (text.contains("injected_line")) wrong.add(cell + ": a rendering shows the injected line: " + text);
+          }
+        }
+      }
+    }
+    assertTrue(wrong.isEmpty(), () -> wrong.size() + " cells:\n" + String.join("\n", wrong));
+  }
+
   @Test void aCodeThatOverlapsNothingSentIsCarried() {
     for (String surface : SURFACES.keySet()) {
       for (String code : List.of("invalid_client", "invalid_grant", "slow_down", "a".repeat(64))) {

@@ -22,6 +22,7 @@ class OAuthErrorCodeTest {
       assertEquals(code, OAuthErrorCode.carried(code, List.of()), code);
     }
     for (String notCode : Arrays.asList(null, "", "a".repeat(65), "Invalid_grant", "invalid grant", "invalid_grant\n",
+        "invalid_grant\r", "invalid_grant\r\n", "\ninvalid_grant", "\rinvalid_grant",
         "invalid_grant2", "Kx7mQ2vT9pLr4WzN8bYc3FhJ6sDa1gE5", "eyJhbGciOiJIUzI1NiJ9.e30.sig", "invalid_granté")) {
       assertEquals(null, OAuthErrorCode.carried(notCode, List.of()), String.valueOf(notCode));
     }
