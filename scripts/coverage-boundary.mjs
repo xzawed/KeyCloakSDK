@@ -1252,7 +1252,8 @@ function tomlKeyLine(text, section, key) {
   const L = text.split('\n')
   for (let i = 0; i < L.length; i++) {
     const l = L[i].replace(/^\s*#.*$/, '')
-    if (/^\s*\[[^\]]+\]\s*$/.test(l)) inSec = l.trim() === `[${section}]`
+    // 표 머리 뒤의 주석(`[sec] # …`)도 머리다 — 못 읽으면 앞 표가 이어지는 것으로 잘못 센다(Grok 레그).
+    if (/^\s*\[[^\]]+\]\s*(#.*)?$/.test(l)) inSec = l.replace(/#.*$/, '').trim() === `[${section}]`
     else if (inSec && new RegExp(`^\\s*${esc(key)}\\s*=`).test(l)) return i + 1
   }
   return 0
@@ -1676,7 +1677,13 @@ for (const [id, G] of Object.entries(GATES)) {
               if (ws[at] === 'npm') {
                 if (!/^run(-script)?$/.test(args[0] ?? '')) continue
                 const name = args[1]
-                const pkg = JSON.parse(read('node/package.json', 'node'))
+                let pkg
+                try {
+                  pkg = JSON.parse(read('node/package.json', 'node'))
+                } catch (e) {
+                  if (e instanceof Fatal) throw e
+                  throw new Fatal('node/package.json', id, `node/package.json 을 JSON 으로 읽지 못했다 — ${e.message}`)
+                }
                 const script = pkg.scripts?.[name]
                 if (typeof script !== 'string') throw new Fatal(site, id, `npm 스크립트 \`${name}\` 가 node/package.json 에 없다`)
                 // 스크립트가 다시 나뉘면(`a && b`) 첫 명령만 vitest 로 읽는다 — 그 밖은 이 가드가 모르는 모양이다.
@@ -1746,6 +1753,9 @@ for (const [id, G] of Object.entries(GATES)) {
 function pytestAddopts() {
   const site = 'python/pyproject.toml'
   const text = read(site, 'python')
+  // pytest 9 는 네이티브 `[tool.pytest]` 표도 설정으로 읽는다 — 이 가드는 `ini_options` 만 펼친다.
+  const nat = text.split('\n').findIndex((l) => /^\s*\[\s*tool\.pytest\s*\]\s*(#.*)?$/.test(l))
+  if (nat >= 0) throw new Fatal(`${site}:${nat + 1}`, 'python', 'pyproject 에 [tool.pytest] 표가 있다 — pytest 9 가 읽는 설정인데 이 가드는 [tool.pytest.ini_options] 만 펼친다')
   const ln = tomlKeyLine(text, 'tool.pytest.ini_options', 'addopts')
   if (!ln) return { site, words: [] }
   const v = text.split('\n')[ln - 1].replace(/^[^=]*=\s*/, '')

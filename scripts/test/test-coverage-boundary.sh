@@ -470,6 +470,13 @@ fresh; sed -i 's#--cov=keycloak_sdk#--cov keycloak_sdk.config#' "$CI/python-ci.y
 gate_case "python --cov 좁힘(띄운 값)" "[python] 게이트의 \`--cov\` 는 keycloak_sdk 하나여야 한다(찾음: keycloak_sdk.config)"
 fresh; printf '\n[tool.pytest.ini_options]\naddopts = ["-q", "-p no:cov"]\n' >> "$T/python/pyproject.toml"
 gate_case "python addopts 배열" "[python] pytest addopts 에 덮어쓰기 \`-pno:cov\`"
+# Grok 코드 레그 3 — 표 머리 뒤 주석도 TOML 이다 · pytest 9 의 `[tool.pytest]` 표도 addopts 를 읽는다 · 깨진 package.json.
+fresh; printf '\n[tool.pytest.ini_options] # unit\naddopts = "--cov-config=evil.ini"\n' >> "$T/python/pyproject.toml"
+gate_case "python 표 머리 뒤 주석" "[python] pytest addopts 에 덮어쓰기 \`--cov-config=evil.ini\`"
+fresh; printf '\n[tool.pytest]\naddopts = ["--no-cov"]\n' >> "$T/python/pyproject.toml"
+gate_case "python [tool.pytest] 표" "[python] pyproject 에 [tool.pytest] 표가 있다"
+fresh; printf '{' > "$T/node/package.json"
+gate_case "node 깨진 package.json" "[node] node/package.json 을 JSON 으로 읽지 못했다"
 fresh; printf '[pytest]\naddopts = --no-cov\n' > "$T/python/pytest.ini"
 gate_case "python pytest.ini" "FAIL python/pytest.ini [python] 게이트 명령줄을 대신하는 설정 파일"
 fresh; sed -i 's#test:unit -- --reporter#test:unit -- --coverage.exclude=src/config.ts --reporter#' "$CI/node-ci.yml"

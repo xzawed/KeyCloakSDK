@@ -51,6 +51,11 @@ try {
     ok(gateRow(r.md, "go") === "| go | 100% | ✅ |", `0.99 사례의 go 게이트 줄: [${gateRow(r.md, "go")}]`);
     ok(gateRow(r.md, "node") === "| node | 99% | ❌ |", `0.99 사례의 node 게이트 줄: [${gateRow(r.md, "node")}]`);
   }
+  // 1 에 아주 가까운 비율도 실패다 — 문턱은 「전부」다(`>= 0.999` 완화가 살아남았다 · PM 실측).
+  {
+    const r = run(["go"], { go: summary(0.9999) });
+    ok(r.code === 1, `rate 0.9999 인데 exit ${r.code} (기대 1)`);
+  }
   // 요약 파일 없음 → 실패(결과 없는 언어를 통과로 세지 않는다).
   {
     const r = run(["go", "rust"], { go: summary(1), rust: undefined });
