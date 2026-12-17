@@ -53,8 +53,15 @@ try {
   }
   // 1 에 아주 가까운 비율도 실패다 — 문턱은 「전부」다(`>= 0.999` 완화가 살아남았다 · PM 실측).
   {
-    const r = run(["go"], { go: summary(0.9999) });
-    ok(r.code === 1, `rate 0.9999 인데 exit ${r.code} (기대 1)`);
+    const r = run(["go", "node"], { go: summary(1), node: summary(0.9999) });
+    ok(r.code === 1, `node rate 0.9999 인데 exit ${r.code} (기대 1)`);
+    ok(gateRow(r.md, "node") === "| node | 100% | ❌ |", `0.9999 사례의 node 게이트 줄: [${gateRow(r.md, "node")}]`);
+  }
+  // 검사 10 억 건 중 하나만 떨어져도 실패다(`> 0.9999` 완화가 살아남았다). 표의 율은 반올림돼 100% 로 보이므로 게이트 칸을 본다.
+  {
+    const r = run(["go", "node"], { go: summary(1), node: summary(1 - 1e-9) });
+    ok(r.code === 1, `node rate 1-1e-9 인데 exit ${r.code} (기대 1)`);
+    ok(gateRow(r.md, "node") === "| node | 100% | ❌ |", `1-1e-9 사례의 node 게이트 줄: [${gateRow(r.md, "node")}]`);
   }
   // 요약 파일 없음 → 실패(결과 없는 언어를 통과로 세지 않는다).
   {
