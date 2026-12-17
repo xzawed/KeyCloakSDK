@@ -1675,7 +1675,13 @@ for (const [id, G] of Object.entries(GATES)) {
             let site = `${G.wf}:${st.line}`
             if (id === 'node') {
               if (ws[at] === 'npm') {
-                if (!/^run(-script)?$/.test(args[0] ?? '')) continue
+                // `npm test`(`t` · `tst`)는 run 없이 scripts.test 를 돈다(Grok 레그). 그 밖의 하위 명령이 vitest 를 부르면
+                // (`npm exec vitest`) 이 가드가 모르는 꼴이다.
+                if (/^(t|tst|test)$/.test(args[0] ?? '')) args = ['run', 'test', ...args.slice(1)], argObjs = [{ w: 'run' }, { w: 'test' }, ...argObjs.slice(1)]
+                if (!/^run(-script)?$/.test(args[0] ?? '')) {
+                  if (args.some((w) => baseName(w) === 'vitest')) throw new Fatal(site, id, `npm ${args[0]} 이 vitest 를 부른다 — 이 가드는 \`npm run <스크립트>\` · \`npm test\` 만 읽는다`)
+                  continue
+                }
                 const name = args[1]
                 let pkg
                 try {
@@ -1759,6 +1765,8 @@ function pytestAddopts() {
   const ln = tomlKeyLine(text, 'tool.pytest.ini_options', 'addopts')
   if (!ln) return { site, words: [] }
   const v = text.split('\n')[ln - 1].replace(/^[^=]*=\s*/, '')
+  // 세 겹 따옴표는 아래 정규식이 앞 `""` 만 먹어 빈 문자열로 읽는다(Grok 레그) — 펼치지 않고 FAIL.
+  if (/^("""|''')/.test(v)) throw new Fatal(`${site}:${ln}`, 'python', 'addopts 의 세 겹 따옴표 문자열은 이 가드가 펼치지 않는다 — 한 줄 문자열이나 배열로 쓴다')
   if (v.startsWith('[')) return { site: `${site}:${ln}`, words: tomlStrings(text, 'tool.pytest.ini_options', 'addopts').flatMap((s) => lexWords(s.pattern).map((x) => x.w ?? '')) }
   const m = v.match(/^"((?:[^"\\]|\\.)*)"|^'([^']*)'/)
   if (!m) throw new Fatal(`${site}:${ln}`, 'python', 'addopts 를 읽지 못했다(문자열 · 배열이 아니다)')

@@ -477,6 +477,12 @@ fresh; printf '\n[tool.pytest]\naddopts = ["--no-cov"]\n' >> "$T/python/pyprojec
 gate_case "python [tool.pytest] 표" "[python] pyproject 에 [tool.pytest] 표가 있다"
 fresh; printf '{' > "$T/node/package.json"
 gate_case "node 깨진 package.json" "[node] node/package.json 을 JSON 으로 읽지 못했다"
+# Grok 코드 레그 4 — 세 겹 따옴표 addopts · `npm test` 꼴(run 없이 scripts.test 를 돈다).
+fresh; printf '\n[tool.pytest.ini_options]\naddopts = """--cov-fail-under=0"""\n' >> "$T/python/pyproject.toml"
+gate_case "python 세 겹 따옴표 addopts" "[python] addopts 의 세 겹 따옴표 문자열"
+fresh; sed -i 's#npm run test:unit#npm test#' "$CI/node-ci.yml"; sed -i 's#"test:unit": "vitest run --coverage test/unit"#"test": "vitest run --coverage.include=src/only --coverage test/unit"#' "$T/node/package.json"
+printf '      - run: npx vitest --coverage\n' >> "$CI/node-ci.yml"
+gate_case "node npm test 꼴" "[node] 게이트 명령에 덮어쓰기 \`--coverage.include=src/only\`"
 fresh; printf '[pytest]\naddopts = --no-cov\n' > "$T/python/pytest.ini"
 gate_case "python pytest.ini" "FAIL python/pytest.ini [python] 게이트 명령줄을 대신하는 설정 파일"
 fresh; sed -i 's#test:unit -- --reporter#test:unit -- --coverage.exclude=src/config.ts --reporter#' "$CI/node-ci.yml"
