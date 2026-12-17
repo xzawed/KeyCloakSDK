@@ -55,13 +55,13 @@ class AuthClientTokenTypeTest {
     assertError("Client credentials failed: HTTP 200", "invalid_grant", client::clientCredentialsToken);
     assertError("Authorization code exchange failed: HTTP 200", "invalid_grant",
         () -> client.exchangeCode("code-1", java.net.URI.create("https://app.example/cb"), VERIFIER));
-    assertError("Introspection failed: HTTP 200", "invalid_token", () -> client.introspect("tok-1"));
+    assertError("Introspection failed: HTTP 200", "invalid_token", () -> client.introspect("opaque-1"));
     server.stop(0);
     AuthClient withToken = clientServing("application/json", b2, "{\"error\":\"invalid_token\",\"active\":true}");
     assertError("Token refresh failed: HTTP 200", "invalid_grant", () -> withToken.refresh("rt-1"));
     assertError("Authorization code exchange failed: HTTP 200", "invalid_grant",
         () -> withToken.exchangeCode("code-1", java.net.URI.create("https://app.example/cb"), VERIFIER));
-    assertError("Introspection failed: HTTP 200", "invalid_token", () -> withToken.introspect("tok-1"));
+    assertError("Introspection failed: HTTP 200", "invalid_token", () -> withToken.introspect("opaque-1"));
   }
 
   // error 가 있고 null 도 "" 도 아니면 — 숫자 · 객체 · 배열 · 불리언도 — 그 레인의 오류 응답이다: 400 이 같은 본문을 실었을 때와 같은
@@ -74,7 +74,7 @@ class AuthClientTokenTypeTest {
           "{\"error\":" + value + ",\"access_token\":\"AT\",\"token_type\":\"Bearer\",\"expires_in\":300}",
           "{\"error\":" + value + ",\"active\":true}");
       assertError("Client credentials failed: HTTP 200", null, client::clientCredentialsToken);
-      assertError("Introspection failed: HTTP 200", null, () -> client.introspect("tok-1"));
+      assertError("Introspection failed: HTTP 200", null, () -> client.introspect("opaque-1"));
       server.stop(0);
     }
     for (String value : List.of("null", "\"\"")) {
@@ -82,7 +82,7 @@ class AuthClientTokenTypeTest {
           "{\"error\":" + value + ",\"access_token\":\"AT\",\"token_type\":\"Bearer\",\"expires_in\":300}",
           "{\"error\":" + value + ",\"active\":true}");
       assertEquals("AT", client.clientCredentialsToken().getAccessToken(), "error " + value);
-      assertTrue(client.introspect("tok-1").isActive(), "error " + value);
+      assertTrue(client.introspect("opaque-1").isActive(), "error " + value);
       server.stop(0);
     }
     String b1 = "{\"error\":\"invalid_grant\",\"error_description\":\"d\"}";
@@ -94,7 +94,7 @@ class AuthClientTokenTypeTest {
     // 토큰 · introspection 응답은 Content-Type 과 무관하게 판정한다(TokenContentTypeTest · IntrospectionContentTypeTest d1 — 묶음 q
     // 계약 C-I. 전: introspection 은 「Introspection request error」 · 코드 없음)
     assertError("Client credentials failed: HTTP 200", "invalid_grant", plain::clientCredentialsToken);
-    assertError("Introspection failed: HTTP 200", "invalid_token", () -> plain.introspect("tok-1"));
+    assertError("Introspection failed: HTTP 200", "invalid_token", () -> plain.introspect("opaque-1"));
   }
 
   private static final String VERIFIER = "ZttVERIFIER-0123456789abcdefghijklmnopqrstuvwxyz";

@@ -1,6 +1,7 @@
 /**
  * `carriedOAuthError` — `KeycloakAuthError.oauthError` 가 IdP 의 OAuth `error` 에서 싣는 것: `[a-z_]{1,64}` 이고 그 요청이
- * 보낸 비어 있지 않은 비밀 어느 것과도 겹치지 않는(어느 쪽도 다른 쪽을 품지 않는) 문자열뿐이다 — 아홉 언어의 한 규칙
+ * 보낸 비밀 어느 것의 뼈대(ASCII 소문자로 접고 [a-z_] 밖을 지운 것, 비어 있지 않을 때)와도 겹치지 않는(어느 쪽도 다른 쪽을
+ * 품지 않는) 문자열뿐이다 — 아홉 언어의 한 규칙
  * (`.claude/rules/security.md` 「OAuth error code」, java `OAuthErrorCode.carried` · dotnet `OAuthErrorCode.Carried` 와 같은
  * 표). `oauthErrorOf` 는 openid-client 가 오류 본문에 던지는 `ResponseBodyError`(code `OAUTH_RESPONSE_BODY_ERROR`)의
  * `error` 와, 상태로 거부한 3xx · 5xx 응답(code `OAUTH_RESPONSE_IS_NOT_CONFORM`)에서 SDK 의 fetch 가 남긴 `error` 만 읽는다 —
@@ -64,17 +65,28 @@ describe('carriedOAuthError — 보낸 비밀과의 겹침', () => {
     expect(carriedOAuthError(value, sent)).toBe(want)
   })
 
-  // 아홉 언어가 함께 가진 행 — 겹침은 ASCII 대소문자를 무시하고(비밀을 소문자로 되울리는 IdP · 프록시), 모양은 정확히
-  // [a-z_]{1,64} 다. V5 는 U+212A KELVIN SIGN 뒤에 "ey" 를 코드 포인트로 만든다 — 접기는 ASCII 라 아홉이 같은 답을 내고,
-  // 비밀의 비 ASCII 글자는 그 글자 그대로 댄다.
+  // 아홉 언어가 함께 가진 행 — 겹침은 ASCII 대소문자를 무시하고(비밀을 소문자로 되울리는 IdP · 프록시), [a-z_] 밖 글자까지
+  // 지운 되울림도 보며, 모양은 정확히 [a-z_]{1,64} 다. V5 는 U+212A KELVIN SIGN 뒤에 "ey" 를 코드 포인트로 만든다 — 접기는
+  // ASCII 라 아홉이 같은 답을 낸다: 그 글자는 지워지고(뼈대 "ey"), 유니코드 소문자라면 "k" 로 남는다(뼈대 "key" — "ke" 를 품는다).
   it.each([
     ['V1 소문자로 되울림', 'mysecret', ['MySecret'], undefined],
     ['V2 잘린 소문자 되울림', 'mysec', ['MySecret'], undefined],
     ['V3 덧붙은 소문자 되울림', 'invalid_mysecret_x', ['MySecret'], undefined],
     ['V4 대조군', 'invalid_grant', ['MySecret'], 'invalid_grant'],
-    ['V5 접기는 ASCII 만', 'key', [`${String.fromCodePoint(0x212a)}ey`], 'key'],
+    ['V5 접기는 ASCII 만', 'ke', [`${String.fromCodePoint(0x212a)}ey`], 'ke'],
     ['V6 모양', 'invalid__grant', [], 'invalid__grant'],
     ['V6 모양', '_', [], '_'],
+    ['V7 뼈대 되울림', 'abcde_f', ['Ab3.Cd-9e_F'], undefined],
+    ['V8 잘린 뼈대 되울림', 'bcde', ['Ab3.Cd-9e_F'], undefined],
+    ['V9 덧붙은 뼈대 되울림', 'invalid_abcde_f', ['Ab3.Cd-9e_F'], undefined],
+    ['V10 값 — 뼈대가 코드 안에 있다', 'unauthorized_client', ['Un4authorized'], undefined],
+    [
+      'V11 대조군 — JWT 의 뼈대',
+      'invalid_grant',
+      ['eyJhbGciOiJIUzI1NiJ9.e30.sig'],
+      'invalid_grant',
+    ],
+    ['V12 코드 글자가 없는 비밀은 대지 않는다', 'invalid_grant', ['1234-5678'], 'invalid_grant'],
   ] as const)('%s — %s', (_row, value, sent, want) => {
     expect(carriedOAuthError(value, sent)).toBe(want)
   })

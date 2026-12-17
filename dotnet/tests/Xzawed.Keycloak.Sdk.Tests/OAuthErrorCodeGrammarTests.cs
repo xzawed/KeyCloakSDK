@@ -127,18 +127,25 @@ public sealed class OAuthErrorCodeGrammarTests : IDisposable
     };
 
     /// <summary>The rows all nine languages share, against <c>OAuthErrorCode.Carried</c> itself: the overlap ignores ASCII
-    /// case (an IdP or proxy that echoes the secret lowercased), and the shape is exactly <c>[a-z_]{1,64}</c>. V5's secret is
-    /// U+212A KELVIN SIGN then <c>ey</c>, built from the code point — the fold is ASCII so the nine agree; a secret's
-    /// non-ASCII letter is compared as itself.</summary>
+    /// case (an IdP or proxy that echoes the secret lowercased), sees an echo that also drops every char outside
+    /// <c>[a-z_]</c>, and the shape is exactly <c>[a-z_]{1,64}</c>. V5's secret is U+212A KELVIN SIGN then <c>ey</c>, built
+    /// from the code point — the fold is ASCII so the nine agree: the sign is dropped (skeleton <c>ey</c>), where a Unicode
+    /// lowercase would keep it as <c>k</c> (skeleton <c>key</c>, which holds <c>ke</c>).</summary>
     public static IEnumerable<object?[]> SharedRows => new[]
     {
         new object?[] { "V1 a lowercased echo", new[] { "MySecret" }, "mysecret", null },
         new object?[] { "V2 a truncated lowercased echo", new[] { "MySecret" }, "mysec", null },
         new object?[] { "V3 an extended lowercased echo", new[] { "MySecret" }, "invalid_mysecret_x", null },
         new object?[] { "V4 control", new[] { "MySecret" }, "invalid_grant", "invalid_grant" },
-        new object?[] { "V5 the fold is ASCII only", new[] { C(0x212A) + "ey" }, "key", "key" },
+        new object?[] { "V5 the fold is ASCII only", new[] { C(0x212A) + "ey" }, "ke", "ke" },
         new object?[] { "V6 the shape", Array.Empty<string>(), "invalid__grant", "invalid__grant" },
         new object?[] { "V6 the shape", Array.Empty<string>(), "_", "_" },
+        new object?[] { "V7 a projected echo", new[] { "Ab3.Cd-9e_F" }, "abcde_f", null },
+        new object?[] { "V8 a truncated projected echo", new[] { "Ab3.Cd-9e_F" }, "bcde", null },
+        new object?[] { "V9 an extended projected echo", new[] { "Ab3.Cd-9e_F" }, "invalid_abcde_f", null },
+        new object?[] { "V10 the price: a skeleton inside the code", new[] { "Un4authorized" }, "unauthorized_client", null },
+        new object?[] { "V11 control: a JWT's skeleton", new[] { "eyJhbGciOiJIUzI1NiJ9.e30.sig" }, "invalid_grant", "invalid_grant" },
+        new object?[] { "V12 a secret with no code char is not compared", new[] { "1234-5678" }, "invalid_grant", "invalid_grant" },
     };
 
     [Theory]

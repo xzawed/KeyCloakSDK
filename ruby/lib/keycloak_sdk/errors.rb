@@ -23,12 +23,12 @@ module KeycloakSdk
   end
 
   # What `AuthError#oauth_error` (and a grant's message) carries of the IdP's `error`: a String of `[a-z_]{1,64}` —
-  # every registered OAuth and Keycloak code has that shape — that overlaps no non-empty secret the request sent
-  # (neither contains the other, ASCII case ignored). ⚠️ `error` is response body too: an IdP that echoes what it got
+  # every registered OAuth and Keycloak code has that shape — that overlaps the non-empty `code_skeleton` of no secret
+  # the request sent (neither contains the other). ⚠️ `error` is response body too: an IdP that echoes what it got
   # puts the client secret, the refresh token or the code there, and the grants used to copy any String (the provider
   # any JSON value) into `oauth_error` (`spec/unit/oauth_error_code_echo_spec.rb`). The overlap also withholds a
-  # truncated, extended or lowercased echo; its price is a secret that is a piece of a registered code (`client`)
-  # withholding that code.
+  # truncated, extended, lowercased or projected echo; its price is a secret that is a piece of a registered code
+  # (`client`) withholding that code.
   module OAuthErrorCode
     SHAPE = /\A[a-z_]{1,64}\z/
     # The grant parameters that are secrets — with the client secret, what an echoed `error` is compared against.
@@ -40,15 +40,21 @@ module KeycloakSdk
       value unless sent.any? { |secret| overlap?(value, secret) }
     end
 
-    # An absent or empty secret is not compared — "" is a piece of every code (a public client sends none). The secret
-    # is folded A–Z → a–z only, so the nine languages agree (`downcase` maps U+212A KELVIN SIGN to "k").
+    # An absent secret or an empty skeleton is not compared — "" is a piece of every code (a public client sends none).
     def self.overlap?(code, secret)
-      return false unless secret.is_a?(String) && !secret.empty?
+      return false unless secret.is_a?(String)
 
-      folded = secret.downcase(:ascii)
-      code.include?(folded) || folded.include?(code)
+      skeleton = code_skeleton(secret)
+      !skeleton.empty? && (code.include?(skeleton) || skeleton.include?(code))
     end
-    private_class_method :overlap?
+
+    # What an echo that lowercases and keeps only code characters leaves of `secret`: A–Z → a–z byte by byte (ASCII
+    # only, so the nine languages agree — `downcase` maps U+212A KELVIN SIGN to "k"), then every byte outside `[a-z_]`
+    # dropped (non-ASCII bytes too). An echo that also drops code characters is a subsequence and stays unseen.
+    def self.code_skeleton(secret)
+      secret.b.downcase(:ascii).delete("^a-z_")
+    end
+    private_class_method :overlap?, :code_skeleton
   end
   private_constant :OAuthErrorCode
 

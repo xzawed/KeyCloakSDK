@@ -147,17 +147,24 @@ RSpec.describe "OAuth error code echo" do # rubocop:disable RSpec/DescribeClass
   end
 
   # The rows all nine languages share: the overlap ignores ASCII case (an IdP or proxy that echoes the secret
-  # lowercased), and the shape is exactly `[a-z_]{1,64}`. V5's secret is U+212A KELVIN SIGN then "ey", built from the
-  # code point — the fold is ASCII so the nine agree; a secret's non-ASCII letter is compared as itself.
+  # lowercased), sees an echo that also drops every char outside `[a-z_]`, and the shape is exactly `[a-z_]{1,64}`.
+  # V5's secret is U+212A KELVIN SIGN then "ey", built from the code point — the fold is ASCII so the nine agree: the
+  # sign is dropped (skeleton "ey"), where a Unicode lowercase would keep it as "k" (skeleton "key", which holds "ke").
   describe "KeycloakSdk::OAuthErrorCode.carried — the rows all nine share" do
     {
       "V1 a lowercased echo" => ["mysecret", ["MySecret"], nil],
       "V2 a truncated lowercased echo" => ["mysec", ["MySecret"], nil],
       "V3 an extended lowercased echo" => ["invalid_mysecret_x", ["MySecret"], nil],
       "V4 control" => ["invalid_grant", ["MySecret"], "invalid_grant"],
-      "V5 the fold is ASCII only" => ["key", ["#{0x212A.chr(Encoding::UTF_8)}ey"], "key"],
+      "V5 the fold is ASCII only" => ["ke", ["#{0x212A.chr(Encoding::UTF_8)}ey"], "ke"],
       "V6 the shape" => ["invalid__grant", [], "invalid__grant"],
-      "V6 the shape (_)" => ["_", [], "_"]
+      "V6 the shape (_)" => ["_", [], "_"],
+      "V7 a projected echo" => ["abcde_f", ["Ab3.Cd-9e_F"], nil],
+      "V8 a truncated projected echo" => ["bcde", ["Ab3.Cd-9e_F"], nil],
+      "V9 an extended projected echo" => ["invalid_abcde_f", ["Ab3.Cd-9e_F"], nil],
+      "V10 the price: a skeleton inside the code" => ["unauthorized_client", ["Un4authorized"], nil],
+      "V11 control: a JWT's skeleton" => ["invalid_grant", ["eyJhbGciOiJIUzI1NiJ9.e30.sig"], "invalid_grant"],
+      "V12 a secret with no code char is not compared" => ["invalid_grant", ["1234-5678"], "invalid_grant"]
     }.each do |row, (value, sent, expected)|
       it "#{row}: #{value.inspect} is #{expected.inspect}" do
         expect(KeycloakSdk.const_get(:OAuthErrorCode).carried(value, sent)).to eq(expected)

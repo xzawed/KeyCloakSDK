@@ -47,20 +47,28 @@ class OAuthErrorCodeTest {
 
   /**
    * The rows all nine languages share: the overlap ignores ASCII case (an IdP or proxy that echoes the secret lowercased),
-   * and the shape is exactly {@code [a-z_]{1,64}}.
+   * sees an echo that also drops every char outside {@code [a-z_]}, and the shape is exactly {@code [a-z_]{1,64}}.
    */
   static Stream<Arguments> sharedRows() {
-    // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree; a secret's
-    // non-ASCII letter is compared as itself.
+    // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree: the sign is
+    // dropped (skeleton "ey"), where a Unicode lowercase would keep it as "k" (skeleton "key", which holds "ke").
     String kelvinEy = new String(Character.toChars(0x212A)) + "ey";
     return Stream.of(
         Arguments.of("V1 a lowercased echo", List.of("MySecret"), "mysecret", null),
         Arguments.of("V2 a truncated lowercased echo", List.of("MySecret"), "mysec", null),
         Arguments.of("V3 an extended lowercased echo", List.of("MySecret"), "invalid_mysecret_x", null),
         Arguments.of("V4 control", List.of("MySecret"), "invalid_grant", "invalid_grant"),
-        Arguments.of("V5 the fold is ASCII only", List.of(kelvinEy), "key", "key"),
+        Arguments.of("V5 the fold is ASCII only", List.of(kelvinEy), "ke", "ke"),
         Arguments.of("V6 the shape", List.of(), "invalid__grant", "invalid__grant"),
-        Arguments.of("V6 the shape", List.of(), "_", "_"));
+        Arguments.of("V6 the shape", List.of(), "_", "_"),
+        Arguments.of("V7 a projected echo", List.of("Ab3.Cd-9e_F"), "abcde_f", null),
+        Arguments.of("V8 a truncated projected echo", List.of("Ab3.Cd-9e_F"), "bcde", null),
+        Arguments.of("V9 an extended projected echo", List.of("Ab3.Cd-9e_F"), "invalid_abcde_f", null),
+        Arguments.of("V10 the price: a skeleton inside the code", List.of("Un4authorized"), "unauthorized_client", null),
+        Arguments.of("V11 control: a JWT's skeleton", List.of("eyJhbGciOiJIUzI1NiJ9.e30.sig"), "invalid_grant",
+            "invalid_grant"),
+        Arguments.of("V12 a secret with no code char is not compared", List.of("1234-5678"), "invalid_grant",
+            "invalid_grant"));
   }
 
   @ParameterizedTest(name = "{0}: {2}")

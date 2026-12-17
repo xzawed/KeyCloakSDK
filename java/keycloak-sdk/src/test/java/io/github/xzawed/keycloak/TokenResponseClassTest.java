@@ -246,7 +246,8 @@ class TokenResponseClassTest {
       new ClientCredentialsTokenProvider(kc.auth(), Clock.systemUTC(), Duration.ofSeconds(30)).getAccessToken();
   private static final Call RF = kc -> kc.auth().refresh("rt-1").getAccessToken();
   private static final Call EX = kc -> kc.auth().exchangeCode("code-1", CB, VERIFIER).getAccessToken();
-  private static final Call IN = kc -> kc.auth().introspect("tok-1").getUsername().orElse(null);
+  // 보낸 토큰의 뼈대가 기대 코드와 겹치지 않게 — "tok-1" 의 뼈대 "tok" 는 invalid_token 안에 있어 그 코드를 거둔다.
+  private static final Call IN = kc -> kc.auth().introspect("opaque-1").getUsername().orElse(null);
   private static final Call ADMIN = kc -> kc.admin().users().get("x").orElseThrow().getUsername();
 
   /** 결과 — 돌려받은 값이나 던진 것. */

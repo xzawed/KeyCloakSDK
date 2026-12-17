@@ -155,15 +155,38 @@ def test_carried_code(value: object, sent: tuple[str | None, ...], expected: str
         ),
         pytest.param("invalid_grant", ("MySecret",), "invalid_grant", id="V4 control"),
         # U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine
-        # agree; a secret's non-ASCII letter is compared as itself.
-        pytest.param("key", (chr(0x212A) + "ey",), "key", id="V5 the fold is ASCII only"),
+        # agree: the sign is dropped (skeleton "ey"), where a Unicode lowercase would keep it as
+        # "k" (skeleton "key", which holds "ke").
+        pytest.param("ke", (chr(0x212A) + "ey",), "ke", id="V5 the fold is ASCII only"),
         pytest.param("invalid__grant", (), "invalid__grant", id="V6 the shape"),
         pytest.param("_", (), "_", id="V6 the shape (_)"),
+        pytest.param("abcde_f", ("Ab3.Cd-9e_F",), None, id="V7 a projected echo"),
+        pytest.param("bcde", ("Ab3.Cd-9e_F",), None, id="V8 a truncated projected echo"),
+        pytest.param("invalid_abcde_f", ("Ab3.Cd-9e_F",), None, id="V9 an extended projected echo"),
+        pytest.param(
+            "unauthorized_client",
+            ("Un4authorized",),
+            None,
+            id="V10 the price: a skeleton inside the code",
+        ),
+        pytest.param(
+            "invalid_grant",
+            ("eyJhbGciOiJIUzI1NiJ9.e30.sig",),
+            "invalid_grant",
+            id="V11 control: a JWT's skeleton",
+        ),
+        pytest.param(
+            "invalid_grant",
+            ("1234-5678",),
+            "invalid_grant",
+            id="V12 a secret with no code char is not compared",
+        ),
     ],
 )
 def test_carried_code_shared_rows(value: str, sent: tuple[str, ...], expected: str | None) -> None:
     """The rows all nine languages share: the overlap ignores ASCII case (an IdP or proxy that
-    echoes the secret lowercased), and the shape is exactly `[a-z_]{1,64}`."""
+    echoes the secret lowercased), sees an echo that also drops every char outside `[a-z_]`, and
+    the shape is exactly `[a-z_]{1,64}`."""
     assert carried_code(value, sent) == expected
 
 

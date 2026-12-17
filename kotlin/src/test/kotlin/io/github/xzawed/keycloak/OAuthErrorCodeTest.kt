@@ -69,21 +69,27 @@ class OAuthErrorCodeTest {
     companion object {
         /**
          * The rows all nine languages share: the overlap ignores ASCII case (an IdP or proxy that echoes the secret
-         * lowercased), and the shape is exactly `[a-z_]{1,64}`.
+         * lowercased), sees an echo that also drops every char outside `[a-z_]`, and the shape is exactly `[a-z_]{1,64}`.
          */
         @JvmStatic
         fun sharedRows(): List<Arguments> {
-            // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree; a
-            // secret's non-ASCII letter is compared as itself.
+            // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree: the sign
+            // is dropped (skeleton "ey"), where a Unicode lowercase would keep it as "k" (skeleton "key", which holds "ke").
             val kelvinEy = String(Character.toChars(0x212A)) + "ey"
             return listOf(
                 Arguments.of("V1 a lowercased echo", listOf("MySecret"), "mysecret", null),
                 Arguments.of("V2 a truncated lowercased echo", listOf("MySecret"), "mysec", null),
                 Arguments.of("V3 an extended lowercased echo", listOf("MySecret"), "invalid_mysecret_x", null),
                 Arguments.of("V4 control", listOf("MySecret"), "invalid_grant", "invalid_grant"),
-                Arguments.of("V5 the fold is ASCII only", listOf(kelvinEy), "key", "key"),
+                Arguments.of("V5 the fold is ASCII only", listOf(kelvinEy), "ke", "ke"),
                 Arguments.of("V6 the shape", emptyList<String>(), "invalid__grant", "invalid__grant"),
                 Arguments.of("V6 the shape", emptyList<String>(), "_", "_"),
+                Arguments.of("V7 a projected echo", listOf("Ab3.Cd-9e_F"), "abcde_f", null),
+                Arguments.of("V8 a truncated projected echo", listOf("Ab3.Cd-9e_F"), "bcde", null),
+                Arguments.of("V9 an extended projected echo", listOf("Ab3.Cd-9e_F"), "invalid_abcde_f", null),
+                Arguments.of("V10 the price: a skeleton inside the code", listOf("Un4authorized"), "unauthorized_client", null),
+                Arguments.of("V11 control: a JWT's skeleton", listOf("eyJhbGciOiJIUzI1NiJ9.e30.sig"), "invalid_grant", "invalid_grant"),
+                Arguments.of("V12 a secret with no code char is not compared", listOf("1234-5678"), "invalid_grant", "invalid_grant"),
             )
         }
     }

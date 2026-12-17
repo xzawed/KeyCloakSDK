@@ -56,22 +56,31 @@ impl KeycloakError {
 /// ⚠️ 그 모양이 아닌 값은 코드가 아니라 서버의 자유 서술이다 — 받은 토큰을 `error` 자리에 되울린 응답이
 /// `{:?}` 로 원문 그대로 찍혔다(실측 2026-09-26, `tests/hostile_token_response.rs` 의 `e3`). ⚠️ 소문자뿐인 시크릿은
 /// 그 모양이다 — 되울린 `echoedlowersecret` 이 `oauth_error` 와 `{:?}` 에 실렸다(실측 2026-11-11,
-/// `tests/oauth_error_code_echo.rs`). 겹침(어느 쪽도 다른 쪽을 품지 않음 — ASCII 대소문자는 무시한다)은 잘린 · 덧붙은 ·
-/// 소문자로 바뀐 되울림도 막고, 그 값은 비밀이 등록 코드의 조각일 때(`client`) 그 코드를 잃는 것이다. 빈 비밀(공개
-/// 클라이언트)은 비교하지 않는다 — 빈 문자열은 모든 코드의 조각이다.
+/// `tests/oauth_error_code_echo.rs`). 겹침(비밀의 뼈대 `code_skeleton` 과 어느 쪽도 다른 쪽을 품지 않음)은 잘린 ·
+/// 덧붙은 · 소문자로 바뀐 · 코드 글자만 남긴 되울림도 막고, 그 값은 비밀이 등록 코드의 조각일 때(`client`) 그 코드를
+/// 잃는 것이다. 빈 뼈대(빈 비밀 — 공개 클라이언트 — 나 코드 글자가 없는 비밀)는 비교하지 않는다 — 빈 문자열은 모든
+/// 코드의 조각이다.
 pub(crate) fn oauth_error_code(raw: &str, sent: &[&str]) -> Option<String> {
     let code_shaped = !raw.is_empty()
         && raw.len() <= 64
         && raw.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
-    // A–Z 만 a–z 로 접는다 — 아홉 언어가 같은 답을 낸다(유니코드 소문자는 U+212A KELVIN SIGN 을 `k` 로 바꾼다).
-    let echoed = sent
-        .iter()
-        .filter(|secret| !secret.is_empty())
-        .any(|secret| {
-            let folded = secret.to_ascii_lowercase();
-            raw.contains(folded.as_str()) || folded.contains(raw)
-        });
+    let echoed = sent.iter().any(|secret| {
+        let skeleton = code_skeleton(secret);
+        !skeleton.is_empty() && (raw.contains(skeleton.as_str()) || skeleton.contains(raw))
+    });
     (code_shaped && !echoed).then(|| raw.to_string())
+}
+
+/// 소문자로 접고 코드 글자만 남기는 되울림이 `secret` 에서 남기는 것 — 바이트마다 A–Z 만 a–z 로 접고(아홉 언어가 같은
+/// 답을 낸다 — 유니코드 소문자는 U+212A KELVIN SIGN 을 `k` 로 바꾼다) `[a-z_]` 밖 바이트(비 ASCII 바이트 전부 포함)를
+/// 지운다. 코드 글자까지 지운 되울림(부분열)은 여전히 못 본다.
+fn code_skeleton(secret: &str) -> String {
+    secret
+        .bytes()
+        .map(|b| b.to_ascii_lowercase())
+        .filter(|b| b.is_ascii_lowercase() || *b == b'_')
+        .map(char::from)
+        .collect()
 }
 
 /// 토큰·introspection 본문의 OAuth `error` 를 코드 후보로 — 본문이 JSON 객체이고 그 멤버가 **비지 않은 JSON 문자열**일 때만 그
@@ -432,14 +441,14 @@ mod tests {
     }
 
     /// The rows all nine languages share: the overlap ignores ASCII case (an IdP or proxy that echoes the secret
-    /// lowercased), and the shape is exactly `[a-z_]{1,64}`. Every row is checked before the one assertion, so a
-    /// failure names each row that broke.
+    /// lowercased), sees an echo that also drops every char outside `[a-z_]`, and the shape is exactly `[a-z_]{1,64}`.
+    /// Every row is checked before the one assertion, so a failure names each row that broke.
     #[test]
     fn oauth_error_code_shared_rows() {
-        // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree; a
-        // secret's non-ASCII letter is compared as itself.
+        // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree: the sign
+        // is dropped (skeleton "ey"), where a Unicode lowercase would keep it as "k" (skeleton "key", which holds "ke").
         let kelvin_ey = format!("{}ey", char::from_u32(0x212A).expect("U+212A"));
-        let rows: [(&str, &str, Vec<&str>, Option<&str>); 7] = [
+        let rows: [(&str, &str, Vec<&str>, Option<&str>); 13] = [
             ("V1 a lowercased echo", "mysecret", vec!["MySecret"], None),
             (
                 "V2 a truncated lowercased echo",
@@ -461,9 +470,9 @@ mod tests {
             ),
             (
                 "V5 the fold is ASCII only",
-                "key",
+                "ke",
                 vec![kelvin_ey.as_str()],
-                Some("key"),
+                Some("ke"),
             ),
             (
                 "V6 the shape",
@@ -472,6 +481,37 @@ mod tests {
                 Some("invalid__grant"),
             ),
             ("V6 the shape", "_", vec![], Some("_")),
+            ("V7 a projected echo", "abcde_f", vec!["Ab3.Cd-9e_F"], None),
+            (
+                "V8 a truncated projected echo",
+                "bcde",
+                vec!["Ab3.Cd-9e_F"],
+                None,
+            ),
+            (
+                "V9 an extended projected echo",
+                "invalid_abcde_f",
+                vec!["Ab3.Cd-9e_F"],
+                None,
+            ),
+            (
+                "V10 the price: a skeleton inside the code",
+                "unauthorized_client",
+                vec!["Un4authorized"],
+                None,
+            ),
+            (
+                "V11 control: a JWT's skeleton",
+                "invalid_grant",
+                vec!["eyJhbGciOiJIUzI1NiJ9.e30.sig"],
+                Some("invalid_grant"),
+            ),
+            (
+                "V12 a secret with no code char is not compared",
+                "invalid_grant",
+                vec!["1234-5678"],
+                Some("invalid_grant"),
+            ),
         ];
         let wrong: Vec<String> = rows
             .iter()

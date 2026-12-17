@@ -1,8 +1,9 @@
 namespace Xzawed.Keycloak;
 
 /// <summary>What <see cref="KeycloakAuthException.OAuthError"/> and the auth lanes' messages carry of the IdP's
-/// <c>error</c>: a value of <c>[a-z_]{1,64}</c> — every registered OAuth and Keycloak code has that shape — that overlaps no
-/// non-empty secret the request sent (neither contains the other, ASCII case ignored).</summary>
+/// <c>error</c>: a value of <c>[a-z_]{1,64}</c> — every registered OAuth and Keycloak code has that shape — that overlaps the
+/// <c>CodeSkeleton</c> of no secret the request sent (neither contains the other; the skeleton is the secret ASCII-lowercased
+/// with every char outside <c>[a-z_]</c> dropped, and an empty one is not compared).</summary>
 /// <remarks>⚠️ <c>error</c> is response body too: an endpoint that echoes what it got puts the client secret, the refresh
 /// token or the introspected token there. The lanes used to take the RFC 6749 §5.2 grammar (<c>1*NQSCHAR</c>, #710), which a
 /// Keycloak-style secret and a JWT are — measured on main a7d0fdf3, they reached <c>Message</c>, <c>ToString()</c> and
@@ -18,20 +19,28 @@ internal static class OAuthErrorCode
             return null;
         foreach (var secret in sent)
         {
-            if (string.IsNullOrEmpty(secret))
+            if (secret is null)
                 continue;
-            var folded = AsciiLower(secret);
-            if (value.Contains(folded, StringComparison.Ordinal) || folded.Contains(value, StringComparison.Ordinal))
+            var skeleton = CodeSkeleton(secret);
+            if (skeleton.Length > 0
+                && (value.Contains(skeleton, StringComparison.Ordinal) || skeleton.Contains(value, StringComparison.Ordinal)))
                 return null;
         }
         return value;
     }
 
-    /// <summary>A–Z → a–z, every other char as it is, so the nine languages agree — a Unicode lowercase maps U+212A KELVIN
-    /// SIGN to <c>k</c>.</summary>
-    private static string AsciiLower(string s) => string.Create(s.Length, s, static (chars, source) =>
+    /// <summary>What an echo that lowercases and keeps only code characters leaves of <paramref name="s"/>: A–Z → a–z
+    /// (ASCII only, so the nine languages agree — a Unicode lowercase maps U+212A KELVIN SIGN to <c>k</c>), then every char
+    /// outside <c>[a-z_]</c> dropped. An echo that also drops code characters is a subsequence and stays unseen.</summary>
+    private static string CodeSkeleton(string s)
     {
-        for (var i = 0; i < source.Length; i++)
-            chars[i] = source[i] is >= 'A' and <= 'Z' ? (char)(source[i] + ('a' - 'A')) : source[i];
-    });
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var ch in s)
+        {
+            var c = ch is >= 'A' and <= 'Z' ? (char)(ch + ('a' - 'A')) : ch;
+            if (c is >= 'a' and <= 'z' or '_')
+                sb.Append(c);
+        }
+        return sb.ToString();
+    }
 }
