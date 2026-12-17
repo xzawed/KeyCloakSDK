@@ -1557,7 +1557,8 @@ const GATES = {
     // -DskipTests … -Djacoco.skip=true` 는 게이트가 아니다(처음 판은 그것을 게이트로 읽었다 — Grok 레그). 게이트에 skip 을
     // 붙이면 게이트가 0 개가 되어 아래 공허 FAIL 로 드러난다.
     isGate: (a) => a.some((w) => /^(verify|install|deploy)$/.test(w)) && !joinedTokens(a).some((w) => /^-D(skipTests|maven\.test\.skip)(=true)?$/.test(w)),
-    deny: [/^-Djacoco\./, /^-D(skipTests|maven\.test\.skip)/, /^(-pl|--projects|-rf|--resume-from|-P|--activate-profiles|-N|--non-recursive)(=|$)/, /^-P./],
+    // `-Dtest=… -Dsurefire.failIfNoSpecifiedTests=false` 는 테스트 0 → exec 파일 없음 → check 가 「건너뜀」으로 초록이다.
+    deny: [/^-Djacoco\./, /^-D(skipTests|maven\.test\.skip|test=|it\.test=|surefire\.|failsafe\.)/, /^(-pl|--projects|-rf|--resume-from|-P|--activate-profiles|-N|--non-recursive|--define)(=|$)/, /^-P./],
     env: /^(MAVEN_OPTS|MAVEN_ARGS|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS)$/,
     files: ['java/.mvn/maven.config', 'java/.mvn/jvm.config', '.mvn/maven.config', '.mvn/jvm.config'],
   },
@@ -1565,7 +1566,7 @@ const GATES = {
     wf: '.github/workflows/kotlin-ci.yml',
     tool: (ws) => ws.findIndex((w) => /^gradlew?(\.bat)?$/.test(baseName(w))),
     isGate: (a) => a.some((w) => /(^|:)(koverVerify|check|build)$/.test(w)),
-    deny: [/^(-x|--exclude-task)(=|$)/, /^-x./, /^-[PD].*kover/i, /^(-I|--init-script|-m|--dry-run)(=|$)/, /^-I./],
+    deny: [/^(-x|--exclude-task)(=|$)/, /^-x./, /^-[PD].*kover/i, /^(-I|--init-script|-m|--dry-run|--project-prop|--system-prop)(=|$)/, /^-I./],
     env: /^(GRADLE_OPTS|ORG_GRADLE_PROJECT_\w+|JAVA_TOOL_OPTIONS|JDK_JAVA_OPTIONS|_JAVA_OPTIONS)$/,
   },
   python: {
@@ -1593,7 +1594,7 @@ const GATES = {
     wf: '.github/workflows/php-ci.yml',
     tool: (ws) => ws.findIndex((w) => baseName(w) === 'phpunit'),
     isGate: (a) => a.some((w) => /^--coverage-/.test(w)),
-    deny: [/^--no-coverage$/, /^--coverage-filter/, /^(-c|--configuration)(=|$)/, /^-c./, /^-d(pcov|xdebug)\./],
+    deny: [/^--no-coverage$/, /^--coverage-filter/, /^(-c|--configuration|--no-configuration)(=|$)/, /^-c./, /^-d(pcov|xdebug)\./],
     env: /^(PHPRC|PHP_INI_SCAN_DIR|XDEBUG_MODE|XDEBUG_CONFIG)$/,
   },
   ruby: {
@@ -1620,7 +1621,16 @@ for (const [id, G] of Object.entries(GATES)) {
     const wf = workflowJobs(G.wf, id)
     let envRe = G.env
     if (id === 'ruby') {
-      const names = [...read('ruby/spec/spec_helper.rb', 'ruby').matchAll(/ENV(?:\[|\.fetch\(|\.key\?\()\s*["']([^"']+)["']/g)].map((m) => m[1])
+      // spec_helper 가 읽는 ENV 이름이 게이트 스위치다(`minimum_coverage … unless ENV["RUN_INTEGRATION"]`). 모르는 읽기 꼴
+      // (`ENV.to_h` · 변수 키 …)이 하나라도 있으면 이름 목록이 모자랄 수 있다 → FAIL.
+      // 주석은 위 ruby SSOT 와 같은 근사로 벗긴다(줄머리 또는 공백 뒤의 `#` 부터).
+      const helper = read('ruby/spec/spec_helper.rb', 'ruby')
+        .split('\n')
+        .map((l) => l.replace(/(^|\s)#.*$/, ''))
+        .join('\n')
+      const names = [...helper.matchAll(/\bENV(?:\[|\.fetch\(|\.key\?\()\s*["']([^"'\\]+)["']\s*[\],)]/g)].map((m) => m[1])
+      const uses = (helper.match(/\bENV\b/g) ?? []).length
+      if (uses !== names.length) throw new Fatal('ruby/spec/spec_helper.rb', 'ruby', `ENV 를 ${uses} 번 쓰는데 이름을 읽은 것은 ${names.length} 개다 — \`ENV["X"]\` · \`ENV.fetch("X")\` · \`ENV.key?("X")\` 밖의 꼴은 이 가드가 모른다`)
       envRe = new RegExp(`^(RUBYOPT|SPEC_OPTS${names.map((n) => '|' + esc(n)).join('')})$`)
     }
     const gateJobs = []

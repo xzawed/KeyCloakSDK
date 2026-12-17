@@ -494,6 +494,18 @@ fresh; sed -i 's#--fail-under-lines 90#--fail-under-lines 90 --exclude-from-repo
 gate_case "rust --exclude-from-report" "[rust] 게이트 명령에 덮어쓰기 \`--exclude-from-report\`"
 fresh; sed -i 's#^    runs-on: ubuntu-latest$#    runs-on: ubuntu-latest\n    env: { GOFLAGS: -coverpkg=./config }#' "$CI/go-ci.yml"
 gate_case "go 잡 env GOFLAGS" "[go] 게이트 잡에 환경 손잡이 \`GOFLAGS\`"
+# 장형 · 우회 꼴(PM 적대 패스) — `--define` 은 `-D` 의 장형, 테스트 0 은 exec 파일이 없어 check 가 「건너뜀」으로 초록이다.
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true --define jacoco.skip=true#' "$CI/ci.yml"
+gate_case "java --define" "[java] 게이트 명령에 덮어쓰기 \`--define\`"
+fresh; sed -i 's#verify -DskipITs=true#verify -DskipITs=true -Dtest=Nope -Dsurefire.failIfNoSpecifiedTests=false#' "$CI/ci.yml"
+gate_case "java 테스트 0" "[java] 게이트 명령에 덮어쓰기 \`-Dtest=Nope\`"
+fresh; sed -i 's#koverVerify ktlintCheck#koverVerify ktlintCheck --project-prop kover.disabled=true#' "$CI/kotlin-ci.yml"
+gate_case "kotlin --project-prop" "[kotlin] 게이트 명령에 덮어쓰기 \`--project-prop\`"
+fresh; sed -i 's#--coverage-clover clover.xml#--coverage-clover clover.xml --no-configuration#' "$CI/php-ci.yml"
+gate_case "php --no-configuration" "[php] 게이트 명령에 덮어쓰기 \`--no-configuration\`"
+fresh; sed -i 's#unless ENV\["RUN_INTEGRATION"\]#unless ENV.to_h["RUN_INTEGRATION"]#' "$T/ruby/spec/spec_helper.rb"
+assert_contains "$(cat "$T/ruby/spec/spec_helper.rb")" 'ENV.to_h["RUN_INTEGRATION"]' "(변이가 착지했는지 먼저 본다)"
+gate_case "ruby 모르는 ENV 꼴" "FAIL ruby/spec/spec_helper.rb [ruby] ENV 를 1 번 쓰는데 이름을 읽은 것은 0 개다"
 
 # ── 겹친 문자열 템플릿 — 소스 훑기는 재귀다. K_DEEP(100) 겹까지는 읽고, 넘으면 스택이 넘치기 전에 그 언어가 FAIL 이다 ──
 # (묶기 전: 20000 겹 kotlin 파일 하나가 RangeError 로 프로세스를 죽였다 — exit 1, 다른 언어의 판정도 없이.)
