@@ -458,7 +458,10 @@ async function main() {
 
   // 연결은 받고 응답 없이 닫는 앱 — 자식 stdio 가 파이프면 fetch 가 settle 하지 않은 채 루프가 비어, 예전에는 결과 없이
   // exit 0 으로 끝났다(실측). verify.sh 는 종료코드만 보므로 그 0 은 통과다. 결과 없는 종료는 0 이 아니어야 한다.
-  const hangup = createNetServer((s) => s.end());
+  // ⚠️ 받은 소켓을 모아 닫기 전에 파괴한다 — Linux 에선 자식이 끝난 뒤에도 그 소켓이 남아 `close()` 가 끝나지 않았다
+  // (실측: node:22-alpine 에서 이 자리에서 멈춰 CI 잡이 11분 뒤 취소됐다. Windows 에선 재현 안 됨).
+  const hangSocks = new Set();
+  const hangup = createNetServer((s) => { hangSocks.add(s); s.end(); });
   await new Promise((r) => hangup.listen(0, "127.0.0.1", r));
   try {
     const hu = `http://127.0.0.1:${hangup.address().port}`;
@@ -466,6 +469,7 @@ async function main() {
     ok(h.code !== 0, `응답 없이 닫는 앱에서 exit ${h.code} (기대 ≠0) — 결과 ${h.result ? "있음" : "없음"}`);
     ok(!h.result || h.result.checks.every((c) => c.ok === false), "응답 없이 닫는 앱에서 통과한 검사가 있다");
   } finally {
+    for (const s of hangSocks) s.destroy();
     await new Promise((r) => hangup.close(r));
   }
 
@@ -474,6 +478,8 @@ async function main() {
   ok(crash.code === 2, `출력 디렉터리가 없을 때 exit ${crash.code} (기대 2)`);
 }
 
+// 감시 타이머 — 어디서 멈춰도 CI 잡 시간 초과(취소, 어느 자리인지 모름) 대신 FAIL 로 끝난다. unref 라 정상 종료를 막지 않는다.
+setTimeout(() => { console.error("FAIL conformance.test 가 120초 안에 끝나지 않았다 — 자식 · 가짜 서버 · 소켓 정리 중 하나가 멈췄다"); process.exit(1); }, 120_000).unref();
 try {
   await main();
 } catch (e) {
