@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+Rust: 소비자 빌드가 reqwest 의 `gzip` 을 켰을 때 응답 상한(admin 오류 본문 · 토큰 응답 · JWKS)이 푼 바이트를 센다는 README 의 주장을 이제 그 빌드로 잽니다(`tests/gzip_consumer` — CI 에서 돈다). 동작은 그대로입니다.

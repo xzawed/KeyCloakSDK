@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Security
+---
+Java·Kotlin: 토큰·introspection 엔드포인트의 오류 응답에서 IdP 의 `error_description` 을 더는 `KeycloakAuthException` 메시지에 싣지 않습니다 — 메시지는 `… failed: HTTP <상태>` 로 끝나고 OAuth 코드는 전처럼 Java `getError()` · Kotlin `oauthError` 에만 실립니다. 자매 일곱 SDK 와 같아졌습니다. ⚠️ 동작 변경: 전에는 설명을 가려 실었고, 그 요청이 보내지 않은 값(IdP 가 심은 토큰 · 20 자 미만이나 소문자뿐인 값, Kotlin 은 남의 토큰도)이 메시지에 그대로 남았습니다. 메시지의 IdP 문구(`Invalid client credentials` 따위)에 기대던 코드는 그 OAuth 코드를 보십시오.
