@@ -1,7 +1,8 @@
 /**
  * What a `KeycloakAuthError` carries of the IdP's OAuth `error` in `oauthError` — the rule all nine languages share
  * (java `OAuthErrorCode.carried`): a string of `[a-z_]{1,64}`, the shape of every registered OAuth and Keycloak code,
- * that overlaps no non-empty secret the request sent (neither contains the other, ASCII case ignored).
+ * that overlaps the skeleton of no secret the request sent (neither contains the other; `codeSkeleton` — the secret
+ * ASCII-lowercased with every character outside `[a-z_]` dropped — and an empty skeleton is not compared).
  *
  * ⚠️ `error` is response body too: an IdP (or a proxy in front of it) that echoes what it got puts the client secret,
  * the refresh token, the authorization code, the PKCE verifier or the introspected token there. The overlap withholds
@@ -50,18 +51,25 @@ export function carriedOAuthError(
   }
   for (const secret of sent) {
     if (secret === undefined || secret === null) continue
-    const text = asciiLower(String(secret))
-    if (text.length > 0 && (value.includes(text) || text.includes(value))) return undefined
+    const skeleton = codeSkeleton(String(secret))
+    if (skeleton.length > 0 && (value.includes(skeleton) || skeleton.includes(value))) return undefined
   }
   return value
 }
 
 /**
- * A–Z → a–z, every other character as it is, so the nine languages agree — a Unicode lowercase maps U+212A KELVIN
- * SIGN to `k`.
+ * What an echo that lowercases and keeps only code characters leaves of `s`: A–Z → a–z (ASCII only, so the nine
+ * languages agree — a Unicode lowercase maps U+212A KELVIN SIGN to `k`), then every character outside `[a-z_]`
+ * dropped. An echo that also drops code characters is a subsequence and stays unseen.
  */
-function asciiLower(s: string): string {
-  return s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x20))
+function codeSkeleton(s: string): string {
+  let out = ''
+  for (let i = 0; i < s.length; i += 1) {
+    let c = s.charCodeAt(i)
+    if (c >= 0x41 && c <= 0x5a) c += 0x20 // A-Z
+    if ((c >= 0x61 && c <= 0x7a) || c === 0x5f) out += String.fromCharCode(c) // [a-z_]
+  }
+  return out
 }
 
 /**

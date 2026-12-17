@@ -1,6 +1,7 @@
 /**
  * `carriedOAuthError` — `KeycloakAuthError.oauthError` 가 IdP 의 OAuth `error` 에서 싣는 것: `[a-z_]{1,64}` 이고 그 요청이
- * 보낸 비어 있지 않은 비밀 어느 것과도 겹치지 않는(어느 쪽도 다른 쪽을 품지 않는) 문자열뿐이다 — 아홉 언어의 한 규칙
+ * 보낸 비밀 어느 것의 뼈대(ASCII 소문자로 접고 [a-z_] 밖을 지운 것, 비어 있지 않을 때)와도 겹치지 않는(어느 쪽도 다른 쪽을
+ * 품지 않는) 문자열뿐이다 — 아홉 언어의 한 규칙
  * (`.claude/rules/security.md` 「OAuth error code」, java `OAuthErrorCode.carried` · dotnet `OAuthErrorCode.Carried` 와 같은
  * 표). `oauthErrorOf` 는 openid-client 가 오류 본문에 던지는 `ResponseBodyError`(code `OAUTH_RESPONSE_BODY_ERROR`)의
  * `error` 와, 상태로 거부한 3xx · 5xx 응답(code `OAUTH_RESPONSE_IS_NOT_CONFORM`)에서 SDK 의 fetch 가 남긴 `error` 만 읽는다 —
