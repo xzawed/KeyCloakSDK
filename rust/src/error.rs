@@ -432,14 +432,14 @@ mod tests {
     }
 
     /// The rows all nine languages share: the overlap ignores ASCII case (an IdP or proxy that echoes the secret
-    /// lowercased), and the shape is exactly `[a-z_]{1,64}`. Every row is checked before the one assertion, so a
-    /// failure names each row that broke.
+    /// lowercased), sees an echo that also drops every char outside `[a-z_]`, and the shape is exactly `[a-z_]{1,64}`.
+    /// Every row is checked before the one assertion, so a failure names each row that broke.
     #[test]
     fn oauth_error_code_shared_rows() {
-        // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree; a
-        // secret's non-ASCII letter is compared as itself.
+        // V5: U+212A KELVIN SIGN, then "ey" — built from the code point. The fold is ASCII so the nine agree: the sign
+        // is dropped (skeleton "ey"), where a Unicode lowercase would keep it as "k" (skeleton "key", which holds "ke").
         let kelvin_ey = format!("{}ey", char::from_u32(0x212A).expect("U+212A"));
-        let rows: [(&str, &str, Vec<&str>, Option<&str>); 7] = [
+        let rows: [(&str, &str, Vec<&str>, Option<&str>); 13] = [
             ("V1 a lowercased echo", "mysecret", vec!["MySecret"], None),
             (
                 "V2 a truncated lowercased echo",
@@ -461,9 +461,9 @@ mod tests {
             ),
             (
                 "V5 the fold is ASCII only",
-                "key",
+                "ke",
                 vec![kelvin_ey.as_str()],
-                Some("key"),
+                Some("ke"),
             ),
             (
                 "V6 the shape",
@@ -472,6 +472,37 @@ mod tests {
                 Some("invalid__grant"),
             ),
             ("V6 the shape", "_", vec![], Some("_")),
+            ("V7 a projected echo", "abcde_f", vec!["Ab3.Cd-9e_F"], None),
+            (
+                "V8 a truncated projected echo",
+                "bcde",
+                vec!["Ab3.Cd-9e_F"],
+                None,
+            ),
+            (
+                "V9 an extended projected echo",
+                "invalid_abcde_f",
+                vec!["Ab3.Cd-9e_F"],
+                None,
+            ),
+            (
+                "V10 the price: a skeleton inside the code",
+                "unauthorized_client",
+                vec!["Un4authorized"],
+                None,
+            ),
+            (
+                "V11 control: a JWT's skeleton",
+                "invalid_grant",
+                vec!["eyJhbGciOiJIUzI1NiJ9.e30.sig"],
+                Some("invalid_grant"),
+            ),
+            (
+                "V12 a secret with no code char is not compared",
+                "invalid_grant",
+                vec!["1234-5678"],
+                Some("invalid_grant"),
+            ),
         ];
         let wrong: Vec<String> = rows
             .iter()
