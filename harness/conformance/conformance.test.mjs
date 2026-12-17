@@ -6,6 +6,7 @@
 //
 // ⚠️ 자식은 반드시 비동기 spawn 이다 — spawnSync 는 이 프로세스의 이벤트 루프를 막아 가짜 서버가 응답하지 못한다.
 import { createServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
@@ -454,6 +455,19 @@ async function main() {
   ok(down.code === 1, `다운 모드 exit ${down.code} (기대 1)\n${down.out}`);
   ok(down.result && down.result.checks.length === REC_SITES && down.result.checks.every((c) => c.ok === false),
     `다운 모드에서 통과한 검사가 있다: ${JSON.stringify(down.result?.checks.filter((c) => c.ok).map((c) => c.name))}`);
+
+  // 연결은 받고 응답 없이 닫는 앱 — 자식 stdio 가 파이프면 fetch 가 settle 하지 않은 채 루프가 비어, 예전에는 결과 없이
+  // exit 0 으로 끝났다(실측). verify.sh 는 종료코드만 보므로 그 0 은 통과다. 결과 없는 종료는 0 이 아니어야 한다.
+  const hangup = createNetServer((s) => s.end());
+  await new Promise((r) => hangup.listen(0, "127.0.0.1", r));
+  try {
+    const hu = `http://127.0.0.1:${hangup.address().port}`;
+    const h = await runConformance({ base: hu, kc: hu });
+    ok(h.code !== 0, `응답 없이 닫는 앱에서 exit ${h.code} (기대 ≠0) — 결과 ${h.result ? "있음" : "없음"}`);
+    ok(!h.result || h.result.checks.every((c) => c.ok === false), "응답 없이 닫는 앱에서 통과한 검사가 있다");
+  } finally {
+    await new Promise((r) => hangup.close(r));
+  }
 
   // 결과를 못 쓰면 크래시(exit 2)다 — 조용히 0 으로 끝나면 하네스가 결과 없는 초록을 받는다.
   const crash = await runConformance({ outDir: join(TMP, "no-such-dir") });
