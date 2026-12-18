@@ -457,7 +457,7 @@ class ConnectionReuseTest {
 
   /**
    * 거부가 풀의 자리를 남기지 않는다 — 경로의 상한(50)보다 많은 거부(JWKS 상한 51,200 바이트를 넘는 본문) 뒤에도 빌린 연결은 0 이고,
-   * 거부마다 연결을 기다리지 않는다(자리가 새면 51 번째부터 연결 타임아웃만큼 기다려 실패했을 것이다).
+   * 거부마다 연결을 기다리지 않는다(자리가 새면 51 번째부터 읽기 타임아웃만큼 기다려 실패했을 것이다).
    */
   @Test void rejects_neverLeakPoolSlots() throws Exception {
     byte[] tooBig = ok(new byte[60_000]);

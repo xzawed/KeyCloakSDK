@@ -94,7 +94,7 @@ import javax.net.ssl.SSLSocketFactory
  *
  * **풀**([POOL]): HttpURLConnection 의 keep-alive 캐시처럼 프로세스에 하나다. 클라이언트마다 풀을 두면 호출마다 클라이언트를 만드는
  * 소비자에게 소켓이 클라이언트 수만큼 쌓인다(AuthClient.close 는 아무것도 닫지 않는다 — 소유하는 풀이 없다). 경로(호스트·포트·프록시)마다
- * [MAX_PER_ROUTE] 개까지 — admin 레인의 RESTEasy 풀과 같은 수이고, 넘는 동시 호출은 연결 타임아웃만큼 연결을 기다린다. 백그라운드 스레드가
+ * [MAX_PER_ROUTE] 개까지 — admin 레인의 RESTEasy 풀과 같은 수이고, 넘는 동시 호출은 읽기 타임아웃만큼 연결을 기다린다([MAX_PER_ROUTE]). 백그라운드 스레드가
  * 없다: 쉰 지 [IDLE_MILLIS] ms(서버의 `Keep-Alive: timeout` 이 더 짧으면 그것 — [idleMillis])가 지난 연결은 다음 교환이 닫고,
  * [VALIDATE_AFTER_MILLIS] ms 넘게 쉰 연결은 빌려줄 때 살아 있는지 본다. 다시 쓴 연결이 응답 바이트 하나 없이 끊기면(쉬는 동안 서버가
  * 닫았다) 쉬는 연결을 닫고 새 연결로 한 번 다시 보낸다. 연결에는 맺을 때의 TLS 근원([TlsKey])을 달아 같은 근원의 교환만 다시 쓴다.
@@ -125,7 +125,7 @@ internal object BoundedTransport {
      */
     const val NO_PROGRESS: String = "HTTP response body stream returned no bytes for a non-empty read"
 
-    /** 경로(호스트·포트·프록시) 하나에 동시에 여는 연결의 상한 — admin 레인의 RESTEasy 풀(경로당 50)과 같다. 넘는 호출은 기다린다. */
+    /** 경로(호스트·포트·프록시) 하나에 동시에 여는 연결의 상한 — admin 레인의 RESTEasy 풀(경로당 50)과 같다. 넘는 호출은 빌리기를 청한 때부터 읽기 타임아웃까지 기다린다(응답 마감과 따로). */
     const val MAX_PER_ROUTE: Int = 50
 
     /** 쉬는 연결의 수명 — HttpURLConnection 의 기본(KeepAliveCache 5 초). */
@@ -144,7 +144,7 @@ internal object BoundedTransport {
     /** 프록시가 CONNECT 를 거절했다(HttpURLConnection 처럼 응답이 아니라 IOException — 프록시의 응답은 인용하지 않는다). */
     const val TUNNEL_REFUSED: String = "Unable to tunnel through proxy"
 
-    /** 경로의 연결이 모두 쓰이는 동안 연결 타임아웃이 지났다. */
+    /** 경로의 연결이 모두 쓰이는 동안 읽기 타임아웃이 지났다. */
     const val POOL_TIMEOUT: String = "Timed out waiting for a pooled connection"
 
     /** 연결을 기다리던 스레드가 인터럽트됐다(코루틴 취소 — [onIo] 가 CancellationException 으로 바꾼다). */
@@ -323,7 +323,7 @@ internal object BoundedTransport {
             RequestConfig
                 .custom()
                 .setConnectTimeout(connectTimeoutMillis)
-                .setConnectionRequestTimeout(connectTimeoutMillis)
+                .setConnectionRequestTimeout(readTimeoutMillis) // 빌리기는 제 예산 — 응답 마감(보낸 때부터)과 나누지 않는다
                 .setSocketTimeout(readTimeoutMillis)
                 .setAuthenticationEnabled(false)
                 .build()
