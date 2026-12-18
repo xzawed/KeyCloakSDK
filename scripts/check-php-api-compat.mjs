@@ -171,6 +171,36 @@ const shortOf = (target) => {
 }
 
 // ── 면제 술어 셋 ─────────────────────────────────────────────────────────────
+/**
+ * (3) 의 네 연언 — final 클래스 · 두 목록을 읽었다 · 기존 목록이 새 목록의 접두 · 늘어난 것은 전부 기본값이 있다.
+ * 하나라도 거짓이거나 불확실하면 `{ ok: false, why }` 다(fail-closed). V010 과 V097 의 접두 면제가 같이 쓴다.
+ */
+function trailingOptionalOnly(short, method, oldSrc, newSrc) {
+  // ⚠️ 정규식을 쓰지 않는다 — 선언 행이 'final' 과 'class <이름>' 을 함께 담는지만 본다.
+  const NL = String.fromCharCode(10)
+  const isFinal =
+    newSrc != null && newSrc.split(NL).some((ln) => ln.includes('final') && ln.includes('class ' + short))
+  const a = method ? splitParams(methodParams(oldSrc, method)) : null
+  const b = method ? splitParams(methodParams(newSrc, method)) : null
+  if (!isFinal) return { ok: false, why: `클래스 ${short} 가 final 이 아니다 — 하위 클래스의 오버라이드가 깨진다` }
+  if (a == null || b == null) {
+    return { ok: false, why: `${method}() 의 파라미터 목록을 읽지 못했다 — 불확실하면 MAJOR 로 둔다` }
+  }
+  if (b.length <= a.length) {
+    return { ok: false, why: `${method}() 에서 늘어난 파라미터를 찾지 못했다(${a.length} → ${b.length})` }
+  }
+  if (!a.every((p, i) => p === b[i])) {
+    return {
+      ok: false,
+      why: `${method}() 의 기존 파라미터가 새 목록의 접두가 아니다 — 중간 삽입이면 위치인자가 조용히 밀린다`,
+    }
+  }
+  if (!b.slice(a.length).every((p) => p.includes('='))) {
+    return { ok: false, why: `${method}() 에 추가된 파라미터에 기본값이 없다 — 기존 호출이 깨진다` }
+  }
+  return { ok: true, why: '' }
+}
+
 const exemptions = []
 const remaining = []
 
@@ -216,6 +246,9 @@ for (const r of majors) {
   // 여기서 fail-closed 로 막히고 사람이 본다 — 그게 옳은 방향이다.
 
   // (2) V097 — 파라미터 기본값이 바뀌었다는 주장. 파라미터 목록이 같으면 거짓이다.
+  // 기존 목록이 새 목록의 바이트 동일한 접두이고 늘어난 것이 (3) 의 후행 선택적 파라미터뿐이어도 거짓이다 — 도구는 배열
+  // 기본값(`array $s = ['x']`)이 있는 목록에 무엇이든 더하면 V097 을 함께 낸다(실측 php-semver-checker, 고정 사례
+  // `v097-array-*`). ⚠️ 그때는 (3) 의 연언을 **전부** 진다 — V010 행이 없는 리포트에서 진짜 파괴가 이리로 새지 않게.
   if (r.code === 'V097') {
     const method = r.target.includes('::') ? r.target.split('::')[1] : null
     if (method) {
@@ -225,7 +258,15 @@ for (const r of majors) {
         exemptions.push({ r, why: `${method}() 의 파라미터 목록이 바이트 동일하다 — 기본값은 바뀌지 않았다` })
         continue
       }
-      remaining.push({ r, why: `${method}() 의 파라미터 목록이 실제로 다르다` })
+      const trailing = trailingOptionalOnly(short, method, oldSrc, newSrc)
+      if (trailing.ok) {
+        exemptions.push({
+          r,
+          why: `${method}() 의 기존 파라미터가 새 목록의 바이트 동일한 접두다 — 바뀐 기본값이 없고 늘어난 것은 후행 선택적 파라미터뿐이다 (MINOR)`,
+        })
+        continue
+      }
+      remaining.push({ r, why: `${method}() 의 파라미터 목록이 실제로 다르다 — ${trailing.why}` })
       continue
     }
   }
@@ -244,31 +285,14 @@ for (const r of majors) {
   // 「기본값 있는 후행 인자 추가」는 파괴가 아니고, final 이면 오버라이드 경로조차 없다.
   if (r.code === 'V010' && /parameter added/i.test(r.reason)) {
     const method = r.target.includes('::') ? r.target.split('::')[1] : null
-    // ⚠️ 정규식을 쓰지 않는다 — 선언 행이 'final' 과 'class <이름>' 을 함께 담는지만 본다.
-    const NL = String.fromCharCode(10)
-    const isFinal =
-      newSrc != null &&
-      newSrc.split(NL).some((ln) => ln.includes('final') && ln.includes('class ' + short))
-    const a = method ? splitParams(methodParams(oldSrc, method)) : null
-    const b = method ? splitParams(methodParams(newSrc, method)) : null
-    if (!isFinal) {
-      remaining.push({ r, why: `클래스 ${short} 가 final 이 아니다 — 하위 클래스의 오버라이드가 깨진다` })
-    } else if (a == null || b == null) {
-      remaining.push({ r, why: `${method}() 의 파라미터 목록을 읽지 못했다 — 불확실하면 MAJOR 로 둔다` })
-    } else if (b.length <= a.length) {
-      remaining.push({ r, why: `${method}() 에서 늘어난 파라미터를 찾지 못했다(${a.length} → ${b.length})` })
-    } else if (!a.every((p, i) => p === b[i])) {
-      remaining.push({
-        r,
-        why: `${method}() 의 기존 파라미터가 새 목록의 접두가 아니다 — 중간 삽입이면 위치인자가 조용히 밀린다`,
-      })
-    } else if (!b.slice(a.length).every((p) => p.includes('='))) {
-      remaining.push({ r, why: `${method}() 에 추가된 파라미터에 기본값이 없다 — 기존 호출이 깨진다` })
-    } else {
+    const trailing = trailingOptionalOnly(short, method, oldSrc, newSrc)
+    if (trailing.ok) {
       exemptions.push({
         r,
         why: `final class ${short} + ${method}() 에 후행 선택적 파라미터만 늘었다 — 기존 호출·오버라이드가 깨질 수 없다 (MINOR)`,
       })
+    } else {
+      remaining.push({ r, why: trailing.why })
     }
     continue
   }

@@ -81,6 +81,30 @@ assert_fails node "$GUARD" --report "$FIX/report-v010-open.txt" --base "$FIX/v01
 out=$(node "$GUARD" --report "$FIX/report-v010-open.txt" --base "$FIX/v010-base" --new "$FIX/v010-open" 2>&1 || true)
 assert_contains "$out" "하위 클래스의 오버라이드가 깨진다" "비-final 클래스의 V010 은 오버라이드가 깨진다는 사유로 거부"
 
+# ── V097 + V010: 후행 선택적 파라미터를 더했는데 도구가 「기본값이 바뀌었다」도 낸다 ──────────
+# 이 절의 리포트는 php-semver-checker 를 그 트리 쌍에 실제로 돌린 출력이다. 도구는 기존 파라미터의 **배열** 기본값
+# (`array $s = ['x']`)이 있는 목록에 무엇이든 더하면 V097 을 함께 낸다 — `KeycloakConfig` 의 `$scopes = ['openid']`
+# 뒤에 `adminServerVersion` 을 더한 PR 이 그것으로 막혔다. 기존 파라미터가 바이트 동일한 접두이면 바뀐 기본값은 없다.
+assert_ok node "$GUARD" --report "$FIX/report-v097-array-trailing.txt" --base "$FIX/v097-array-base" --new "$FIX/v097-array-trailing"
+out=$(node "$GUARD" --report "$FIX/report-v097-array-trailing.txt" --base "$FIX/v097-array-base" --new "$FIX/v097-array-trailing" 2>&1 || true)
+assert_contains "$out" "면제 2건" "V010 · V097 둘 다 면제"
+assert_contains "$out" "바이트 동일한 접두" "V097 면제 사유를 찍는다"
+
+# ⚠️ 대조군 셋 — V097 의 접두 면제는 V010 의 연언을 그대로 진다. 그렇지 않으면 V010 행이 없는 리포트에서 진짜 파괴가 샌다.
+# (1) 추가된 파라미터가 필수 → V097 도 남는다.
+assert_fails node "$GUARD" --report "$FIX/report-v097-array-required.txt" --base "$FIX/v097-array-base" --new "$FIX/v097-array-required"
+err=$(node "$GUARD" --report "$FIX/report-v097-array-required.txt" --base "$FIX/v097-array-base" --new "$FIX/v097-array-required" 2>&1 >/dev/null || true)
+assert_contains "$err" "[V097]" "필수 파라미터를 더한 목록의 V097 은 면제되지 않는다"
+# (2) 비-final → V097 도 남는다.
+assert_fails node "$GUARD" --report "$FIX/report-v097-array-open.txt" --base "$FIX/v097-array-open-base" --new "$FIX/v097-array-open"
+err=$(node "$GUARD" --report "$FIX/report-v097-array-open.txt" --base "$FIX/v097-array-open-base" --new "$FIX/v097-array-open" 2>&1 >/dev/null || true)
+assert_contains "$err" "[V097]" "비-final 클래스의 V097 은 면제되지 않는다"
+# (3) 기존 기본값이 실제로 바뀌었다(`['x']` → `['y']`) → V097 이 남는다.
+assert_fails node "$GUARD" --report "$FIX/report-v097-array-changed.txt" --base "$FIX/v097-array-base" --new "$FIX/v097-array-changed"
+err=$(node "$GUARD" --report "$FIX/report-v097-array-changed.txt" --base "$FIX/v097-array-base" --new "$FIX/v097-array-changed" 2>&1 >/dev/null || true)
+assert_contains "$err" "[V097]" "기존 기본값을 바꾼 V097 은 면제되지 않는다"
+assert_contains "$err" "실제로 다르다" "그 사유를 찍는다"
+
 # ── V016: final 클래스에 protected 메서드가 늘었다 ───────────────────────────
 # V015 와 같은 술어다 — 하위 클래스가 있을 수 없다. protected 가 바깥에 닿는 나머지 길(같은 조상을
 # 상속한 형제)은 조상이 선언한 메서드 = 재정의에만 열리고, 그 메서드는 재정의 이전에도 닿았다.

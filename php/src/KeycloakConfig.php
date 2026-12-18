@@ -36,7 +36,7 @@ final readonly class KeycloakConfig implements \JsonSerializable
     /** The default of `$adminServerVersion` — the Keycloak server line the integration suite runs against. */
     public const DEFAULT_ADMIN_SERVER_VERSION = '26.6.0';
 
-    private const SERVER_URL_ERROR_PREFIX ='serverUrl must be an absolute http(s) URL: ';
+    private const SERVER_URL_ERROR_PREFIX = 'serverUrl must be an absolute http(s) URL: ';
 
     public string $serverUrl;
 
