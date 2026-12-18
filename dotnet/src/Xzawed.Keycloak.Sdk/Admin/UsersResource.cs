@@ -38,10 +38,7 @@ public sealed class UsersResource
     public async Task<UserRepresentation?> FindByUsernameAsync(string username, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(username);
-        var found = await _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
-            (IReadOnlyList<UserRepresentation>)(await c.GetUsersAsync(_a.RealmSegment,
-                new GetUsersRequestParameters { Exact = true, First = 0, Max = 2, Username = username }, ct)).ToList())
-            .ConfigureAwait(false);
+        var found = await ExactAsync(username, ct).ConfigureAwait(false);
         return found.Count switch
         {
             0 => null,
@@ -50,6 +47,13 @@ public sealed class UsersResource
             _ => throw new KeycloakConflictException("more than one user matches the username exactly"),
         };
     }
+
+    // The typed read, shaped like SearchAsync (an expression-bodied method around the async lambda): inside an async method the
+    // lambda's closure class reaches coverage data under a name scripts/integration-coverage.mjs cannot attribute.
+    private Task<IReadOnlyList<UserRepresentation>> ExactAsync(string username, CancellationToken ct)
+        => _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
+            (IReadOnlyList<UserRepresentation>)(await c.GetUsersAsync(_a.RealmSegment,
+                new GetUsersRequestParameters { Exact = true, First = 0, Max = 2, Username = username }, ct)).ToList());
 
     public Task UpdateAsync(string id, UserRepresentation user, CancellationToken ct = default)
         => _a.WriteTypedAsync(c => c.UpdateUserAsync(_a.RealmSegment, AdminPathSegment.Encode(id), user, ct));

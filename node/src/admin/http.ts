@@ -97,8 +97,9 @@ function finiteNumbers(_key: string, value: unknown): unknown {
 }
 
 /**
- * 쿼리 한 항목 — 이름 · 값, 그리고 빈 문자열도 보낼지(`keepEmpty`). 기본은 admin-client 처럼 뺀다. `findByUsername` 은
- * 빈 이름을 `username=` 으로 보낸다 — 빼면 이름 조건이 사라져 거르지 않은 목록을 받는다.
+ * One query item: name, value, and whether an empty string is still sent (`keepEmpty`). By default it is dropped, as
+ * admin-client does. `findByUsername` sends an empty name as `username=` — dropping it would remove the name condition
+ * and return the unfiltered list.
  */
 export type QueryParam = readonly [key: string, value: unknown, keepEmpty?: boolean]
 

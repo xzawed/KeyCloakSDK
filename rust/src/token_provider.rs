@@ -257,7 +257,7 @@ impl ClientCredentialsTokenProvider {
 
 #[async_trait]
 impl TokenProvider for ClientCredentialsTokenProvider {
-    /// 캐시가 살아 있으면 그 토큰, 아니면 진행 중인 부여에 합류하거나 새 부여를 연다(single-flight — [`GrantState`]).
+    /// The cached token while it is fresh; otherwise joins the grant in flight or starts one (single flight).
     async fn access_token(&self) -> Result<String> {
         let cell = {
             let mut state = self.state();
@@ -277,8 +277,8 @@ impl TokenProvider for ClientCredentialsTokenProvider {
         }
     }
 
-    /// 비교 후 버림(X-01) — 캐시된 토큰이 `token` 과 같을 때만 버린다. 그 사이 새로 받은 토큰은 둔다. 진행 중인 부여는 건드리지
-    /// 않는다(그 결과는 401 받은 토큰이 아니다).
+    /// Compare-and-invalidate: drops the cached token only when it equals `token`, so a token received since is kept.
+    /// A grant in flight is left alone (its result is not the token that got the 401).
     fn invalidate(&self, token: &str) {
         let mut state = self.state();
         if state

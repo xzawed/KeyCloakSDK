@@ -47,6 +47,9 @@ RSpec.describe "Keycloak full flow", :integration do
     expect(uid).to be_a(String)
     expect(admin.users.get(uid)["username"]).to eq(username)
     expect(admin.users.list(username: username, exact: true).map { |u| u["id"] }).to include(uid)
+    # The exact lookup on a real server: the username finds this user, a strict prefix of it finds none.
+    expect(admin.users.find_by_username(username)&.fetch("id")).to eq(uid)
+    expect(admin.users.find_by_username(username[0..-2])).to be_nil
     admin.users.update(uid, { firstName: "Ruby" })
     expect(admin.users.get(uid)["firstName"]).to eq("Ruby")
     admin.users.delete(uid)

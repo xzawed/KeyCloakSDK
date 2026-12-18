@@ -68,6 +68,16 @@ function javaDeps() {
     const m = /<properties>([\s\S]*?)<\/properties>/.exec(stripXmlComments(read(p)))
     if (m) for (const x of m[1].matchAll(/<([\w.\-]+)>([^<>]+)<\/\1>/g)) props.set(x[1], x[2].trim())
   }
+  // 판 없는 <dependency> 는 부모 <dependencyManagement> 의 판을 받는다(Maven 과 같다) — 관리값이 없으면 아래에서 실패한다.
+  const managed = new Map()
+  for (const p of poms) {
+    for (const dm of stripXmlComments(read(p)).matchAll(/<dependencyManagement>([\s\S]*?)<\/dependencyManagement>/g)) {
+      for (const d of dm[1].matchAll(/<dependency>([\s\S]*?)<\/dependency>/g)) {
+        const f = (k) => new RegExp(`<${k}>([^<]+)</${k}>`).exec(d[1])?.[1].trim()
+        if (f('groupId') && f('artifactId') && f('version')) managed.set(`${f('groupId')}:${f('artifactId')}`, f('version'))
+      }
+    }
+  }
   const out = []
   for (const p of poms) {
     const body = stripXmlComments(read(p))
@@ -80,7 +90,7 @@ function javaDeps() {
       const [g, a, scope] = [f('groupId'), f('artifactId'), f('scope') ?? 'compile']
       if (g === 'io.github.xzawed' || g === '${project.groupId}') continue
       if (!['compile', 'runtime'].includes(scope)) continue
-      let v = f('version') ?? ''
+      let v = f('version') ?? managed.get(`${g}:${a}`) ?? ''
       const ref = /^\$\{([\w.\-]+)\}$/.exec(v)
       if (ref) v = props.get(ref[1]) ?? ''
       if (!/^\d[\w.\-]*$/.test(v)) errors.push(`${p}: ${g}:${a} 의 판을 못 읽었다('${f('version')}')`)

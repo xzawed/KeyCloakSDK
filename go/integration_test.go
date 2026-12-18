@@ -200,6 +200,13 @@ func TestE2E(t *testing.T) {
 	if !listed(found, func(u *gocloak.User) bool { return u.ID != nil && *u.ID == id }) {
 		t.Fatalf("search(%q): %s is not in the result (%d users)", username, id, len(found))
 	}
+	// The exact lookup on a real server: the username finds exactly this user, a strict prefix of it finds none (exact=true).
+	if exact, err := admin.Users.FindByUsername(ctx, username); err != nil || exact == nil || exact.ID == nil || *exact.ID != id {
+		t.Fatalf("FindByUsername(%q): %+v %v", username, exact, err)
+	}
+	if none, err := admin.Users.FindByUsername(ctx, username[:len(username)-1]); err != nil || none != nil {
+		t.Fatalf("FindByUsername(prefix of %q) must be nil: %+v %v", username, none, err)
+	}
 	if err := admin.Users.Update(ctx, id, gocloak.User{FirstName: gocloak.StringP("Bob")}); err != nil {
 		t.Fatalf("update: %v", err)
 	}

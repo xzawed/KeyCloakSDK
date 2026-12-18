@@ -23,6 +23,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // Keycloak 의 부트스트랩 admin 서비스 계정(아래 머리 주석) — realm CRUD 를 SDK 파사드로 하는 master 렐름 자격.
@@ -131,6 +132,10 @@ internal class FullFlowIT {
                 )
                 val found = kc.admin.users().search(username, 0, 10)
                 assertTrue(found.any { it.id == userId }, "search must find the created user")
+                // The exact lookup on a real server: the username finds this user, a strict prefix of it finds none.
+                val exact = kc.admin.users().findByUsername(username)
+                assertEquals(userId, exact?.id)
+                assertNull(kc.admin.users().findByUsername(username.dropLast(1)))
                 // 부분 업데이트 — firstName만 설정한 sparse representation을 보낸다.
                 kc.admin.users().update(userId, UserRepresentation().apply { firstName = "Kotlin" })
                 val afterUpdate = kc.admin.users().get(userId)
