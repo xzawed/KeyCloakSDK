@@ -230,10 +230,13 @@ async def test_config_server_url_canonical_lanes_derive_every_url(lane: str) -> 
         kc: Any = KeycloakClient.create(cfg) if lane == "sync" else AsyncKeycloakClient.create(cfg)
         try:
             assert kc.auth._endpoints.token == idp.url + "/realms/r/protocol/openid-connect/token"
-            assert kc.auth._openid.connection.base_url == idp.url
+            # python-keycloak 은 끝 `/` 하나를 붙여 받는다 — `urljoin` 이 경로 접두를 지키게
+            # (`_internal/upstream_url.py` · `test_server_url_path_prefix.py`).
+            lower = idp.url + "/"
+            assert kc.auth._openid.connection.base_url == lower
             raw = kc.admin.raw
-            assert raw.connection.server_url == idp.url
-            assert raw.connection.keycloak_openid.connection.base_url == idp.url
+            assert raw.connection.server_url == lower
+            assert raw.connection.keycloak_openid.connection.base_url == lower
             ok = await _call(lane, lambda: kc.auth.validate(_token(f"{idp.url}/realms/r")))
         finally:
             closed = kc.close() if lane == "sync" else kc.aclose()
