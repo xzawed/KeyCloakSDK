@@ -1,0 +1,4 @@
+langs: node
+section: Fixed
+---
+admin 파사드 요청(`raw()` · 토큰 발급 제외)이 HTTP 401 을 받으면 그 요청이 보낸 Bearer 로 `TokenProvider` 의 선택 훅 `invalidate(token)` 을 부릅니다. 기본 `ClientCredentialsTokenProvider` 는 캐시한 토큰이 그 값일 때만 버려(그 사이 갱신된 토큰은 남깁니다) 다음 호출이 새 토큰을 받습니다. 401 호출 자체는 이전과 같은 `KeycloakAdminError` 로 실패하고 다시 보내지 않으며, 훅이 없는 소비자 공급자는 영향이 없습니다. 이전에는 서버가 거부한 토큰을 만료까지 계속 보내 그동안의 admin 호출이 모두 401 이었습니다.

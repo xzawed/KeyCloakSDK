@@ -1,0 +1,4 @@
+langs: python
+section: Added
+---
+`admin.users.find_by_username(username)`(sync · `aio` 둘 다)를 더했습니다 — username 정확일치로 사용자 한 명을 찾아 그 dict 를, 없으면 `None` 을 돌려줍니다(`exact=true&first=0&max=2`). 결과가 둘이면 첫 것을 고르지 않고 `KeycloakConflictError` 를 던집니다. 이전에는 `users.search(username=...)` 뿐이었고 그것은 부분 문자열 일치라 `alice` 가 `alice2` 까지 돌려줬습니다(`search` 의 동작은 그대로입니다).

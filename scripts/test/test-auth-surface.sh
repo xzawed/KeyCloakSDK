@@ -99,6 +99,13 @@ run "$W"
 assert_eq "1" "$_rc" "[Ruby 옮김] exit 1 — 출력: $_out"
 assert_contains "$_out" "auth-surface: Ruby Auth operations: access_token is declared but not found in ruby/lib/keycloak_sdk/auth_client.rb" "[Ruby 옮김] 고정 문구"
 
+# (d2) Ruby — 중첩 클래스의 공개 def · attr_reader 는 AuthClient 표면이 아니다(직속만). 대조군은 (d) 의 「private 위」.
+fresh
+sed -i 's/^    def initialize(config:/    class ZzNested\n      attr_reader :zz_attr\n\n      def zz_nested\n        nil\n      end\n    end\n\n&/' "$W/ruby/lib/keycloak_sdk/auth_client.rb"
+landed ruby/lib/keycloak_sdk/auth_client.rb "def zz_nested" "Ruby 중첩 클래스"
+run "$W"
+assert_eq "0" "$_rc" "[Ruby 중첩 클래스] 세지 않아야 한다 — 출력: $_out"
+
 # (e) Kotlin — `internal fun` 은 세지 않는다. 대조군: 수식어 없는 `fun` 은 기본 공개라 운다.
 K=kotlin/src/main/kotlin/io/github/xzawed/keycloak/auth.kt
 fresh

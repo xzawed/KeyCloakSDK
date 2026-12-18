@@ -96,11 +96,18 @@ function finiteNumbers(_key: string, value: unknown): unknown {
   return number
 }
 
-/** admin-client 의 `stringifyQueryParams` — `undefined`·`null`·빈 문자열은 뺀다. 순서는 넘긴 순서다. */
-function search(query: ReadonlyArray<readonly [string, unknown]>): string {
+/**
+ * One query item: name, value, and whether an empty string is still sent (`keepEmpty`). By default it is dropped, as
+ * admin-client does. `findByUsername` sends an empty name as `username=` — dropping it would remove the name condition
+ * and return the unfiltered list.
+ */
+export type QueryParam = readonly [key: string, value: unknown, keepEmpty?: boolean]
+
+/** admin-client 의 `stringifyQueryParams` — `undefined`·`null`·빈 문자열(`keepEmpty` 가 아니면)은 뺀다. 순서는 넘긴 순서다. */
+function search(query: ReadonlyArray<QueryParam>): string {
   const params = new URLSearchParams()
-  for (const [key, value] of query) {
-    if (value === undefined || value === null || value === '') continue
+  for (const [key, value, keepEmpty] of query) {
+    if (value === undefined || value === null || (value === '' && keepEmpty !== true)) continue
     params.append(key, String(value))
   }
   return params.toString()
@@ -110,11 +117,7 @@ function search(query: ReadonlyArray<readonly [string, unknown]>): string {
  * 요청이 가는 URL — admin-client 의 `joinPath(url.pathname, path)` 처럼 서버 주소의 경로에 이 경로를 잇는다(`path` 는 늘
  * `/` 로 시작하므로 앞 조각의 끝 `/` 만 뗀다). {@link send} 가 보내고, {@link create} 가 `Location` 을 이것에 대해 푼다.
  */
-function target(
-  http: AdminHttp,
-  path: string,
-  query: ReadonlyArray<readonly [string, unknown]> = [],
-): URL {
+function target(http: AdminHttp, path: string, query: ReadonlyArray<QueryParam> = []): URL {
   const url = new URL(http.serverUrl)
   url.pathname = `${url.pathname.endsWith('/') ? url.pathname.slice(0, -1) : url.pathname}${path}`
   url.search = search(query)
@@ -139,7 +142,7 @@ async function send(
   http: AdminHttp,
   method: string,
   path: string,
-  query: ReadonlyArray<readonly [string, unknown]> = [],
+  query: ReadonlyArray<QueryParam> = [],
   body?: unknown,
 ): Promise<Sent> {
   let json: string | undefined
@@ -163,7 +166,22 @@ async function send(
     // 읽기 기한은 늘 있다 — `AdminClient.create` 가 설정을 다시 검사해 readTimeoutMs 는 1..2^31-1 이다.
     signal: AbortSignal.timeout(http.timeoutMs),
   })
+  if (res.status === 401) invalidate(http.tokenProvider, bearer)
   return { res, bearer }
+}
+
+/**
+ * A facade request answered 401 — hands the Bearer it sent to the provider's optional `invalidate` hook so a caching
+ * provider re-grants on the next call (test `admin-401-invalidate.test.ts`). Nothing is resent and the
+ * caller still rejects with the same 401 error: an exception the hook throws is swallowed so it cannot replace that
+ * error. `raw()` never comes here — its registered provider exposes `getAccessToken` only.
+ */
+function invalidate(provider: TokenProvider, bearer: string): void {
+  try {
+    provider.invalidate?.(bearer)
+  } catch {
+    // 훅의 실패는 401 오류를 바꾸지 않는다.
+  }
 }
 
 /** {@link send} 의 결과 — 응답과 그 요청이 `Authorization: Bearer` 뒤에 실은 값. */
@@ -325,7 +343,7 @@ async function successBody(res: Response, shape: Shape): Promise<unknown> {
 export async function read<T>(
   http: AdminHttp,
   path: string,
-  query: ReadonlyArray<readonly [string, unknown]> = [],
+  query: ReadonlyArray<QueryParam> = [],
 ): Promise<T> {
   const { res, bearer } = await send(http, 'GET', path, query)
   if (!res.ok) return reject(res, bearer)

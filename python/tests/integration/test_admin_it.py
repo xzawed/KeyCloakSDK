@@ -59,6 +59,10 @@ def test_user_crud_lifecycle(kc: KeycloakClient) -> None:
 
         results = kc.admin.users.search(username, 0, 10)
         assert any(u["id"] == user_id for u in results)
+        # Exact lookup on a real server: the name finds this user, a strict prefix finds none.
+        exact = kc.admin.users.find_by_username(username)
+        assert exact is not None and exact["id"] == user_id
+        assert kc.admin.users.find_by_username(username[:-1]) is None
 
         kc.admin.users.update(user_id, {"firstName": "Updated"})
         assert kc.admin.users.get(user_id)["firstName"] == "Updated"

@@ -201,13 +201,18 @@ func (a *AdminClient) token(ctx context.Context) (string, error) {
 // request of it was answered with a 3xx fails with *AdminError carrying that status, as a 4xx does (answered3xx, cause.go).
 // shape is the top-level JSON value a read's 2xx body must hold — adminArray for a listing, adminObject for a get,
 // adminNoBody for a call that reads none (adminbody.go). On an error the value is T's zero value.
-func call[T any](ctx context.Context, shape adminShape, fn func(context.Context) (T, error)) (T, error) {
+// a is the facade the call belongs to (nil in tests that exercise only the conversion): a call whose error is HTTP 401
+// hands the bearer its request sent to a's provider when that provider is a TokenInvalidator (invalidateOn401). The
+// error is returned unchanged, and nothing is retried.
+func call[T any](ctx context.Context, a *AdminClient, shape adminShape, fn func(context.Context) (T, error)) (T, error) {
 	ctx, below := withBelowHTTP(ctx)
 	ctx = markFacadeRead(ctx, shape)
 	v, err := fn(ctx)
 	var zero T
 	if err != nil {
-		return zero, toSDKError(err, below)
+		err = toSDKError(err, below)
+		a.invalidateOn401(err, below)
+		return zero, err
 	}
 	if answered := below.answered3xx(); answered != nil {
 		return zero, &AdminError{StatusCode: answered.Code, Msg: answered.Message, Cause: answered}
@@ -216,9 +221,30 @@ func call[T any](ctx context.Context, shape adminShape, fn func(context.Context)
 }
 
 // run is call for gocloak calls that return only an error.
-func run(ctx context.Context, fn func(context.Context) error) error {
-	_, err := call(ctx, adminNoBody, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) })
+func run(ctx context.Context, a *AdminClient, fn func(context.Context) error) error {
+	_, err := call(ctx, a, adminNoBody, func(ctx context.Context) (struct{}, error) { return struct{}{}, fn(ctx) })
 	return err
+}
+
+// invalidateOn401 is X-01: an admin facade request answered with HTTP 401 means the bearer it sent is no longer accepted
+// (revoked, the client's sessions logged out, the realm keys rotated), yet the SDK's provider would serve it from its cache
+// until its expiry, failing every call meanwhile. So the bearer that request sent — the transport's record of the
+// Authorization header, never a fresh read of the provider — goes to the provider's TokenInvalidator hook, which drops it
+// only if it is still the cached one. Only *AdminError with StatusCode 401 counts; the grant, which fails before a facade
+// request, and Raw(), which does not come through call, never reach here.
+func (a *AdminClient) invalidateOn401(err error, below *belowHTTPSlot) {
+	if a == nil {
+		return
+	}
+	var ae *AdminError
+	if !errors.As(err, &ae) || ae.StatusCode != http.StatusUnauthorized {
+		return
+	}
+	if inv, ok := a.tp.(TokenInvalidator); ok {
+		if sent := below.sentBearer(); sent != "" {
+			inv.InvalidateToken(sent)
+		}
+	}
 }
 
 // toSDKError converts a gocloak error to the SDK taxonomy. gocloak wraps every

@@ -1,5 +1,6 @@
 package io.github.xzawed.keycloak.admin;
 
+import io.github.xzawed.keycloak.core.exception.KeycloakConflictException;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
@@ -56,8 +57,30 @@ public final class UsersResource {
     return Optional.of(AdminExceptions.read(() -> items.apply(segment).toRepresentation()));
   }
 
+  /**
+   * A paged <b>substring</b> search — the value goes out as Keycloak's {@code search} parameter, which matches it inside
+   * the username, email, first or last name. It is not an exact username lookup; for that use
+   * {@link #findByUsername(String)}.
+   */
   public List<UserRepresentation> search(String username, int first, int max) {
     return AdminExceptions.readList(() -> delegate.search(username, first, max));
+  }
+
+  /**
+   * Gets the one user whose username is exactly {@code username} ({@code GET …/users?username=<u>&first=0&max=2&exact=true}),
+   * or {@code Optional.empty()} when there is none. Keycloak keeps usernames unique within a realm, so the answer is 0 or 1
+   * users; it still asks for 2 so that a broken invariant is seen instead of a silently truncated list — 2 results throw
+   * {@link KeycloakConflictException} (HTTP 409 class) rather than picking the first. Errors are translated as for
+   * {@link #search}.
+   */
+  public Optional<UserRepresentation> findByUsername(String username) {
+    List<UserRepresentation> found = AdminExceptions.readList(
+        () -> delegate.search(username, null, null, null, 0, 2, null, null, true));
+    if (found.size() > 1) {
+      // 사용자 이름은 싣지 않는다 — 호출자가 고른 값이 예외 문자열로 새지 않게(토큰 값 되울림 금지와 같은 결)
+      throw new KeycloakConflictException(409, "more than one user matched the exact username", null);
+    }
+    return found.stream().findFirst();
   }
 
   public void update(String id, UserRepresentation representation) {

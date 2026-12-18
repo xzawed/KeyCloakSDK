@@ -5,6 +5,21 @@
       "branches": 5,
       "why": "unreachable: 사용자 TLS 갈래(trustStore · keyStore · 신뢰 관리자 끄기 · SNI → customTls) — 파사드는 그 설정을 RESTEasy 빌더에 주지 않아 공개 API 로 못 닿는다(#1125)"
     },
+    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:BoundedEngineBuilder.createEngine": {
+      "lines": 0,
+      "branches": 2,
+      "why": "unreachable: RESTEasy 빌더의 쿠키 관리 켜기 · 자동 재시도 끄기 갈래 — RESTEasy 의 createEngine 을 옮긴 두 if 로, 파사드는 그 둘을 빌더에 걸지 않아(쿠키 꺼짐 · 재시도 켜짐 기본) 공개 API 로 못 닿는다(X-05)"
+    },
+    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/GrantGate.kt:GrantGate.filter": {
+      "lines": 0,
+      "branches": 1,
+      "why": "defensive: 이 스레드가 이미 선도인 쪽 — 그 표시는 뒤 필터와 파사드 호출의 끝(refusingRedirects)이 늘 지워 다음 요청까지 남지 않는다. 실패 분기가 아니다(X-02)"
+    },
+    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/GrantGate.kt:GrantGate.Companion.settle": {
+      "lines": 0,
+      "branches": 1,
+      "why": "defensive: 선도로 표시된 게이트의 진행 중 부여가 비어 있는 쪽 — 그 칸을 비우는 것은 선도의 publish 뿐이라 선도가 아직 표시돼 있는 동안 비지 않는다(X-02)"
+    },
     "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClientKt.deadlinedPool": {
       "lines": 0,
       "branches": 4,

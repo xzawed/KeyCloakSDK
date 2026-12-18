@@ -17,7 +17,22 @@ module KeycloakSdk
         env.request_headers["Authorization"] = "Bearer #{token}"
       end
 
+      # A facade request answered 401: hand the bearer it sent to the provider's optional `invalidate(token)`. The call
+      # still fails with its 401 error (`Call#request`) and is not resent; `raw` requests are left to their caller.
+      def on_complete(env)
+        return unless env.status == 401 && SettleBody.facade?(env) && @token_provider.respond_to?(:invalidate)
+
+        invalidate(env.request_headers["Authorization"].to_s.delete_prefix("Bearer "))
+      end
+
       private
+
+      # 무효화는 덤이다 — 소비자 공급자의 `invalidate` 가 던져도 그 요청의 답(401 AdminError)을 바꾸지 않는다.
+      def invalidate(token)
+        @token_provider.invalidate(token)
+      rescue StandardError
+        nil
+      end
 
       # 공급자는 admin 요청을 보내기 전에 돈다 — 그 `Faraday::ParsingError` 가 실은 응답 상태는 admin 응답의 것이 아니다(등록부
       # ruby-provider-parsing-error-admin-status · `Call#request` 는 그 상태로 AdminError 를 만든다). 그 오류만 전송 오류로

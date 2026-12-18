@@ -99,6 +99,9 @@ describe('Keycloak E2E (testcontainers · 실제 Keycloak 26.6)', () => {
 
     const found = await admin.users.search('bob')
     expect(found.length).toBeGreaterThanOrEqual(1)
+    // The exact lookup on a real server: the username finds this user, a strict prefix of it finds none (exact=true).
+    expect((await admin.users.findByUsername('bob'))?.id).toBe(id)
+    expect(await admin.users.findByUsername('bo')).toBeNull()
 
     await admin.users.update(id, { ...created, firstName: 'Bob' })
     expect((await admin.users.get(id)).firstName).toBe('Bob')

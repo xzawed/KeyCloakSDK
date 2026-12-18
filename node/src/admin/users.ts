@@ -1,4 +1,5 @@
 import type UserRepresentation from '@keycloak/keycloak-admin-client/lib/defs/userRepresentation.js'
+import { KeycloakConflictError } from '../errors.js'
 import { call, requireFound } from './call.js'
 import { type AdminHttp, adminPath, create, omit, orEmpty, read, readOne, write } from './http.js'
 
@@ -37,7 +38,11 @@ export class UsersResource {
     )
   }
 
-  /** Searches users by an optional username (pagination first/max). */
+  /**
+   * Searches users by an optional username (pagination first/max). ⚠️ `username` is a **substring** match — `alice`
+   * also finds `malice` — so do not take the first result as "the" user; for an exact lookup use
+   * {@link findByUsername}.
+   */
   async search(username?: string, first = 0, max = 100): Promise<UserRepresentation[]> {
     return call(() =>
       read<UserRepresentation[]>(this.http, adminPath(this.realm, 'users', ''), [
@@ -46,6 +51,28 @@ export class UsersResource {
         ['max', max],
       ]),
     )
+  }
+
+  /**
+   * Looks up the one user whose username is exactly `username` (`exact=true`) — `null` when there is none. Keycloak
+   * keeps usernames unique within a realm, so it asks for at most 2 (`max=2`; with 1, a single result and a truncated
+   * list could not be told apart): if 2 arrive, it throws {@link KeycloakConflictError} instead of picking the first.
+   * An empty `username` is sent as `username=` (it matches nobody) — it never becomes an unfiltered list. Errors are
+   * converted as {@link search} converts them.
+   */
+  async findByUsername(username: string): Promise<UserRepresentation | null> {
+    const found = await call(() =>
+      read<UserRepresentation[]>(this.http, adminPath(this.realm, 'users', ''), [
+        ['exact', true],
+        ['first', 0],
+        ['max', 2], // 유일성 위반 탐지용 — 1 이면 잘림과 구분할 수 없다
+        ['username', username ?? '', true],
+      ]),
+    )
+    if (found.length > 1) {
+      throw new KeycloakConflictError('exact username lookup returned more than one user')
+    }
+    return found[0] ?? null
   }
 
   async update(id: string, representation: UserRepresentation): Promise<void> {

@@ -99,6 +99,9 @@ class AdminOpsIT {
 
         List<UserRepresentation> found = client.admin().users().search(username, 0, 10);
         assertTrue(found.stream().anyMatch(u -> id.equals(u.getId())));
+        // The exact lookup on a real server: the username finds this user, a strict prefix of it finds none (exact=true).
+        assertEquals(id, client.admin().users().findByUsername(username).orElseThrow().getId());
+        assertTrue(client.admin().users().findByUsername(username.substring(0, username.length() - 1)).isEmpty());
 
         // A sparse update — only firstName is set, so only firstName is sent (NON_NULL); the username must survive it.
         UserRepresentation update = new UserRepresentation();

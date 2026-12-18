@@ -104,6 +104,25 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         }
     }
 
+    /// <summary>Set inside every facade call — typed read, typed write, typed create and every raw REST call
+    /// (<see cref="SendRawAsync"/>) — and never by <see cref="Raw"/>: only a facade request answered 401 reaches the
+    /// provider's <see cref="ITokenInvalidator"/> (<see cref="BearerHandler"/>).</summary>
+    private static readonly AsyncLocal<bool> FacadeCall = new();
+
+    /// <summary>Marks the admin requests the current facade call sends. Call it inside an async method: the mark ends with
+    /// that method.</summary>
+    private static void MarkFacadeCall() => FacadeCall.Value = true;
+
+    /// <summary>Whether the request being sent is a facade call's — clearing the mark for the rest of the sending, so a
+    /// request the token provider makes meanwhile is not taken for the facade's (as <see cref="AdminResponseBody.TakeUnread"/>).</summary>
+    internal static bool TakeFacadeCall()
+    {
+        if (!FacadeCall.Value)
+            return false;
+        FacadeCall.Value = false;
+        return true;
+    }
+
     /// <summary>The token provider threw; what reaches the typed call's boundary is its failure.</summary>
     internal static void ObserveTokenProviderFailure()
     {
@@ -117,6 +136,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     internal async Task<T> CallTypedAsync<T>(JsonTokenType shape, Func<IKeycloakClient, Task<T>> fn)
     {
         AdminResponseBody.MarkFacadeRead(shape);
+        MarkFacadeCall();
         var call = TypedCallState.Value = new();
         try { return await fn(_typed).ConfigureAwait(false); }
         catch (KeycloakHttpClientException ex) { throw HttpError(ex, call.Value.Sent); }
@@ -130,6 +150,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     internal async Task WriteTypedAsync(Func<IKeycloakClient, Task> fn)
     {
         AdminResponseBody.LeaveUnread();
+        MarkFacadeCall();
         var call = TypedCallState.Value = new();
         try { await fn(_typed).ConfigureAwait(false); }
         catch (KeycloakHttpClientException ex) { throw HttpError(ex, call.Value.Sent); }
@@ -230,6 +251,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     internal async Task<string> CreateReturningIdAsync(Func<IKeycloakClient, Task<HttpResponseMessage>> fn, CancellationToken ct)
     {
         AdminResponseBody.LeaveUnread();
+        MarkFacadeCall();
         HttpResponseMessage resp;
         try { resp = await fn(_typed).ConfigureAwait(false); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
@@ -240,6 +262,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     internal async Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage req, CancellationToken ct)
     {
+        MarkFacadeCall();
         HttpResponseMessage resp;
         try { resp = await _http.SendAsync(req, ct).ConfigureAwait(false); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }

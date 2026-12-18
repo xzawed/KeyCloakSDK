@@ -8,6 +8,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
+from .._internal.exact_username import exact_username_query, single_user
 from ._translate import create_call, encodable, get_call, list_call, write_call
 
 
@@ -34,10 +35,23 @@ class UsersResource:
     def search(
         self, username: str | None = None, first: int = 0, max: int = 100
     ) -> list[dict[str, Any]]:
+        """Lists users. `username` is a **substring** match (Keycloak's default) — for an exact
+        match use `find_by_username`."""
         query: dict[str, Any] = {"first": first, "max": max}
         if username is not None:
             query["username"] = username
         return list_call(lambda: self._admin.get_users(query))
+
+    def find_by_username(self, username: str) -> dict[str, Any] | None:
+        """Gets a single user by **exact** username match. `None` when there is none.
+
+        Sends `exact=true&first=0&max=2&username=<username>`. Keycloak keeps usernames unique
+        within a realm, so the answer has 0 or 1 entries; `max=2` tells one real result from a
+        truncated list. Two results break that invariant: `KeycloakConflictError` (HTTP 409 class,
+        no `keycloak_error`) is raised instead of picking the first. Errors are translated as
+        `search`'s are."""
+        query = exact_username_query(username)
+        return single_user(list_call(lambda: self._admin.get_users(query)))
 
     def update(self, user_id: str, rep: dict[str, Any]) -> None:
         segment = path_segment(user_id)

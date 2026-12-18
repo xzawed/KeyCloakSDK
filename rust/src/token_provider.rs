@@ -1,19 +1,26 @@
 //! TokenProvider — the §4-isomorphic async abstraction. admin receives tokens only through this trait.
 use crate::config::KeycloakConfig;
 use crate::error::{
-    KeycloakError, Result, answer_refusal, carries_oauth_error, error_answer_code,
+    AdminError, KeycloakError, Result, answer_refusal, carries_oauth_error, error_answer_code,
     oauth_error_member, refusal_error, token_content_type_is_json, token_http_error, unusable_body,
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, read_capped};
 use crate::oidc::OidcEndpoints;
 use crate::tokens::TokenSet;
 use async_trait::async_trait;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tokio::sync::Mutex;
+use tokio::sync::OnceCell;
 
 #[async_trait]
 pub trait TokenProvider: Send + Sync {
     async fn access_token(&self) -> Result<String>;
+
+    /// Called by the admin facade when a facade request (not the token grant, not `raw()`) gets HTTP 401, with the
+    /// exact Bearer value it sent (the trimmed `b64token`). The call itself still fails with its 401 error and is not
+    /// retried. Drop that token from any cache so the next `access_token` call fetches a new one; leave a token that
+    /// differs from `token` (one refreshed concurrently) alone. The default does nothing.
+    fn invalidate(&self, _token: &str) {}
 }
 
 /// RFC 6750 §2.1 `b64token` 의 한 글자 — ASCII 영숫자와 `-._~+/`(`=` 는 끝의 덧대기로만 따로 본다).
@@ -36,7 +43,43 @@ pub struct ClientCredentialsTokenProvider {
     config: KeycloakConfig,
     token_url: String,
     http: reqwest::Client,
-    cache: Mutex<Option<TokenSet>>,
+    state: Mutex<GrantState>,
+}
+
+/// 한 부여의 결과 — 그 부여에 합류한 호출자 모두가 이것을 받는다. 오류는 호출자마다 [`duplicate`] 로 복제한다.
+type Outcome = std::result::Result<String, KeycloakError>;
+
+/// 캐시와 **진행 중인 부여**. ⚠️ 잠금(`std::sync::Mutex`)은 상태를 읽고 쓰는 동안만 쥐고 부여 I/O 를 가로질러 쥐지 않는다
+/// — 예전에는 tokio 잠금을 쥔 채 받아, 실패하면 기다리던 호출자가 차례로 제 부여를 다시 보냈다(k 번째가 k × 지연).
+/// 진행 중인 부여가 있으면 새 호출자는 그 `OnceCell` 에 합류해 결과(토큰 · 오류)를 함께 받는다. 끝난 부여는 `inflight`
+/// 에서 내려가므로, 그 뒤에 와서 캐시가 비었거나 만료된 것을 본 호출자는 새 부여를 연다(실패를 캐시하지 않는다).
+#[derive(Default)]
+struct GrantState {
+    cache: Option<TokenSet>,
+    inflight: Option<Arc<OnceCell<Outcome>>>,
+}
+
+/// 합류한 호출자에게 돌려줄 같은 계급 · 같은 문구의 오류. `KeycloakError` 는 `Clone` 이 아니다(공개 API 를 늘리지 않는다)
+/// — 변형을 빠짐없이 짚으므로 새 변형이 생기면 여기서 컴파일이 멈춘다.
+fn duplicate(e: &KeycloakError) -> KeycloakError {
+    match e {
+        KeycloakError::Config(m) => KeycloakError::Config(m.clone()),
+        KeycloakError::Auth {
+            message,
+            oauth_error,
+        } => KeycloakError::Auth {
+            message: message.clone(),
+            oauth_error: oauth_error.clone(),
+        },
+        KeycloakError::Transport(m) => KeycloakError::Transport(m.clone()),
+        KeycloakError::Admin(a) => KeycloakError::Admin(match a {
+            AdminError::NotFound => AdminError::NotFound,
+            AdminError::Conflict => AdminError::Conflict,
+            AdminError::Forbidden => AdminError::Forbidden,
+            AdminError::Other { status } => AdminError::Other { status: *status },
+        }),
+        KeycloakError::TokenValidation(m) => KeycloakError::TokenValidation(m.clone()),
+    }
 }
 
 fn now_secs() -> u64 {
@@ -57,8 +100,32 @@ impl ClientCredentialsTokenProvider {
             config,
             token_url,
             http,
-            cache: Mutex::new(None),
+            state: Mutex::new(GrantState::default()),
         }
+    }
+
+    /// 상태 잠금 — 쥔 채 `.await` 하지 않는다. 독(poison)은 무시한다: 잠금 안에서 패닉할 코드가 없고, 상태는 늘 일관된 값이다.
+    fn state(&self) -> MutexGuard<'_, GrantState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// 부여 하나 — `OnceCell` 의 초기화자로만 불린다(한 셀에 한 번, 이끄는 호출자가 취소되면 기다리던 다음 호출자가 잇는다).
+    /// 끝나면 성공을 캐시하고, `inflight` 가 아직 이 셀이면 내린다.
+    async fn grant(&self, cell: &Arc<OnceCell<Outcome>>) -> Outcome {
+        let fetched = self.fetch().await;
+        let mut state = self.state();
+        if state
+            .inflight
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, cell))
+        {
+            state.inflight = None;
+        }
+        fetched.map(|ts| {
+            let token = ts.access_token.clone();
+            state.cache = Some(ts);
+            token
+        })
     }
 
     async fn fetch(&self) -> Result<TokenSet> {
@@ -190,17 +257,37 @@ impl ClientCredentialsTokenProvider {
 
 #[async_trait]
 impl TokenProvider for ClientCredentialsTokenProvider {
+    /// The cached token while it is fresh; otherwise joins the grant in flight or starts one (single flight).
     async fn access_token(&self) -> Result<String> {
-        let mut guard = self.cache.lock().await; // single-flight: 동시 호출 직렬화
-        if let Some(ts) = guard.as_ref()
-            && !ts.is_expired(now_secs(), self.config.clock_skew)
-        {
-            return Ok(ts.access_token.clone());
+        let cell = {
+            let mut state = self.state();
+            if let Some(ts) = state.cache.as_ref()
+                && !ts.is_expired(now_secs(), self.config.clock_skew)
+            {
+                return Ok(ts.access_token.clone());
+            }
+            state
+                .inflight
+                .get_or_insert_with(|| Arc::new(OnceCell::new()))
+                .clone()
+        };
+        match cell.get_or_init(|| self.grant(&cell)).await {
+            Ok(token) => Ok(token.clone()),
+            Err(e) => Err(duplicate(e)),
         }
-        let ts = self.fetch().await?;
-        let token = ts.access_token.clone();
-        *guard = Some(ts);
-        Ok(token)
+    }
+
+    /// Compare-and-invalidate: drops the cached token only when it equals `token`, so a token received since is kept.
+    /// A grant in flight is left alone (its result is not the token that got the 401).
+    fn invalidate(&self, token: &str) {
+        let mut state = self.state();
+        if state
+            .cache
+            .as_ref()
+            .is_some_and(|ts| ts.access_token == token)
+        {
+            state.cache = None;
+        }
     }
 }
 
@@ -251,8 +338,8 @@ mod tests {
         assert_eq!(p.access_token().await.unwrap(), "AT");
     }
 
-    /// 동시 호출은 한 번의 부여로 합쳐진다(single-flight — 잠금을 쥔 채 받는다). 느린 IdP(200ms) 앞에서 여덟이 함께 물어도
-    /// 부여는 1 번이다 — 받는 동안 잠금을 풀면 각자 받는다(그 변이에도 시험 바이너리 15 개가 전부 초록이었다).
+    /// 동시 호출은 한 번의 부여로 합쳐진다(single-flight — 진행 중인 부여에 합류한다). 느린 IdP(200ms) 앞에서 여덟이 함께
+    /// 물어도 부여는 1 번이다 — 합류 없이 각자 받는 변이에는 시험 바이너리 15 개가 전부 초록이었다.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn concurrent_callers_share_one_grant() {
         let server = MockServer::start().await;
@@ -281,6 +368,148 @@ mod tests {
         for c in calls {
             assert_eq!(c.await.unwrap().unwrap(), "AT");
         }
+    }
+
+    /// 진행 중인 부여에 합류한 호출자는 **그 결과**를 받는다(X-02) — 실패도 그렇다. 예전에는 잠금을 쥔 채 받아, 실패하면
+    /// 기다리던 호출자가 차례로 제 부여를 다시 보냈다(k 번째가 k × 지연). 실패하는 IdP(지연 D) 앞의 다섯 호출: 부여 1 번,
+    /// 다섯 모두 같은 계급 · 문구의 오류, 벽시계 < 2D.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn shared_grant_failure_reaches_every_joined_caller_once() {
+        const D: std::time::Duration = std::time::Duration::from_millis(400);
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/realms/it-realm/protocol/openid-connect/token"))
+            .respond_with(
+                ResponseTemplate::new(400)
+                    .set_body_json(serde_json::json!({"error": "invalid_client"}))
+                    .set_delay(D),
+            )
+            .mount(&server)
+            .await;
+        let p = std::sync::Arc::new(ClientCredentialsTokenProvider::new(
+            cfg(&server.uri()),
+            reqwest::Client::new(),
+        ));
+        let started = std::time::Instant::now();
+        let calls: Vec<_> = (0..5)
+            .map(|_| {
+                let p = p.clone();
+                tokio::spawn(async move { p.access_token().await })
+            })
+            .collect();
+        let mut seen = Vec::new();
+        for c in calls {
+            match c.await.unwrap() {
+                Err(e @ KeycloakError::Auth { .. }) => seen.push(format!("{e:?}")),
+                other => panic!("expected Auth, got {other:?}"),
+            }
+        }
+        let elapsed = started.elapsed();
+        let grants = server.received_requests().await.unwrap().len();
+        assert_eq!(grants, 1, "IdP grant requests: {grants}");
+        assert!(elapsed < 2 * D, "wall time {elapsed:?} >= 2 x {D:?}");
+        assert!(seen.iter().all(|s| *s == seen[0]), "{seen:?}");
+    }
+
+    /// 성공 쌍둥이 — 부여 1 번, 다섯 호출이 같은 토큰. 끝난 부여 뒤에 온 호출은 캐시가 비었으면 새로 받는다(만료 없는 토큰).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn shared_grant_success_gives_every_joined_caller_one_token() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/realms/it-realm/protocol/openid-connect/token"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(
+                        serde_json::json!({"access_token": "AT", "token_type": "Bearer"}),
+                    )
+                    .set_delay(std::time::Duration::from_millis(200)),
+            )
+            .mount(&server)
+            .await;
+        let p = std::sync::Arc::new(ClientCredentialsTokenProvider::new(
+            cfg(&server.uri()),
+            reqwest::Client::new(),
+        ));
+        let calls: Vec<_> = (0..5)
+            .map(|_| {
+                let p = p.clone();
+                tokio::spawn(async move { p.access_token().await })
+            })
+            .collect();
+        for c in calls {
+            assert_eq!(c.await.unwrap().unwrap(), "AT");
+        }
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        // 끝난 뒤에 온 호출 — 만료를 모르는 토큰은 캐시되지 않은 것과 같아 새 부여다(합류가 아니다).
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+
+    /// X-01 (b) — 비교 후 버림: 캐시된 토큰이 아닌 값(그 사이 새로 받은 토큰을 가진 캐시에 늦게 온 401)은 캐시를 두고,
+    /// 캐시된 값과 같으면 버려 다음 호출이 새로 부여받는다.
+    #[tokio::test]
+    async fn admin_401_invalidates_only_the_token_still_cached() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/realms/it-realm/protocol/openid-connect/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "AT", "token_type": "Bearer", "expires_in": 300
+            })))
+            .mount(&server)
+            .await;
+        let grants = || async { server.received_requests().await.unwrap().len() };
+        let p = ClientCredentialsTokenProvider::new(cfg(&server.uri()), reqwest::Client::new());
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        p.invalidate("OLD");
+        p.invalidate("AT ");
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(
+            grants().await,
+            1,
+            "a non-matching token must not drop the cache"
+        );
+        p.invalidate("AT");
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(grants().await, 2, "the cached token must be dropped");
+    }
+
+    /// 부여를 이끈 호출자가 취소돼도 합류한 호출자는 멈추지 않는다 — `OnceCell` 이 초기화를 다음 대기자에게 넘기고, 그가 새
+    /// 부여를 보낸다(버려진 부여의 결과는 아무도 받지 않는다).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn shared_grant_survives_a_cancelled_leader() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/realms/it-realm/protocol/openid-connect/token"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({
+                        "access_token": "AT", "token_type": "Bearer", "expires_in": 300
+                    }))
+                    .set_delay(std::time::Duration::from_millis(300)),
+            )
+            .mount(&server)
+            .await;
+        let p = std::sync::Arc::new(ClientCredentialsTokenProvider::new(
+            cfg(&server.uri()),
+            reqwest::Client::new(),
+        ));
+        let leader = {
+            let p = p.clone();
+            tokio::spawn(async move { p.access_token().await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let joined = {
+            let p = p.clone();
+            tokio::spawn(async move { p.access_token().await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        leader.abort();
+        let got = tokio::time::timeout(std::time::Duration::from_secs(5), joined)
+            .await
+            .expect("joined caller must not hang after the leader is cancelled")
+            .unwrap();
+        assert_eq!(got.unwrap(), "AT");
+        assert_eq!(p.access_token().await.unwrap(), "AT", "cached now");
     }
 
     /// 실패를 캐시하지 않는다 — 실패한 부여 뒤의 호출은 다시 묻는다(Grok 레그). 첫 응답만 500(우선순위 1 · 한 번),

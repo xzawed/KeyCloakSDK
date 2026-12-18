@@ -1,0 +1,4 @@
+langs: dotnet
+section: Security
+---
+.NET 의 JwtValidator 공개 생성자가 비어 있는(또는 null) JwtValidatorOptions.AllowedAlgorithms 를 KeycloakConfigException("AllowedAlgorithms must be non-empty") 으로 거부합니다. 전에는 그대로 만들어졌고, IdentityModel 이 빈 목록을 「핀 없음」으로 읽어 헤더가 고른 어떤 서명 알고리즘이든 핀을 통과했습니다. 기본값(RS256)과 KeycloakConfig.SignatureAlgorithms 의 기존 거부는 그대로입니다.

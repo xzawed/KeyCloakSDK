@@ -134,7 +134,9 @@
       "ruby/lib/keycloak_sdk/version.rb"
     ],
     "owners": {
+      "ruby/lib/keycloak_sdk/admin/bearer_auth.rb:BearerAuth#invalidate": "unit:ledger",
       "ruby/lib/keycloak_sdk/admin/call.rb:Call#unparsable_error_status": "unit:ledger",
+      "ruby/lib/keycloak_sdk/admin/settle_body.rb:SettleBody.facade?": "unit:ledger",
       "ruby/lib/keycloak_sdk/admin/settle_body.rb:SettleBody#refuse!": "unit:ledger"
     }
   },
@@ -167,6 +169,7 @@
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/AdminClient.cs:AdminClient.get_Realm": "unit:ledger",
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/AdminClient.cs:AdminClient.get_BaseAddress": "unit:ledger",
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/BearerHandler.cs:BearerHandler.IsRefusedBody": "unit:ledger",
+      "dotnet/src/Xzawed.Keycloak.Sdk/Admin/BearerHandler.cs:BearerHandler.InvalidateSent": "unit:ledger",
       "dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:AuthClient.CanonicalReason": "unit:ledger",
       "dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:AuthClient.NoCodeReason": "unit:ledger"
     }
@@ -212,6 +215,7 @@
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminSockets.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Clients.kt",
+      "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/GrantGate.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Groups.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Realms.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Roles.kt",
@@ -226,6 +230,7 @@
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminEngine.Exchange.cut": "unit:ledger",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminEngine.Settled.read()": "unit:ledger",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminSockets.kt:AdminSockets.disarm": "unit:ledger",
+      "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/GrantGate.kt:GrantGate.join": "unit:ledger",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/TokenResponseGuard.kt:TokenResponseGuard.Companion.closeQuietly": "unit:ledger",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/TokenResponseGuard.kt:TokenResponseGuard.Companion.getJSON_TYPED": "unit:ledger",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/TokenResponseGuard.kt:TokenResponseGuard.Companion.getSTATUS": "unit:ledger",

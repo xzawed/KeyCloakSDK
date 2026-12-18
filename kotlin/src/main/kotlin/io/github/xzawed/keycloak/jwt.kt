@@ -33,6 +33,11 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.security.Key
 import java.time.Duration
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 // 받는 토큰의 길이 상한 — 넘으면 분해·base64/JSON 디코드·JWKS 적재보다 먼저 거부한다(아홉 언어가 함께 움직인다).
 // Nimbus 는 서명을 보기 전에 헤더(JWTParser)와 클레임(DefaultJWTProcessor)을 JSON 으로 풀어, 위조 토큰이 거부되기 전에
@@ -308,6 +313,9 @@ public class JwtValidator private constructor(
         // forRealm 의 JWKS 체인(Java `JwtValidator.remoteJwkSource` 동형). 캐시 TTL 은 JWKS_MAX_AGE_SECONDS · outage
         // tolerance 는 끈다(켜면 장애 중 낡은 집합을 돌려준다). refresh-ahead(기본 켜짐 — TTL 의 마지막 30초에 온 검증이
         // 백그라운드로 미리 가져온다)는 그대로다: 나이를 줄일 뿐 늘리지 않는다. retrying 은 기본 비활성.
+        // ⚠️ refresh-ahead 의 실행기는 프로세스 공유 [JwksRefresh.executor] 다 — Nimbus 기본(`cache(...)` 만 부르면)은 검증기마다
+        // 데몬이 아닌 단일 스레드 실행기를 만들고 닫지 않아 검증기 20 개에 스레드 20 개가 남아 JVM 종료를 늦췄다(`JwksRefreshThreadTest`).
+        // 공유 실행기라 닫을 때 끄지 않는다(shutdownExecutorOnClose = false). 앞당김 시간은 Nimbus 기본(30초) 그대로 · 예약 갱신 없음.
         private fun remoteJwkSource(
             jwksUrl: java.net.URL,
             retriever: com.nimbusds.jose.util.ResourceRetriever,
@@ -316,6 +324,7 @@ public class JwtValidator private constructor(
             JWKSourceBuilder
                 .create<SecurityContext>(jwksUrl, retriever)
                 .cache(JWKS_MAX_AGE_SECONDS * 1000L, JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT)
+                .refreshAheadCache(JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME, null, JwksRefresh.executor, false, null, false)
                 .outageTolerant(false)
                 .rateLimited(minRefetch.toMillis())
                 .build()
@@ -337,6 +346,27 @@ public class JwtValidator private constructor(
             allowedAlgs: Set<JWSAlgorithm> = setOf(JWSAlgorithm.RS256),
             skew: Duration = Duration.ofSeconds(30),
         ): JwtValidator = JwtValidator(ImmutableJWKSet<SecurityContext>(jwks), issuer, audience, allowedAlgs, skew)
+    }
+}
+
+// JWKS refresh-ahead 의 프로세스 공유 실행기(X-03, Java `JwtValidator` 의 같은 실행기와 같은 규칙) — 처음 쓸 때 만든다. 스레드는 데몬이고
+// 이름은 `keycloak-sdk-jwks-refresh-<n>`, 많아야 [JWKS_REFRESH_THREADS] 개이며 60초 놀면 끝난다(코어 스레드도 — 놀던 프로세스에 남지 않는다).
+// 큐는 끝이 없다 — Nimbus 는 원천 하나에 갱신 하나만 올리므로(lazyLock) 쌓이는 수는 검증기 수를 넘지 않는다.
+internal const val JWKS_REFRESH_THREADS: Int = 4
+
+internal object JwksRefresh {
+    private val threads = AtomicInteger()
+
+    val executor: ExecutorService by lazy {
+        ThreadPoolExecutor(
+            JWKS_REFRESH_THREADS,
+            JWKS_REFRESH_THREADS,
+            60L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+        ) { task ->
+            Thread(task, "keycloak-sdk-jwks-refresh-${threads.incrementAndGet()}").apply { isDaemon = true }
+        }.apply { allowCoreThreadTimeOut(true) }
     }
 }
 

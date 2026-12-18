@@ -16,7 +16,7 @@ func (r *GroupsResource) Create(ctx context.Context, group gocloak.Group) (strin
 	if err != nil {
 		return "", err
 	}
-	return created(ctx, "", func(ctx context.Context) error {
+	return created(ctx, r.a, "", func(ctx context.Context) error {
 		_, err := r.a.gc.CreateGroup(ctx, tok, r.a.realmPath(), group)
 		return err
 	})
@@ -28,7 +28,7 @@ func (r *GroupsResource) Get(ctx context.Context, id string) (*gocloak.Group, er
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.Group, error) {
+	return call(ctx, r.a, adminObject, func(ctx context.Context) (*gocloak.Group, error) {
 		return r.a.gc.GetGroup(ctx, tok, r.a.realmPath(), seg)
 	})
 }
@@ -40,7 +40,7 @@ func (r *GroupsResource) List(ctx context.Context, first, max int) ([]*gocloak.G
 		return nil, err
 	}
 	params := gocloak.GetGroupsParams{First: &first, Max: &max}
-	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.Group, error) {
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.Group, error) {
 		return r.a.gc.GetGroups(ctx, tok, r.a.realmPath(), params)
 	})
 }
@@ -58,7 +58,7 @@ func (r *GroupsResource) Update(ctx context.Context, id string, group gocloak.Gr
 		return err
 	}
 	group.ID = &seg
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.UpdateGroup(withoutBody(ctx), tok, r.a.realmPath(), group)
 	})
 }
@@ -69,7 +69,7 @@ func (r *GroupsResource) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.DeleteGroup(withoutBody(ctx), tok, r.a.realmPath(), seg)
 	})
 }

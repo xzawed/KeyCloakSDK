@@ -50,6 +50,7 @@ from ._internal.redirects import harden_openid
 from ._internal.retries import forbid_retries
 from ._internal.secrets import mask
 from ._internal.token_cap import Answered, answering, cap_openid
+from ._internal.upstream_url import upstream_server_url
 from ._internal.wire import bound_reads
 from .config import KeycloakConfig
 from .exceptions import (
@@ -115,7 +116,7 @@ class AuthClient:
             openid
             if openid is not None
             else KeycloakOpenID(
-                server_url=config.server_url,
+                server_url=upstream_server_url(config.server_url),
                 # python-keycloak only `str.format`s `realm_name` into its URL patterns (token ·
                 # introspect · logout) — pass the issuer's path segment, not the raw name, so those
                 # requests go to the same realm path as the issuer and the JWKS fetch

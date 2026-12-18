@@ -74,27 +74,23 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
       expect(admin.users.create({ username: "alice" })).to be_nil
     end
 
-    # 대조 — roles 의 create 는 이름으로 주소를 잡아(서버가 매기는 id 가 없고 `Location` 은 이름으로 끝난다) 위 규칙 밖이고
-    # 예전 그대로 `Location` 원문의 마지막 `/` 조각을 돌려준다. `/` 를 품은 이름 `a/b` 의 `…/roles/a/b` 가 서버가 만든 뒤
-    # nil 이 되면 안 된다 — 상대 값 · 다른 컬렉션 · 쿼리도 예전 결과 그대로다.
-    it "roles: as before — the last `/` piece of the raw Location, no resolution or collection check" do
+    # 대조 — roles 는 이름으로 주소를 잡아(서버가 매기는 id 가 없다) 위 규칙 밖이다: create 는 **보낸 이름**을 돌려준다
+    # (B-02 — realms.create 가 보낸 realm 을 돌려주듯). 예전에는 `Location` 원문의 마지막 `/` 조각이라, Keycloak 이
+    # 퍼센트 인코딩해 보내는 이름(`a b%` → `a%20b%25`)은 인코딩된 채, `/` 를 품은 `a/b` 는 `b` 로 돌아왔다(get 이 404).
+    it "roles: returns the role name that was sent, whatever the Location says" do
       roles_url = "https://kc.example.com/admin/realms/demo/roles"
-      unchanged = {
-        "#{roles_url}/a/b" => "b",
-        "#{roles_url}/abc-123" => "abc-123",
-        "abc-123" => "abc-123",
-        "../groups/abc-123" => "abc-123",
-        "#{roles_url}/abc-123?x=1#f" => "abc-123?x=1#f",
-        "#{roles_url}/abc-123/" => "abc-123",
-        "/" => nil,
-        "" => nil,
-        nil => nil
-      }
+      locations = ["#{roles_url}/a%20b%25", "#{roles_url}/a/b", "abc-123", "../groups/x?y#f", "/", "", nil]
       stub_request(:post, roles_url).to_return(
-        *unchanged.keys.map { |loc| { status: 201, headers: loc.nil? ? {} : { "Location" => loc } } }
+        *locations.map { |loc| { status: 201, headers: loc.nil? ? {} : { "Location" => loc } } }
       )
-      got = unchanged.keys.to_h { |loc| [loc, admin.roles.create({ name: "a/b" })] }
-      expect(got).to eq(unchanged)
+      got = locations.map { admin.roles.create({ name: "a b%" }) }
+      expect(got).to eq(["a b%"] * locations.size)
+    end
+
+    it "roles: returns the sent name under a String key as well" do
+      stub_request(:post, "https://kc.example.com/admin/realms/demo/roles")
+        .to_return(status: 201, headers: { "Location" => "https://kc.example.com/admin/realms/demo/roles/a%2Fb" })
+      expect(admin.roles.create({ "name" => "a/b" })).to eq("a/b")
     end
   end
 

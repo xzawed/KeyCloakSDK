@@ -8,7 +8,7 @@ Gem::Specification.new do |spec|
   spec.authors     = ["xzawed"]
   spec.email       = ["xzawed31@gmail.com"]
   spec.summary     = "Polyglot Keycloak SDK for Ruby — auth (OIDC/OAuth2) + Admin REST, hardened JWT validation"
-  spec.description = "Idiomatic Ruby facade over rack-oauth2 (auth) and the Keycloak Admin REST API, " \
+  spec.description = "Idiomatic Ruby facade over OIDC/OAuth2 (auth) and the Keycloak Admin REST API, " \
                      "with a self-hardened JWT validator. Isomorphic to the Java/Python/Node/Go/C#/PHP/Rust SDKs."
   # 모노레포 루트. 아래 링크 중 **저장소 정체성으로 파싱되는 것**은 전부 이 값을 그대로 쓴다.
   repo_root = "https://github.com/xzawed/KeyCloakSDK"
@@ -43,5 +43,4 @@ Gem::Specification.new do |spec|
   # ⚠️ 하한만이다(상한을 두지 않는다) — 프록시 CONNECT 응답의 틀 상한이 `Net::HTTP#timeouted_connect` 에 걸리고 그
   # 메서드는 0.9.0 에 생겼다(0.5–0.8 은 `connect` 안에서 TCPSocket.open). faraday-net_http 가 이미 끌어오는 gem 이다.
   spec.add_dependency "net-http", ">= 0.9"
-  spec.add_dependency "rack-oauth2", "~> 2.3"
 end

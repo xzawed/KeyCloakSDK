@@ -581,7 +581,7 @@ Ruby **`3.2` or newer** (dev/CI top end 3.4) is required. The idiom is sync-only
 To build against your working copy, clone the repository and install the dependencies under `ruby/`:
 
 ```bash
-cd ruby && bundle install   # install dependencies (faraday/jwt/rack-oauth2, etc.)
+cd ruby && bundle install   # install dependencies (faraday/jwt, etc.)
 # Reference locally from a consuming project: add `gem "keycloak-sdk", path: "../KeyCloakSDK/ruby"` to your Gemfile
 ```
 
@@ -690,7 +690,7 @@ fun main() = runBlocking {
         clientSecret = "changeme".toCharArray(), // load the real value from an env var / secrets manager (toString is auto-masked)
     )
 
-    // use { }: close() releases the admin client if it was created (AuthClient owns no closeable resource).
+    // use { }: close() releases the admin client if it was created and closes the JWKS key source.
     KeycloakClient.create(config).use { client ->
         // 1) Issue a token via the client-credentials grant. TokenSet.toString() masks access/refresh tokens as "***".
         val token = client.auth.clientCredentialsToken()

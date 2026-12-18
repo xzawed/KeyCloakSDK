@@ -68,6 +68,16 @@ function javaDeps() {
     const m = /<properties>([\s\S]*?)<\/properties>/.exec(stripXmlComments(read(p)))
     if (m) for (const x of m[1].matchAll(/<([\w.\-]+)>([^<>]+)<\/\1>/g)) props.set(x[1], x[2].trim())
   }
+  // 판 없는 <dependency> 는 부모 <dependencyManagement> 의 판을 받는다(Maven 과 같다) — 관리값이 없으면 아래에서 실패한다.
+  const managed = new Map()
+  for (const p of poms) {
+    for (const dm of stripXmlComments(read(p)).matchAll(/<dependencyManagement>([\s\S]*?)<\/dependencyManagement>/g)) {
+      for (const d of dm[1].matchAll(/<dependency>([\s\S]*?)<\/dependency>/g)) {
+        const f = (k) => new RegExp(`<${k}>([^<]+)</${k}>`).exec(d[1])?.[1].trim()
+        if (f('groupId') && f('artifactId') && f('version')) managed.set(`${f('groupId')}:${f('artifactId')}`, f('version'))
+      }
+    }
+  }
   const out = []
   for (const p of poms) {
     const body = stripXmlComments(read(p))
@@ -80,7 +90,7 @@ function javaDeps() {
       const [g, a, scope] = [f('groupId'), f('artifactId'), f('scope') ?? 'compile']
       if (g === 'io.github.xzawed' || g === '${project.groupId}') continue
       if (!['compile', 'runtime'].includes(scope)) continue
-      let v = f('version') ?? ''
+      let v = f('version') ?? managed.get(`${g}:${a}`) ?? ''
       const ref = /^\$\{([\w.\-]+)\}$/.exec(v)
       if (ref) v = props.get(ref[1]) ?? ''
       if (!/^\d[\w.\-]*$/.test(v)) errors.push(`${p}: ${g}:${a} 의 판을 못 읽었다('${f('version')}')`)
@@ -500,7 +510,7 @@ const JJT = 'POM = LGPL-3.0+ 와 Apache-2.0 이중 — Apache-2.0 을 고른다(
 export const REVIEWED = {
   'pypi:certifi': { license: '(MPL-2.0)', why: 'ASF B(파일 단위 약한 copyleft) — requests 경유 CA 묶음, 고치지 않고 쓴다' },
   'pypi:jwcrypto': { license: '(LGPL-3.0-or-later)', why: 'ASF X — python-keycloak 의 필수 의존. 정적 결합 · 번들 없이 import 만 한다. 되살릴 조건: python-keycloak 을 바꿀 때' },
-  'rubygems:json': { license: '(Ruby)', why: 'ASF B — Ruby 기본 gem(faraday · rack-oauth2 경유)' },
+  'rubygems:json': { license: '(Ruby)', why: 'ASF B — Ruby 기본 gem(faraday 경유)' },
   'cargo:webpki-roots': { license: 'CDLA-Permissive-2.0', why: 'ASF 목록에 없는 관용 데이터 라이선스 — Mozilla CA 목록, reqwest rustls 경유' },
   'maven:jakarta.annotation:jakarta.annotation-api': { license: '(non-standard) AND (GPL-2.0-with-classpath-exception)', versions: ['2.1.1'], why: EPL_GPL },
   'maven:jakarta.ws.rs:jakarta.ws.rs-api': { license: '(EPL-2.0) AND (GPL-2.0-with-classpath-exception)', why: EPL_GPL },

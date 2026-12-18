@@ -45,7 +45,7 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider do
     expect(stub).to have_been_requested.twice
   end
 
-  # 동시 호출은 한 번의 부여로 합쳐진다(single-flight — 잠금을 쥔 채 받는다). 느린 IdP 앞에서 여덟 스레드가 함께 물어도 부여는
+  # 동시 호출은 한 번의 부여로 합쳐진다(single-flight — 붙은 호출은 그 부여의 결과를 받는다). 느린 IdP 앞에서 여덟 스레드가 함께 물어도 부여는
   # 1 번이다 — 잠금이 없으면 각자 받는다(뮤텍스를 뺀 변이에도 이 파일은 초록이었다).
   it "shares one grant among concurrent callers (single-flight)" do
     stub = stub_request(:post, token_url).to_return do
@@ -56,6 +56,81 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider do
     threads = Array.new(8) { Thread.new { provider.access_token } }
     expect(threads.map(&:value)).to all(eq("AT1"))
     expect(stub).to have_been_requested.once
+  end
+
+  # X-02 — 부여가 도는 동안 온 호출은 그 부여에 붙어 그 결과를 받는다: 성공이면 같은 토큰, 실패면 같은 클래스 · 메시지의
+  # 오류. 수정 전에는 잠금을 쥔 채 받아, 실패한 부여 뒤 기다리던 호출이 저마다 다시 받았다(k 번째 호출이 k × D).
+  describe "shared grant" do
+    let(:delay) { 0.4 }
+    let(:json) { { "Content-Type" => "application/json" } }
+
+    def five_callers
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      threads = Array.new(5) do
+        Thread.new do
+          [:ok, provider.access_token]
+        rescue KeycloakSdk::Error => e
+          [e.class, e.message, e.oauth_error]
+        end
+      end
+      outcomes = threads.map(&:value)
+      [outcomes, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started]
+    end
+
+    it "shared grant: five concurrent callers of a failing grant share its one failure within 2 x the delay",
+       :aggregate_failures do
+      d = delay
+      stub = stub_request(:post, token_url).to_return do
+        sleep d
+        { status: 503, headers: json, body: { error: "temporarily_unavailable" }.to_json }
+      end
+      outcomes, elapsed = five_callers
+      expect(outcomes).to all(eq([KeycloakSdk::AuthError, "client-credentials token request failed: HTTP 503",
+                                  "temporarily_unavailable"]))
+      expect(elapsed).to be < 2 * delay
+      expect(stub).to have_been_requested.once
+    end
+
+    it "shared grant: five concurrent callers of a succeeding grant get one token from one grant",
+       :aggregate_failures do
+      d = delay
+      stub = stub_request(:post, token_url).to_return do
+        sleep d
+        { status: 200, headers: json, body: { access_token: "AT1", expires_in: 300, token_type: "Bearer" }.to_json }
+      end
+      outcomes, elapsed = five_callers
+      expect(outcomes).to all(eq([:ok, "AT1"]))
+      expect(elapsed).to be < 2 * delay
+      expect(stub).to have_been_requested.once
+    end
+
+    it "shared grant: a caller arriving after a failed grant starts a new one" do
+      stub = stub_request(:post, token_url)
+             .to_return({ status: 503, headers: json, body: "{}" },
+                        { status: 200, headers: json,
+                          body: { access_token: "AT2", expires_in: 300, token_type: "Bearer" }.to_json })
+      expect { provider.access_token }.to raise_error(KeycloakSdk::AuthError)
+      expect(provider.access_token).to eq("AT2")
+      expect(stub).to have_been_requested.twice
+    end
+
+    # 부여하던 스레드가 결과 없이 끝나면(Thread#kill) 붙어 있던 호출은 결과를 기다리며 멈추지 않고 제 부여를 한다.
+    it "shared grant: a joiner whose grant was abandoned starts its own grant" do
+      gate = Queue.new
+      calls = 0
+      stub_request(:post, token_url).to_return do
+        calls += 1
+        gate.pop if calls == 1 # 첫 부여는 죽을 때까지 멈춰 있다
+        body = { access_token: "AT#{calls}", expires_in: 300, token_type: "Bearer" }.to_json
+        { status: 200, headers: json, body: body }
+      end
+      leader = Thread.new { provider.access_token }
+      Thread.pass until calls == 1
+      joiner = Thread.new { provider.access_token }
+      Thread.pass until joiner.status == "sleep"
+      leader.kill.join
+      expect(joiner.value).to eq("AT2")
+    end
   end
 
   # 실패를 캐시하지 않는다 — 실패한 부여 뒤의 호출은 다시 묻는다(Grok 레그).

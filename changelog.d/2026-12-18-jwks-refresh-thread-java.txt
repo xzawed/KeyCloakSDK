@@ -1,0 +1,4 @@
+langs: java
+section: Fixed
+---
+JWKS refresh-ahead(키 집합 수명의 마지막 30초에 백그라운드로 미리 가져오기)가 프로세스 하나의 공유 데몬 스레드 풀(이름 `keycloak-sdk-jwks-refresh-<n>`, 스레드 최대 4개, 60초 놀면 사라짐)에서 돕니다. 이전에는 Nimbus 기본값대로 검증기마다 비데몬 스레드 하나를 만들고 닫지 않아, 검증기 20개면 스레드 20개가 남고 JVM 종료가 늦어졌습니다. 키 집합 수명 300초와 refresh-ahead 동작은 그대로입니다.

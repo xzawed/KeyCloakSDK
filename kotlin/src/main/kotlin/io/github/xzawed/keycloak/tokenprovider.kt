@@ -1,7 +1,7 @@
 package io.github.xzawed.keycloak
 
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import java.time.Clock
 import java.time.Duration
 
@@ -12,6 +12,13 @@ public fun interface TokenProvider {
     public suspend fun accessToken(): String
 }
 
+/**
+ * Caches the token [fetch] returns until it is within [skew] of expiry. Concurrent callers share one fetch: a caller that
+ * arrives while a fetch is in flight waits for it and receives its outcome — the same token on success, the same failure
+ * (same class and message) on failure. A caller that arrives after that fetch finished starts a new one if the cache is
+ * still empty or expired; a failure is not remembered. If the caller running the fetch is cancelled, the callers waiting
+ * on it are not — one of them runs the fetch again.
+ */
 public class ClientCredentialsTokenProvider(
     private val fetch: suspend () -> TokenSet,
     private val clock: Clock = Clock.systemUTC(),
@@ -19,15 +26,50 @@ public class ClientCredentialsTokenProvider(
 ) : TokenProvider {
     @Volatile
     private var cached: TokenSet? = null
-    private val mutex = Mutex()
+
+    // 진행 중인 fetch 하나(X-02 — Go singleflight · Node #inflight 와 같은 규칙). 결과는 성공 · 실패, 또는 null(선도가 취소됐다 — 기다리던
+    // 호출자가 다시 시도한다). fetch 동안 잠금을 쥐지 않는다 — 전에는 Mutex 를 쥔 채 fetch 해, 실패 뒤 다음 대기자가 저마다 다시 fetch 했다
+    // (k 번째 호출자가 k × D · `TokenProviderTest` 의 shared grant).
+    private val lock = Any()
+    private var inflight: CompletableDeferred<Result<TokenSet>?>? = null
 
     override suspend fun accessToken(): String {
-        cached?.let { if (!it.isExpired(clock, skew)) return it.accessToken }
-        return mutex.withLock {
-            cached?.let { if (!it.isExpired(clock, skew)) return@withLock it.accessToken }
-            val fresh = fetch()
-            cached = fresh
-            fresh.accessToken
+        while (true) {
+            cached?.let { if (!it.isExpired(clock, skew)) return it.accessToken }
+            var lead = false
+            val shared =
+                synchronized(lock) {
+                    cached?.let { if (!it.isExpired(clock, skew)) return it.accessToken }
+                    inflight ?: CompletableDeferred<Result<TokenSet>?>().also {
+                        inflight = it
+                        lead = true
+                    }
+                }
+            if (!lead) {
+                val outcome = shared.await() ?: continue // 선도가 취소됐다 — 다시 시도한다
+                return outcome.getOrThrow().accessToken
+            }
+            try {
+                val fresh = fetch()
+                cached = fresh
+                settle(shared, Result.success(fresh))
+                return fresh.accessToken
+            } catch (e: CancellationException) {
+                settle(shared, null)
+                throw e
+            } catch (e: Throwable) {
+                settle(shared, Result.failure(e))
+                throw e
+            }
         }
+    }
+
+    // 결과를 알리기 전에 비운다 — 그 뒤에 온 호출자는 새 fetch 를 시작한다(합류는 진행 중인 것에만).
+    private fun settle(
+        shared: CompletableDeferred<Result<TokenSet>?>,
+        outcome: Result<TokenSet>?,
+    ) {
+        synchronized(lock) { if (inflight === shared) inflight = null }
+        shared.complete(outcome)
     }
 }

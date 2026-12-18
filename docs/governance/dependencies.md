@@ -1,4 +1,7 @@
-<!-- doc-budget: max-bytes=8451 -->
+<!-- doc-budget: max-bytes=8582 -->
+<!-- 8451 → 8582 (2026-12-18, +131B). 규약 (1) — 증가분이 기계 검증을 사 온다: Java 표의 jackson-databind 행이
+     `kind=dep` 앵커로 java/pom.xml 과 대조된다(그전엔 Jackson 보안 핀을 어떤 문서 가드도 보지 않았다). 같은 커밋이
+     거짓 문장을 고친다 — `.claude/rules/java.md` 의 「the table carries no jackson row and no doc-guard anchor」. -->
 # 확정 의존성
 
 언어별로 **우리가 고른** 직접 의존성과 그 핀이다. 숫자의 원천은 각 매니페스트이고, 표마다 바로 위의 `doc-guard: kind=dep` 앵커를 `scripts/check-docs.mjs`(doc-facts)가 매니페스트와 대조한다 — **핀을 바꾸는 PR은 이 표도 같은 PR에서 고친다.** 앵커와 표를 떼어 놓지 않는다.
@@ -7,12 +10,13 @@
 
 **Java 확정 의존성(pom.xml, BOM으로 고정)**:
 
-<!-- doc-guard: kind=dep source=java/pom.xml min=5 undocumented=20 -->
+<!-- doc-guard: kind=dep source=java/pom.xml min=6 undocumented=19 -->
 | 의존성 | 좌표 | 버전 |
 |---|---|---|
 | Keycloak admin-client | `org.keycloak:keycloak-admin-client` | 26.0.13 |
 | OAuth2/OIDC SDK | `com.nimbusds:oauth2-oidc-sdk` | 11.39.1 |
 | JOSE/JWT | `com.nimbusds:nimbus-jose-jwt` | 10.11.1 |
+| Jackson 보안 핀(admin 직접 선언 — 소비자에게 닿는다) | `com.fasterxml.jackson.core:jackson-databind` | 2.23.1 |
 | 통합 테스트 | `com.github.dasniko:testcontainers-keycloak` | 4.4.1 |
 | Testcontainers | `org.testcontainers:testcontainers` (+ `-junit-jupiter`) | 2.0.5 |
 | 단위 테스트 | JUnit · Mockito | — |
@@ -127,12 +131,12 @@ dev(테스트 csproj — **앵커 있음**):
 
 **Ruby 확정 의존성(gemspec, 범위 지정)**:
 
-<!-- doc-guard: kind=dep source=ruby/keycloak-sdk.gemspec min=3 undocumented=1 -->
+<!-- doc-guard: kind=dep source=ruby/keycloak-sdk.gemspec min=3 undocumented=0 -->
 | 의존성 | gem | 버전 |
 |---|---|---|
-| 인증(OAuth2/OIDC) | `rack-oauth2`(nov) | `~> 2.3` |
-| Admin | (성숙한 gem 부재 — faraday로 Admin REST 직접 래핑) | — |
+| 인증(OAuth2/OIDC) · Admin | (gem 없음 — faraday로 직접 래핑) | — |
 | HTTP | `faraday` | `~> 2.0` |
+| HTTP(하한) | `net-http` | `>= 0.9` |
 | JWT(강화 검증) | `jwt`(ruby-jwt) | `~> 3.2` |
 | 단위 테스트 | rspec · webmock · simplecov · rubocop(+ rubocop-rspec) | — |
 | 통합 테스트 | (docker CLI 셸아웃 — Windows native Ruby가 testcontainers-ruby 소켓 트랜스포트 미지원, PHP와 동일 패턴) | — |
