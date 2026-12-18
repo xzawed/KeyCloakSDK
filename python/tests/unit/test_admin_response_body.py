@@ -45,9 +45,14 @@ from keycloak import KeycloakAdmin
 
 from keycloak_sdk._internal.admin_body import abounded_send, bounded_send
 from keycloak_sdk.admin import AdminClient
+from keycloak_sdk.admin._translate import UNUSABLE_BODY
 from keycloak_sdk.aio.admin import AsyncAdminClient
 from keycloak_sdk.config import KeycloakConfig
-from keycloak_sdk.exceptions import KeycloakAdminError, KeycloakNotFoundError
+from keycloak_sdk.exceptions import (
+    KeycloakAdminError,
+    KeycloakNotFoundError,
+    KeycloakTransportError,
+)
 
 from .test_admin_grant import LANES, _attempt
 
@@ -703,18 +708,70 @@ async def test_a_failed_error_read_held_by_a_raw_caller_is_cut(lane: str) -> Non
     )
 
 
-# 대조 — 요청은 상한 안에서 풀 수 있는 압축만 청한다(gzip, deflate) — 소비자가 세션에 다른 것을
-# 걸어 두어도(여기서는 br) 그 요청은 그것으로 나간다. 아니면 서버가 br 로 답한 오류 본문을 풀지
-# 못하고 압축된 바이트를 메시지로 싣는다.
+# 요청은 압축을 청하지 않는다(Accept-Encoding: identity — ruby · .NET 처럼) — 소비자가 세션에 다른
+# 것을 걸어 두어도(여기서는 br) 그 요청은 identity 로 나간다. 수정 전에는 gzip, deflate 를 청했고
+# 성공 본문을 상한 없이 풀었다(등록부 python-admin-gzip-unbounded).
 @pytest.mark.parametrize("lane", LANES)
-async def test_requests_ask_only_for_encodings_decoded_under_the_cap(lane: str) -> None:
+async def test_admin_gzip_success_body_requests_ask_for_identity(lane: str) -> None:
     with _wire(lambda _m, _t: _exact("404 Not Found", TYPED, NOT_FOUND)) as wire:
         client = _client(lane, wire.url)
         session = client.raw.connection._s if lane == "sync" else client.raw.connection.async_s
         session.headers["Accept-Encoding"] = "br"
         await _attempt(lane, client, lambda c: c.users.get("x"))
         await _close(lane, client)
-    assert wire.last_headers.get("accept-encoding") == "gzip, deflate", wire.last_headers
+    assert wire.last_headers.get("accept-encoding") == "identity", wire.last_headers
+
+
+# 그래도 압축되어 온 2xx 성공 본문은 풀지 않는다 — 성공 본문에는 바이트 상한이 없으므로(목록은
+# 정당하게 크다) 푸는 순간 증폭이 묶이지 않는다. 파사드 읽기는 원문(UTF-8 이 아니다)을 엄격한
+# JSON 으로 읽다 그 레인의 `not json` 오류(UNUSABLE_BODY)이고, raw 호출자는 원문 바이트를 받는다.
+# 수정 전(실측 — main 44847300): gzip 65 KB 가 64 MiB 로 풀려 users.search 가 그 목록을 돌려줬다.
+GZIP = "Content-Encoding: gzip\r\n"
+#: 풀면 `[` + USER + 64 MiB 공백 + `]` — 유효한 JSON 배열(객체 하나)이다.
+_INFLATED_LEN = 1 + len(USER) + HUGE + 1
+
+
+def _gzipped_list() -> bytes:
+    """`_INFLATED_LEN` 바이트로 풀리는 gzip 멤버 — 풀린 본문을 메모리에 만들지 않고 압축한다."""
+    packer = zlib.compressobj(9, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+    out = [packer.compress(b"[" + USER)]
+    out += [packer.compress(_SLAB) for _ in range(HUGE // len(_SLAB))]
+    out += [packer.compress(b"]"), packer.flush()]
+    return b"".join(out)
+
+
+_GZIPPED = _gzipped_list()
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_gzip_success_body_is_not_inflated_for_a_facade_read(lane: str) -> None:
+    head = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(_GZIPPED, len(USER) + 1)
+    assert head == b"[" + USER
+    assert len(_GZIPPED) < 128 << 10 < HUGE < _INFLATED_LEN
+    with _wire(lambda _m, _t: _exact("200 OK", TYPED + GZIP, _GZIPPED)) as wire:
+        client = _client(lane, wire.url)
+        tracemalloc.start()
+        try:
+            got, err = await _attempt(lane, client, lambda c: c.users.search("u", 0, 10))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        await _close(lane, client)
+    print(
+        f"[AdminResponseBody] {lane} users.search 200 + gzip {len(_GZIPPED)} B"
+        f" (풀면 {_INFLATED_LEN} B) → {_name(err)} {len(got or [])} 개 · peak {peak} B"
+    )
+    assert isinstance(err, KeycloakTransportError) and str(err) == UNUSABLE_BODY, repr(err)
+    assert peak <= ALLOCATION_BOUND, f"성공 본문을 풀었다 — peak {peak} B"
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_admin_gzip_success_body_reaches_a_raw_caller_as_it_came(lane: str) -> None:
+    with _wire(lambda _m, _t: _exact("200 OK", TYPED + GZIP, _GZIPPED)) as wire:
+        client = _client(lane, wire.url)
+        held = await _raw_get(lane, client)
+        await _close(lane, client)
+    assert held.status_code == 200 and held.content == _GZIPPED, len(held.content)
 
 
 # 대조 — 호출자가 스트리밍으로 받는 요청(`stream=True`)은 손대지 않는다 — 본문을 읽는 것도,
