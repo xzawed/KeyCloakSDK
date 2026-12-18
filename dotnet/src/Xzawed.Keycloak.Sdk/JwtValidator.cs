@@ -281,9 +281,15 @@ public sealed class JwtValidator
         // (measured: discovery and the JWKS fetched twice, then IDX10511), so the SDK reads the header alg itself and refuses
         // an HS one that the ValidAlgorithms pin lets through here, before any JWKS fetch or refetch. An alg the
         // pin refuses keeps IdentityModel's path and wording. Overlaps the oct drop (BackoffConfigurationRetriever).
-        var alg = HeaderAlg(token);
+        var header = Header(token);
+        var alg = header?.Alg;
         if (alg is not null && alg.StartsWith("HS", StringComparison.Ordinal) && PinAllows(tvp, alg))
             throw new KeycloakTokenValidationException($"algorithm not allowed: {alg} (a JWKS holds public keys only)");
+        // A header with no string kid is refused here too, before any JWKS fetch or refetch, as an unknown kid (registry
+        // kid-missing-divergent): Keycloak writes one on every token, and a refetch cannot add one. Left to IdentityModel, a
+        // kid-less token whose signature no cached key verified asked for a forced refetch.
+        if (header is not null && alg is not null && PinAllows(tvp, alg) && !HasStringKid(header))
+            throw UnknownKid();
         var closedWindow = (tvp.ConfigurationManager as ForcedRefetchConfigurationManager)?.WatchClosedWindow();
         var result = await ResultAsync(token, tvp).WaitAsync(ct).ConfigureAwait(false);
         if (!result.IsValid)
@@ -313,8 +319,15 @@ public sealed class JwtValidator
     {
         if (!(jwt.TryGetHeaderValue<string>("kid", out var kid) && kid is not null
               && string.Equals(jwt.SigningKey?.KeyId, kid, StringComparison.Ordinal)))
-            throw new KeycloakTokenValidationException("IDX10503: unknown kid", new SecurityTokenSignatureKeyNotFoundException("IDX10503"));
+            throw UnknownKid();
     }
+
+    /// <summary>Whether the header carries a <c>kid</c> that is a JSON string.</summary>
+    private static bool HasStringKid(JsonWebToken jwt) => jwt.TryGetHeaderValue<string>("kid", out var kid) && kid is not null;
+
+    /// <summary>The unresolved kid's refusal — its message and inner type, the IDX code included.</summary>
+    private static KeycloakTokenValidationException UnknownKid() =>
+        new("IDX10503: unknown kid", new SecurityTokenSignatureKeyNotFoundException("IDX10503"));
 
     /// <summary>The error for IdentityModel's negative verdict. IDX10500 — no signing keys at all — after a failed
     /// JWKS fetch is that fetch's failure: <see cref="JwksFetchFailed"/>, caused by the key store's last fetch
@@ -376,13 +389,13 @@ public sealed class JwtValidator
             : "IDX?";
     }
 
-    /// <summary>The header <c>alg</c> as IdentityModel reads the token, or null when it cannot read it — that verdict stays
+    /// <summary>The token as IdentityModel reads it — for its header <c>alg</c> and <c>kid</c> — or null when it cannot read it — that verdict stays
     /// IdentityModel's (<see cref="ResultAsync"/> converts it).</summary>
-    private static string? HeaderAlg(string token)
+    private static JsonWebToken? Header(string token)
     {
         try
         {
-            return new JsonWebToken(token).Alg;
+            return new JsonWebToken(token);
         }
         catch (Exception)
         {

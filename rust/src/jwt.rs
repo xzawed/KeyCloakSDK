@@ -1739,4 +1739,38 @@ mod tests {
             other => panic!("foreign audiences: want the audience refusal, got {other:?}"),
         }
     }
+
+    /// kid 없는 머리는 키 조회 · JWKS 요청 전에 거부한다(등록부 kid-missing-divergent — 아홉 언어 같은 규칙). Rust 는
+    /// 처음부터 그랬다(`missing kid`) — 이 시험은 그것을 못박는다. `/certs` 는 한 번도 불리면 안 된다(`expect(0)` 은 서버가
+    /// 내려갈 때 본다).
+    #[tokio::test]
+    async fn kid_missing_is_refused_before_any_jwks_request() {
+        let fx = make_key();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/certs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys":[fx.jwk]})))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let cfg = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+        let jwks_uri = format!("{}/certs", server.uri());
+        let store = JwksStore::new(jwks_uri, reqwest::Client::new(), 60);
+        let v = JwtValidator::new(&cfg, &OidcEndpoints::new(&cfg), store).unwrap();
+        let ek = EncodingKey::from_rsa_pem(fx.priv_pem.as_bytes()).unwrap();
+        let no_kid = |typ: &str| {
+            let mut c = good_claims();
+            c["typ"] = json!(typ);
+            c["azp"] = json!("it-client");
+            encode(&Header::new(Algorithm::RS256), &c, &ek).unwrap()
+        };
+        match v.validate(&no_kid("Bearer")).await {
+            Err(KeycloakError::TokenValidation(m)) => assert_eq!(m, "missing kid"),
+            other => panic!("access: want missing kid, got {other:?}"),
+        }
+        match v.validate_id_token(&no_kid("ID"), "it-client").await {
+            Err(KeycloakError::TokenValidation(m)) => assert_eq!(m, "missing kid"),
+            other => panic!("id_token: want missing kid, got {other:?}"),
+        }
+    }
 }

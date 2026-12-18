@@ -1,0 +1,4 @@
+langs: go node python java kotlin dotnet ruby
+section: Security
+---
+헤더에 문자열 `kid` 가 없는 토큰을 키 조회 · JWKS 요청 전에 모르는 `kid` 로 거부합니다(아홉 언어 같은 규칙). 이전에는 java · kotlin 은 받았고, node 는 맞는 키가 하나면 · python 은 키 집합에 키가 하나면 · go 는 `kid` 없는 키가 있으면 받았으며, .NET 은 거부하기 전에 JWKS 를 다시 받았고 ruby 는 ruby-jwt 문구로 거부했습니다.

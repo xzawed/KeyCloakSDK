@@ -123,14 +123,14 @@ function requireAuthorizedParty(payload: JWTPayload, clientId: string): void {
 }
 
 /**
- * jose 가 검증할 토큰 머리의 `alg`(JSON 값 그대로). 읽을 수 없으면 undefined 다 — 그 판정은 지금처럼 jose 몫이다.
+ * jose 가 검증할 토큰 머리(JSON 값 그대로). 읽을 수 없으면 undefined 다 — 그 판정은 지금처럼 jose 몫이다.
  * jose 의 `jwtVerify` 처럼 Uint8Array 는 UTF-8 로 푼다(JS 호출자가 넘기면 jose 는 받는다).
  */
-function headerAlg(token: string | Uint8Array): unknown {
+function protectedHeader(token: string | Uint8Array): Record<string, unknown> | undefined {
   try {
     return decodeProtectedHeader(
       token instanceof Uint8Array ? new TextDecoder().decode(token) : token,
-    ).alg
+    ) as Record<string, unknown>
   } catch {
     return undefined
   }
@@ -511,11 +511,23 @@ export class JwtValidator {
       // 찾기 직전에 보므로, 같은 판정을 여기서 먼저 해 허용된 HS 만 키 조회·JWKS 요청 전에 거부한다 — 허용 밖 alg 는 지금처럼
       // jose 가 거부한다. 이 거부는 아래 catch 가 감싸지 않는다. 지금까지는 jose 의 JWKS 가 HS 를 받지 않는 데(「Unsupported
       // "alg" value for a JSON Web Key Set」 — 콜드 캐시면 /certs 를 받은 뒤) 기댔다.
-      const alg = headerAlg(token)
+      const header = protectedHeader(token)
+      const alg = header?.alg
       if (typeof alg === 'string' && alg.startsWith('HS') && this.opts.allowedAlgs.includes(alg)) {
         throw new KeycloakTokenValidationError(
           `algorithm not allowed: ${alg} (a JWKS holds public keys only)`,
         )
+      }
+      // 문자열 `kid` 가 없는 머리는 키 조회·JWKS 요청 전에 모르는 kid 로 거부한다(등록부 kid-missing-divergent) — Keycloak 은
+      // 모든 토큰에 kid 를 쓰고, 재조회는 머리에 kid 를 더하지 못한다. jose 는 alg 에 맞는 후보가 하나면 그 키로 받았다
+      // (Keycloak 기본 JWKS 의 sig + enc 모양에서 실측). 핀 밖 alg 는 지금처럼 jose 의 alg 거부다(핀이 먼저). 아래 catch 가
+      // 모르는 kid 와 같은 문구 · 원인으로 감싼다.
+      if (
+        typeof alg === 'string' &&
+        this.opts.allowedAlgs.includes(alg) &&
+        typeof header?.kid !== 'string'
+      ) {
+        throw new joseErrors.JWKSNoMatchingKey()
       }
       const { payload } = await jwtVerify(token, this.keys, {
         algorithms: this.opts.allowedAlgs, // alg 핀 — jose는 `alg:none`을 항상 거부

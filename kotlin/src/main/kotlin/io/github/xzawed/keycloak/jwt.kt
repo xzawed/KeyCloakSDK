@@ -383,6 +383,13 @@ private class KeySelector(
             refused(context, "algorithm not allowed")
             return emptyList()
         }
+        // kid 없는 머리는 키 조회 · JWKS 요청 전에 모르는 kid 로 거부한다(등록부 kid-missing-divergent) — Keycloak 은 모든
+        // 토큰에 kid 를 쓰고, 재조회는 머리에 kid 를 더하지 못한다. Nimbus 는 kid 없이 alg 에 맞는 키를 다 시도해 받았다(실측).
+        // 문자열이 아닌 kid 는 Nimbus 가 머리를 읽을 때 이미 거부한다.
+        if (header.keyID == null) {
+            refused(context, "unknown kid")
+            return emptyList()
+        }
         val found =
             try {
                 nimbus.selectJWSKeys(header, context)
