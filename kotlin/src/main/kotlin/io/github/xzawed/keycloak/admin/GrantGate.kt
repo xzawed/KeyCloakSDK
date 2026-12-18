@@ -3,8 +3,6 @@ package io.github.xzawed.keycloak.admin
 import jakarta.ws.rs.Priorities
 import jakarta.ws.rs.client.ClientRequestContext
 import jakarta.ws.rs.client.ClientRequestFilter
-import org.keycloak.admin.client.token.TokenManager
-import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
@@ -25,33 +23,25 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * ⚠️ 선도가 `getAccessToken()` 을 따로 한 번 더 부르지 않는다 — 수명이 짧은 토큰(만료 30초 안)은 부를 때마다 갱신돼, 그렇게 하면 요청
  * 하나에 갱신이 둘이었다(실측 `AdminTokenResponseTest` · `BearerTokenGrammarTest` 의 갱신 행).
- * 파사드 호출 밖(`raw()`)과 토큰 · logout 엔드포인트로의 요청(부여 자신)은 건너뛴다 — 끝을 알릴 자리가 없거나 부여 안이다. 토큰을 고정
- * 문자열로 주는 Keycloak(토큰 관리자 없음)과 아직 묶이지 않은 동안([tokens] 가 null)도 건너뛴다.
+ * 파사드 호출 밖(`raw()`)과 토큰 · logout 엔드포인트로의 요청(부여 자신)은 건너뛴다 — 끝을 알릴 자리가 없거나 부여 안이다.
  */
 internal class GrantGate : ClientRequestFilter {
-    @Volatile
-    internal var tokens: TokenManager? = null
-
     private val inflight = AtomicReference<CompletableFuture<Unit>?>()
 
     /** 선도의 `BearerAuthFilter` 가 토큰을 얻은 뒤 — 그 결과(성공)를 알린다([After]). */
     internal val after: ClientRequestFilter = After()
 
     override fun filter(requestContext: ClientRequestContext) {
-        if (tokens == null || !inFacadeCall() || LEADING.get() != null) return
+        if (!inFacadeCall() || LEADING.get() != null) return
         if (TokenResponseGuard.guardsErrorBody(requestContext.method, requestContext.uri)) return
-        while (true) {
-            val running = inflight.get()
-            if (running != null) {
-                join(running)
-                return
-            }
-            val mine = CompletableFuture<Unit>()
-            if (inflight.compareAndSet(null, mine)) {
-                LEADING.set(this)
-                return
-            }
+        // 빈 칸이면 내 것을 넣고(선도), 아니면 거기 있던 것에 합류한다 — 한 번의 교환이라 경주에 진 갈래가 따로 없다
+        val mine = CompletableFuture<Unit>()
+        val running = inflight.compareAndExchange(null, mine)
+        if (running != null) {
+            join(running)
+            return
         }
+        LEADING.set(this)
     }
 
     // 결과를 알리기 전에 비운다 — 그 뒤에 온 요청은 새 선도다.
@@ -67,9 +57,7 @@ internal class GrantGate : ClientRequestFilter {
         try {
             running.get()
         } catch (shared: ExecutionException) {
-            val failure = shared.cause ?: shared
-            if (failure is IOException) throw failure
-            throw failure as? RuntimeException ?: failure as? Error ?: IOException(failure)
+            throw shared.cause!! // 선도가 알린 그 예외 그대로(completeExceptionally 의 인자 — null 이 아니다)
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
             throw InterruptedIOException("interrupted while waiting for the admin token grant")

@@ -144,20 +144,15 @@ public class AdminClient internal constructor(
             val secret =
                 config.clientSecret
                     ?: throw KeycloakConfigException("clientSecret is required for admin client-credentials")
-            // 동시 호출자가 부여 하나의 결과를 함께 받는다([GrantGate]) — 클라이언트에 먼저 걸고, Keycloak 이 만든 토큰 관리자를 뒤에 묶는다
-            val gate = GrantGate()
-            val keycloak =
-                KeycloakBuilder
-                    .builder()
-                    .serverUrl(config.serverUrl)
-                    .realm(config.realm)
-                    .clientId(config.clientId)
-                    .clientSecret(String(secret))
-                    .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
-                    .resteasyClient(buildTimeoutClient(config, gate))
-                    .build()
-            gate.tokens = keycloak.tokenManager()
-            return keycloak
+            return KeycloakBuilder
+                .builder()
+                .serverUrl(config.serverUrl)
+                .realm(config.realm)
+                .clientId(config.clientId)
+                .clientSecret(String(secret))
+                .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
+                .resteasyClient(buildTimeoutClient(config))
+                .build()
         }
 
         /**
@@ -191,10 +186,9 @@ public class AdminClient internal constructor(
          * 한도가 없어(-1) 짧은 청크 본문 뒤 4 KiB 트레일러 줄 32 MiB 를 담았다 — 토큰 수락 · 호출 하나 74 MB(실측
          * `AdminResponseFramingTest`). Java `AdminClient.buildTimeoutClient` 와 동형.
          */
-        internal fun buildTimeoutClient(
-            config: KeycloakConfig,
-            gate: GrantGate = GrantGate(),
-        ): Client {
+        internal fun buildTimeoutClient(config: KeycloakConfig): Client {
+            // 동시 파사드 호출이 토큰 부여 하나의 결과를 함께 받는다 — admin-client 의 BearerAuthFilter 를 앞뒤로 감싼다([GrantGate])
+            val gate = GrantGate()
             val builder =
                 ClientBuilder
                     .newBuilder()

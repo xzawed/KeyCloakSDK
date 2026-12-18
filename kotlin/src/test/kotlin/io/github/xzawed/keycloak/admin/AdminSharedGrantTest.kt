@@ -5,6 +5,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -94,6 +97,29 @@ internal class AdminSharedGrantTest {
                             .tokenManager()
                             .accessToken.token,
                     )
+                    assertEquals(1, idp.grants.get())
+                }
+            }
+        }
+
+    // 합류해 기다리던 호출이 취소되면 그 호출만 곧바로 끝난다 — 선도의 부여는 그대로 돌고 그 결과는 선도의 것이다.
+    @Test
+    fun `admin shared grant - a cancelled waiter ends at once and leaves the grant to the leader`(): Unit =
+        runBlocking {
+            AdminStubIdp(grant = {
+                Thread.sleep(delayMillis)
+                401 to """{"error":"invalid_client"}"""
+            }).use { idp ->
+                AdminClient(idp.config()).use { admin ->
+                    val leader = async(Dispatchers.Default) { runCatching { admin.users().search("a", 0, 10) }.exceptionOrNull() }
+                    while (idp.grants.get() == 0) delay(10) // 선도가 부여 안에 있다
+                    val waiter = launch(Dispatchers.Default) { admin.users().search("a", 0, 10) }
+                    delay(200)
+                    val started = System.nanoTime()
+                    waiter.cancelAndJoin()
+                    val cancelMillis = (System.nanoTime() - started) / 1_000_000
+                    assertTrue(cancelMillis < delayMillis / 2, "기다리던 호출의 취소가 ${cancelMillis}ms — 부여를 기다렸다")
+                    assertIs<KeycloakAuthException>(leader.await())
                     assertEquals(1, idp.grants.get())
                 }
             }
