@@ -221,6 +221,7 @@ public class AdminClient internal constructor(
                     ),
                 ).register(TokenCodingGuard(), TokenCodingGuard.PRIORITY)
                 .register(gate, GrantGate.PRIORITY)
+                .register(gate.after, GrantGate.AFTER_PRIORITY)
                 .register(
                     AdminJsonBody(),
                     mapOf<Class<*>, Int>(
@@ -671,13 +672,20 @@ private fun <T> refusingRedirects(block: () -> T): T {
     val sent = arrayOfNulls<String>(1)
     REDIRECTED.set(redirected)
     SENT.set(sent)
+    var failure: Throwable? = null
     try {
         val result = block()
         redirected[0]?.let { throw RedirectionException(it) }
         return result
     } catch (e: WebApplicationException) {
+        failure = e
         throw translateAdminException(e, sent[0])
+    } catch (e: Throwable) {
+        failure = e
+        throw e
     } finally {
+        // 이 호출이 토큰 부여의 선도였는데 그 요청이 토큰을 얻기 전에 끝났으면(부여 실패 · 취소) 기다린 호출에 그 실패를 알린다([GrantGate])
+        GrantGate.settle(failure)
         REDIRECTED.remove() // 파사드 호출 밖에는 칸이 없다 — 응답을 쥐고 있지 않는다
         SENT.remove()
     }
