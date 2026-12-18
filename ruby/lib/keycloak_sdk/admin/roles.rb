@@ -10,9 +10,12 @@ module KeycloakSdk
         @realm = realm
       end
 
+      # Creates a realm role. Returns: the role name that was sent (`representation[:name]` or `["name"]`) — a role is
+      # addressed by its name, so this is what `get` · `update` · `delete` take. The `Location` header is not read: it
+      # carries the name percent-encoded (`a b` → `a%20b`), and a name holding `/` came back cut to its last piece.
       def create(representation)
-        path = "admin/realms/#{esc(@realm)}/roles"
-        name_from_location(request { @conn.post(path, representation, &SettleBody::MARK) })
+        request { @conn.post("admin/realms/#{esc(@realm)}/roles", representation, &SettleBody::MARK) }
+        representation[:name] || representation["name"]
       end
 
       def get(name)

@@ -25,7 +25,7 @@ module AdminResponseBodySpec
     "groups.create" => ["POST", "#{BASE}/groups", ->(a) { a.groups.create(name: "g") }, "new-id"],
     "groups.update" => ["PUT", "#{BASE}/groups/g1", ->(a) { a.groups.update("g1", name: "g") }, nil],
     "groups.delete" => ["DELETE", "#{BASE}/groups/g1", ->(a) { a.groups.delete("g1") }, nil],
-    "roles.create" => ["POST", "#{BASE}/roles", ->(a) { a.roles.create(name: "n") }, "new-id"],
+    "roles.create" => ["POST", "#{BASE}/roles", ->(a) { a.roles.create(name: "n") }, "n"],
     "roles.update" => ["PUT", "#{BASE}/roles/n", ->(a) { a.roles.update("n", name: "n") }, nil],
     "roles.delete" => ["DELETE", "#{BASE}/roles/n", ->(a) { a.roles.delete("n") }, nil],
     "realms.create" => ["POST", "/admin/realms", ->(a) { a.realms.create(realm: "x") }, "x"],
