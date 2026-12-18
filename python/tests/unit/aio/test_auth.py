@@ -15,7 +15,6 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from joserfc import jwt as jjwt
-from joserfc.errors import UnsupportedAlgorithmError
 from joserfc.jwk import ECKey, RSAKey
 from keycloak.exceptions import KeycloakAuthenticationError, KeycloakGetError
 
@@ -1391,9 +1390,11 @@ async def test_a_lowercase_hs_alg_the_pin_names_is_left_to_joserfc(ajwks):
     with pytest.raises(TokenSignatureError) as refused:
         await client.validate(forged)
 
-    assert (str(refused.value), type(refused.value.__cause__), ajwks.await_count) == (
-        "JWT signature/algorithm validation failed",
-        UnsupportedAlgorithmError,
+    # 「algorithm not allowed」(HS 거부와 다른, alg 를 싣지 않는 문구)는 joserfc 의 핀 거부
+    # (`UnsupportedAlgorithmError`)에서만 나온다 — 원인은 달지 않는다(그 메시지가 alg 를 인용한다).
+    assert (str(refused.value), refused.value.__cause__, ajwks.await_count) == (
+        "algorithm not allowed",
+        None,
         1,
     )
 

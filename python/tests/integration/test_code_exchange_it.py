@@ -222,8 +222,8 @@ def test_exchange_code_refuses_an_id_token_whose_aud_lacks_the_client_id(
 @pytest.mark.parametrize(
     ("algorithms", "reason"),
     [
-        # 알고리즘 핀이 먼저 거부한다
-        (("RS256",), "JWT signature/algorithm validation failed"),
+        # 알고리즘 핀이 먼저 거부한다(joserfc 핀 → alg 를 싣지 않는 고정 문구)
+        (("RS256",), "algorithm not allowed"),
         # 핀을 열어도 HS 는 JWKS 를 부르기 전에 거부된다(등록부 hs-refusal-rests-on-libraries)
         (("RS256", "HS256"), "algorithm not allowed: HS256 (a JWKS holds public keys only)"),
     ],

@@ -14,7 +14,7 @@ from collections.abc import Collection
 from typing import Any, Literal
 
 from joserfc import jwt as _jwt
-from joserfc.errors import InvalidKeyIdError, MissingKeyError
+from joserfc.errors import InvalidKeyIdError, MissingKeyError, UnsupportedAlgorithmError
 from joserfc.jwk import KeySet
 from joserfc.jws import JWSRegistry
 from joserfc.util import json_b64decode
@@ -44,6 +44,12 @@ _NOT_ACCESS_TOKEN_TYPES = frozenset({"ID", "Refresh", "Offline", "Logout", "Seri
 #: 전부 거부다 — aud 에 client_id 가 있고 azp 가 client_id 인 access 토큰(typ `Bearer`,
 #: 소문자 `bearer` 도)이 id_token 검사를 지나던 틈을 닫는다.
 _ID_TYP = "ID"
+
+#: 서명 키(kid)를 지금의 JWKS 에서 못 찾은 거부의 문구 — kid 는 토큰이 고른 값이라 싣지 않는다.
+#: 파사드가 강제 재조회를 마친 뒤에도 못 찾으면 이것이고, 재조회 창(30초) 안이라 다시 가져오지
+#: 못했으면 `UNKNOWN_KID_RATE_LIMITED` 다(rust `jwks.rs` 와 같은 문구).
+UNKNOWN_KID = "unknown kid"
+UNKNOWN_KID_RATE_LIMITED = "unknown kid (refetch rate-limited)"
 
 #: 검증하는 토큰의 종류 — 공통 검사(서명 · iss · aud · exp · nbf) 뒤에 붙는 검사가 종류마다 갈린다.
 #: `access` 는 typ 허용 목록(`_ACCESS_TOKEN_TYPES`)을, `id_token` 은 typ 허용 목록
@@ -153,25 +159,24 @@ class JwtValidator:
     def validate(self, token: str, key_set: KeySet) -> ValidatedToken:
         check_token_size(token)
         refuse_hs_algorithm(token, self._algs)
-        try:
-            decoded = _jwt.decode(token, key_set, registry=self._registry)
-        except (InvalidKeyIdError, MissingKeyError) as exc:
-            # 현재 JWKS로 서명 키(kid)를 해석 불가 — 키 회전 가능성(재조회 가치 있음).
-            # 서명 위조(BadSignatureError)와 구분해, 위조 토큰이 certs() 재조회를
-            # 유발하는 미인증 DoS 증폭을 막는다.
-            raise TokenKeyError("JWT signing key (kid) not found in JWKS") from exc
-        except Exception as exc:
-            # 서명 불일치·알고리즘 거부·미서명 등 — 재조회해도 소용없는 실패
-            raise TokenSignatureError("JWT signature/algorithm validation failed") from exc
+        decoded = self._decode(token, key_set)
+        if isinstance(decoded, TokenValidationError):
+            # ⚠️ `except` 블록 **밖**에서 던진다 — 안에서 던지면 `from None` 이어도 `__context__` 에
+            # joserfc 예외가 남고, 그 메시지가 kid · alg 를 그대로(CR LF 까지) 싣는다.
+            raise decoded
 
         claims: dict[str, Any] = dict(decoded.claims)
+        malformed = False
         try:
             self._check_claims(claims)
         except TokenValidationError:
             raise
-        except Exception as exc:  # 잘못된 타입의 클레임(예: exp/nbf가 숫자가 아님)이
-            # float() 변환 등에서 raw ValueError/TypeError를 던지는 것을 방지한다.
-            raise TokenValidationError("Malformed claim value") from exc
+        except Exception:  # 잘못된 타입의 클레임(예: exp/nbf가 숫자가 아님)이
+            # float() 변환 등에서 raw ValueError/TypeError를 던지는 것을 방지한다. 그 예외는
+            # 클레임 값을 인용하므로(`could not convert string to float: '…'`) 사슬에 남기지 않는다.
+            malformed = True
+        if malformed:
+            raise TokenValidationError("Malformed claim value")
 
         aud = claims.get("aud")
         if isinstance(aud, list):
@@ -187,6 +192,26 @@ class JwtValidator:
             issued_at=claims.get("iat"),
             claims=claims,
         )
+
+    def _decode(self, token: str, key_set: KeySet) -> _jwt.Token | TokenSignatureError:
+        """joserfc 디코드 — 실패는 던지지 않고 SDK 거부로 **돌려준다**(던지는 자리는 호출자다).
+
+        거부는 종류마다 고정 문구이고 원인을 달지 않는다: joserfc 의 메시지는 토큰이 고른 값을
+        인용한다(`No key for kid: '<kid>'` · `Algorithm of '<alg>' is not supported`).
+        """
+        try:
+            return _jwt.decode(token, key_set, registry=self._registry)
+        except (InvalidKeyIdError, MissingKeyError):
+            # 현재 JWKS로 서명 키(kid)를 해석 불가 — 키 회전 가능성(재조회 가치 있음).
+            # 서명 위조(BadSignatureError)와 구분해, 위조 토큰이 certs() 재조회를
+            # 유발하는 미인증 DoS 증폭을 막는다.
+            return TokenKeyError(UNKNOWN_KID)
+        except UnsupportedAlgorithmError:
+            # 허용 목록 밖의 alg(joserfc 레지스트리가 모르거나 핀 밖) — 재조회해도 소용없다.
+            return TokenSignatureError("algorithm not allowed")
+        except Exception:
+            # 서명 불일치·미서명·기형 등 — 재조회해도 소용없는 실패
+            return TokenSignatureError("JWT signature/algorithm validation failed")
 
     def _check_claims(self, claims: dict[str, Any]) -> None:
         now = time.time()

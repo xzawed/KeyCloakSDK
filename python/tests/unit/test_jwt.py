@@ -419,6 +419,9 @@ def test_the_cap_measures_str_and_bytes_and_leaves_other_values_to_the_decoder()
 
 _RS_AND_HS = ("RS256", "HS256", "HS384", "HS512")
 _PIN_REFUSAL = "JWT signature/algorithm validation failed"  # joserfc 가 거부할 때의 지금 문구
+#: joserfc 가 alg 를 핀 밖이라 거부할 때(`UnsupportedAlgorithmError`)의 고정 문구 — alg 는 토큰이
+#: 고른 값이라 싣지 않고, 다른 서명 실패와 구분된다(token-value-echo).
+_ALG_REFUSAL = "algorithm not allowed"
 
 
 class _CountingKeySet(KeySet):
@@ -452,10 +455,10 @@ def test_hs_is_refused_before_any_key_lookup_even_when_allowed(alg):
 
     want = f"algorithm not allowed: {alg} (a JWKS holds public keys only)"
     assert (str(refused.value), refused.value.__cause__, key_set.lookups) == (want, None, 0)
-    # 허용 목록 밖이면 지금의 문구 그대로다.
+    # 허용 목록 밖이면 joserfc 의 핀이 거부하고, 그 문구는 alg 를 싣지 않는 고정 문구다.
     with pytest.raises(TokenSignatureError) as pinned:
         JwtValidator(issuer=ISSUER, audience="app").validate(forged, KeySet([rsa_key]))
-    assert str(pinned.value) == _PIN_REFUSAL
+    assert (str(pinned.value), pinned.value.__cause__) == (_ALG_REFUSAL, None)
     # 대조 — 같은 검증기 · 같은 키셋이 그 RSA 키로 서명한 RS256 토큰은 통과시키고, 그때 키를 찾는다.
     claims = {"iss": ISSUER, "aud": "app", "sub": "user-1", "exp": int(time.time()) + 60}
     assert validator.validate(_sign(rsa_key, claims), key_set).subject == "user-1"
