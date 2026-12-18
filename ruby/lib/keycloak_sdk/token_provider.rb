@@ -25,11 +25,41 @@ module KeycloakSdk
   end
   private_constant :BearerGrammar
 
-  # Issues a token with the client-credentials grant and caches it until it expires (Mutex single-flight).
+  # Issues a token with the client-credentials grant and caches it until it expires. Callers that arrive while a grant
+  # is in flight join it and get its outcome — the same token, or an error of the same class and message; one that
+  # arrives after it finished starts a new grant when the cache is still empty or expired (no failure is cached).
   # The caching provider the admin facade consumes (never inject the uncached AuthClient directly — §4 cache
   # invariant).
   class ClientCredentialsTokenProvider
     include TokenProvider
+
+    # 도는 부여 하나 — 붙은 호출들이 그 결과(토큰 String 또는 예외)를 기다린다. 결과 없이 끝나면(부여하던 스레드가
+    # kill 됐다) ABANDONED 이고, 기다리던 호출은 처음부터 다시 한다.
+    class Flight
+      ABANDONED = Object.new.freeze
+
+      def initialize
+        @lock = Mutex.new
+        @done = ConditionVariable.new
+        @settled = false
+      end
+
+      def settle(outcome)
+        @lock.synchronize do
+          @outcome = outcome
+          @settled = true
+          @done.broadcast
+        end
+      end
+
+      def wait
+        @lock.synchronize do
+          @done.wait(@lock) until @settled
+          @outcome
+        end
+      end
+    end
+    private_constant :Flight
 
     def initialize(config:, http:)
       @config = config
@@ -38,6 +68,7 @@ module KeycloakSdk
       @mutex = Mutex.new
       @cached = nil
       @expires_at = 0.0
+      @flight = nil
     end
 
     # ⚠️ The default `inspect` prints every instance variable, and this class holds the **raw access token string**
@@ -53,27 +84,71 @@ module KeycloakSdk
     alias to_s inspect
 
     def access_token
-      @mutex.synchronize do
-        now = Time.now.to_f
-        return @cached if @cached && now < @expires_at
+      loop do
+        flight, leading = cached_or_flight
+        return flight if flight.is_a?(String)
+        return lead(flight) if leading
 
-        ts = request_token
-        # Checked before caching — a token that every admin request would reject is not held until it expires (the
-        # next call asks the IdP again).
-        token = BearerGrammar.sendable(ts.access_token)
-        unless token
-          raise AuthError, "token response has no usable access_token: it is not an RFC 6750 bearer token (b64token)"
-        end
+        outcome = flight.wait
+        next if outcome.equal?(Flight::ABANDONED)
+        raise rethrown(outcome), cause: outcome.cause if outcome.is_a?(Exception)
 
-        @cached = token
-        # Unknown expiry (no `expires_in`) counts as expired — the next call asks again, as `TokenSet#expired?` says. A
-        # guessed lifetime (this was `now + 60`) serves a token the IdP may already have retired.
-        @expires_at = ts.expires_at ? (ts.expires_at - @config.clock_skew) : now
-        @cached
+        return outcome
       end
     end
 
     private
+
+    # 잠금 안에서 셋 중 하나를 고른다 — 신선한 캐시(토큰 String), 도는 부여에 붙기([flight, false]), 새 부여를
+    # 이끌기([flight, true]). 부여 자체(I/O)는 잠금 밖이다 — 쥔 채 받으면 실패한 부여 뒤 기다리던 호출이 저마다 다시 받는다.
+    def cached_or_flight
+      @mutex.synchronize do
+        return @cached if @cached && Time.now.to_f < @expires_at
+        return [@flight, false] if @flight
+
+        @flight = Flight.new
+        [@flight, true]
+      end
+    end
+
+    # 부여를 이끈다 — 성공이면 캐시를 채우고, 어느 쪽이든 그 부여를 내리고(뒤에 온 호출은 새 부여를 한다) 결과를 붙은
+    # 호출들에게 넘긴다. 결과 없이 끝나면(Thread#kill 같은 StandardError 밖) ABANDONED 를 넘긴다.
+    def lead(flight)
+      outcome = Flight::ABANDONED
+      granted = grant
+      outcome = granted.first
+    rescue StandardError => e
+      outcome = e
+      raise
+    ensure
+      @mutex.synchronize do
+        @cached, @expires_at = granted if granted
+        @flight = nil
+      end
+      flight.settle(outcome)
+    end
+
+    # 붙은 호출이 받는 오류 — 이끈 호출의 것과 같은 클래스 · 메시지(· oauth_error 같은 속성)이되 그 호출의 자리에서 난
+    # 사본이다(한 예외 객체를 여러 스레드가 올리지 않는다).
+    def rethrown(error)
+      copy = error.dup
+      copy.set_backtrace(caller)
+      copy
+    end
+
+    # Checked before caching — a token that every admin request would reject is not held until it expires (the next
+    # call asks the IdP again). Unknown expiry (no `expires_in`) counts as expired — the next call asks again, as
+    # `TokenSet#expired?` says. A guessed lifetime (this was `now + 60`) serves a token the IdP may have retired.
+    def grant
+      now = Time.now.to_f
+      ts = request_token
+      token = BearerGrammar.sendable(ts.access_token)
+      unless token
+        raise AuthError, "token response has no usable access_token: it is not an RFC 6750 bearer token (b64token)"
+      end
+
+      [token, ts.expires_at ? (ts.expires_at - @config.clock_skew) : now]
+    end
 
     # 본문은 `Http::TOKEN_RESPONSE_MAX_BYTES` 까지만 읽는다 — 넘으면 `TransportError` 이고 admin 요청은 나가지 않는다.
     # 끝까지 왔지만 못 읽는 응답은 `AuthError` 다(`TokenResponse` — 200 은 거기서, 그 밖의 상태는 아래 상태 검사가) — admin
