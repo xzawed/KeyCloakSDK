@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -66,6 +67,18 @@ internal class AdminSharedGrantTest {
                     assertEquals(1, idp.grants.get())
                     assertEquals(5, idp.seen.size)
                     assertEquals(setOf("Bearer tok1"), idp.seen.map { it.authorization }.toSet())
+                }
+            }
+        }
+
+    // 부여 요청 자신은 합류하지 않는다 — `raw().tokenManager()` 를 직접 부른 부여가 게이트에서 선도가 되어 자기 안에서 한 번 더 부여했다(부여 2).
+    @Test
+    fun `admin shared grant - a direct token manager grant is one grant request`() =
+        runTest {
+            AdminStubIdp().use { idp ->
+                AdminClient(idp.config()).use { admin ->
+                    assertEquals("tok1", admin.raw().tokenManager().accessToken.token)
+                    assertEquals(1, idp.grants.get())
                 }
             }
         }

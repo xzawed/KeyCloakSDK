@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
  * 이어서 `BearerAuthFilter` 가 같은 캐시 토큰을 단다, 실패면 선도가 받은 그 예외를 그대로 던진다(같은 종류 · 메시지 — 경계는 [adminCall] 이
  * 오늘처럼 가른다). 결과가 난 뒤에 온 호출자는 새 선도다 — 캐시가 비었으면 새로 부여한다(실패를 기억하지 않는다 · 잠들지 않는다).
  *
- * 선도의 부여 요청도 같은 클라이언트를 지나 이 필터에 다시 온다 — 그 스레드는 건너뛴다([inside]). 토큰을 고정 문자열로 주는 Keycloak(토큰
+ * 선도의 부여 요청도 같은 클라이언트를 지나 이 필터에 다시 온다 — 그 스레드([inside])와 토큰 · logout 엔드포인트로의 요청은 건너뛴다. 토큰을 고정 문자열로 주는 Keycloak(토큰
  * 관리자 없음)과 아직 묶이지 않은 동안([tokens] 가 null)도 건너뛴다.
  */
 internal class GrantGate : ClientRequestFilter {
@@ -32,7 +32,9 @@ internal class GrantGate : ClientRequestFilter {
 
     override fun filter(requestContext: ClientRequestContext) {
         val manager = tokens ?: return
-        if (inside.get() == true) return
+        // 토큰 · logout 엔드포인트로의 요청은 부여 자신이다 — 거기서 기다리면 `raw().tokenManager()` 를 직접 부른 호출자의 부여가 자기
+        // 안에서 한 번 더 부여했다(실측: 첫 getAccessToken 이 부여 2)
+        if (inside.get() == true || TokenResponseGuard.guardsErrorBody(requestContext.method, requestContext.uri)) return
         while (true) {
             val running = inflight.get()
             if (running != null) {
