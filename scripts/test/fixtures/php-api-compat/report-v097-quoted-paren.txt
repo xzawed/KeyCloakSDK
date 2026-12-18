@@ -1,0 +1,17 @@
+
+Scanning v097-parse-base/src
+1/2 [==============>-------------]  50% < 1 sec/< 1 sec 6.0 MiB[1G[2K[1A[1G[2KScanning v097-quoted-paren/src
+2/2 [============================] 100% < 1 sec/< 1 sec 6.0 MiB[1G[2K[1A[1G[2K
+Suggested semantic versioning change: MAJOR
+
+Class (MAJOR)
++-------+-----------------------------------+-------------------------+--------------------------------------------------+------+
+|[32m Level [39m|[32m Location                          [39m|[32m Target                  [39m|[32m Reason                                           [39m|[32m Code [39m|
++-------+-----------------------------------+-------------------------+--------------------------------------------------+------+
+| MAJOR | v097-quoted-paren\src\Delta.php:7 | Demo\Delta::__construct | [public] Method parameter added.                 | V010 |
+| MAJOR | v097-quoted-paren\src\Delta.php:7 | Demo\Delta::__construct | [public] Method parameter default value changed. | V097 |
+| PATCH | v097-quoted-paren\src\Delta.php:5 | Demo\Delta              | Class name case was changed.                     | V154 |
++-------+-----------------------------------+-------------------------+--------------------------------------------------+------+
+
+[Scanned files] Before: 1, After: 1, Identical: 0
+Time: 0.135 seconds, Memory: 6.043 MB

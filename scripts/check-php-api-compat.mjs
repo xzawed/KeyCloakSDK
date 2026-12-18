@@ -108,28 +108,91 @@ const readSrc = (dir, loc) => {
   return v
 }
 
-/** `function name(` 의 여는 괄호부터 짝이 맞는 닫는 괄호까지를 돌려준다. 주석·공백은 지운다. */
+/**
+ * PHP 소스의 글자마다 종류를 붙인다 — `c` 코드 · `s` 문자열 리터럴(따옴표 포함) · `m` 주석(`//` · `#` · `/* *\/`).
+ * `#[` 는 주석이 아니라 어트리뷰트(코드)다. 이것 없이 구조를 읽으면 주석·문자열 속의 `function x(` · `)` · `=` ·
+ * `final class` 가 코드로 읽혀 면제 술어가 진짜 파괴를 축복한다(독립 레그 지적 넷, 고정 사례 `v097-*` 넷).
+ * heredoc/nowdoc 은 다루지 않는다 — 시그니처·클래스 선언 자리에 오지 않는다.
+ */
+const lexKinds = (src) => {
+  const k = new Array(src.length)
+  let i = 0
+  while (i < src.length) {
+    const c = src[i]
+    const d = src[i + 1]
+    let end = i + 1
+    let kind = 'c'
+    if (c === '/' && d === '*') {
+      const j = src.indexOf('*/', i + 2)
+      end = j < 0 ? src.length : j + 2
+      kind = 'm'
+    } else if ((c === '/' && d === '/') || (c === '#' && d !== '[')) {
+      const j = src.indexOf('\n', i)
+      end = j < 0 ? src.length : j
+      kind = 'm'
+    } else if (c === "'" || c === '"') {
+      let j = i + 1
+      while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1
+      end = Math.min(j + 1, src.length)
+      kind = 's'
+    }
+    for (let p = i; p < end; p++) k[p] = kind
+    i = end
+  }
+  return k
+}
+/** 코드만 남긴 사본 — 문자열·주석은 같은 길이의 공백(줄바꿈은 유지)이 된다. 위치를 찾는 데만 쓴다. */
+const codeView = (src, kinds) =>
+  Array.from(src, (ch, p) => (kinds[p] === 'c' || ch === '\n' ? ch : ' ')).join('')
+
+/**
+ * `function name(` 의 여는 괄호부터 짝이 맞는 닫는 괄호까지를 돌려준다. 주석·어트리뷰트와 문자열 밖 공백은 지운다.
+ * ⚠️ 그 선언이 코드에 **정확히 하나**일 때만 읽는다 — 둘 이상이면 리포트가 어느 것을 말하는지 모르므로 null(fail-closed).
+ */
 const methodParams = (src, method) => {
   if (src == null) return null
-  const re = new RegExp(`\\bfunction\\s+${method}\\s*\\(`, 'i')
-  const m = re.exec(src)
-  if (!m) return null
-  let i = m.index + m[0].length
+  const kinds = lexKinds(src)
+  const code = codeView(src, kinds)
+  const hits = [...code.matchAll(new RegExp(`\\bfunction\\s+&?\\s*${method}\\s*\\(`, 'gi'))]
+  if (hits.length !== 1) return null
+  let i = hits[0].index + hits[0][0].length
   let depth = 1
   const start = i
-  while (i < src.length && depth > 0) {
-    const c = src[i]
-    if (c === '(') depth++
-    else if (c === ')') depth--
+  while (i < code.length && depth > 0) {
+    if (code[i] === '(') depth++
+    else if (code[i] === ')') depth--
     i++
   }
   if (depth !== 0) return null
-  const raw = src.slice(start, i - 1)
-  return raw
-    .replace(/\/\*[\s\S]*?\*\//g, '') // 블록 주석
-    .replace(/\/\/[^\n]*/g, '') // 줄 주석
-    .replace(/#\[[^\]]*\]/g, '') // 어트리뷰트(#[\SensitiveParameter])는 기본값이 아니다
-    .replace(/\s+/g, '')
+  const end = i - 1
+  // 어트리뷰트(#[\SensitiveParameter])는 기본값이 아니다 — 코드 사본에서 짝을 맞춰 그 구간을 뺀다.
+  const drop = new Set()
+  for (let p = start; p < end; p++) {
+    if (code[p] !== '#' || code[p + 1] !== '[') continue
+    let q = p + 1
+    let dd = 0
+    for (; q < end; q++) {
+      if (code[q] === '[') dd++
+      else if (code[q] === ']' && --dd === 0) break
+    }
+    for (let r = p; r <= q; r++) drop.add(r)
+    p = q
+  }
+  let out = ''
+  for (let p = start; p < end; p++) {
+    if (drop.has(p) || kinds[p] === 'm') continue
+    if (kinds[p] === 'c' && /\s/.test(src[p])) continue
+    out += src[p]
+  }
+  return out
+}
+
+/** 코드에 `class <short>` 선언이 정확히 하나이고 그 수식어에 `final` 이 있는가. 주석·문자열 속 낱말은 세지 않는다. */
+const isFinalClass = (src, short) => {
+  if (src == null) return false
+  const code = codeView(src, lexKinds(src))
+  const decls = [...code.matchAll(new RegExp(`((?:\\b(?:final|readonly|abstract)\\s+)*)\\bclass\\s+${short}(?![\\w\\\\])`, 'g'))]
+  return decls.length === 1 && /\bfinal\b/.test(decls[0][1])
 }
 
 
@@ -142,10 +205,13 @@ const splitParams = (list) => {
   let depth = 0
   let cur = ''
   let quote = null
+  let esc = false
   for (const c of list) {
     if (quote) {
       cur += c
-      if (c === quote) quote = null
+      if (esc) esc = false
+      else if (c === '\\') esc = true
+      else if (c === quote) quote = null
       continue
     }
     if (c === '"' || c === "'") {
@@ -176,10 +242,7 @@ const shortOf = (target) => {
  * 하나라도 거짓이거나 불확실하면 `{ ok: false, why }` 다(fail-closed). V010 과 V097 의 접두 면제가 같이 쓴다.
  */
 function trailingOptionalOnly(short, method, oldSrc, newSrc) {
-  // ⚠️ 정규식을 쓰지 않는다 — 선언 행이 'final' 과 'class <이름>' 을 함께 담는지만 본다.
-  const NL = String.fromCharCode(10)
-  const isFinal =
-    newSrc != null && newSrc.split(NL).some((ln) => ln.includes('final') && ln.includes('class ' + short))
+  const isFinal = isFinalClass(newSrc, short)
   const a = method ? splitParams(methodParams(oldSrc, method)) : null
   const b = method ? splitParams(methodParams(newSrc, method)) : null
   if (!isFinal) return { ok: false, why: `클래스 ${short} 가 final 이 아니다 — 하위 클래스의 오버라이드가 깨진다` }
@@ -232,7 +295,7 @@ for (const r of majors) {
       })
       continue
     }
-    if (newSrc != null && new RegExp(`\\bfinal\\b[^\\n]*\\bclass\\s+${short}\\b`).test(newSrc)) {
+    if (isFinalClass(newSrc, short)) {
       exemptions.push({ r, why: `final class ${short} — 상속 불가라 메서드 추가가 충돌을 만들 수 없다 (MINOR)` })
       continue
     }

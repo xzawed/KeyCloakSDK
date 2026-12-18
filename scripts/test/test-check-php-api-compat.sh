@@ -105,6 +105,25 @@ err=$(node "$GUARD" --report "$FIX/report-v097-array-changed.txt" --base "$FIX/v
 assert_contains "$err" "[V097]" "기존 기본값을 바꾼 V097 은 면제되지 않는다"
 assert_contains "$err" "실제로 다르다" "그 사유를 찍는다"
 
+# ⚠️ 파서 대조군 넷 — 코드가 아닌 글자에 속으면 위 면제가 진짜 파괴를 축복한다(독립 레그가 지적, 넷 다 그 전에 rc=0 으로 샜다).
+# 리포트는 전부 도구를 그 트리 쌍에 실제로 돌린 출력이다.
+# (4) 기본값 문자열 속 `)` — 시그니처를 일찍 끊으면 뒤의 필수 `int $req` 가 보이지 않는다.
+assert_fails node "$GUARD" --report "$FIX/report-v097-quoted-paren.txt" --base "$FIX/v097-parse-base" --new "$FIX/v097-quoted-paren"
+err=$(node "$GUARD" --report "$FIX/report-v097-quoted-paren.txt" --base "$FIX/v097-parse-base" --new "$FIX/v097-quoted-paren" 2>&1 >/dev/null || true)
+assert_contains "$err" "기본값이 없다" "문자열 속 ')' 는 시그니처를 끊지 않는다 — 필수 파라미터를 본다"
+# (5) `#` 줄 주석 속 `=` 은 기본값이 아니다.
+assert_fails node "$GUARD" --report "$FIX/report-v097-hash-comment.txt" --base "$FIX/v097-parse-base" --new "$FIX/v097-hash-comment"
+err=$(node "$GUARD" --report "$FIX/report-v097-hash-comment.txt" --base "$FIX/v097-parse-base" --new "$FIX/v097-hash-comment" 2>&1 >/dev/null || true)
+assert_contains "$err" "기본값이 없다" "'#' 주석 속 '=' 은 기본값이 아니다"
+# (6) 주석 속 `function __construct(` 미끼 — 코드의 선언만 읽는다(진짜 선언은 기본값을 ['x'] → ['y'] 로 바꿨다).
+assert_fails node "$GUARD" --report "$FIX/report-v097-comment-decoy.txt" --base "$FIX/v097-parse-base" --new "$FIX/v097-comment-decoy"
+err=$(node "$GUARD" --report "$FIX/report-v097-comment-decoy.txt" --base "$FIX/v097-parse-base" --new "$FIX/v097-comment-decoy" 2>&1 >/dev/null || true)
+assert_contains "$err" "접두가 아니다" "주석 속 선언 미끼를 읽지 않는다"
+# (7) 독블록 속 「final class Delta」 — 실제 선언은 비-final 이다.
+assert_fails node "$GUARD" --report "$FIX/report-v097-final-docblock.txt" --base "$FIX/v097-final-docblock-base" --new "$FIX/v097-final-docblock"
+err=$(node "$GUARD" --report "$FIX/report-v097-final-docblock.txt" --base "$FIX/v097-final-docblock-base" --new "$FIX/v097-final-docblock" 2>&1 >/dev/null || true)
+assert_contains "$err" "final 이 아니다" "주석 속 'final class' 는 수식어가 아니다"
+
 # ── V016: final 클래스에 protected 메서드가 늘었다 ───────────────────────────
 # V015 와 같은 술어다 — 하위 클래스가 있을 수 없다. protected 가 바깥에 닿는 나머지 길(같은 조상을
 # 상속한 형제)은 조상이 선언한 메서드 = 재정의에만 열리고, 그 메서드는 재정의 이전에도 닿았다.
