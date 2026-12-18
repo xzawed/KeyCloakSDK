@@ -6,7 +6,8 @@ paths:
   - "harness/install/consume/dotnet/**"
   - ".github/workflows/dotnet-*.yml"
 ---
-<!-- doc-budget: max-bytes=7338 -->
+<!-- doc-budget: max-bytes=7355 -->
+<!-- 7338 → 7355 (2026-12-18, +17B). 규약 (2) — 사람 판정으로 의존성 표가 CLAUDE.md 에서 docs/governance/dependencies.md 로 옮겨 갔고, 그 표를 가리키는 경로가 길어졌다. -->
 <!-- 7323 → 7338 (2026-11-13): 래칫 조건 (1) — 교환이다. 툴체인 첫 줄 「(⚠️ this line claimed SDK 10; measured 8.0.424)」와
      「3.0.0 is net10-only, so net8.0 stays on the 2.x line」은 net8.0;net10.0 다중 대상 뒤 거짓이 됐다(SDK 10 이 필요하고 두 대상이
      2.x 다). 그 자리를 다시 재는 명령(`doctor.mjs dotnet` · `dotnet --list-runtimes`)이 붙은 참인 문장으로 바꿨다. 「local is
@@ -70,6 +71,6 @@ cd dotnet && dotnet pack src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj -c R
 ## Dependency and structural decisions
 
 - ⚠️ **`Keycloak.AuthServices.Sdk` 2.7.0 is net8.0-only (3.0.0 net10-only): both targets stay on 2.x, net8.0 is the floor** — its `*Representation` types are public API. Anything below the `DI.Abstractions` floor that line requires is a hard NU1605 error; the floor and the reasoning are in the csproj comment beside the pin.
-- ⚠️ **Keep-net8 closes `DI.Abstractions` majors above 9.x and `SourceLink.GitHub` above 10.x** — take patches; why: csproj comments by the pins. The DI pin lives only in the root `CLAUDE.md` table.
+- ⚠️ **Keep-net8 closes `DI.Abstractions` majors above 9.x and `SourceLink.GitHub` above 10.x** — take patches; why: csproj comments by the pins. The DI pin lives only in the `docs/governance/dependencies.md` table.
 - **`IHttpClientFactory` is deliberately not used** — a single long-lived `HttpClient` plus `PooledConnectionLifetime` (5 minutes) avoids stale DNS. This is a library used without DI, so it does not force a factory lifecycle onto the consumer.
 - The glue between `admin` and `auth` is `ITokenProvider` alone (`AuthClient : ITokenSource` is the default source) — §4 isomorphic.

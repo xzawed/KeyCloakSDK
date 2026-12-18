@@ -163,7 +163,7 @@ updates:
       rust-minor-patch: { update-types: [minor, patch] }
     ignore:
       # `keycloak` 크레이트의 버전은 semver 가 아니라 **Keycloak 서버 라인**이다 —
-      # `26.6.x` 는 「서버 26.6 용 admin 클라이언트」라는 뜻이다(루트 CLAUDE.md 의 rust 표가
+      # `26.6.x` 는 「서버 26.6 용 admin 클라이언트」라는 뜻이다(docs/governance/dependencies.md 의 rust 표가
       # 이 이유로 캐럿이 아니라 틸드 `~26.6.2` 를 쓴다). 그래서 마이너 상향은 의존성 갱신이
       # 아니라 **대상 서버 라인의 변경**이고, 이 저장소는 서버 26.6 을 열 자리에서 핀한다
       # (integration testcontainers · harness 이미지).
