@@ -99,6 +99,12 @@ final class AdminResponseBody
         }
     }
 
+    /** Is a facade call running — the count `facadeCall()` keeps (process-wide — class docblock). `AdminTokenStorage` reads it. */
+    public static function inFacadeCall(): bool
+    {
+        return self::$facadeCalls > 0;
+    }
+
     /**
      * Runs the GET of one facade read inside a facade call — the 2xx body of a GET it sends is passed on to fschmtt only
      * when its top-level JSON value has `$shape`, every element a JSON object for `LIST` (`refuseOtherShape`). fschmtt maps

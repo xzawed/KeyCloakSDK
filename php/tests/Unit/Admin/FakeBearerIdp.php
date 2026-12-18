@@ -75,7 +75,11 @@ trait FakeBearerIdp
         @rmdir(self::$dir);
     }
 
-    /** A JWT fschmtt's parser (lcobucci) reads — far from expiry; `$jti` tells one grant's token from another's. */
+    /**
+     * A JWT fschmtt's parser (lcobucci) reads — far from expiry; `$jti` tells one grant's token from another's.
+     *
+     * @return non-empty-string
+     */
     private static function jwt(string $jti): string
     {
         $payload = rtrim(strtr(base64_encode('{"exp":4102444800,"jti":"' . $jti . '"}'), '+/', '-_'), '=');
