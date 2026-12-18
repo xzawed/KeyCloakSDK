@@ -1,6 +1,6 @@
 <!-- doc-status: active -->
 <!-- doc-budget: max-bytes=132570 max-raw-bytes=134209 -->
-<!-- max-bytes 125265 → 132570 · max-raw-bytes 128396 → 134209: 2026-12-18 전체 코드 감사 등록(새 소절 하나 · 37 줄 · 닫힘 하나) — 사람 판정(사용자 「제안 수용」 2026-12-18), 그래서 이 PR 이 BUDGET_RAISE_CAP 을 올리고 다음 PR 이 300 으로 되돌린다. 옛 예산 이력 다섯은 git log 로. -->
+<!-- max-bytes 125265 → 132570 · max-raw-bytes 128396 → 134209: 2026-12-18 전체 코드 감사 등록 — 사람 판정(사용자 「제안 수용」 2026-12-18) · BUDGET_RAISE_CAP 은 #1484 만 올렸고 다음 PR 이 300 으로 되돌렸다. 옛 예산 이력은 git log 로. -->
 <!-- 193526 → 174781 (2026-10-28). 끝난 이력 다섯 — 2026-09-11 회고 · 2026-09-13 재발 원인 분석 · 2026-09-03 닫힌 표 ·
      착수 순서 · 예산 인상 기록 — 을 `git show 7a4763a:docs/superpowers/plans/remaining-work.md` 로 보냈다. 살아 있는
      규칙 중 다른 집이 없던 것만 진입점 함정 (a)–(f) · (ii)–(ll) 와 「읽는 법」으로 옮겼다 — 나머지는 이미 CLAUDE.md ·
@@ -40,7 +40,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `455`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `458`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -70,7 +70,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: 2026-12-18 감사 소절의 P1 열둘(한 묶음) → `admin-relations-role-mapping-group-membership`(H/L · 계획부터). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: 2026-12-18 감사 소절의 P2(묶음 줄은 쪼개서) → `admin-relations-role-mapping-group-membership`(H/L · 계획부터). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 280건 (열림 49)
+## C. 품질 부채 — 283건 (열림 40)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -480,23 +480,26 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-### 2026-12-18 전체 코드 감사 — 37
+### 2026-12-18 전체 코드 감사 — 40
 
 `main` d6ccf64c 배포 코드 전수(Claude 9 · Grok 9 독립 레그 · 한쪽만 찾은 주장은 반대편이 판정 · 실서버 KC 26.6 측정). 우선순위 P1 = 다음 묶음, 나머지 P2–P3. ⚠️ 끝의 「묶음」 여덟 줄은 근본원인 여럿을 접었다 — 착수할 때 하나씩 쪼갠다. 반박된 주장(roles·groups 100 절단 · brief 갱신의 attributes 삭제 등)은 올리지 않았다.
 
 - [x] `php-admin-version-detection-least-privilege` **[H/S · 닫힘 2026-12-18 · P0]** fschmtt 가 `GET /admin/serverinfo` 로 버전을 감지했고 KC 26.4+ 는 manage-realm 없는 계정에 그것을 숨겨 admin 이 전부 실패 — `KeycloakConfig::$adminServerVersion`(기본 `26.6.0`) · 재판정: `AdminServerVersionTest` · `FullFlowIT` 최소 권한 칸
-- [ ] `admin-401-keeps-cached-token` **[M/M · P1]** admin 401 뒤에도 캐시 토큰을 만료까지 보낸다(go · node · .NET · rust · ruby 실측) · java · kotlin · python · php 는 하위 라이브러리 토큰 관리자 — 재서 판정
-- [ ] `token-provider-outage-serializes-callers` **[M/M · P1]** 공급자가 그랜트 내내 락을 쥐고 실패를 나누지 않아 k 번째 호출자가 k×타임아웃(rust 1–5 s · ruby · java · .NET · kotlin) · 선례 `token-provider-outage-refetch-per-call` 은 IdP 부하만 판정했다
-- [ ] `jvm-jwks-refresh-ahead-thread-leak` **[M/S · P1]** Nimbus refresh-ahead 가 검증기마다 비데몬 스레드를 남기고 닫을 길이 없다(검증기 20 → 스레드 20 · JVM 종료 25–40 s 지연) · java · kotlin
-- [ ] `users-search-substring-no-exact` **[M/M · P1]** `users.search(username)` 은 부분일치(`bob` → `bobby`, S1) · 정확일치는 rust `find_user_by_username` 하나뿐 — 여덟에 같은 계약
-- [ ] `jvm-admin-lane-ignores-proxy` **[M/S · P1]** auth 레인은 JVM 프록시를 따르고 admin(RESTEasy Apache 엔진)은 무시한다 · java · kotlin
-- [ ] `dotnet-empty-allowed-algorithms-fail-open` **[M/S · P1]** 빈 `AllowedAlgorithms` 가 알고리즘 핀을 끈다(PS256 · RS512 수락 실측)
-- [ ] `ruby-activesupport-core-ext-global` **[H/M · P1]** `require "keycloak_sdk"` 가 rack-oauth2 를 거쳐 ActiveSupport core_ext 를 전역에 올린다 — 소비자의 `to_json` 이 바뀐다
-- [ ] `python-server-url-auth-prefix-404` **[M/S · P1]** `server_url` 이 `/auth` 로 끝나면(끝 `/` 없음) 그랜트 · introspect · logout · admin 이 `/realms/…` 로 가 404(urljoin)
-- [ ] `java-jackson-pin-not-transitive` **[M/S · P1]** jackson 보안 핀이 부모 `dependencyManagement` 에만 있어 소비자 트리에는 2.21.2 가 해석된다
-- [ ] `go-max-idle-conns-per-host-2` **[M/S · P1]** `MaxIdleConnsPerHost` 미설정(2) — Introspect 200 회에 새 연결 182
-- [ ] `ruby-roles-create-encoded-name` **[M/S · P1]** `roles.create` 가 Location 의 인코딩된 이름을 돌려줘 그 값의 `get` 이 404
-- [ ] `php-admin-shape-static-coroutines` **[M/S · P1]** admin 응답 모양이 프로세스 전역 `static $shape` — 코루틴(Swoole · Octane)이 겹치면 워커 수명 내내 읽기를 거부
+- [x] `admin-401-keeps-cached-token` **[M/M · 닫힘 2026-12-18 · P1]** 파사드 401 이 보낸 bearer 를 비교 후 무효화 · 재판정: `admin.?401.?invalidat`
+- [x] `token-provider-outage-serializes-callers` **[M/M · 닫힘 2026-12-18 · P1]** 진행 중 그랜트를 함께 받는다 · 재판정: `shared.?grant`
+- [x] `jvm-jwks-refresh-ahead-thread-leak` **[M/S · 닫힘 2026-12-18 · P1]** 공유 데몬 실행기 · 재판정: `JwksRefresh*ThreadTest`
+- [x] `users-search-substring-no-exact` **[M/M · 닫힘 2026-12-18 · P1]** 여덟에 `findByUsername` · 재판정: `find.?by.?username`
+- [x] `jvm-admin-lane-ignores-proxy` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `AdminProxyTest`
+- [x] `dotnet-empty-allowed-algorithms-fail-open` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `JwtValidatorTests`
+- [x] `ruby-activesupport-core-ext-global` **[H/M · 닫힘 2026-12-18 · P1]** rack-oauth2 제거 · 재판정: `require_footprint_spec`
+- [x] `python-server-url-auth-prefix-404` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `test_server_url_path_prefix.py`
+- [x] `java-jackson-pin-not-transitive` **[M/S · 닫힘 2026-12-18 · P1]** admin 이 jackson 을 직접 선언 · 재판정: 소비자 `dependency:tree`
+- [x] `go-max-idle-conns-per-host-2` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `TestTransportKeepsIdleConnectionsPerHost`
+- [x] `ruby-roles-create-encoded-name` **[M/S · 닫힘 2026-12-18 · P1]** 보낸 `name` 을 돌려준다
+- [x] `php-admin-shape-static-coroutines` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `AdminReadShapeInterleavingTest`
+- [ ] `java-admin-lane-serializes-grants` **[M/M · P2]** admin-client `TokenManager` 가 모니터 안에서 그랜트 — 동시 5 호출 × 실패 1 s = 5.3 s(kotlin 은 `GrantGate`)
+- [ ] `python-admin-401-retries-resend` **[L/S · P2]** python-keycloak 이 401 에 재그랜트 뒤 같은 요청을 재전송 · 그것도 401 이면 거부된 토큰이 캐시에 남는다
+- [ ] `php-facade-calls-process-global` **[L/S · P3]** `$facadeCalls` 가 프로세스 전역 — 코루틴이 겹치면 `raw()` 가 파사드로 취급된다
 - [ ] `http-tls-client-injection-absent` **[M/L · P2]** 사설 CA · mTLS · HTTP 클라이언트를 주입할 수 없다(아홉) — `cross-cutting-http-capabilities` 가 빠뜨린 축
 - [ ] `nonce-exchange-needs-openid-scope` **[M/S · P2]** scopes 에 `openid` 가 없으면 id_token 이 없어 nonce 교환이 늘 실패(S6 · node · .NET 확인 · 나머지 미측정 · rust 는 늘 붙인다)
 - [ ] `token-cache-margin-is-clock-skew` **[L/S · P2]** JWT `clockSkew` 를 캐시 선갱신 여유로도 써 수명 ≤ 30 s 토큰은 호출마다 그랜트(일곱 언어)
@@ -515,7 +518,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `node-connect-timeout-unused` **[L/S · P2]** `connectTimeoutMs` 를 검증만 하고 쓰지 않는다
 - [ ] `audit-1218-hardcoding` **[L/S · P3 · 묶음]** php provider `26.0.0` · `token_type_hint` 고정 · go 0 값이 조용히 30 s · kotlin Nimbus 대기 15 s · .NET 파사드 JWKS 간격 고정
 - [ ] `audit-1218-hidden-behaviour` **[L/S · P3 · 묶음]** rust `token_type` 의 `{:?}` · sub 없는 토큰 · java refresh 의 id_token 버림 · 재사용 연결 0 바이트에 POST 재전송(python #747 판정과 모순) · php 묵은 PKCE verifier · .NET `TargetSite` 분류
-- [ ] `audit-1218-dead-code` **[L/S · P3 · 묶음]** java `TokenStore` · 절대 비지 않는 `Optional` · .NET 안 읽는 `Issuer` · node · .NET 주입 경로의 `clientSecret` 요구 · ruby `close` · go 생성자 없는 `Validator`
+- [ ] `audit-1218-dead-code` **[L/S · P3 · 묶음]** java `TokenStore` · 절대 비지 않는 `Optional` · .NET 안 읽는 `Issuer` · node · .NET 주입 경로의 `clientSecret` 요구 · ruby `close` · go 생성자 없는 `Validator` · php `ErrorTranslation` 의 `VersionDetectionException` 풀기(#1484 뒤 파사드에서 닿지 않음)
 - [ ] `audit-1218-duplication` **[L/S · P3 · 묶음]** go 인코더 2벌 · 소문자화 3벌 · kotlin · .NET · php · ruby · node · python 복제 로직
 - [ ] `audit-1218-lifecycle-races` **[L/S · P2 · 묶음]** kotlin `close()` 뒤 admin 재생성 · python lazy admin 경합 · .NET Dispose 경합 · java `close()` 뒤 `admin()`
 - [ ] `audit-1218-reparse` **[L/S · P3 · 묶음]** 검증마다 키 재파싱(php · ruby · rust · java) · 토큰 응답 다중 파싱(node · kotlin · java · .NET) · admin 본문 다중 직렬화 · kotlin 캐시 적중의 디스패처 전환
