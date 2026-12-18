@@ -11,6 +11,8 @@ import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 internal class TokenProviderTest {
     private fun tokenSet(
@@ -120,6 +122,78 @@ internal class TokenProviderTest {
 
             assertEquals(1, calls.get())
             assertEquals(List(10) { "token-1" }, results)
+        }
+
+    // 진행 중인 부여에 합류한 호출자는 그 결과를 받는다(X-02) — 실패도. 전에는 Mutex 를 쥔 채 부여해 실패 뒤 다음 대기자가 저마다 다시
+    // 부여했다(k 번째 호출자가 k × D). 가상 시간: 다섯 호출의 끝이 D 하나 안이고, fetch 는 한 번이다.
+    @Test
+    fun `shared grant - concurrent callers share one failing fetch`() =
+        runTest {
+            val calls = AtomicInteger(0)
+            val provider =
+                ClientCredentialsTokenProvider(
+                    fetch = {
+                        calls.incrementAndGet()
+                        delay(1_000)
+                        throw KeycloakAuthException("grant failed", oauthError = "invalid_client")
+                    },
+                )
+            val started = testScheduler.currentTime
+            val outcomes = (1..5).map { async { runCatching { provider.accessToken() }.exceptionOrNull() } }.awaitAll()
+            val elapsed = testScheduler.currentTime - started
+            outcomes.forEach {
+                assertIs<KeycloakAuthException>(it)
+                assertEquals("grant failed", it.message)
+            }
+            assertEquals(1, calls.get(), "fetch 는 한 번이어야 한다")
+            assertTrue(elapsed < 2_000, "다섯 호출이 ${elapsed}ms(가상) — 부여 하나의 두 배를 넘었다")
+
+            // 끝난 뒤에 온 호출자는 새로 부여한다 — 실패를 기억하지 않는다
+            assertIs<KeycloakAuthException>(runCatching { provider.accessToken() }.exceptionOrNull())
+            assertEquals(2, calls.get())
+        }
+
+    @Test
+    fun `shared grant - concurrent callers share one successful fetch`() =
+        runTest {
+            val fixed = Instant.parse("2026-01-01T00:00:00Z")
+            val calls = AtomicInteger(0)
+            val provider =
+                ClientCredentialsTokenProvider(
+                    fetch = {
+                        val n = calls.incrementAndGet()
+                        delay(1_000)
+                        tokenSet("token-$n", fixed.plusSeconds(300))
+                    },
+                    clock = Clock.fixed(fixed, ZoneOffset.UTC),
+                )
+            val results = (1..5).map { async { provider.accessToken() } }.awaitAll()
+            assertEquals(1, calls.get())
+            assertEquals(List(5) { "token-1" }, results)
+        }
+
+    // 합류한 호출자의 취소는 선도의 부여를 끊지 않고, 선도가 취소되면 기다리던 호출자가 새 선도로 부여한다(취소는 공유하지 않는다).
+    @Test
+    fun `shared grant - a cancelled leader does not fail the callers that joined it`() =
+        runTest {
+            val fixed = Instant.parse("2026-01-01T00:00:00Z")
+            val calls = AtomicInteger(0)
+            val provider =
+                ClientCredentialsTokenProvider(
+                    fetch = {
+                        val n = calls.incrementAndGet()
+                        delay(1_000)
+                        tokenSet("token-$n", fixed.plusSeconds(300))
+                    },
+                    clock = Clock.fixed(fixed, ZoneOffset.UTC),
+                )
+            val leader = async { provider.accessToken() }
+            testScheduler.runCurrent()
+            val follower = async { provider.accessToken() }
+            testScheduler.runCurrent()
+            leader.cancel()
+            assertEquals("token-2", follower.await())
+            assertEquals(2, calls.get())
         }
 
     // ⚠️ 이 생성자의 `skew` 기본값은 `TokenSet.isExpired` 의 기본값과 **별개의 사본**이다 —
