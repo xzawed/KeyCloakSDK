@@ -9,6 +9,7 @@ from typing import Any
 from keycloak import KeycloakAdmin
 
 from ..._internal.admin_path import path_segment
+from ..._internal.exact_username import exact_username_query, single_user
 from ...admin._translate import encodable
 from ._translate import acreate_call, aget_call, alist_call, awrite_call
 
@@ -37,10 +38,19 @@ class AsyncUsersResource:
     async def search(
         self, username: str | None = None, first: int = 0, max: int = 100
     ) -> list[dict[str, Any]]:
+        """Lists users. `username` is a **substring** match (Keycloak's default) — for an exact
+        match use `find_by_username`."""
         query: dict[str, Any] = {"first": first, "max": max}
         if username is not None:
             query["username"] = username
         return await alist_call(self._admin.a_get_users(query))
+
+    async def find_by_username(self, username: str) -> dict[str, Any] | None:
+        """Gets a single user by **exact** username match. `None` when there is none — the
+        async mirror of sync `UsersResource.find_by_username` (two results raise
+        `KeycloakConflictError` instead of picking the first)."""
+        query = exact_username_query(username)
+        return single_user(await alist_call(self._admin.a_get_users(query)))
 
     async def update(self, user_id: str, rep: dict[str, Any]) -> None:
         segment = path_segment(user_id)
