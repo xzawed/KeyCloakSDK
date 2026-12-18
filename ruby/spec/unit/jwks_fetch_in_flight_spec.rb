@@ -7,7 +7,7 @@ require_relative "../support/body_server"
 
 # JWKS 적재(HTTP)는 저장소 잠금 밖에서 돈다 — 잠금은 상태를 읽고 쓰는 짧은 구간만 쥔다(등록부 ruby-jwks-fetch-holds-mutex).
 # 위조 kid 가 연 강제 재조회가 도는 동안, 캐시의 kid 로 서명한 토큰의 검증은 그 재조회를 기다리지 않는다. 그 결과가 필요한
-# 호출(콜드·만료 캐시, 게이트가 허용한 강제 재조회)은 도는 적재 하나에 붙는다(단일 비행). WebMock 은 응답을 통째로 만들어
+# 호출(콜드·만료 캐시, 강제 재조회)은 도는 적재 하나에 붙는다(단일 비행). WebMock 은 응답을 통째로 만들어
 # 「도는 중」이 생기지 않으므로 진짜 소켓이다 — 서버는 `held` 에 신호가 올 때까지(많아야 HOLD 초) 응답을 붙든다.
 # rubocop:disable-next RSpec/MultipleMemoizedHelpers -- 서버 · 설정 · 저장소 · 검증기 · 두 키 · 신호가 각각 한 자리다
 RSpec.describe KeycloakSdk::JwksStore do
@@ -69,9 +69,9 @@ RSpec.describe KeycloakSdk::JwksStore do
     [value, monotonic - started]
   end
 
-  def attempt
+  def attempt(error = KeycloakSdk::Error)
     yield
-  rescue KeycloakSdk::Error => e
+  rescue KeycloakSdk::Error, error => e
     e
   end
 
@@ -179,5 +179,67 @@ RSpec.describe KeycloakSdk::JwksStore do
     held << :release
     expect(joined.value["keys"].first["kid"]).to eq("k1")
     expect(server.requests.size).to eq(2)
+  end
+
+  # 강제가 아닌 적재(콜드·만료 — 게이트 도장 없음)는 회전 전 집합일 수 있다 — 게이트가 열린 강제 호출은 그 결과를 받지 않고
+  # 끝나기를 기다렸다 다시 판정해, 강제 재조회 하나를 열거나 그것에 붙는다.
+  it "forced jwks lookups arriving during a non-forced load wait for it and then share one forced refetch" do
+    serve(hold_from: 1, rotate_at: 2)
+    cold = Thread.new { store.key_set }
+    wait_for_requests(1)
+    forced = Array.new(4) { Thread.new { store.key_set(force: true) } }
+    sleep(0.2) # 강제 호출들이 도착할 시간
+    held << :release # 요청 1 — 회전 전 {k1}
+    wait_for_requests(2)
+    held << :release # 요청 2 — 강제 재조회, 회전 뒤 {k1, k2}
+    expect(cold.value["keys"].map { |key| key["kid"] }).to eq(%w[k1])
+    expect(forced.map { |thread| thread.value["keys"].map { |key| key["kid"] } }).to all(eq(%w[k1 k2]))
+    expect(server.requests.size).to eq(2)
+  end
+
+  # 비동기 예외(Thread#kill · Thread#raise — Timeout.timeout · Rack::Timeout)가 적재를 연 스레드에 어느 순간 닿아도 그 적재는
+  # 반드시 정산되고 내려진다 — 아니면 붙은 호출과 뒤에 온 호출이 영영 기다린다. 창 둘을 같은 이음매로 연다: 결정 직후(a)와
+  # 정산 중(b). 이음매가 블록되는 동안 예외를 보내고 놓아 준다. 그 스레드는 정산 뒤 실제로 그 예외로 끝나야 한다.
+  {
+    "right after the decision opened the flight" => :cached_or_flight,
+    "while recording the outcome" => :record
+  }.each do |window, seam|
+    # Thread#raise 는 Timeout::Error · Rack::Timeout 처럼 StandardError 다.
+    { "Thread#kill" => ->(thread, _error) { thread.kill }, "Thread#raise" => ->(thread, error) { thread.raise(error) } }
+      .each do |how, interrupt|
+        it "a jwks fetch whose leader gets #{how} #{window} is still settled — later lookups do not hang" do
+          serve(hold_from: 99)
+          stop = Class.new(StandardError)
+          paused = pause_once(seam)
+          leader = Thread.new { attempt(stop) { store.key_set } }
+          paused[:entered].pop(timeout: 3)
+          interrupt.call(leader, stop)
+          sleep(0.05)
+          paused[:release] << :go
+          expect(leader.join(3)).to be(leader) # 끝났다
+          expect(leader.value).to be_a(stop) if how == "Thread#raise" # 그 예외로 끝났다(삼키지 않았다)
+          later = Thread.new { attempt { store.key_set } }
+          expect(later.join(3)).to be(later) # 영영 기다리지 않는다
+          expect(later.value["keys"].first["kid"]).to eq("k1") if how == "Thread#kill"
+        end
+      end
+  end
+
+  # `seam` 의 첫 호출이 원래 일을 하고 나서(결정 — 적재가 열렸다) 또는 하기 전에(기록) 멈춘다. 들어왔다는 신호를 내고
+  # `release` 를 기다린다 — 그 사이 테스트가 예외를 보낸다.
+  def pause_once(seam)
+    signals = { entered: Queue.new, release: Queue.new }
+    paused = false
+    allow(store).to receive(seam).and_wrap_original do |original, *args| # rubocop:disable RSpec/SubjectStub
+      first = !paused
+      paused = true
+      result = seam == :cached_or_flight ? original.call(*args) : nil
+      if first
+        signals[:entered] << :in
+        signals[:release].pop(timeout: 3)
+      end
+      seam == :cached_or_flight ? result : original.call(*args)
+    end
+    signals
   end
 end
