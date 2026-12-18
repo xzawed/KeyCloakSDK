@@ -281,11 +281,13 @@ public sealed class JwtValidator
         // (measured: discovery and the JWKS fetched twice, then IDX10511), so the SDK reads the header alg itself and refuses
         // an HS one that the ValidAlgorithms pin lets through here, before any JWKS fetch or refetch. An alg the
         // pin refuses keeps IdentityModel's path and wording. Overlaps the oct drop (BackoffConfigurationRetriever).
-        if (HeaderAlg(token) is { } alg && alg.StartsWith("HS", StringComparison.Ordinal) && PinAllows(tvp, alg))
+        var alg = HeaderAlg(token);
+        if (alg is not null && alg.StartsWith("HS", StringComparison.Ordinal) && PinAllows(tvp, alg))
             throw new KeycloakTokenValidationException($"algorithm not allowed: {alg} (a JWKS holds public keys only)");
+        var closedWindow = (tvp.ConfigurationManager as ForcedRefetchConfigurationManager)?.WatchClosedWindow();
         var result = await ResultAsync(token, tvp).WaitAsync(ct).ConfigureAwait(false);
         if (!result.IsValid)
-            throw Refusal(result.Exception);
+            throw Refusal(result.Exception, alg is not null && PinAllows(tvp, alg), closedWindow?.Value == true);
 
         var jwt = (JsonWebToken)result.SecurityToken;
         lastCheck(jwt);
@@ -303,19 +305,60 @@ public sealed class JwtValidator
     /// JWKS fetch is that fetch's failure: <see cref="JwksFetchFailed"/>, caused by the key store's last fetch
     /// failure (a timeout, an HTTP status, a body that is not JSON, a refused connection — or, inside the failure backoff,
     /// the backoff's refusal). IdentityModel's handler swallows that failure and validates with no keys, so otherwise all of
-    /// them read the same IDX10500. Every other verdict — IDX10500 with no failed fetch included — keeps IdentityModel's
-    /// message and chain.</summary>
+    /// them read the same IDX10500. Every other verdict of a kind <see cref="Refused"/> names is that kind's fixed message;
+    /// any other keeps IdentityModel's message and chain.</summary>
+    /// <param name="cause">IdentityModel's exception.</param>
+    /// <param name="pinnedAlg">Whether the header <c>alg</c> is one the pin lets through — IdentityModel reports both a pin
+    /// violation and a bad signature as IDX10511.</param>
+    /// <param name="closedWindow">Whether the refetch this validation asked for was turned down by the closed window.</param>
     /// <remarks>⚠️ The type is <see cref="SecurityTokenSignatureKeyNotFoundException"/> for IDX10503 too (keys present, none
     /// matched); only IDX10500 means none were there. ⚠️ IdentityModel hides PII in its own message but nests a JSON parse
     /// error that quotes the decoded header or payload — the constructor scrubs every chain, a fetch failure's included
     /// (<see cref="ErrorCause"/>); the message is taken the same way.</remarks>
-    private KeycloakTokenValidationException Refusal(Exception? cause)
+    private KeycloakTokenValidationException Refusal(Exception? cause, bool pinnedAlg, bool closedWindow)
     {
         if (cause is SecurityTokenSignatureKeyNotFoundException
             && cause.Message.StartsWith("IDX10500:", StringComparison.Ordinal)
             && FetchFailure.Value is { } fetch)
             return new KeycloakTokenValidationException(JwksFetchFailed, fetch);
+        if (cause is not null && Refused(cause, pinnedAlg, closedWindow) is { } refused)
+            return refused;
         return new KeycloakTokenValidationException(cause is { } rex ? ErrorCause.MessageOf(rex) : "invalid token", cause);
+    }
+
+    /// <summary>A refusal of a kind whose IdentityModel message can quote what the token chose — the <c>kid</c> (IDX10503,
+    /// and IDX10511 with a raw line break), the <c>iss</c> (IDX10205), the <c>exp</c> and <c>nbf</c> (IDX10223, IDX10222) — as
+    /// that kind's fixed message, IDX code first. The inner exception keeps IdentityModel's type, carrying only that code,
+    /// so a consumer matching on the type still can; the token's values reach neither. Null for any other kind.</summary>
+    private static KeycloakTokenValidationException? Refused(Exception cause, bool pinnedAlg, bool closedWindow)
+    {
+        var code = IdxCode(cause.Message);
+        (string Kind, Exception Inner)? kind = cause switch
+        {
+            SecurityTokenSignatureKeyNotFoundException when code == "IDX10500" =>
+                ("no signing keys", new SecurityTokenSignatureKeyNotFoundException(code)),
+            SecurityTokenSignatureKeyNotFoundException => (closedWindow ? "unknown kid (refetch rate-limited)" : "unknown kid",
+                new SecurityTokenSignatureKeyNotFoundException(code)),
+            SecurityTokenInvalidSignatureException => (pinnedAlg ? "signature invalid" : "algorithm not allowed",
+                new SecurityTokenInvalidSignatureException(code)),
+            SecurityTokenInvalidIssuerException => ("issuer mismatch", new SecurityTokenInvalidIssuerException(code)),
+            SecurityTokenInvalidAudienceException => ("audience mismatch", new SecurityTokenInvalidAudienceException(code)),
+            SecurityTokenExpiredException => ("token expired", new SecurityTokenExpiredException(code)),
+            SecurityTokenNotYetValidException => ("token not yet valid", new SecurityTokenNotYetValidException(code)),
+            SecurityTokenNoExpirationException => ("exp missing", new SecurityTokenNoExpirationException(code)),
+            SecurityTokenInvalidLifetimeException => ("invalid lifetime", new SecurityTokenInvalidLifetimeException(code)),
+            _ => null,
+        };
+        return kind is { } k ? new KeycloakTokenValidationException($"{code}: {k.Kind}", k.Inner) : null;
+    }
+
+    /// <summary>The <c>IDXnnnnn</c> code an IdentityModel message starts with, or <c>IDX?</c> when it starts with none.</summary>
+    private static string IdxCode(string message)
+    {
+        var end = message.IndexOf(':', StringComparison.Ordinal);
+        return end > 3 && message.StartsWith("IDX", StringComparison.Ordinal) && message[3..end].All(char.IsAsciiDigit)
+            ? message[..end]
+            : "IDX?";
     }
 
     /// <summary>The header <c>alg</c> as IdentityModel reads the token, or null when it cannot read it — that verdict stays

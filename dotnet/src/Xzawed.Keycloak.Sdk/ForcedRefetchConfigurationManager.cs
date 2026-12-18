@@ -37,6 +37,11 @@ internal sealed class ForcedRefetchConfigurationManager : BaseConfigurationManag
     /// second — and nothing outside that method.</summary>
     private readonly AsyncLocal<Task?> _asked = new();
 
+    /// <summary>Set by a validation before it hands the token to IdentityModel (<see cref="WatchClosedWindow"/>); a refetch
+    /// that validation asks for and the closed window turns down marks it. A box the caller holds, because nothing a callee
+    /// writes to an <see cref="AsyncLocal{T}"/> reaches its caller.</summary>
+    private readonly AsyncLocal<StrongBox<bool>?> _closedWindow = new();
+
     // `System.Threading.Lock` is .NET 9+; this library still targets net8.0 (alongside net10.0).
     private readonly object _gate = new();
     private DateTimeOffset? _decided;
@@ -82,6 +87,16 @@ internal sealed class ForcedRefetchConfigurationManager : BaseConfigurationManag
     private BaseConfiguration ServedFor(BaseConfiguration cached) =>
         Volatile.Read(ref _served) is { Value: var served } && ReferenceEquals(served.Over, cached) ? served.Fresh : cached;
 
+    /// <summary>Starts watching, for the calling validation, whether a refetch it asks for is turned down by the closed
+    /// window — so an unresolved kid can say it was not looked up again (<c>JwtValidator.Refusal</c>). Call it from the
+    /// validation's own async method, before it awaits IdentityModel.</summary>
+    internal StrongBox<bool> WatchClosedWindow()
+    {
+        var watched = new StrongBox<bool>();
+        _closedWindow.Value = watched;
+        return watched;
+    }
+
     public override void RequestRefresh()
     {
         if (Volatile.Read(ref _cached) is null)
@@ -95,7 +110,11 @@ internal sealed class ForcedRefetchConfigurationManager : BaseConfigurationManag
             {
                 var now = _now();
                 if (_decided is { } last && now - last < RefreshInterval)
+                {
+                    if (_closedWindow.Value is { } watched)
+                        watched.Value = true;
                     return; // the window is closed and nothing is in flight: the cached configuration answers
+                }
                 _decided = now;
                 // What the refetch will be served in place of. Read now, not when it lands: a configuration the wrapped manager
                 // installs meanwhile is at least as new as the refetch, and must not be shadowed by it.
