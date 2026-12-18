@@ -10,6 +10,18 @@ public interface ITokenProvider
     Task<string> GetAccessTokenAsync(CancellationToken ct = default);
 }
 
+/// <summary>An optional hook a token provider implements to hear that the server refused a token it handed out. When an admin
+/// facade request — not the token grant, not a request through <c>AdminClient.Raw</c> — is answered HTTP 401, the facade
+/// calls <see cref="Invalidate"/> with the exact bearer that request sent (trimmed, as it went out). The call itself still
+/// fails with its 401 error and is not retried. A provider that does not implement this interface is unaffected.</summary>
+public interface ITokenInvalidator
+{
+    /// <summary>The server answered 401 to a request sent with <paramref name="token"/>. Drop it from any cache — only if it
+    /// is still the token cached: one refreshed concurrently should be kept. Called synchronously on the failing call's
+    /// path; anything it throws is ignored.</summary>
+    void Invalidate(string token);
+}
+
 /// <summary>The bearer grammar every admin request goes out under — the same in all nine SDKs. <c>BearerHandler</c> applies
 /// it to every admin request, <see cref="ClientCredentialsTokenProvider"/> to every token before it caches one.</summary>
 internal static class BearerToken
@@ -53,8 +65,9 @@ public interface ITokenSource
 
 /// <summary>Caches a token and refreshes it before expiry, collapsing concurrent callers into one fetch. A token the admin
 /// facade could not send (see <see cref="ITokenProvider"/>) fails the call with <see cref="KeycloakAuthException"/> and is
-/// not cached; one it can send is cached and returned trimmed.</summary>
-public sealed class ClientCredentialsTokenProvider : ITokenProvider
+/// not cached; one it can send is cached and returned trimmed. An admin facade request answered 401 drops the cached token
+/// when it is the one that request sent (<see cref="Invalidate"/>), so the next call grants again.</summary>
+public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInvalidator
 {
     private readonly ITokenSource _source;
     private readonly int _skewSeconds;
@@ -95,6 +108,15 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider
             return token;
         }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>Compare-and-invalidate: drops the cached token only when it equals <paramref name="token"/> (ordinal) — a
+    /// token cached since, by a concurrent refresh, is kept. Thread-safe.</summary>
+    public void Invalidate(string token)
+    {
+        var c = _cache;
+        if (c is not null && string.Equals(c.Token, token, StringComparison.Ordinal))
+            Interlocked.CompareExchange(ref _cache, null, c);
     }
 
     private string? Fresh(Cached? c) => c is not null && _clock.GetUtcNow() < c.ExpiresAt ? c.Token : null;

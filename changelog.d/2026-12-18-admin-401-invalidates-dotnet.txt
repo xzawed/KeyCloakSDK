@@ -1,0 +1,4 @@
+langs: dotnet
+section: Added
+---
+.NET 에 공개 인터페이스 ITokenInvalidator(void Invalidate(string token)) 가 생겼습니다. admin 파사드 요청(토큰 그랜트와 AdminClient.Raw 제외)이 HTTP 401 을 받으면 그 요청이 보낸 bearer(앞뒤 공백을 걷어 낸 값)를 토큰 공급자의 Invalidate 로 넘기고, SDK 의 ClientCredentialsTokenProvider 는 그 토큰이 아직 캐시된 토큰일 때만 캐시를 비워 다음 호출이 새로 그랜트합니다. 전에는 서버가 토큰을 거부해도 만료까지 같은 토큰을 계속 보내 모든 admin 호출이 401 로 실패했습니다. 401 호출 자신은 지금처럼 같은 오류로 실패하고 다시 보내지 않으며, 이 인터페이스를 구현하지 않은 공급자는 달라지지 않습니다.

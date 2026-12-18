@@ -68,6 +68,8 @@ builder.Services.AddKeycloak(config); // registers KeycloakConfig + KeycloakClie
 
 Admin failures surface as `KeycloakNotFoundException` / `KeycloakConflictException` / `KeycloakForbiddenException` (all carrying `KeycloakAdminException.StatusCode`), or `KeycloakTransportException` on a network failure.
 
+When a facade call (not `Raw`) is answered HTTP 401, the token provider's optional `ITokenInvalidator.Invalidate(token)` hears the bearer that call sent; the built-in provider then drops that token if it is still the cached one, so the next call fetches a new one. The 401 call itself still fails and is not retried.
+
 ## Security defaults
 
 - **Algorithm pinning** — the accepted signature algorithms are fixed by config (`RS256` by default); `alg: none` and unsigned tokens are rejected. `Microsoft.IdentityModel` leaves `ValidAlgorithms` unset, which accepts every algorithm it supports, so the SDK pins it explicitly.
