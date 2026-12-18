@@ -90,9 +90,10 @@ module KeycloakSdk
     end
 
     # Called by the ruby-jwt jwks: loader. force=true requests a refetch for an unresolved kid.
-    # ⚠️ `@mutex` guards state only — the HTTP fetch runs outside it, one at a time (single flight). A caller the live
-    # cache answers (`force: false`, or `force: true` with the 30-second gate closed) never waits for an in-flight
-    # fetch; so while a forced refetch is in flight a token whose kid is in the still-live set validates against it.
+    # ⚠️ `@mutex` guards state only — the HTTP fetch runs outside it, one at a time (single flight). A `force: false`
+    # caller with a live set never waits for an in-flight fetch, so while a forced refetch is in flight a token whose
+    # kid is in the still-live set validates against it. A `force: true` caller joins an in-flight fetch whether or not
+    # the 30-second gate is open; with the gate closed and nothing in flight it gets the cache (possibly nil).
     def key_set(force: false)
       loop do
         flight, leading = cached_or_flight(force)
@@ -121,11 +122,12 @@ module KeycloakSdk
       end
     end
 
-    # 게이트가 닫힌 강제 호출은 캐시를 받는다 — 캐시가 없을 때만 도는 적재에 붙는다(nil 캐시에도 게이트가 먼저다).
+    # 게이트가 닫힌 강제 호출은 도는 적재가 있으면 그것에 붙고(회전 직후 새 kid 의 정상 토큰들이 새 집합을 받는다), 없을
+    # 때만 캐시(nil 일 수 있다)를 받는다 — nil 캐시에도 게이트가 먼저다.
     def answered_by_cache?(cache, force)
       return !cache.nil? unless force
 
-      !refetch_allowed? && (!cache.nil? || @flight.nil?)
+      !refetch_allowed? && @flight.nil?
     end
 
     def open_flight(force)

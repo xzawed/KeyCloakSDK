@@ -36,13 +36,15 @@ RSpec.describe KeycloakSdk::JwksStore do
     server.close
   end
 
-  # `hold_from` 번째 요청부터 응답을 붙든다. IdP 는 k1 만 내준다 — k2 는 위조 kid 다.
-  def serve(hold_from:, status: 200)
+  # `hold_from` 번째 요청부터 응답을 붙든다. IdP 는 k1 만 내준다 — k2 는 위조 kid 다. `rotate_at` 번째 요청부터는
+  # k2 도 내준다(키 회전 — 그때부터 k2 는 정상 kid 다).
+  def serve(hold_from:, status: 200, rotate_at: nil)
     served = 0
-    jwks = { keys: [JWT::JWK.new(keys.fetch("k1"), kid: "k1").export] }.to_json
     server.route(path) do |_request|
       served += 1
       held.pop(timeout: hold_seconds) if served >= hold_from
+      kids = rotate_at && served >= rotate_at ? %w[k1 k2] : %w[k1]
+      jwks = { keys: kids.map { |kid| JWT::JWK.new(keys.fetch(kid), kid: kid).export } }.to_json
       [status, {}, status == 200 ? jwks : '{"error":"temporarily_unavailable"}', 0]
     end
   end
@@ -87,18 +89,43 @@ RSpec.describe KeycloakSdk::JwksStore do
     expect(server.requests.size).to eq(2)
   end
 
-  it "while a forced jwks refetch is in flight, plain and gate-closed forced lookups get the held cache at once" do
+  it "while a forced jwks refetch is in flight, a plain lookup gets the held cache at once and a forced one joins" do
     serve(hold_from: 2)
     cached = store.key_set
     refetch = Thread.new { store.key_set(force: true) }
     wait_for_requests(2)
 
     plain, plain_elapsed = timed { store.key_set }
-    forced, forced_elapsed = timed { store.key_set(force: true) } # 게이트는 결정 시각에 찍혔다 — 닫혀 있다
+    forced = Thread.new { store.key_set(force: true) } # 게이트는 결정 시각에 찍혔다 — 닫혀 있지만 도는 재조회에 붙는다
+    sleep(0.2)
+    expect(forced).to be_alive
     held << :release
     expect(refetch.value).not_to equal(cached) # 성공한 재조회는 새 집합으로 바꾼다
-    expect([plain, forced]).to all(equal(cached))
-    expect([plain_elapsed, forced_elapsed].max).to be < hold_seconds / 3
+    expect(forced.value).to equal(refetch.value)
+    expect(plain).to equal(cached)
+    expect(plain_elapsed).to be < hold_seconds / 3
+    expect(server.requests.size).to eq(2)
+  end
+
+  it "a gate-closed forced jwks lookup with nothing in flight gets the cache without a request" do
+    serve(hold_from: 99)
+    cached = store.key_set
+    refetched = store.key_set(force: true) # 게이트를 연다 — 요청 2
+    expect(store.key_set(force: true)).to equal(refetched)
+    expect(refetched).not_to equal(cached)
+    expect(server.requests.size).to eq(2)
+  end
+
+  # 회전 직후 새 kid 의 정상 토큰들이 한꺼번에 온다 — 게이트를 연 하나 뒤의 강제 호출들도 그 재조회에 붙어 새 집합을
+  # 받아야 한다(옛 집합을 받으면 kid 가 없어 정상 토큰이 거부된다).
+  it "concurrent forced jwks lookups during a rotation all receive the new set" do
+    serve(hold_from: 2, rotate_at: 2)
+    expect(validator.validate(token("k1")).subject).to eq("u-k1") # 회전 전 집합 — 요청 1
+    callers = Array.new(8) { Thread.new { attempt { validator.validate(token("k2")) } } }
+    wait_for_requests(2)
+    sleep(0.2) # 나머지가 도착해 붙을 시간
+    held << :release
+    expect(callers.map(&:value)).to all(be_a(KeycloakSdk::ValidatedToken))
     expect(server.requests.size).to eq(2)
   end
 
@@ -122,7 +149,8 @@ RSpec.describe KeycloakSdk::JwksStore do
     sleep(0.2)
     held << :release
     sets = callers.map(&:value)
-    expect(sets.count { |set| set.equal?(cached) }).to eq(7) # 게이트가 닫힌 뒤의 일곱은 살아 있는 캐시를 받는다
+    expect(sets).to all(equal(sets.first)) # 게이트가 닫힌 뒤의 일곱도 그 재조회에 붙어 같은 새 집합을 받는다
+    expect(sets.first).not_to equal(cached)
     expect(server.requests.size).to eq(2)
   end
 
