@@ -20,6 +20,19 @@ type TokenProvider interface {
 	Token(ctx context.Context) (string, error)
 }
 
+// TokenInvalidator is an optional hook a TokenProvider may implement. When an admin facade request (not the token grant,
+// not a request made through Raw) is answered with HTTP 401, the facade calls InvalidateToken with the exact bearer value
+// that request sent (the trimmed token) — so a provider that caches can drop that token and mint a new one on the next
+// Token call. The facade call itself still fails with its *AdminError (HTTP 401); nothing is retried. A provider without
+// the hook is unaffected.
+//
+// The SDK's own provider (NewClientCredentialsTokenProvider) implements it as compare-and-invalidate: the cache is
+// dropped only when it still holds token, so a token refreshed in the meantime is kept. Implementations must be safe for
+// concurrent use and must not block.
+type TokenInvalidator interface {
+	InvalidateToken(token string)
+}
+
 // TokenSource obtains a fresh token set (e.g. via client-credentials).
 //
 // Under NewClientCredentialsTokenProvider one refresh serves every caller waiting for it, so no single caller may
@@ -137,6 +150,17 @@ func (p *clientCredentialsProvider) Token(ctx context.Context) (string, error) {
 		return "", r.Err
 	}
 	return r.Val.(string), nil
+}
+
+// InvalidateToken is the TokenInvalidator hook: it drops the cached token only when it is token, so a token a refresh
+// stored after the refused request went out is kept. An empty token drops nothing.
+func (p *clientCredentialsProvider) InvalidateToken(token string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if token != "" && p.token == token {
+		p.token = ""
+		p.expireAt = 0
+	}
 }
 
 // cached returns the cached token while it is fresh. Token asks it before it waits on a refresh, and the refresh asks it

@@ -16,7 +16,7 @@ func (r *UsersResource) Create(ctx context.Context, user gocloak.User) (string, 
 	if err != nil {
 		return "", err
 	}
-	return created(ctx, "", func(ctx context.Context) error {
+	return created(ctx, r.a, "", func(ctx context.Context) error {
 		_, err := r.a.gc.CreateUser(ctx, tok, r.a.realmPath(), user)
 		return err
 	})
@@ -28,7 +28,7 @@ func (r *UsersResource) Get(ctx context.Context, id string) (*gocloak.User, erro
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.User, error) {
+	return call(ctx, r.a, adminObject, func(ctx context.Context) (*gocloak.User, error) {
 		return r.a.gc.GetUserByID(ctx, tok, r.a.realmPath(), seg)
 	})
 }
@@ -43,7 +43,7 @@ func (r *UsersResource) Search(ctx context.Context, username string, first, max 
 	if username != "" {
 		params.Username = &username
 	}
-	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.User, error) {
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.User, error) {
 		return r.a.gc.GetUsers(ctx, tok, r.a.realmPath(), params)
 	})
 }
@@ -57,7 +57,7 @@ func (r *UsersResource) Update(ctx context.Context, id string, user gocloak.User
 		return err
 	}
 	user.ID = &seg
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.UpdateUser(withoutBody(ctx), tok, r.a.realmPath(), user)
 	})
 }
@@ -68,5 +68,5 @@ func (r *UsersResource) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteUser(withoutBody(ctx), tok, r.a.realmPath(), seg) })
+	return run(ctx, r.a, func(ctx context.Context) error { return r.a.gc.DeleteUser(withoutBody(ctx), tok, r.a.realmPath(), seg) })
 }
