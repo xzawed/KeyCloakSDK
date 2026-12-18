@@ -21,8 +21,24 @@ module KeycloakSdk
         request { @conn.get("admin/realms/#{esc(@realm)}/users/#{esc(id)}", &SettleBody::ONE) }.body
       end
 
+      # Lists users with Keycloak's query parameters as keywords (`first:`, `max:`, `search:`, `username:` …).
+      # `username:` is a **substring** match (Keycloak's default); for one user by exact username use
+      # `find_by_username`. Without `max:` Keycloak returns at most 100.
       def list(**params)
         request { @conn.get("admin/realms/#{esc(@realm)}/users", params, &SettleBody::LIST) }.body
+      end
+
+      # The user whose username is exactly `username` (`exact=true`), as a Hash, or nil when there is none. It asks for
+      # two (`max=2`): Keycloak keeps usernames unique within a realm, so two means that invariant is broken, and
+      # that raises ConflictError (status 409) instead of picking one. Errors are those of `list`.
+      def find_by_username(username)
+        query = { exact: true, first: 0, max: 2, username: username }
+        found = request { @conn.get("admin/realms/#{esc(@realm)}/users", query, &SettleBody::LIST) }.body
+        if found.size > 1
+          raise AdminError.from_status(409, "admin request failed: more than one user has the username (exact match)")
+        end
+
+        found.first
       end
 
       def update(id, representation)

@@ -44,6 +44,8 @@ module Admin3xxSpec
     "users.create" => ["POST", "#{BASE}/users", ->(a) { a.users.create(username: "alice") }],
     "users.get" => ["GET", "#{BASE}/users/u1", ->(a) { a.users.get("u1") }],
     "users.list" => ["GET", "#{BASE}/users", ->(a) { a.users.list }],
+    "users.find_by_username" => ["GET", "#{BASE}/users?exact=true&first=0&max=2&username=a+b%2Fc",
+                                 ->(a) { a.users.find_by_username("a b/c") }],
     "users.update" => ["PUT", "#{BASE}/users/u1", ->(a) { a.users.update("u1", username: "alice") }],
     "users.delete" => ["DELETE", "#{BASE}/users/u1", ->(a) { a.users.delete("u1") }],
     "clients.create" => ["POST", "#{BASE}/clients", ->(a) { a.clients.create(clientId: "c") }],
@@ -69,7 +71,7 @@ module Admin3xxSpec
   }.freeze
 
   # 성공 본문이 배열인 연산 — 나머지는 객체다.
-  LISTS = %w[users.list clients.list groups.list roles.list realms.list].freeze
+  LISTS = %w[users.list users.find_by_username clients.list groups.list roles.list realms.list].freeze
 
   RESOURCES = {
     "users" => KeycloakSdk::Admin::Users,
@@ -176,7 +178,7 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
     it "covers every public #{resource} operation" do
       table = Admin3xxSpec::OPS.keys.filter_map { |op| op.split(".").last if op.start_with?("#{resource}.") }
       expect(klass.public_instance_methods(false).map(&:to_s)).to match_array(table)
-      expect([Admin3xxSpec::OPS.size, Admin3xxSpec::LISTS.size]).to eq([25, 5])
+      expect([Admin3xxSpec::OPS.size, Admin3xxSpec::LISTS.size]).to eq([26, 6])
       expect(Admin3xxSpec::LISTS - Admin3xxSpec::OPS.keys).to be_empty
     end
   end
