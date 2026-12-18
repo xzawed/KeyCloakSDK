@@ -1,18 +1,28 @@
 package io.github.xzawed.keycloak
 
+import com.nimbusds.jose.JOSEObjectType
 import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import com.nimbusds.jose.jwk.source.JWKSource
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder
+import com.nimbusds.jose.jwk.source.RateLimitReachedException
+import com.nimbusds.jose.proc.BadJOSEException
+import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier
+import com.nimbusds.jose.proc.JOSEObjectTypeVerifier
+import com.nimbusds.jose.proc.JWSKeySelector
 import com.nimbusds.jose.proc.JWSVerificationKeySelector
 import com.nimbusds.jose.proc.SecurityContext
+import com.nimbusds.jose.proc.SimpleSecurityContext
 import com.nimbusds.jwt.JWTClaimsSet
 import com.nimbusds.jwt.JWTParser
 import com.nimbusds.jwt.SignedJWT
+import com.nimbusds.jwt.proc.BadJWTException
 import com.nimbusds.jwt.proc.ConfigurableJWTProcessor
 import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier
 import com.nimbusds.jwt.proc.DefaultJWTProcessor
+import com.nimbusds.jwt.proc.JWTClaimsSetVerifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -21,6 +31,7 @@ import kotlinx.coroutines.runInterruptible
 import java.net.MalformedURLException
 import java.net.URI
 import java.net.URISyntaxException
+import java.security.Key
 import java.time.Duration
 
 // 받는 토큰의 길이 상한 — 넘으면 분해·base64/JSON 디코드·JWKS 적재보다 먼저 거부한다(아홉 언어가 함께 움직인다).
@@ -75,15 +86,19 @@ public class JwtValidator private constructor(
 
     private val processor: ConfigurableJWTProcessor<SecurityContext> =
         DefaultJWTProcessor<SecurityContext>().also { p ->
-            // 허용 alg만 통과(JWSVerificationKeySelector) → none/HS256/기타 미허용 alg는 여기서 거부된다.
-            p.setJWSKeySelector(JWSVerificationKeySelector(allowedAlgs, jwkSource))
+            // 세 판정(헤더 typ · 키 선택 · 클레임)을 감싸 거부의 **종류**를 그 호출의 문맥에 적는다 — 판정 자체는 Nimbus
+            // 그대로다. 종류는 고정 문구로만 나간다: 토큰이 고른 값(kid · alg · typ · iss · aud)은 메시지에도 원인 사슬에도
+            // 싣지 않는다(TokenValueEchoTest — Java `JwtValidator` 동형).
+            p.setJWSTypeVerifier(TypeVerifier())
+            // 허용 alg만 통과 → none/HS256/기타 미허용 alg는 여기서 거부된다.
+            p.setJWSKeySelector(KeySelector(allowedAlgs, jwkSource))
             // exactMatchClaims에는 issuer만 둔다: audience까지 넣으면 Nimbus가 aud를 [audience]와
             // "완전 일치"로 요구하게 되어, 실제 Keycloak처럼 aud가 다중값(예: ["it-client","realm-management"])인
             // 정상 토큰이 오탐 거부된다. audience는 requiredAudience(첫 인자)로만 넘겨 "포함 검사"로 검증한다.
             val exact = JWTClaimsSet.Builder().issuer(issuer).build()
             val verifier = DefaultJWTClaimsVerifier<SecurityContext>(audience, exact, setOf("exp"))
             verifier.setMaxClockSkew(skew.seconds.toInt())
-            p.setJWTClaimsSetVerifier(verifier)
+            p.setJWTClaimsSetVerifier(ClaimsVerifier(verifier, issuer, audience))
         }
 
     /**
@@ -118,7 +133,17 @@ public class JwtValidator private constructor(
             if (alg in allowedAlgs && alg.name.startsWith("HS")) {
                 throw TokenValidationException("algorithm not allowed: ${alg.name} (a JWKS holds public keys only)")
             }
-            val claims = onIo { processor.process(jwt, null) }
+            // 거부의 종류를 적는 문맥 — 처리기는 공유되므로 호출마다 새로 만든다. 감싼 판정이 처음 적은 종류만 남는다.
+            val refusal = SimpleSecurityContext()
+            val claims =
+                try {
+                    onIo { processor.process(jwt, refusal) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val kind = refusal[REFUSAL_KIND]
+                    throw TokenValidationException(if (kind == null) "JWT validation failed" else "JWT validation failed: $kind", e)
+                }
             // 검증을 통과한 클레임만 본다 — 검증 전 클레임으로 판정하지 않는다. id_token 길은 종류(typ 허용 목록)가 azp 보다
             // 먼저다 — id_token 이라는 것이 azp 규칙의 전제다(아홉 언어 같은 순서). 전부 TokenValidationException 이라 아래 catch
             // 가 감싸지 않는다(IO 디스패처 밖이라 코루틴 스택 복구의 사본도 아니다).
@@ -313,6 +338,90 @@ public class JwtValidator private constructor(
             skew: Duration = Duration.ofSeconds(30),
         ): JwtValidator = JwtValidator(ImmutableJWKSet<SecurityContext>(jwks), issuer, audience, allowedAlgs, skew)
     }
+}
+
+// 한 번의 validate() 동안 감싼 판정이 거부의 종류를 적는 문맥(Nimbus SimpleSecurityContext)의 열쇠 — Java 자매 동형.
+private const val REFUSAL_KIND: String = "io.github.xzawed.keycloak.refusal-kind"
+
+private fun refused(
+    ctx: SecurityContext?,
+    kind: String,
+) {
+    if (ctx is SimpleSecurityContext) ctx.putIfAbsent(REFUSAL_KIND, kind)
+}
+
+// 헤더 typ — Nimbus 기본값(DefaultJOSEObjectTypeVerifier.JWS: 없음 · "JWT")과 같은 판정. Nimbus 의 거부는 헤더 typ 값을
+// 그대로(CR LF 까지) 싣는다 — 원인으로 달지 않고 값 없는 것으로 바꾼다.
+private class TypeVerifier : JOSEObjectTypeVerifier<SecurityContext> {
+    private val nimbus = DefaultJOSEObjectTypeVerifier<SecurityContext>(JOSEObjectType.JWT, null)
+
+    override fun verify(
+        type: JOSEObjectType?,
+        context: SecurityContext?,
+    ) {
+        try {
+            nimbus.verify(type, context)
+        } catch (e: BadJOSEException) {
+            refused(context, "header typ not allowed")
+            throw BadJOSEException("JOSE header typ not allowed")
+        }
+    }
+}
+
+// 키 선택 — 허용 밖 alg 는 안쪽 선택기도 빈 목록을 내지만 「kid 를 못 찾음」과 같은 Nimbus 문구라, 여기서 먼저 갈라 적는다.
+private class KeySelector(
+    private val allowedAlgs: Set<JWSAlgorithm>,
+    jwkSource: JWKSource<SecurityContext>,
+) : JWSKeySelector<SecurityContext> {
+    private val nimbus = JWSVerificationKeySelector(allowedAlgs, jwkSource)
+
+    override fun selectJWSKeys(
+        header: JWSHeader,
+        context: SecurityContext?,
+    ): List<Key> {
+        if (header.algorithm !in allowedAlgs) {
+            refused(context, "algorithm not allowed")
+            return emptyList()
+        }
+        val found =
+            try {
+                nimbus.selectJWSKeys(header, context)
+            } catch (e: RateLimitReachedException) {
+                refused(context, "unknown kid (refetch rate-limited)")
+                throw e // 메시지 없는 예외다 — 원인으로 남는다
+            }
+        if (found.isEmpty()) refused(context, "unknown kid")
+        return found
+    }
+}
+
+// 클레임 — Nimbus 가 거부한 집합의 종류를 그 검사 순서(aud → 필수 클레임 → iss 정확일치)를 따라 처음 걸린 것으로 고른다.
+// 판정은 Nimbus 가 이미 했다(여기서 받아들이는 일은 없다). exp 부재 · 만료 등은 종류 없이 「JWT validation failed」로 나간다.
+// Nimbus 의 클레임 거부 문구는 값을 싣지 않는다 — 원인으로 남긴다(TokenValueEchoTest 가 사슬 전체를 본다).
+private class ClaimsVerifier(
+    private val nimbus: DefaultJWTClaimsVerifier<SecurityContext>,
+    private val issuer: String,
+    private val audience: String,
+) : JWTClaimsSetVerifier<SecurityContext> {
+    override fun verify(
+        claims: JWTClaimsSet,
+        context: SecurityContext?,
+    ) {
+        try {
+            nimbus.verify(claims, context)
+        } catch (e: BadJWTException) {
+            kindOf(claims)?.let { refused(context, it) }
+            throw e
+        }
+    }
+
+    private fun kindOf(claims: JWTClaimsSet): String? =
+        when {
+            audience !in claims.audience -> "audience mismatch"
+            claims.expirationTime == null -> null
+            claims.issuer != issuer -> "issuer mismatch"
+            else -> null
+        }
 }
 
 // Nimbus JWTClaimsSet → SDK 소유 ValidatedToken 매핑(I.1 동형). ValidatedToken data class(tokens.kt)는

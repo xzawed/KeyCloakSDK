@@ -206,7 +206,7 @@ internal class AuthClientValidateIdTokenTest {
                 }
 
             val refused = assertFailsWith<TokenValidationException> { auth.validateIdToken(idFor(override)) }
-            assertEquals("JWT validation failed", refused.message)
+            assertEquals("JWT validation failed: audience mismatch", refused.message)
             assertEquals(listOf(clientId), auth.validateIdToken(idFor(clientId)).audience)
             assertEquals(listOf(override), auth.validate(accessForTheOverride).audience)
         }
@@ -229,12 +229,12 @@ internal class AuthClientValidateIdTokenTest {
                             typed()
                             issuer("https://evil.example.com/realms/r")
                         },
-                        "JWT validation failed",
+                        "JWT validation failed: issuer mismatch",
                     ),
                     Triple(
                         "algorithm outside the pin",
                         signed(listOf(clientId), alg = JWSAlgorithm.RS512, more = typed),
-                        "JWT validation failed",
+                        "JWT validation failed: algorithm not allowed",
                     ),
                     Triple(
                         "expired beyond the skew",
