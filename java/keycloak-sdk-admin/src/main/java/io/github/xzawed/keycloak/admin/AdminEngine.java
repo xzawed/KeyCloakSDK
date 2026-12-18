@@ -9,8 +9,14 @@ import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.TimeUnit;
 import org.apache.http.HttpConnection;
+import org.apache.http.HttpException;
+import org.apache.http.HttpHost;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.client.methods.Configurable;
 import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.client.protocol.HttpClientContext;
+import org.apache.http.client.utils.URIUtils;
+import org.apache.http.impl.conn.SystemDefaultRoutePlanner;
 import org.apache.http.protocol.HttpContext;
 import org.apache.http.protocol.HttpCoreContext;
 import org.jboss.resteasy.client.jaxrs.engines.ApacheHttpClient43Engine;
@@ -75,9 +81,40 @@ final class AdminEngine extends ApacheHttpClient43Engine implements HttpContextP
     this.httpContextProvider = this;
   }
 
+  /**
+   * JVM 의 프록시 설정({@code ProxySelector.getDefault()} — {@code http(s).proxyHost} 등)을 요청마다 묻는다. RESTEasy 가 지은 HttpClient 는
+   * {@code DefaultRoutePlanner}(프록시를 보지 않는다)라 admin 레인만 프록시를 건너뛰고 대상에 곧바로 붙었다 — auth 레인
+   * ({@code BoundedTransport})은 {@code SystemDefaultRoutePlanner(null)} 로 따랐다. 엔진을 새로 짓지 않으려고(클래스 설명) 라우트
+   * 계획기를 바꾸지 않고 같은 계획기가 고른 프록시를 요청 구성에 싣는다 — 요청 구성의 프록시가 있으면 HttpClient 의 계획기가 그것으로 라우트를
+   * 짓는다(https 는 CONNECT 터널). 빌더가 기본 프록시를 걸었으면(이 SDK 는 걸지 않는다) 그것을 둔다. 시험 {@code AdminProxyTest}.
+   */
+  private static final class JvmProxy extends SystemDefaultRoutePlanner {
+    static final JvmProxy INSTANCE = new JvmProxy();
+
+    private JvmProxy() {
+      super(null); // null — 고정된 선택기가 아니라 부를 때마다 ProxySelector.getDefault()
+    }
+
+    HttpHost proxyFor(HttpRequestBase request) throws HttpException {
+      return determineProxy(URIUtils.extractHost(request.getURI()), request, HttpClientContext.create());
+    }
+  }
+
   @Override
   protected void loadHttpMethod(ClientInvocation request, HttpRequestBase httpMethod) throws Exception {
     super.loadHttpMethod(request, httpMethod);
+    // RESTEasy 의 loadHttpMethod 는 리다이렉트 설정을 걸며 요청 구성을 늘 단다(클라이언트 기본값 — 타임아웃 — 의 사본). 없으면 그 기본값에서
+    // 시작한다 — 빈 구성을 달면 요청 구성이 기본값을 통째로 대신해 타임아웃을 잃는다.
+    RequestConfig config = httpMethod.getConfig();
+    if (config == null) {
+      config = httpClient instanceof Configurable c && c.getConfig() != null ? c.getConfig() : RequestConfig.DEFAULT;
+    }
+    if (config.getProxy() == null) {
+      HttpHost proxy = JvmProxy.INSTANCE.proxyFor(httpMethod);
+      if (proxy != null) {
+        httpMethod.setConfig(RequestConfig.copy(config).setProxy(proxy).build());
+      }
+    }
     Exchange exchange = new Exchange(httpMethod, readTimeoutMillis);
     request.getMutableProperties().put(EXCHANGE, exchange);
     NEXT_CONTEXT.set(exchange);
