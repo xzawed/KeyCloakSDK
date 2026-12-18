@@ -41,7 +41,9 @@ import org.apache.http.client.protocol.HttpClientContext
 import org.apache.http.config.ConnectionConfig
 import org.apache.http.config.MessageConstraints
 import org.apache.http.conn.HttpClientConnectionManager
+import org.apache.http.impl.client.HttpClientBuilder
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager
+import org.apache.http.impl.conn.SystemDefaultRoutePlanner
 import org.apache.http.protocol.HttpContext
 import org.apache.http.protocol.HttpCoreContext
 import org.jboss.resteasy.client.jaxrs.ClientHttpEngine
@@ -64,6 +66,7 @@ import org.keycloak.admin.client.resource.UserResource
 import org.keycloak.admin.client.spi.StreamMessageBodyReader
 import java.io.IOException
 import java.io.InputStream
+import java.net.ProxySelector
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.TimeUnit
@@ -195,7 +198,7 @@ public class AdminClient internal constructor(
                     builder.isTrustManagerDisabled ||
                     builder.sniHostNames.isNotEmpty()
             builder.httpEngine(
-                BoundedEngineBuilder(config.readTimeout.toMillis().toInt(), builder.getConnectionTTL(TimeUnit.MILLISECONDS), customTls)
+                BoundedEngineBuilder(config.readTimeout.toMillis().toInt(), builder.getConnectionTTL(TimeUnit.MILLISECONDS), customTls, builder)
                     .resteasyClientBuilder(builder)
                     .build(),
             )
@@ -227,11 +230,17 @@ public class AdminClient internal constructor(
  * [AdminEngine] 이 감싼다 — 교환마다 읽지 않고 끊을 손잡이를 달아, 가드가 거부한 응답과 결과를 얻은 자원 응답의 나머지를 HttpCore 가
  * 비우지 않게 하고 오류 본문은 상한까지만 쥐며, 응답을 요청을 보낸 때부터 [readTimeoutMillis](설정의 읽기 타임아웃) 안에 다 읽는다.
  */
+//
+// HttpClient 는 RESTEasy 의 `ClientHttpEngineBuilder43.createEngine`(6.2.15, 보안 관리자 없는 분기)과 같은 설정으로 여기서 짓고 경로 계획기
+// 하나만 더한다 — [SystemDefaultRoutePlanner] 가 요청마다 JVM 기본 `ProxySelector`(`http(s).proxyHost` · `setDefault`)를 묻는다(auth 레인
+// [io.github.xzawed.keycloak.BoundedTransport] 와 같다). RESTEasy 의 것은 계획기가 없어 admin 만 프록시를 건너 직접 나갔다(`AdminProxyTest`).
+// 빌더에 준 프록시(`defaultProxy` — 요청 구성)는 계획기보다 앞선다(HttpClient 의 `DefaultRoutePlanner`).
 @Suppress("DEPRECATION")
 private class BoundedEngineBuilder(
     private val readTimeoutMillis: Int,
     private val ttlMillis: Long,
     private val customTls: Boolean,
+    private val client: ResteasyClientBuilder,
 ) : org.jboss.resteasy.client.jaxrs.engines.ClientHttpEngineBuilder43() {
     override fun createEngine(
         cm: HttpClientConnectionManager?,
@@ -244,9 +253,29 @@ private class BoundedEngineBuilder(
         // 풀 크기가 0 보다 크면 RESTEasy 는 풀을 짓는다(기본 50) — 다른 것이 오면 여기서 터져 조용히 한도를 잃지 않는다
         val pool = deadlinedPool(cm as PoolingHttpClientConnectionManager, theContext, verifier, ttlMillis, customTls)
         pool.defaultConnectionConfig = ADMIN_BOUNDED_HEAD
-        // RESTEasy 는 ApacheHttpClient43Engine 을 짓는다 — 다른 것이 오면 여기서 터져 조용히 끊기를 잃지 않는다
-        val built = super.createEngine(pool, rcBuilder, defaultProxy, responseBufferSize, verifier, theContext)
-        return AdminEngine(built as org.jboss.resteasy.client.jaxrs.engines.ApacheHttpClient43Engine, readTimeoutMillis)
+        val requestConfig = rcBuilder!!.setProxy(defaultProxy).build()
+        val http =
+            HttpClientBuilder
+                .create()
+                .setConnectionManager(pool)
+                .evictExpiredConnections()
+                .evictIdleConnections(IDLE_EVICT_SECONDS, TimeUnit.SECONDS)
+                .setDefaultRequestConfig(requestConfig)
+                .disableContentCompression()
+                .setRoutePlanner(SystemDefaultRoutePlanner(null as ProxySelector?))
+        if (!client.isCookieManagementEnabled) http.disableCookieManagement()
+        if (client.isDisableAutomaticRetries) http.disableAutomaticRetries()
+        val built = org.jboss.resteasy.client.jaxrs.engines.ApacheHttpClient43Engine(http.build(), true)
+        built.responseBufferSize = responseBufferSize
+        built.hostnameVerifier = verifier
+        built.sslContext = theContext
+        built.isFollowRedirects = client.isFollowRedirects
+        return AdminEngine(built, readTimeoutMillis)
+    }
+
+    private companion object {
+        // RESTEasy 가 고른 값 그대로(WildFly 의 기본) — 노는 연결을 치우는 주기
+        const val IDLE_EVICT_SECONDS = 60L
     }
 }
 
