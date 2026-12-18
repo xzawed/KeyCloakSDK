@@ -44,6 +44,26 @@ public class JwtValidatorTests
         return $$"""{"iss":"{{iss}}","sub":"user-1","aud":{{aud}},"exp":{{DateTimeOffset.UtcNow.ToUnixTimeSeconds() + expOffset}},"iat":{{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}}{{typClaim}}{{extra}}}""";
     }
 
+    // X-09 — 비어 있는(또는 null) AllowedAlgorithms 는 IdentityModel 에서 아무것도 핀하지 않는다(ValidAlgorithms 빈/null =
+    // 전부 허용). 공개 생성자가 그것을 구성 단계에서 거부한다 — 기본값(RS256)은 그대로다.
+    [Fact]
+    public void Empty_allowed_algorithms_fail_at_construction()
+    {
+        using var http = new HttpClient();
+        var empty = new JwtValidatorOptions { Issuer = Issuer, Audiences = new[] { "it-client" }, AllowedAlgorithms = Array.Empty<string>() };
+        var ex = Assert.Throws<KeycloakConfigException>(() => new JwtValidator(Issuer, empty, http));
+        Assert.Equal("AllowedAlgorithms must be non-empty", ex.Message);
+
+        var none = new JwtValidatorOptions { Issuer = Issuer, Audiences = new[] { "it-client" }, AllowedAlgorithms = null! };
+        Assert.Equal("AllowedAlgorithms must be non-empty",
+            Assert.Throws<KeycloakConfigException>(() => new JwtValidator(Issuer, none, http)).Message);
+
+        // The default still constructs, and pins RS256.
+        var defaults = new JwtValidatorOptions { Issuer = Issuer, Audiences = new[] { "it-client" } };
+        Assert.Equal(new[] { "RS256" }, defaults.AllowedAlgorithms);
+        _ = new JwtValidator(Issuer, defaults, http);
+    }
+
     // 경계 변환(등록부 boundary-exception-conversion-incomplete) — 공개 생성자는 issuer 문자열을 받고 JWKS 주소를 그 뒤에
     // 붙인다. 쓸 수 없는 주소의 예외(UriFormatException · 상대 주소의 InvalidOperationException)는 첫 검증 때 나고, 검증 경계가
     // SDK 예외로 바꾼다(§4) — 그 변환을 고정한다(Kotlin · Node 는 같은 자리에서 샜다).
