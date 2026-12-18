@@ -43,7 +43,13 @@ export interface FakeIdp {
     redirected: number
   }
   /** 마지막으로 받은 값 — admin 의 Authorization 헤더, introspect 의 `token`, 토큰 요청의 `refresh_token`. */
-  readonly last: { adminAuthorization?: string; introspectToken?: string; refreshToken?: string }
+  readonly last: {
+    adminAuthorization?: string
+    /** 마지막 admin 요청의 경로와 쿼리 그대로(`req.url`) — 와이어의 쿼리 순서를 본다. */
+    adminUrl?: string
+    introspectToken?: string
+    refreshToken?: string
+  }
   /** 마지막으로 보낸 덧댄 본문에서 서버가 실제로 써 보낸 바이트 — 읽기가 끊겼는지를 가른다. */
   bytesWritten: number
   setJwks(jwks: unknown): void
@@ -134,6 +140,7 @@ export async function startFakeIdp(): Promise<FakeIdp> {
     if (path.startsWith('/admin/')) {
       idp.counts.admin += 1
       idp.last.adminAuthorization = req.headers['authorization']
+      idp.last.adminUrl = req.url
       await readForm(req)
       return send(res, idp.admin)
     }

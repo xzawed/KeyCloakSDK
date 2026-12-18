@@ -75,6 +75,8 @@ try {
 
 `validate()` expects the token's `aud` to contain `clientId` by default, but a stock realm does not put the client id into a client-credentials token. Either pass `expectedAudience: 'my-api'` to `create()` to check the audience your tokens actually carry, or add an audience mapper to the client in Keycloak (Client scopes → dedicated scope → Add mapper → Audience).
 
+When an admin facade call (not `raw()`) is answered HTTP 401, the SDK passes the Bearer that call sent to the token provider's optional `invalidate(token)`. The built-in `ClientCredentialsTokenProvider` then drops its cached token if it is still that one, so the next call obtains a new token; the 401 call itself still fails with its usual `KeycloakAdminError` and is not retried. A custom `TokenProvider` can implement the same hook.
+
 `KeycloakClient` implements `AsyncDisposable`, so `await using client = KeycloakClient.create(…)` cleans up when the scope exits.
 
 For the browser/authorization-code flow, start with `client.auth.createAuthorizationRequest(redirectUri)` and exchange the callback with `client.auth.exchangeCode(code, redirectUri, codeVerifier, nonce)`. Pass `nonce` back: openid-client compares the claim, then the exchange runs `validateIdToken`. If you omit it, openid-client refuses an id_token that carries a nonce (the other eight SDKs skip the id_token check). `redirectUri` must be an absolute URL without a query or a fragment. Both calls send it normalized (`http://localhost:3000` goes out as `http://localhost:3000/`), because Keycloak requires the two requests to carry the same string. Register that form, or a `/*` wildcard, in the client's Valid Redirect URIs.

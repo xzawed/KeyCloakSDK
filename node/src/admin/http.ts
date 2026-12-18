@@ -163,7 +163,22 @@ async function send(
     // 읽기 기한은 늘 있다 — `AdminClient.create` 가 설정을 다시 검사해 readTimeoutMs 는 1..2^31-1 이다.
     signal: AbortSignal.timeout(http.timeoutMs),
   })
+  if (res.status === 401) invalidate(http.tokenProvider, bearer)
   return { res, bearer }
+}
+
+/**
+ * A facade request answered 401 — hands the Bearer it sent to the provider's optional `invalidate` hook so a caching
+ * provider re-grants on the next call (test `admin-401-invalidate.test.ts`). Nothing is resent and the
+ * caller still rejects with the same 401 error: an exception the hook throws is swallowed so it cannot replace that
+ * error. `raw()` never comes here — its registered provider exposes `getAccessToken` only.
+ */
+function invalidate(provider: TokenProvider, bearer: string): void {
+  try {
+    provider.invalidate?.(bearer)
+  } catch {
+    // 훅의 실패는 401 오류를 바꾸지 않는다.
+  }
 }
 
 /** {@link send} 의 결과 — 응답과 그 요청이 `Authorization: Bearer` 뒤에 실은 값. */
