@@ -1,0 +1,4 @@
+langs: kotlin
+section: Fixed
+---
+JWKS refresh-ahead(캐시 수명의 마지막 30초에 백그라운드로 미리 가져오기)가 이제 프로세스에 하나뿐인 공유 실행기의 데몬 스레드(keycloak-sdk-jwks-refresh-<n>, 많아야 4개, 60초 놀면 끝남)에서 돕니다. 전에는 검증기마다 Nimbus 기본 실행기가 데몬이 아닌 스레드를 하나씩 만들고 끝내지 않아, 검증기 20개면 스레드 20개가 남고 JVM 종료가 늦어졌습니다. AuthClient.close() 는 이제 그 검증기의 JWKS 키 원천을 닫습니다(전에는 아무것도 하지 않았습니다). 캐시 수명 300초와 refresh-ahead 동작은 그대로입니다.
