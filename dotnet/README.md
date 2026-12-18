@@ -68,6 +68,8 @@ builder.Services.AddKeycloak(config); // registers KeycloakConfig + KeycloakClie
 
 Admin failures surface as `KeycloakNotFoundException` / `KeycloakConflictException` / `KeycloakForbiddenException` (all carrying `KeycloakAdminException.StatusCode`), or `KeycloakTransportException` on a network failure.
 
+`Users.SearchAsync(username)` is Keycloak's substring match (`"al"` also finds `sally`). For the one user with exactly that username use `Users.FindByUsernameAsync(username)`: `null` when there is none, and `KeycloakConflictException` if the server ever returns two.
+
 When a facade call (not `Raw`) is answered HTTP 401, the token provider's optional `ITokenInvalidator.Invalidate(token)` hears the bearer that call sent; the built-in provider then drops that token if it is still the cached one, so the next call fetches a new one. The 401 call itself still fails and is not retried.
 
 ## Security defaults
