@@ -22,7 +22,9 @@ import java.security.KeyStore;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -369,6 +371,45 @@ class ConnectionReuseTest {
     }
   }
 
+  /**
+   * 풀의 기다림(연결 빌리기)은 제 예산을 따로 갖는다 — 읽기 타임아웃이다(빌리기를 청한 때부터). 연결 타임아웃(1 초)보다 긴 응답(2 초)이
+   * 50 자리를 쥔 동안 기다리던 10 호출이 실패하지 않고, 응답의 마감(읽기 3 초)은 빌린 뒤 보낸 때부터라 기다림 2 초 + 응답 2 초도 그 안이다.
+   * 예전에는 기다림이 연결 타임아웃이라 10 호출이 {@link BoundedTransport#POOL_TIMEOUT} 으로 실패했다(등록부
+   * {@code jvm-transport-50-per-route}).
+   */
+  @Test @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD) void concurrentCalls_overTheCap_waitForAPoolLease_withinTheReadTimeout() throws Exception {
+    try (RawServer server = new RawServer(null, p -> {
+      while (p.readRequest() != null) {
+        Thread.sleep(2_000);
+        p.write(ok(ACTIVE));
+      }
+    })) {
+      AuthClient auth = authClient("http://127.0.0.1:" + server.port(), Duration.ofSeconds(1), Duration.ofSeconds(3));
+      long start = System.nanoTime();
+      List<FutureTask<Boolean>> calls = concurrently(60, () -> auth.introspect("tok").isActive());
+      Map<String, Integer> outcomes = new TreeMap<>();
+      try {
+        for (FutureTask<Boolean> call : calls) {
+          String outcome;
+          try {
+            outcome = String.valueOf(call.get(30, TimeUnit.SECONDS));
+          } catch (java.util.concurrent.ExecutionException e) {
+            outcome = e.getCause() + " <- " + e.getCause().getCause();
+          }
+          outcomes.merge(outcome, 1, Integer::sum);
+        }
+      } finally {
+        cancelAll(calls);
+      }
+      long millis = (System.nanoTime() - start) / 1_000_000;
+      System.out.println("[ConnectionReuseTest] PoolLease 동시 60 (연결 1 s · 읽기 3 s · 지연 2 s) → " + millis + " ms · 동시 최고 "
+          + server.peakOpen + " · 결말 " + outcomes);
+      assertEquals(Map.of("true", 60), outcomes);
+      assertEquals(BoundedTransport.MAX_PER_ROUTE, server.peakOpen.get());
+      assertEquals(0, leased());
+    }
+  }
+
   // ───────────── 끊기 — 다 읽지 않은 연결은 풀로 돌아가지 않는다 ─────────────
 
   /**
@@ -701,15 +742,15 @@ class ConnectionReuseTest {
   }
 
   /**
-   * 경로의 연결 50 개가 모두 쓰이는 동안 연결 타임아웃(1 초)이 지나면, 연결을 기다리던 호출은 JDK 의 타임아웃이다(응답과 무관한 상수
-   * 메시지 — 연결을 빌리지 못했으니 끊을 것도 없다). 연결을 쥔 호출들은 그대로 끝난다.
+   * 경로의 연결 50 개가 모두 쓰이는 동안 읽기 타임아웃(2 초 — 연결 타임아웃 1 초가 아니다)이 지나면, 연결을 기다리던 호출은 JDK 의
+   * 타임아웃이다(응답과 무관한 상수 메시지 — 연결을 빌리지 못했으니 끊을 것도 없다). 기다림은 끝없지 않다. 연결을 쥔 호출들은 그대로 끝난다.
    */
-  @Test @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD) void aCallThatCannotGetAPooledConnection_timesOutAfterTheConnectTimeout() throws Exception {
+  @Test @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD) void aCallThatCannotGetAPoolLease_timesOutAfterTheReadTimeout() throws Exception {
     java.util.concurrent.CountDownLatch busy = new java.util.concurrent.CountDownLatch(BoundedTransport.MAX_PER_ROUTE);
     try (RawServer server = new RawServer(null, p -> {
       p.readRequest();
       busy.countDown();
-      Thread.sleep(3_000);
+      Thread.sleep(5_000);
       p.write(ok(ACTIVE));
     })) {
       String base = "http://127.0.0.1:" + server.port();
@@ -717,13 +758,13 @@ class ConnectionReuseTest {
       List<FutureTask<Boolean>> holders = concurrently(BoundedTransport.MAX_PER_ROUTE, () -> holder.introspect("tok").isActive());
       try {
         assertTrue(busy.await(10, TimeUnit.SECONDS), "연결 50 개가 차지 않았다");
-        AuthClient waiting = authClient(base, Duration.ofSeconds(1), Duration.ofSeconds(10));
+        AuthClient waiting = authClient(base, Duration.ofSeconds(1), Duration.ofSeconds(2));
         long start = System.nanoTime();
         KeycloakTransportException e = assertThrows(KeycloakTransportException.class, () -> waiting.introspect("tok"));
         long millis = (System.nanoTime() - start) / 1_000_000;
         assertInstanceOf(SocketTimeoutException.class, e.getCause());
         assertEquals(BoundedTransport.POOL_TIMEOUT, e.getCause().getMessage());
-        assertTrue(millis >= 900 && millis < 2_900, () -> millis + " ms");
+        assertTrue(millis >= 1_900 && millis < 3_900, () -> millis + " ms");
         for (FutureTask<Boolean> call : holders) assertTrue(call.get(20, TimeUnit.SECONDS));
       } finally {
         cancelAll(holders);

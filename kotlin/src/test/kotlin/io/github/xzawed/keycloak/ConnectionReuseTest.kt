@@ -382,6 +382,46 @@ internal class ConnectionReuseTest {
         }
     }
 
+    // 풀의 기다림(연결 빌리기)은 제 예산을 따로 갖는다 — 읽기 타임아웃이다(빌리기를 청한 때부터). 연결 타임아웃(1 초)보다 긴 응답(2 초)이
+    // 50 자리를 쥔 동안 기다리던 10 호출이 실패하지 않고, 응답의 마감(읽기 3 초)은 빌린 뒤 보낸 때부터라 기다림 2 초 + 응답 2 초도 그 안이다.
+    // 예전에는 기다림이 연결 타임아웃이라 10 호출이 POOL_TIMEOUT 으로 실패했다(등록부 jvm-transport-50-per-route).
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    fun `concurrent calls over the cap wait for a pool lease within the read timeout`() {
+        CrtRawServer(null) { p ->
+            while (p.readRequest() != null) {
+                Thread.sleep(2_000)
+                p.write(crtOk(CRT_ACTIVE))
+            }
+        }.use { server ->
+            val auth = crtAuth("http://127.0.0.1:${server.port}", Duration.ofSeconds(1), Duration.ofSeconds(3))
+            val start = System.nanoTime()
+            val outcomes =
+                runBlocking {
+                    (1..60)
+                        .map {
+                            async(Dispatchers.IO) {
+                                try {
+                                    auth.introspect("tok").active.toString()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Throwable) {
+                                    "$e <- ${e.cause}"
+                                }
+                            }
+                        }.awaitAll()
+                }.groupingBy { it }.eachCount()
+            val millis = crtElapsedMillis(start)
+            println(
+                "[ConnectionReuseTest] PoolLease 동시 60 (연결 1 s · 읽기 3 s · 지연 2 s) → $millis ms · 동시 최고 ${server.peakOpen} · " +
+                    "결말 $outcomes",
+            )
+            assertEquals(mapOf("true" to 60), outcomes)
+            assertEquals(CRT_MAX_PER_ROUTE, server.peakOpen.get())
+            assertEquals(0, crtLeased())
+        }
+    }
+
     // ───────────── 끊기 — 다 읽지 않은 연결은 풀로 돌아가지 않는다 ─────────────
 
     // 상한을 넘는 본문(끝없는 1 바이트 청크) — 거부한 연결은 읽지 않고 끊긴다: 서버의 쓰기가 곧 실패하고, 다음 호출은 새 연결이며, 그
@@ -711,16 +751,16 @@ internal class ConnectionReuseTest {
         }
     }
 
-    // 경로의 연결 50 개가 모두 쓰이는 동안 연결 타임아웃(1 초)이 지나면, 연결을 기다리던 호출은 JDK 의 타임아웃이다(응답과 무관한 상수
-    // 메시지 — 연결을 빌리지 못했으니 끊을 것도 없다). 연결을 쥔 호출들은 그대로 끝난다.
+    // 경로의 연결 50 개가 모두 쓰이는 동안 읽기 타임아웃(2 초 — 연결 타임아웃 1 초가 아니다)이 지나면, 연결을 기다리던 호출은 JDK 의
+    // 타임아웃이다(응답과 무관한 상수 메시지 — 연결을 빌리지 못했으니 끊을 것도 없다). 기다림은 끝없지 않다. 연결을 쥔 호출들은 그대로 끝난다.
     @Test
     @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
-    fun `a call that cannot get a pooled connection times out after the connect timeout`() {
+    fun `a call that cannot get a pool lease times out after the read timeout`() {
         val busy = CountDownLatch(CRT_MAX_PER_ROUTE)
         CrtRawServer(null) { p ->
             p.readRequest()
             busy.countDown()
-            Thread.sleep(3_000)
+            Thread.sleep(5_000)
             p.write(crtOk(CRT_ACTIVE))
         }.use { server ->
             val base = "http://127.0.0.1:${server.port}"
@@ -728,13 +768,13 @@ internal class ConnectionReuseTest {
             runBlocking {
                 val holders = (1..CRT_MAX_PER_ROUTE).map { async(Dispatchers.Default) { holder.introspect("tok").active } }
                 assertTrue(busy.await(10, TimeUnit.SECONDS), "연결 50 개가 차지 않았다")
-                val waiting = crtAuth(base, Duration.ofSeconds(1), Duration.ofSeconds(10))
+                val waiting = crtAuth(base, Duration.ofSeconds(1), Duration.ofSeconds(2))
                 val start = System.nanoTime()
                 val e = assertFailsWith<KeycloakTransportException> { waiting.introspect("tok") }
                 val millis = crtElapsedMillis(start)
                 assertIs<SocketTimeoutException>(e.cause)
                 assertEquals(CRT_POOL_TIMEOUT, e.cause?.message)
-                assertTrue(millis in 900 until 2_900, "$millis ms")
+                assertTrue(millis in 1_900 until 3_900, "$millis ms")
                 assertTrue(holders.awaitAll().all { it })
             }
             assertEquals(CRT_MAX_PER_ROUTE, server.accepted.get())
