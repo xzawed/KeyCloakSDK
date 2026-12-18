@@ -84,4 +84,14 @@ RSpec.describe KeycloakSdk::JwtValidator, "#validate — token value echo" do
     expect(failures).to be_empty, failures.join("\n")
     expect(tops.size).to eq(cases.size)
   end
+
+  # A ruby-jwt message the SDK has not listed as fixed is never carried — only the error's class name is. (No public
+  # path reaches one today: ruby-jwt's crit check, which quotes the extension names, is not part of `JWT.decode`.)
+  it "names only the class of a ruby-jwt error whose message it does not list" do
+    refusal = KeycloakSdk.const_get(:JwtRefusal)
+    error = JWT::InvalidCritError.new("Crit header contains unknown extensions: CRITCANARY\r\nX")
+    expect(refusal.text(error, "app", false)).to eq("JWT::InvalidCritError")
+    expired = JWT::ExpiredSignature.new("Signature has expired")
+    expect(refusal.text(expired, "app", false)).to eq("Signature has expired")
+  end
 end

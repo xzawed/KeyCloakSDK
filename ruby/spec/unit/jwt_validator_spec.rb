@@ -268,7 +268,7 @@ RSpec.describe KeycloakSdk::JwtValidator do
 
     it "holds aud to the client_id it is given, not the configured audience" do
       expect { validator.validate_id_token(sign(id_claims), client_id: "other-client") }
-        .to raise_error(KeycloakSdk::TokenValidationError, /Invalid audience\. Expected other-client,/)
+        .to raise_error(KeycloakSdk::TokenValidationError, /audience mismatch \(expected other-client\)/)
     end
 
     it "shares the key cache with validate" do
@@ -314,7 +314,7 @@ RSpec.describe KeycloakSdk::JwtValidator do
       it "judges the kind after the other checks (a foreign aud without typ is refused for its aud)" do
         token = sign(base_claims("aud" => "someone-else").except("typ"))
         expect { validator.validate_id_token(token, client_id: audience) }
-          .to raise_error(KeycloakSdk::TokenValidationError, /Invalid audience\. Expected app,/)
+          .to raise_error(KeycloakSdk::TokenValidationError, /audience mismatch \(expected app\)/)
       end
     end
   end
@@ -507,9 +507,9 @@ RSpec.describe KeycloakSdk::JwtValidator do
         expect { hs_validator.validate(forged_hs(alg)) }
           .to raise_error(KeycloakSdk::TokenValidationError, want) { |e| expect(e.cause).to be_nil }
         expect(a_request(:get, jwks_url)).not_to have_been_made
-        # 허용 목록 밖이면 지금의 문구 그대로다(ruby-jwt 의 핀).
+        # 허용 목록 밖이면 ruby-jwt 의 핀이 거부한다(문구는 SDK 의 고정 문구 — token_value_echo_spec).
         expect { validator.validate(forged_hs(alg)) }
-          .to raise_error(KeycloakSdk::TokenValidationError, "JWT validation failed: Expected a different algorithm")
+          .to raise_error(KeycloakSdk::TokenValidationError, "JWT validation failed: algorithm not allowed")
         expect(hs_validator.validate(sign(base_claims)).subject).to eq("user-1")
         expect(a_request(:get, jwks_url)).to have_been_made.once
       end

@@ -126,7 +126,7 @@ RSpec.describe "Authorization code exchange against a real Keycloak", :integrati
     not_id = if access_aud.include?("it-web")
                'JWT validation failed: not an id_token (typ is not "ID")'
              else
-               /Invalid audience\. Expected it-web,/
+               /audience mismatch \(expected it-web\)/
              end
     expect { kc.auth.validate_id_token(tokens.access_token) }.to raise_error(KeycloakSdk::TokenValidationError, not_id)
     # 교환이 돌려준 접근 토큰도 서버가 발급한 그 사용자의 활성 토큰이다(Grok 레그: 자리표시자로 바꿔도 통과했다).
@@ -174,7 +174,7 @@ RSpec.describe "Authorization code exchange against a real Keycloak", :integrati
     # 접근 토큰 검증은 재정의를 쓴다 — 이 토큰은 client_id(it-web)는 담지만 it-client 는 담지 않는다.
     expect(new_client.auth.validate(tokens.access_token).audience).to include("it-web")
     expect { kc.auth.validate(tokens.access_token) }
-      .to raise_error(KeycloakSdk::TokenValidationError, /Invalid audience\. Expected it-client,/)
+      .to raise_error(KeycloakSdk::TokenValidationError, /audience mismatch \(expected it-client\)/)
   end
 
   # 재정의와 **같은** aud 라도 client_id 가 없으면 id_token 을 거부한다 — 실서버가 서명한 토큰으로.
@@ -189,7 +189,7 @@ RSpec.describe "Authorization code exchange against a real Keycloak", :integrati
     request, code = login(kc)
     expect { exchange(kc, request, code) }.to raise_error(KeycloakSdk::AuthError) { |e|
       expect(e.message).to start_with("authorization_code exchange failed: invalid id_token: ")
-      expect(e.message).to include("Invalid audience. Expected it-web-foreign-aud,") # client_id 를 기대했다
+      expect(e.message).to include("audience mismatch (expected it-web-foreign-aud)") # client_id 를 기대했다
     }
   end
 
@@ -246,7 +246,7 @@ RSpec.describe "Authorization code exchange against a real Keycloak", :integrati
   # 허용한 변형은 SDK 가 키를 찾기 전에 거부해 하위 원인이 없다(등록부 hs-refusal-rests-on-libraries).
   # 첫 변형은 `Config` **기본** 핀(RS256)이다 — 명시하지 않아야 기본값이 넓어지는 회귀를 잡는다.
   {
-    nil => ["JWT::IncorrectAlgorithm", /Expected a different algorithm\z/], # 알고리즘 핀이 먼저 거부한다
+    nil => ["JWT::IncorrectAlgorithm", /algorithm not allowed\z/], # 알고리즘 핀이 먼저 거부한다
     %w[RS256 HS256] => [nil, /algorithm not allowed: HS256 \(a JWKS holds public keys only\)\z/] # 핀을 열어도 거부한다
   }.each do |algorithms, (lower, reason)|
     it "refuses an id_token signed by a key outside the JWKS (algorithms #{algorithms&.join('+') || 'default'})" do

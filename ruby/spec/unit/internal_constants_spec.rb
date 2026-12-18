@@ -17,6 +17,11 @@ RSpec.describe KeycloakSdk do
     expect { described_class::RedirectUri }.to raise_error(NameError, /private constant/)
   end
 
+  it "keeps JwtRefusal private (not public API)" do
+    expect(described_class.constants).not_to include(:JwtRefusal)
+    expect { described_class::JwtRefusal }.to raise_error(NameError, /private constant/)
+  end
+
   # The grant's secret parameter names live in the private OAuthErrorCode (GRANT_SECRETS), not on AuthClient.
   it "adds no constant to AuthClient after ruby-v1.4.1" do
     expect(described_class::AuthClient.constants).to eq([:OAUTH_CODE])
