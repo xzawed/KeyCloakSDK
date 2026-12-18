@@ -4,7 +4,7 @@ require "spec_helper"
 require "jwt"
 require "openssl"
 
-# kid missing: a header without a String kid is refused before the key lookup and any JWKS request, as an unknown kid
+# kid missing: a header without a non-empty String kid is refused before any JWKS request, as an unknown kid
 # (registry kid-missing-divergent): Keycloak writes a kid on every token, and a refetch cannot add one. ruby-jwt refused
 # all three before too (an x5t alone included — measured), in its own words; the nine now share the unknown kid's.
 # rubocop:disable-next RSpec/MultipleMemoizedHelpers -- the RSA key · issuer · JWKS url · config · http · validator each hold one place
@@ -44,7 +44,8 @@ RSpec.describe KeycloakSdk::JwtValidator, "#validate — kid missing" do
   {
     "no kid" => { "alg" => "RS256" },
     "an x5t and no kid" => { "alg" => "RS256", "x5t" => "x5t-thumbprint" },
-    "a kid that is not a String" => { "alg" => "RS256", "kid" => 7 }
+    "a kid that is not a String" => { "alg" => "RS256", "kid" => 7 },
+    "an empty kid" => { "alg" => "RS256", "kid" => "" }
   }.each do |name, header|
     it "refuses a header with #{name} on both paths, before any JWKS request" do
       expect { validator.validate(sign(header)) }

@@ -2,6 +2,7 @@ package io.github.xzawed.keycloak.auth;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.nimbusds.jose.JWEAlgorithm;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -78,6 +79,18 @@ class KidMissingTest {
   @Test void kidMissingIsRefusedOnBothPathsBeforeAnyJwksRequest() throws Exception {
     String access = signed(new JWSHeader.Builder(JWSAlgorithm.RS256).build(), "Bearer");
     String idToken = signed(new JWSHeader.Builder(JWSAlgorithm.RS256).build(), "ID");
+    assertEquals("JWT validation failed: unknown kid",
+        assertThrows(TokenValidationException.class, () -> auth.validate(access)).getMessage());
+    assertEquals("JWT validation failed: unknown kid",
+        assertThrows(TokenValidationException.class, () -> auth.validateIdToken(idToken)).getMessage());
+    assertEquals(0, hits.get());
+  }
+
+  /** 빈 kid 도 kid 가 없는 것이다 — 모르는 kid 로, JWKS 요청 없이. */
+  @Test void kidMissingEmptyKidIsRefusedOnBothPathsBeforeAnyJwksRequest() throws Exception {
+    String access = signed(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("").build(), "Bearer");
+    String idToken = signed(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("").build(), "ID");
+    assertTrue(Base64URL.from(access.split("\\.")[0]).decodeToString().contains("\"kid\":\"\""));
     assertEquals("JWT validation failed: unknown kid",
         assertThrows(TokenValidationException.class, () -> auth.validate(access)).getMessage());
     assertEquals("JWT validation failed: unknown kid",

@@ -1,5 +1,5 @@
 /**
- * A header with no string `kid` is refused before the key lookup and any JWKS request, with the unknown kid's error
+ * A header with no non-empty string `kid` is refused before the key lookup and any JWKS request, with the unknown kid's error
  * (registry `kid-missing-divergent`) — Keycloak writes a kid on every token, and a refetch cannot add one. Before, jose
  * took the one key matching the alg: with Keycloak's default JWKS shape (an RS256 `sig` key plus an RSA-OAEP `enc` key)
  * a token without a kid was accepted (measured 2026-12-18).
@@ -62,6 +62,7 @@ describe('kid missing', () => {
   it.each([
     ['no kid', {}],
     ['a kid that is not a string', { kid: 7 }],
+    ['an empty kid', { kid: '' }],
   ])(
     'refuses a header with %s on the access path, before any JWKS request',
     async (_name, header) => {

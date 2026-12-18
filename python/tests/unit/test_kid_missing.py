@@ -1,4 +1,5 @@
-"""문자열 kid 가 없는 헤더는 키를 찾기 전에 모르는 kid 로 거부한다 (kid-missing-divergent).
+"""빈 kid · 문자열 아닌 kid · kid 없음은 키를 찾기 전에 모르는 kid 로 거부한다
+(kid-missing-divergent).
 
 Keycloak 은 모든 토큰에 kid 를 쓰고, 재조회는 헤더에 kid 를 더하지 못한다 —
 JWKS 를 적재하지도
@@ -55,7 +56,7 @@ def _sign(header: dict[str, object], typ: str = "Bearer") -> str:
         return f"{signing_input.decode()}.{b64sig}"
     token = jjwt.encode({"alg": "RS256", **header}, claims, _KEY)
     head = json.loads(base64.urlsafe_b64decode(token.split(".")[0] + "=="))
-    assert ("kid" in head) == ("kid" in header)  # joserfc 가 kid 를 채우지 않았다
+    assert head.get("kid") == header.get("kid")  # joserfc 가 kid 를 채우거나 바꾸지 않았다
     return token
 
 
@@ -63,7 +64,11 @@ def _b64json(value: object) -> str:
     return base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
 
 
-_HEADERS = [pytest.param({}, id="no kid"), pytest.param({"kid": 7}, id="kid not a string")]
+_HEADERS = [
+    pytest.param({}, id="no kid"),
+    pytest.param({"kid": 7}, id="kid not a string"),
+    pytest.param({"kid": ""}, id="empty kid"),
+]
 
 
 @pytest.mark.parametrize("header", _HEADERS)

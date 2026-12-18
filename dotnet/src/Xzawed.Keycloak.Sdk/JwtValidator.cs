@@ -322,8 +322,8 @@ public sealed class JwtValidator
             throw UnknownKid();
     }
 
-    /// <summary>Whether the header carries a <c>kid</c> that is a JSON string.</summary>
-    private static bool HasStringKid(JsonWebToken jwt) => jwt.TryGetHeaderValue<string>("kid", out var kid) && kid is not null;
+    /// <summary>Whether the header carries a <c>kid</c> that is a non-empty JSON string.</summary>
+    private static bool HasStringKid(JsonWebToken jwt) => jwt.TryGetHeaderValue<string>("kid", out var kid) && kid is { Length: > 0 };
 
     /// <summary>The unresolved kid's refusal — its message and inner type, the IDX code included.</summary>
     private static KeycloakTokenValidationException UnknownKid() =>

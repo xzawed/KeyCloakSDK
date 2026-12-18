@@ -90,7 +90,7 @@ def refuse_hs_algorithm(token: str, allowed_algs: Collection[str]) -> None:
 
 
 def refuse_missing_kid(token: str, allowed_algs: Collection[str]) -> None:
-    """문자열 `kid` 가 없는 헤더를 **키를 찾기 전에** 모르는 kid 로 거부한다
+    """비지 않은 문자열 `kid` 가 없는 헤더를 **키를 찾기 전에** 모르는 kid 로 거부한다
     (등록부 kid-missing-divergent).
 
     Keycloak 은 모든 토큰에 kid 를 쓰고, 재조회는 헤더에 kid 를 더하지 못한다 —
@@ -100,7 +100,8 @@ def refuse_missing_kid(token: str, allowed_algs: Collection[str]) -> None:
     """
     header = _header(token)
     alg = header.get("alg")
-    if isinstance(alg, str) and alg in allowed_algs and not isinstance(header.get("kid"), str):
+    kid = header.get("kid")
+    if isinstance(alg, str) and alg in allowed_algs and not (isinstance(kid, str) and kid):
         raise TokenKeyError(UNKNOWN_KID)
 
 

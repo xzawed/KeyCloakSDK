@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * kid 없는 머리는 키 조회 · JWKS 요청 전에 모르는 kid 로 거부한다(등록부 kid-missing-divergent) — Keycloak 은 모든 토큰에
@@ -85,6 +86,24 @@ class KidMissingTest {
         withRealm { auth, iss, hits ->
             val access = signed(JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims(iss, "Bearer"))
             val idToken = signed(JWSHeader.Builder(JWSAlgorithm.RS256).build(), claims(iss, "ID"))
+            assertEquals(
+                "JWT validation failed: unknown kid",
+                assertFailsWith<TokenValidationException> { auth.validate(access) }.message,
+            )
+            assertEquals(
+                "JWT validation failed: unknown kid",
+                assertFailsWith<TokenValidationException> { auth.validateIdToken(idToken) }.message,
+            )
+            assertEquals(0, hits.get())
+        }
+
+    /** 빈 kid 도 kid 가 없는 것이다 — 모르는 kid 로, JWKS 요청 없이. */
+    @Test
+    fun `kid missing empty kid is refused on both paths before any JWKS request`(): Unit =
+        withRealm { auth, iss, hits ->
+            val access = signed(JWSHeader.Builder(JWSAlgorithm.RS256).keyID("").build(), claims(iss, "Bearer"))
+            val idToken = signed(JWSHeader.Builder(JWSAlgorithm.RS256).keyID("").build(), claims(iss, "ID"))
+            assertTrue(Base64URL.from(access.split(".")[0]).decodeToString().contains("\"kid\":\"\""))
             assertEquals(
                 "JWT validation failed: unknown kid",
                 assertFailsWith<TokenValidationException> { auth.validate(access) }.message,

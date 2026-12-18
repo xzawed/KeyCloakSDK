@@ -14,7 +14,7 @@ using Xzawed.Keycloak;
 namespace Xzawed.Keycloak.Sdk.Tests;
 
 /// <summary>
-/// A header with no string <c>kid</c> is refused before any JWKS fetch or refetch, as an unknown kid (registry
+/// A header with no non-empty string <c>kid</c> is refused before any JWKS fetch or refetch, as an unknown kid (registry
 /// <c>kid-missing-divergent</c>) — Keycloak writes one on every token, and a refetch cannot add one. Left to IdentityModel,
 /// a kid-less token signed by a key outside the set asked for a forced refetch; one signed by a key of the set reached
 /// <c>RequireKidSelectedKey</c> only after the JWKS load.
@@ -39,6 +39,8 @@ public class KidMissingTests
     [Theory]
     [InlineData("""{"alg":"RS256","typ":"JWT"}""", false)]        // no kid, signed by the realm key
     [InlineData("""{"alg":"RS256","typ":"JWT"}""", true)]         // no kid, signed by a key outside the set
+    [InlineData("""{"alg":"RS256","kid":"","typ":"JWT"}""", false)] // an empty kid
+    [InlineData("""{"alg":"RS256","kid":"","typ":"JWT"}""", true)]  // an empty kid, signed by a key outside the set
     public async Task Kid_missing_is_refused_before_any_JWKS_request(string headerJson, bool stranger)
     {
         using var server = WireMockServer.Start();

@@ -525,7 +525,7 @@ export class JwtValidator {
       if (
         typeof alg === 'string' &&
         this.opts.allowedAlgs.includes(alg) &&
-        typeof header?.kid !== 'string'
+        (typeof header?.kid !== 'string' || header.kid === '')
       ) {
         throw new joseErrors.JWKSNoMatchingKey()
       }

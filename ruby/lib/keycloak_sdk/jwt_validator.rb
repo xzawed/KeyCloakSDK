@@ -167,13 +167,14 @@ module KeycloakSdk
       raise TokenValidationError, "JWT validation failed: algorithm not allowed: #{alg} (a JWKS holds public keys only)"
     end
 
-    # 문자열 `kid` 가 없는 헤더는 키 조회 · JWKS 요청 전에 모르는 kid 로 거부한다(등록부 kid-missing-divergent) — Keycloak 은
+    # 비지 않은 문자열 `kid` 가 없는 헤더는 JWKS 요청 전에 모르는 kid 로 거부한다(등록부 kid-missing-divergent) — Keycloak 은
     # 모든 토큰에 kid 를 쓰고, 재조회는 헤더에 kid 를 더하지 못한다. ruby-jwt 도 거부했지만(x5t 만 있어도 — 실측) 제 문구
     # (`No key id (kid) or x5t …` · `Invalid type for kid …`)였다 — 아홉 언어가 모르는 kid 의 거부로 맞춘다. 핀 밖 alg 와
     # 읽을 수 없는 헤더는 지금처럼 ruby-jwt 가 거부한다.
     def reject_kidless!(token)
       head = header(token)
-      return unless head["alg"].is_a?(String) && allowed_alg?(head["alg"]) && !head["kid"].is_a?(String)
+      return unless head["alg"].is_a?(String) && allowed_alg?(head["alg"])
+      return if head["kid"].is_a?(String) && !head["kid"].empty?
 
       raise TokenValidationError, "JWT validation failed: unknown kid"
     end
