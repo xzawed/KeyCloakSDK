@@ -67,6 +67,8 @@ client.close
 
 The five admin resources — `users` / `clients` / `roles` / `groups` / `realms` — offer symmetric CRUD, and `client.admin.raw` is the escape hatch to the underlying bearer-authenticated `Faraday::Connection`.
 
+When an admin resource call (not `raw`) gets HTTP 401, the SDK passes the bearer it sent to the token provider's optional `invalidate(token)` and raises the 401 error as before, without resending. The built-in provider then drops that token if it is still the cached one, so the next call fetches a new token. A provider of your own can implement `invalidate(token)` to do the same.
+
 ## Security defaults
 
 The SDK replaces the unsafe library defaults rather than inheriting them:

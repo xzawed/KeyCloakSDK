@@ -3,6 +3,9 @@
 module KeycloakSdk
   # Duck interface: an implementation responds to #access_token → String.
   # admin receives tokens only through this interface (no dependency on auth, §4 coupling rule).
+  # Optional: #invalidate(token). When a facade admin request (not `raw`) gets HTTP 401, admin calls it with the exact
+  # bearer it sent (trimmed, below) — if the provider responds to it — and still raises that request's 401 error,
+  # without resending. Use it to drop a cached token the server no longer accepts.
   # admin strips leading and trailing SP · HTAB · CR · LF from that value before sending it, and if what is left is not
   # an RFC 6750 bearer token it rejects it before the request (`BearerGrammar`).
   module TokenProvider
@@ -87,7 +90,7 @@ module KeycloakSdk
       loop do
         flight, leading = cached_or_flight
         return flight if flight.is_a?(String)
-        return lead(flight) if leading
+        return lead(flight) { grant } if leading
 
         outcome = flight.wait
         next if outcome.equal?(Flight::ABANDONED)
@@ -95,6 +98,18 @@ module KeycloakSdk
 
         return outcome
       end
+    end
+
+    # Drops the cached token if it is `token` — the admin facade calls this with the bearer it sent when that request
+    # got HTTP 401, so the next call grants again. A token granted since (not equal to `token`) is kept. Returns nil.
+    def invalidate(token)
+      @mutex.synchronize do
+        if @cached && @cached == token
+          @cached = nil
+          @expires_at = 0.0
+        end
+      end
+      nil
     end
 
     private
@@ -111,11 +126,11 @@ module KeycloakSdk
       end
     end
 
-    # 부여를 이끈다 — 성공이면 캐시를 채우고, 어느 쪽이든 그 부여를 내리고(뒤에 온 호출은 새 부여를 한다) 결과를 붙은
-    # 호출들에게 넘긴다. 결과 없이 끝나면(Thread#kill 같은 StandardError 밖) ABANDONED 를 넘긴다.
+    # 부여(블록 — `grant`)를 이끈다 — 성공이면 캐시를 채우고, 어느 쪽이든 그 부여를 내리고(뒤에 온 호출은 새 부여를 한다)
+    # 결과를 붙은 호출들에게 넘긴다. 결과 없이 끝나면(Thread#kill 같은 StandardError 밖) ABANDONED 를 넘긴다.
     def lead(flight)
       outcome = Flight::ABANDONED
-      granted = grant
+      granted = yield
       outcome = granted.first
     rescue StandardError => e
       outcome = e

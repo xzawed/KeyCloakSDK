@@ -93,6 +93,8 @@ module HostilePathMatrixSpec
     "Admin::BearerAuth#on_request" => "Faraday 미들웨어 훅 — Faraday 가 요청 Env 를 넘겨 부른다. admin 요청은 전부 " \
                                       "이것을 지나고 그 요청은 부른 자원 메서드의 행(TOKEN_GRANT)에 잡힌다(Go 의 " \
                                       "wireScrubTransport.RoundTrip 과 같은 자리)",
+    "Admin::BearerAuth#on_complete" => "Faraday 미들웨어 훅 — Faraday 가 응답 Env 를 넘겨 부른다. 파사드 요청의 401 에 " \
+                                       "공급자의 invalidate 를 부를 뿐 요청을 내지 않는다(admin_401_invalidate_spec)",
     "TokenSet#pretty_print" => "PP 훅 — `pp` 가 PrettyPrint 를 넘겨 부르고 `inspect` 를 찍을 뿐이다(tokens.rb)",
     "AuthorizationRequest#pretty_print" => "PP 훅 — `pp` 가 PrettyPrint 를 넘겨 부르고 `inspect` 를 찍을 뿐이다(tokens.rb)",
     "Http.build" => "커넥션 팩토리 — Config 를 받아 Faraday 커넥션을 조립할 뿐이다. 그 커넥션의 요청은 그것을 쓰는 " \
@@ -114,7 +116,7 @@ module HostilePathMatrixSpec
     "AuthClient#create_authorization_request" => "네트워크 없는 인가 URL 조립 — 합성 인자(JWS 문자열)는 절대 URI 가 아니라 " \
                                                  "계약대로 무엇을 만들기 전에 ConfigError 다(RFC 6749 §3.1.2 · " \
                                                  "redirect_uri.rb). 거부와 받은 값의 조립은 " \
-                                                 "authorization_redirect_uri_spec 이, 요청 없음은 host_http_config_spec 이 잰다"
+                                                 "authorization_redirect_uri_spec 이, URL 은 authorization_url_spec 이 잰다"
   }.freeze
 
   # W3b 에서 빠져도 되는 CODE_EXCHANGE 행과 그 이유. nonce 파라미터를 **이름**으로 파생하므로 nonce 를 다른 이름으로

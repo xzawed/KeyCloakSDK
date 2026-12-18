@@ -34,6 +34,12 @@ module KeycloakSdk
       LIST = ->(req) { req.options.context = (req.options.context || {}).merge(FACADE_READ => Array) }
       ONE = ->(req) { req.options.context = (req.options.context || {}).merge(FACADE_READ => Hash) }
 
+      # 파사드가 보낸 요청인가 — 위 표시 셋 중 하나를 달았다(`raw` 로 보낸 요청에는 없다).
+      def self.facade?(env)
+        context = env.request.context
+        context.is_a?(Hash) && (context.key?(UNREAD) || context.key?(FACADE_READ))
+      end
+
       # 흘려 받는 요청(`on_data` — `raw` 호출자만 쓴다)은 정하지 않는다: 본문은 오는 대로 호출자에게 가고 Faraday 는 쥐지
       # 않는다. 정하면 어댑터가 읽은 응답을 다시 읽어 IOError(read_body called twice)였다.
       def call(env)
