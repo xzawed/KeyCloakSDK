@@ -1,0 +1,4 @@
+langs: php
+section: Added
+---
+PHP: `users()->findByUsername(string $username): ?User` 를 더했습니다 — 정확히 그 username 인 사용자 하나를 돌려주고 없으면 `null` 입니다(`exact=true&first=0&max=2&username=…`). Keycloak 이 둘을 돌려주면 첫째를 고르지 않고 `KeycloakConflictError`(409)를 던집니다. `users()->search()` 는 criteria 가 `exact` 를 세우지 않는 한 username 을 부분 일치로 찾는다고 문서에 적었습니다.
