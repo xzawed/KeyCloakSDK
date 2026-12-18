@@ -283,7 +283,7 @@ dev(테스트 csproj — **앵커 있음**):
 | 단위 테스트 | `xunit` | 2.9.3 |
 | 테스트 어댑터 | `xunit.runner.visualstudio` | 4.0.2 |
 | 커버리지 수집 | `coverlet.collector` | 10.1.1 |
-| HTTP 목 | `WireMock.Net` | 2.36.0 |
+| HTTP 목 | `WireMock.Net` | 2.37.0 |
 | 통합 테스트 | `Testcontainers.Keycloak` | 4.17.0 |
 
 **PHP 확정 의존성(composer.json, 정확 핀/범위 지정)**:
