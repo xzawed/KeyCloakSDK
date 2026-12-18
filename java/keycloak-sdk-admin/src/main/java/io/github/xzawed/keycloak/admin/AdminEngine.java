@@ -9,10 +9,8 @@ import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.TimeUnit;
 import org.apache.http.HttpConnection;
-import org.apache.http.HttpException;
 import org.apache.http.HttpHost;
 import org.apache.http.client.config.RequestConfig;
-import org.apache.http.client.methods.Configurable;
 import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.client.protocol.HttpClientContext;
 import org.apache.http.client.utils.URIUtils;
@@ -87,30 +85,20 @@ final class AdminEngine extends ApacheHttpClient43Engine implements HttpContextP
    * ({@code BoundedTransport})은 {@code SystemDefaultRoutePlanner(null)} 로 따랐다. 엔진을 새로 짓지 않으려고(클래스 설명) 라우트
    * 계획기를 바꾸지 않고 같은 계획기가 고른 프록시를 요청 구성에 싣는다 — 요청 구성의 프록시가 있으면 HttpClient 의 계획기가 그것으로 라우트를
    * 짓는다(https 는 CONNECT 터널). 빌더가 기본 프록시를 걸었으면(이 SDK 는 걸지 않는다) 그것을 둔다. 시험 {@code AdminProxyTest}.
+   * 새 타입을 두지 않고(FacadeDumpTest 가 뿌리에서 닿지 않는 상태 있는 타입을 막는다) 공개 {@code determineRoute} 의 프록시만 쓴다 — 요청
+   * 구성에 프록시가 없고 문맥이 비었으니 그 라우트의 프록시는 선택기의 답이다.
    */
-  private static final class JvmProxy extends SystemDefaultRoutePlanner {
-    static final JvmProxy INSTANCE = new JvmProxy();
-
-    private JvmProxy() {
-      super(null); // null — 고정된 선택기가 아니라 부를 때마다 ProxySelector.getDefault()
-    }
-
-    HttpHost proxyFor(HttpRequestBase request) throws HttpException {
-      return determineProxy(URIUtils.extractHost(request.getURI()), request, HttpClientContext.create());
-    }
-  }
+  private static final SystemDefaultRoutePlanner JVM_PROXY = new SystemDefaultRoutePlanner(null); // null — 부를 때마다 getDefault()
 
   @Override
   protected void loadHttpMethod(ClientInvocation request, HttpRequestBase httpMethod) throws Exception {
     super.loadHttpMethod(request, httpMethod);
-    // RESTEasy 의 loadHttpMethod 는 리다이렉트 설정을 걸며 요청 구성을 늘 단다(클라이언트 기본값 — 타임아웃 — 의 사본). 없으면 그 기본값에서
-    // 시작한다 — 빈 구성을 달면 요청 구성이 기본값을 통째로 대신해 타임아웃을 잃는다.
+    // RESTEasy 의 loadHttpMethod 는 리다이렉트 설정을 걸며 요청 구성을 늘 단다(클라이언트 기본값 — 타임아웃 — 의 사본). 그 사본에 프록시만
+    // 더한다 — 빈 구성을 새로 달면 요청 구성이 기본값을 통째로 대신해 타임아웃을 잃는다(그래서 구성이 없으면 손대지 않는다).
     RequestConfig config = httpMethod.getConfig();
-    if (config == null) {
-      config = httpClient instanceof Configurable c && c.getConfig() != null ? c.getConfig() : RequestConfig.DEFAULT;
-    }
-    if (config.getProxy() == null) {
-      HttpHost proxy = JvmProxy.INSTANCE.proxyFor(httpMethod);
+    if (config != null && config.getProxy() == null) {
+      HttpHost proxy = JVM_PROXY.determineRoute(URIUtils.extractHost(httpMethod.getURI()), httpMethod,
+          HttpClientContext.create()).getProxyHost();
       if (proxy != null) {
         httpMethod.setConfig(RequestConfig.copy(config).setProxy(proxy).build());
       }
