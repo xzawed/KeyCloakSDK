@@ -126,7 +126,7 @@ function target(http: AdminHttp, path: string, query: ReadonlyArray<QueryParam> 
 
 /**
  * admin-client 가 보내는 것과 같은 요청을 보낸다(`lib/resources/agent.js` 의 `#requestWithParams`) — 머리는 같은
- * 순서로(`authorization` · `accept`, 본문이 있으면 `content-type`), 주소는 같은 조립으로(서버 주소의 경로에 이 경로를
+ * 순서로(`authorization` · `accept`, 본문이 있으면 `content-type` — 다른 것은 `accept-encoding: identity` 하나다), 주소는 같은 조립으로(서버 주소의 경로에 이 경로를
  * `joinPath` 처럼 이어 `pathname` 에 넣는다 — URL 이 점 조각을 풀므로 {@link segment} 가 `.` · `..` 를 먼저 거부한다),
  * 리다이렉트는 따르지 않고 기한은
  * 요청마다다. 같은지는 `test/unit/admin-response-body.test.ts` 가 와이어로 대조한다.
@@ -156,6 +156,9 @@ async function send(
   const headers = new Headers([
     ['authorization', `Bearer ${bearer}`],
     ['accept', 'application/json, text/plain, */*'],
+    // undici 의 fetch 는 이 머리가 없을 때만 자기 `gzip, deflate` 를 단다 — 2xx 본문은 풀지 않으므로({@link successBody})
+    // 압축을 청하지 않는다.
+    ['accept-encoding', 'identity'],
   ])
   if (json !== undefined) headers.set('content-type', 'application/json')
   const res = await fetch(target(http, path, query), {
@@ -297,13 +300,32 @@ function hasShape(value: unknown, shape: Shape): boolean {
 }
 
 /**
+ * 그 응답이 `identity` 가 아닌 내용 코딩을 알리는가 — `Content-Encoding` 이 있고, 모든 줄을 이은 값의 앞뒤 SP · HTAB 를 뗀
+ * 값이 ASCII 대소문자를 무시해 `identity` 가 아니다(코딩 목록 `gzip, br` 도 그렇다). undici 의 fetch 는 gzip · deflate · br
+ * 본문을 읽을 때 풀고 그것을 끌 수 없다 — 64 KB 가 64 MiB 로 풀린다(main 44847300 실측: 65,267 → 67,108,876 바이트).
+ * 그런 2xx 본문은 {@link successBody} 가 읽지 않는다. 파사드는 `accept-encoding: identity` 를 보내므로({@link send}) 그렇게
+ * 답하는 서버는 청하지 않은 것을 보낸 것이다.
+ */
+function encoded(res: Response): boolean {
+  const coding = res.headers.get('content-encoding')
+  if (coding === null) return false
+  // 정규식(`[ \t]+$`)으로 떼지 않는다 — {@link createdId} 와 같은 까닭(긴 안쪽 공백 줄에서 제곱으로 돈다).
+  let start = 0
+  let end = coding.length
+  while (start < end && (coding[start] === ' ' || coding[start] === '\t')) start++
+  while (end > start && (coding[end - 1] === ' ' || coding[end - 1] === '\t')) end--
+  return coding.slice(start, end).toLowerCase() !== 'identity'
+}
+
+/**
  * 2xx 본문 — 미디어 타입이 `application/json` 이고 끝까지 읽어 **UTF-8 JSON 텍스트일 때만** 그 값을 쓴다(등록부
  * node-admin-non-json-2xx-string · 규칙은 ruby-admin-rest-charset 와 같다). 미디어 타입은 토큰 응답과 같은 판정이다
  * ({@link jsonMedia} — 모든 줄을 ", " 로 이은 값, 쉼표가 어디든 있으면 아니다 · 헤더 없음도 아니다): 아니면 본문을 읽지 않고
  * 취소한 뒤 같은 오류다(묶음 v — 완전한 JSON 이어도 `text/plain` · `application/problem+json` 은 쓰지 않는다). Content-Type 의
  * charset 은 보지 않고(RFC 8259 §8.1 · §11) 바이트에서 인코딩을 짐작하지도 않는다. 앞머리 EF BB BF · 잘 짜이지 않은 UTF-8 ·
  * JSON 이 아닌 텍스트(0x00 · 빈 본문 · 공백만인 본문 포함)는 원인 없는 {@link KeycloakTransportError} 다 — `JSON.parse` 의
- * SyntaxError 메시지는 본문을 인용한다. 상한은 걸지 않는다 — 목록은 정당하게 크다.
+ * SyntaxError 메시지는 본문을 인용한다. 상한은 걸지 않는다 — 목록은 정당하게 크다. 대신 압축을 풀지 않는다 — `identity` 가
+ * 아닌 `Content-Encoding` 을 단 본문({@link encoded})도 읽지 않고 취소한 뒤 같은 오류다(64 KB 가 64 MiB 로 풀리는 증폭).
  *
  * 예전에는 admin-client 처럼 `parse(await res.text())` 였다 — `text()` 가 앞머리 BOM 을 떼고 잘못된 바이트를 U+FFFD 로
  * 바꿨고, JSON 이 아니면 문자열 그대로(빈 본문은 `''`) 표현 타입으로 돌려줬다. `raw()` 는 admin-client 그대로다.
@@ -315,7 +337,7 @@ function hasShape(value: unknown, shape: Shape): boolean {
  * JSON 객체(`null` · 배열이 아닌)가 아니면 같은 오류다. 객체의 안(멤버)은 보지 않는다.
  */
 async function successBody(res: Response, shape: Shape): Promise<unknown> {
-  if (!jsonMedia(res.headers.get('content-type'))) {
+  if (!jsonMedia(res.headers.get('content-type')) || encoded(res)) {
     await discard(res)
     throw new KeycloakTransportError('admin response is not UTF-8 JSON')
   }
@@ -336,7 +358,7 @@ async function successBody(res: Response, shape: Shape): Promise<unknown> {
 
 /**
  * A list GET — on a 2xx, returns the body's JSON array. A Content-Type that is not `application/json` (none included), a
- * body that is not UTF-8 JSON text (whatever its `charset`), an empty or whitespace-only one included, or JSON text whose
+ * `Content-Encoding` other than `identity` (the body is never decompressed — the request asks for `identity`), a body that is not UTF-8 JSON text (whatever its `charset`), an empty or whitespace-only one included, or JSON text whose
  * top-level value is not an array (`null` included), or is an array holding an element that is not a JSON object (`null`,
  * a number, a string, a boolean or an array), is a {@link KeycloakTransportError} with no cause.
  */

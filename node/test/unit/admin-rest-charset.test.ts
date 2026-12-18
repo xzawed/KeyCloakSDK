@@ -32,8 +32,10 @@
  * object. Any other top-level value (`null` included) is the `not json` error, compared with the control the same way.
  * Keycloak 26.6 answers all ten with that shape. A get answered 404 stays `KeycloakNotFoundError`.
  */
+import { once } from 'node:events'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { brotliCompressSync, createGzip, deflateSync, gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { AdminClient } from '../../src/admin/index.js'
 import { defineConfig } from '../../src/config.js'
@@ -221,15 +223,27 @@ let admin: AdminClient
 /** What every admin GET answers — this status (200 when absent), Content-Type (`null`: no header) and these bytes. */
 let answer: { readonly contentType: string | null; readonly body: Buffer; readonly status?: number }
 let adminRequests = 0
+/** The `Content-Encoding` every admin answer carries (none when `undefined`) — the gzip success body cells set it. */
+let contentEncoding: string | undefined
+/** Each admin request's `accept-encoding` header lines, as received — `[]` when it sent none. */
+let acceptEncodings: string[][] = []
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     req.on('end', () => {
-      if ((req.url ?? '').startsWith('/admin/')) adminRequests += 1
+      if ((req.url ?? '').startsWith('/admin/')) {
+        adminRequests += 1
+        acceptEncodings.push(
+          req.rawHeaders.filter(
+            (_, i, all) => i % 2 === 1 && all[i - 1]?.toLowerCase() === 'accept-encoding',
+          ),
+        )
+      }
       // `res.end(buffer)` sends the bytes as they are — no charset conversion on the wire. node:http adds no
       // Content-Type of its own, so `null` leaves the response without one. A 204 goes out with no Content-Length.
       const status = answer.status ?? 200
       res.writeHead(status, {
+        ...(contentEncoding === undefined ? {} : { 'content-encoding': contentEncoding }),
         ...(answer.contentType === null ? {} : { 'content-type': answer.contentType }),
         ...(status === 204 ? {} : { 'content-length': String(answer.body.length) }),
       })
@@ -439,5 +453,129 @@ describe('admin REST charset — a facade list read uses a 2xx array only when e
         })
       }
     })
+  }
+})
+
+/*
+ * Admin gzip success body (the node twin of python's `python-admin-gzip-unbounded`): a facade read's 2xx body is never
+ * decoded. undici's fetch sends `accept-encoding: gzip, deflate` unless the request sets one, and decodes a gzip ·
+ * deflate · br body on read with no way to turn that off — measured on main 44847300: a `users.search` 200 whose 65,267
+ * wire bytes inflate to 67,108,876 was read whole and returned (peak RSS +219 MB). Success bodies stay byte-unbounded
+ * (lists are legitimately large), so the rule is not a cap: every facade request asks for `identity`, and a 2xx whose
+ * `Content-Encoding` is present and not `identity` (ASCII case ignored, SP · HTAB trimmed; any coding list) is
+ * cancelled unread and is the `not json` error. Error bodies keep their decoded-byte cap; `raw()` (admin-client) is out of scope.
+ */
+
+/** The marker the gzip cells carry where the read binds it — read back when a body is used, quoted by no error. */
+const GZ_MARKER = 'gz-marker'
+
+/** A body the read would use — its shape with the marker. */
+const gzText = (r: Read): string => (r.list ? `[{"id":"${GZ_MARKER}"}]` : `{"id":"${GZ_MARKER}"}`)
+
+/**
+ * The read's shape with 64 MiB of JSON whitespace before its member, gzip-compressed as a stream (level 9) — neither side
+ * holds the inflated text. Returns the wire bytes and the inflated length.
+ */
+async function gzipBomb(r: Read): Promise<{ wire: Buffer; inflated: number }> {
+  const [open, close] = r.list ? ['[', `{"id":"${GZ_MARKER}"}]`] : ['{', `"id":"${GZ_MARKER}"}`]
+  const gz = createGzip({ level: 9 })
+  const out: Buffer[] = []
+  gz.on('data', (c: Buffer) => out.push(c))
+  const ended = once(gz, 'end')
+  const spaces = Buffer.alloc(1024 * 1024, 0x20)
+  gz.write(open)
+  for (let i = 0; i < 64; i += 1) if (!gz.write(spaces)) await once(gz, 'drain')
+  gz.end(close)
+  await ended
+  return { wire: Buffer.concat(out), inflated: open.length + 64 * spaces.length + close.length }
+}
+
+/** Codings a 2xx may name — each with its body encoded as named (so a decoding client reads the marker back). */
+const ENCODED_CELLS: Readonly<
+  Record<string, readonly [coding: string, encode: (b: Buffer) => Buffer]>
+> = {
+  gzip: ['gzip', (b) => gzipSync(b)],
+  'GZIP (case)': ['GZIP', (b) => gzipSync(b)],
+  deflate: ['deflate', (b) => deflateSync(b)],
+  br: ['br', (b) => brotliCompressSync(b)],
+  'gzip, br (a coding list)': ['gzip, br', (b) => brotliCompressSync(gzipSync(b))],
+  'an unknown coding over plain JSON': ['x-kcsdk-unknown', (b) => b],
+}
+
+/** Codings that are `identity` — the plain body is used. */
+const IDENTITY_CELLS: Readonly<Record<string, string>> = {
+  identity: 'identity',
+  'IDENTITY (case)': 'IDENTITY',
+}
+
+/** {@link outcome} with this `Content-Encoding` on the answer — reset afterwards so the other cells see none. */
+async function encodedOutcome(
+  r: Pick<Surface, 'call'>,
+  coding: string,
+  body: Buffer,
+): Promise<Outcome> {
+  contentEncoding = coding
+  try {
+    return await outcome(r, JSON_TYPE, body)
+  } finally {
+    contentEncoding = undefined
+  }
+}
+
+/** The `not json` control, measured first with no `Content-Encoding`, then the encoded cell — the same error, one request. */
+async function expectEncodedNotJson(r: Pick<Surface, 'call'>, coding: string, body: Buffer) {
+  const control = await outcome(r, JSON_TYPE, Buffer.from('not json'))
+  expect(control.error, 'the control: a 2xx body `not json` fails').toBeDefined()
+  expect(control.requests).toBe(1)
+  const got = await encodedOutcome(r, coding, body)
+  expect(got).toEqual(control)
+  expect(quotesBody(got).concat(got.error?.message.includes(GZ_MARKER) ? [GZ_MARKER] : [])).toEqual(
+    [],
+  )
+}
+
+describe('admin gzip success body — every facade request asks for identity', () => {
+  const calls: Readonly<Record<string, (a: AdminClient) => Promise<unknown>>> = {
+    ...Object.fromEntries(Object.entries(READS).map(([name, r]) => [name, r.call])),
+    'users.update': (a) => a.users.update('u1', { username: 'u' }),
+    'users.delete': (a) => a.users.delete('u1'),
+  }
+  for (const [name, call] of Object.entries(calls)) {
+    it(`admin gzip success body: ${name} sends accept-encoding: identity`, async () => {
+      const r = READS[name]
+      answer = { contentType: JSON_TYPE, body: Buffer.from(r === undefined ? '' : gzText(r)) }
+      if (r === undefined) answer = { ...answer, status: 204 }
+      acceptEncodings = []
+      await call(admin)
+      expect(acceptEncodings).toEqual([['identity']])
+    })
+  }
+})
+
+describe('admin gzip success body — a facade read never decodes a 2xx body', () => {
+  for (const [name, r] of Object.entries(READS)) {
+    describe(name, () => {
+      for (const [cell, [coding, encode]] of Object.entries(ENCODED_CELLS)) {
+        it(`admin gzip success body refused: Content-Encoding ${cell}`, async () => {
+          await expectEncodedNotJson(r, coding, encode(Buffer.from(gzText(r))))
+        })
+      }
+      for (const [cell, coding] of Object.entries(IDENTITY_CELLS)) {
+        it(`admin gzip success body used: Content-Encoding ${cell}`, async () => {
+          const got = await encodedOutcome(r, coding, Buffer.from(gzText(r)))
+          expect(got).toEqual({ requests: 1, value: JSON.parse(gzText(r)) })
+        })
+      }
+    })
+  }
+
+  for (const name of ['users.search', 'users.get'] as const) {
+    const r = READS[name] as Read
+    it(`admin gzip success body: ${name} — ≈64 KB of gzip inflating to over 64 MiB of valid JSON is the not json error`, async () => {
+      const { wire, inflated } = await gzipBomb(r)
+      expect(wire.length).toBeLessThan(128 * 1024)
+      expect(inflated).toBeGreaterThan(64 * 1024 * 1024)
+      await expectEncodedNotJson(r, 'gzip', wire)
+    }, 60_000)
   }
 })

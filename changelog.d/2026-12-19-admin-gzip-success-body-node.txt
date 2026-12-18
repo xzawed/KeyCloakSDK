@@ -1,0 +1,4 @@
+langs: node
+section: Security
+---
+Node 의 admin 파사드 요청이 이제 `accept-encoding: identity` 를 보내고, 2xx 응답이 `identity` 가 아닌 `Content-Encoding`(gzip·deflate·br 등)을 달면 본문을 풀지 않고 버린 뒤 기존의 "admin response is not UTF-8 JSON" KeycloakTransportError 로 거부합니다. 전에는 약 64 KB 의 gzip 목록 응답이 상한 없이 64 MiB 로 풀려 그대로 반환됐습니다. 성공 본문의 크기 상한은 두지 않으며, 오류 본문과 `raw()` 는 그대로입니다.
