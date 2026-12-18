@@ -1,5 +1,6 @@
 package io.github.xzawed.keycloak.admin
 
+import io.github.xzawed.keycloak.KeycloakAdminException
 import io.github.xzawed.keycloak.adminPathSegment
 import io.github.xzawed.keycloak.createdId
 import io.github.xzawed.keycloak.requireEncodableBody
@@ -60,11 +61,29 @@ public class UsersResource internal constructor(
         return adminRead { user(segment, id).toRepresentation() }
     }
 
+    /**
+     * Searches users whose username, email, first or last name **contains** [username] (Keycloak's `search` parameter —
+     * a substring match), on the page [first]/[max]. For the one user with exactly this username, use [findByUsername].
+     */
     public suspend fun search(
         username: String,
         first: Int,
         max: Int,
     ): List<UserRepresentation> = adminReadList { delegate.search(username, first, max) }
+
+    /**
+     * Gets the user whose username is exactly [username] (`exact=true`), or `null` when there is none. Keycloak keeps
+     * usernames unique within a realm, so the answer is zero or one user; it still asks for two (`first=0&max=2`) so that
+     * a broken invariant is seen rather than truncated — two matches throw [io.github.xzawed.keycloak.KeycloakAdminException.Conflict]
+     * (409) instead of returning the first. Errors are translated like [search].
+     */
+    public suspend fun findByUsername(username: String): UserRepresentation? {
+        val found = adminReadList { delegate.search(username, null, null, null, 0, 2, null, null, true) }
+        if (found.size > 1) {
+            throw KeycloakAdminException.Conflict(409, "more than one user has this exact username")
+        }
+        return found.firstOrNull()
+    }
 
     public suspend fun update(
         id: String,

@@ -1,0 +1,4 @@
+langs: kotlin
+section: Added
+---
+admin.users().findByUsername(username) 를 추가했습니다 — username 이 정확히 같은 사용자를 돌려주고(GET …/users?exact=true&first=0&max=2&username=…), 없으면 null, 둘이 오면 첫 것을 고르지 않고 KeycloakAdminException.Conflict(409)를 던집니다. 오류 변환은 search 와 같습니다. users().search(...) 는 username·email·이름의 부분 일치라는 것을 문서에 밝혔습니다(동작은 그대로입니다).
