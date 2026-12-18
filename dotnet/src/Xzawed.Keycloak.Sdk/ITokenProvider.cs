@@ -114,6 +114,11 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
             if (_inflight is null)
             {
                 owned = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                // Observed here: when every caller joined on it has stopped waiting (WaitAsync(ct)) and the grant then
+                // fails, nobody else reads its exception, and the finalizer would raise TaskScheduler.UnobservedTaskException
+                // (TokenProviderSharedGrantUnobservedTests).
+                _ = owned.Task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 _inflight = owned.Task;
             }
             flight = _inflight;

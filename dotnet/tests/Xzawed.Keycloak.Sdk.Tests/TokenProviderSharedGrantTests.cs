@@ -143,3 +143,86 @@ public sealed class TokenProviderSharedGrantTests : IDisposable
             throw new InvalidOperationException($"source down {count()}");
     }
 }
+
+/// <summary>
+/// X-02 — a shared grant that fails after every caller joined on it has cancelled its wait leaves a faulted task nobody
+/// awaits. The provider observes it, so <see cref="TaskScheduler.UnobservedTaskException"/> never carries that grant's error.
+/// The event is process-wide, so this collection runs alone, and only this grant's error (a unique message) counts.
+/// </summary>
+[Collection(UnobservedTaskCollection.Name)]
+[Trait("Category", "Unit")]
+public sealed class TokenProviderSharedGrantUnobservedTests
+{
+    [Fact]
+    public async Task Shared_grant_failure_after_every_caller_cancelled_is_not_an_unobserved_task_exception()
+    {
+        var marker = $"shared grant failed {Guid.NewGuid():N}";
+        var unobserved = new List<string>();
+        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs e)
+        {
+            lock (unobserved)
+                unobserved.AddRange(e.Exception.Flatten().InnerExceptions.Select(x => x.Message));
+        }
+
+        TaskScheduler.UnobservedTaskException += OnUnobserved;
+        try
+        {
+            await CancelEveryCallerThenFailTheGrantAsync(marker);
+            for (var i = 0; i < 3; i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+            }
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= OnUnobserved;
+        }
+
+        lock (unobserved)
+            Assert.DoesNotContain(marker, unobserved);
+    }
+
+    /// <summary>Not inlined, so nothing it creates — provider, flight, caller task — is still referenced when the test
+    /// collects.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task CancelEveryCallerThenFailTheGrantAsync(string marker)
+    {
+        var source = new FailingGatedSource(marker);
+        var provider = new ClientCredentialsTokenProvider(source);
+        using var cts = new CancellationTokenSource();
+
+        var leaver = provider.GetAccessTokenAsync(cts.Token);
+        await source.Started.Task;
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaver);
+        source.Release.SetResult();
+        // The grant fails on another thread; its outcome is published right after the throw.
+        Assert.True(SpinWait.SpinUntil(() => source.Failed, TimeSpan.FromSeconds(5)), "the grant never ran to its failure");
+        await Task.Delay(200);
+    }
+
+    private sealed class FailingGatedSource(string message) : ITokenSource
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new();
+        public bool Failed { get; private set; }
+
+        public async Task<TokenSet> ClientCredentialsTokenAsync(CancellationToken ct = default)
+        {
+            Started.TrySetResult();
+            await Release.Task.ConfigureAwait(false);
+            Failed = true;
+            throw new InvalidOperationException(message);
+        }
+    }
+}
+
+/// <summary><see cref="TaskScheduler.UnobservedTaskException"/> is process-wide — this collection runs alone, after every
+/// parallel one.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class UnobservedTaskCollection
+{
+    public const string Name = "unobserved task exception (runs alone)";
+}
