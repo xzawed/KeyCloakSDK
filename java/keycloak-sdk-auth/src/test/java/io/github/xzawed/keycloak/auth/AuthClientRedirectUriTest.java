@@ -72,7 +72,7 @@ class AuthClientRedirectUriTest {
     assertThrows(URISyntaxException.class, () -> new URI("https", "", null));
   }
 
-  // scope 에 openid 가 있는 OIDC 경로와 없는 플레인 OAuth2 경로 — build() 가 둘이라 둘 다 본다. 네트워크는 쓰지 않는다.
+  // scope 에 openid 가 있는 설정과 없는 설정(SDK 가 openid 를 더한다) — 둘 다 본다. 네트워크는 쓰지 않는다.
   private static List<AuthClient> clients() {
     return List.of(client(), client("profile"));
   }

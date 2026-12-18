@@ -54,7 +54,8 @@ public sealed class AuthClient : ITokenSource
         _tokenEndpoint = new TokenEndpointInvoker(http);
     }
 
-    /// <summary>Starts a PKCE (S256) authorization-code flow. Synchronous — no network.</summary>
+    /// <summary>Starts a PKCE (S256) authorization-code flow. Synchronous — no network. <c>scope</c> is always
+    /// <c>openid</c> once, first, then the configured scopes in order.</summary>
     /// <exception cref="KeycloakConfigException"><paramref name="redirectUri"/> is not an absolute URI, has a fragment, holds
     /// a character a URI cannot, or has a shape Keycloak's URI parser refuses (RFC 6749 §3.1.2, RFC 3986 §2).</exception>
     public AuthorizationRequest CreateAuthorizationRequest(string redirectUri)
@@ -64,7 +65,12 @@ public sealed class AuthClient : ITokenSource
         var codeChallenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
         var state = CryptoRandom.CreateUniqueId(16, CryptoRandom.OutputFormat.Base64Url);
         var nonce = CryptoRandom.CreateUniqueId(16, CryptoRandom.OutputFormat.Base64Url);
-        var scope = _cfg.Scopes.Count > 0 ? string.Join(' ', _cfg.Scopes) : "openid";
+        // openid 가 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패한다 — 정확한 openid 를 맨 앞에 한 번, 이어서
+        // 공백으로 나눈 토큰을 순서대로(빈 토큰·openid 제외). 아홉 언어가 같은 문자열을 낸다(Rust 는 openidconnect 가 맨 앞에 붙인다).
+        var scope = string.Join(' ', _cfg.Scopes
+            .SelectMany(s => s.Split(' '))
+            .Where(t => t.Length > 0 && t != "openid")
+            .Prepend("openid"));
 
         var url = new RequestUrl(_ep.Authorization).CreateAuthorizeUrl(
             clientId: _cfg.ClientId,

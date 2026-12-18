@@ -117,24 +117,22 @@ class AuthClientInputBoundaryTest {
     assertDoesNotThrow(() -> client.createAuthorizationRequest(CB));
   }
 
-  // scope 에 정확한 "openid" 가 없으면 Nimbus AuthenticationRequest.Builder 가 IAE 로 샜다. 자매 일곱은 scope 를
-  // 그대로 보내므로(실측 2026-09-25) 그 경우는 플레인 OAuth2 인가 요청으로 만든다 — nonce 는 파라미터로 싣는다.
+  // scope 에 정확한 "openid" 가 없으면 Nimbus AuthenticationRequest.Builder 가 IAE 로 샜다. 이제 인가 요청은 openid 를
+  // 늘 맨 앞에 더하므로(AuthClientScopeFallbackTest#authUrlOpenidScope…) 그 설정도 IAE 없이 OIDC 요청이 된다.
   // 경로의 `openid-connect` 와 구분하려고 쿼리만 본다.
-  @Test void createAuthorizationRequest_scopeWithoutOpenid_isPassedThrough() throws Exception {
+  @Test void createAuthorizationRequest_scopeWithoutOpenid_getsOpenidFirst() throws Exception {
     AuthorizationUrlRequest req = clientServing(400, "{}", "profile").createAuthorizationRequest(CB);
     String query = req.getAuthorizationUrl().getRawQuery();
-    assertTrue(query.contains("scope=profile"), query);
+    assertTrue(query.contains("scope=openid+profile"), query);
     assertTrue(query.contains("nonce=" + req.getNonce()), query);
     assertTrue(query.contains("state=" + req.getState()), query);
     assertTrue(query.contains("code_challenge_method=S256"), query);
-    assertFalse(query.contains("openid"), query);
     assertEquals(0, hits.get());
   }
 
-  @Test void createAuthorizationRequest_upperCaseOpenid_isPassedThroughUnchanged() throws Exception {
+  @Test void createAuthorizationRequest_upperCaseOpenid_isKeptAfterOpenid() throws Exception {
     String query = clientServing(400, "{}", "OPENID").createAuthorizationRequest(CB).getAuthorizationUrl().getRawQuery();
-    assertTrue(query.contains("scope=OPENID"), query);
-    assertFalse(query.contains("scope=openid"), query);
+    assertTrue(query.contains("scope=openid+OPENID"), query);
   }
 
   // 대조군 — scope 미설정은 여전히 openid 폴백이고 OIDC 경로를 탄다.
@@ -143,7 +141,7 @@ class AuthClientInputBoundaryTest {
     assertTrue(query.contains("scope=openid"), query);
   }
 
-  // OAuth2 경로의 build() 도 redirect_uri 를 검사한다 — 그 ISE 도 SDK 타입이어야 한다.
+  // openid 없는 설정의 build() 도 redirect_uri 를 검사한다 — 그 ISE 도 SDK 타입이어야 한다.
   @Test void createAuthorizationRequest_withoutOpenid_rejectedRedirect_isSdkConfigError() throws Exception {
     AuthClient client = clientServing(400, "{}", "profile");
     KeycloakConfigException e = assertThrows(KeycloakConfigException.class,

@@ -23,6 +23,7 @@ from urllib.parse import urlencode
 from joserfc.jwk import KeySet
 from keycloak import KeycloakOpenID
 
+from .._internal.authorization_scope import authorization_scope
 from .._internal.backoff import JwksFailureBackoff
 from .._internal.frames import ascrub_frames, scrub_frames
 from .._internal.jwks_cache import JwksKeyCache
@@ -202,7 +203,7 @@ class AsyncAuthClient:
                 "response_type": "code",
                 "client_id": self._config.client_id,
                 "redirect_uri": redirect_uri,
-                "scope": " ".join(self._config.scopes),
+                "scope": authorization_scope(self._config.scopes),
                 "state": state,
                 "nonce": nonce,
                 "code_challenge": code_challenge,

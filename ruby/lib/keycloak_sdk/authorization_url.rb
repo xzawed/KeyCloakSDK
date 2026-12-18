@@ -18,6 +18,13 @@ module KeycloakSdk
       uri.to_s
     end
 
+    # 인가 요청의 scope — 정확한 openid 를 맨 앞에 한 번, 이어서 공백으로 나눈 토큰을 순서대로(빈 토큰·openid 제외). openid 가
+    # 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패했다. 아홉 언어가 같은 문자열을 낸다(Rust 는 openidconnect 가
+    # 맨 앞에 붙인다). client_credentials 는 설정값 그대로다. ⚠️ `split(" ")` 은 awk 식 공백 분할(탭까지)이라 정규식으로 나눈다.
+    def scope(scopes)
+      ["openid", *scopes.flat_map { |s| s.to_s.split(/ /) }.reject { |t| t.empty? || t == "openid" }].join(" ")
+    end
+
     def pair(key, value)
       return value.map { |item| pair("#{key}[]", item) }.join("&") if value.is_a?(Array)
       return escape(key) if value.nil?

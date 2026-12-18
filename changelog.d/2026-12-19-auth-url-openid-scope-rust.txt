@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+Rust: 인가 요청의 `scope` 는 설정 scopes 를 이제 공백으로 나눠 봅니다 — `["openid profile"]` 이 `openid openid profile` 이 아니라 `openid profile` 로, 빈 원소나 겹친 공백이 `openid  profile` 이 아니라 한 칸으로 나갑니다. 아홉 언어가 같은 입력에 같은 `scope` 문자열을 냅니다(`openid` 를 맨 앞에 한 번). client_credentials 는 설정값 그대로입니다.

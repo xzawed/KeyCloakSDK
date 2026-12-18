@@ -32,6 +32,45 @@ class AuthClientScopeFallbackTest {
         }
     }
 
+    private fun scopeParam(url: String): String? =
+        java.net
+            .URI(url)
+            .rawQuery
+            .split('&')
+            .firstOrNull { it.startsWith("scope=") }
+            ?.let { java.net.URLDecoder.decode(it.removePrefix("scope="), Charsets.UTF_8) }
+
+    /**
+     * 인가 URL 의 scope 는 늘 정확한 `openid` 를 맨 앞에 한 번 싣고, 나머지는 공백으로 나눈 순서 그대로 둔다 — Rust
+     * openidconnect 가 내는 문자열과 같다. 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패한다.
+     */
+    @Test
+    fun `authUrlOpenidScope is sent first exactly once`() {
+        val defaults = AuthClient(KeycloakConfig(serverUrl = "https://kc.example.com", realm = "r", clientId = "app"))
+        val byDefault =
+            try {
+                scopeParam(defaults.createAuthorizationRequest("https://app.example.com/cb").authorizationUrl)
+            } finally {
+                defaults.close()
+            }
+        val cases =
+            listOf(
+                emptyList<String>() to "openid",
+                listOf("profile") to "openid profile",
+                listOf("openid", "profile") to "openid profile",
+                listOf("profile", "openid", "email") to "openid profile email",
+                listOf("openid profile") to "openid profile",
+                listOf("OPENID") to "openid OPENID",
+            )
+        val wrong = mutableListOf<String>()
+        if (byDefault != "openid") wrong += "default → $byDefault"
+        for ((scopes, want) in cases) {
+            val got = scopeParam(urlFor(*scopes.toTypedArray()))
+            if (got != want) wrong += "$scopes → $got, want $want"
+        }
+        assertTrue(wrong.isEmpty(), "scope parameter: $wrong")
+    }
+
     /** 대조군 — 원소가 아예 없으면 폴백이 이미 걸렸다(이 동작을 깨지 않는다). */
     @Test
     fun `no scopes at all falls back to openid`() {
