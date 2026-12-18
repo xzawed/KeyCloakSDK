@@ -87,6 +87,10 @@ public class E2ETests
             Assert.NotEmpty(foundUsers);
             Assert.All(foundUsers, u => Assert.Contains(userName, u.Username));
             Assert.Contains(foundUsers, u => u.Id == userId);
+            // The exact lookup: the name finds that user; a prefix of it — which the substring search above would match —
+            // finds no one.
+            Assert.Equal(userId, (await admin.Users.FindByUsernameAsync(userName))?.Id);
+            Assert.Null(await admin.Users.FindByUsernameAsync(userName[..^1]));
             await admin.Users.UpdateAsync(userId, new UserRepresentation { FirstName = "Bob", Enabled = true });
             Assert.Equal("Bob", (await admin.Users.GetAsync(userId)).FirstName);
             await admin.Users.DeleteAsync(userId);

@@ -10,6 +10,8 @@ public sealed class JwtValidatorOptions
 {
     public required string Issuer { get; init; }
     public required IReadOnlyList<string> Audiences { get; init; }
+    /// <summary>The algorithms a token's header may name (default <c>RS256</c>). An empty list is refused when the
+    /// validator is built (<see cref="KeycloakConfigException"/>) — IdentityModel would read it as no pin at all.</summary>
     public IReadOnlyList<string> AllowedAlgorithms { get; init; } = new[] { "RS256" };
     public int ClockSkewSeconds { get; init; } = 30;
     public int RefreshIntervalSeconds { get; init; } = 30;
@@ -55,6 +57,7 @@ public sealed class JwtValidator
     /// makes the validator load the keys the new location serves, another origin included, and accept
     /// tokens signed with them. Build the handler with <c>AllowAutoRedirect = false</c>, as <c>KeycloakClient.Create</c>
     /// does.</para></param>
+    /// <exception cref="KeycloakConfigException"><see cref="JwtValidatorOptions.AllowedAlgorithms"/> is empty or null.</exception>
     public JwtValidator(string issuer, JwtValidatorOptions opts, HttpClient http)
         : this(issuer, opts, http, null, null) { }
 
@@ -71,6 +74,9 @@ public sealed class JwtValidator
         Func<DateTimeOffset>? now,
         Func<double>? jitter)
     {
+        // An empty or null ValidAlgorithms pins nothing in IdentityModel — every algorithm would pass the pin.
+        if (opts.AllowedAlgorithms is not { Count: > 0 })
+            throw new KeycloakConfigException("AllowedAlgorithms must be non-empty");
         _tvp = BuildParameters(issuer, opts);
         // ⚠️ Not HttpDocumentRetriever: it imposes no byte cap. The shared client's
         // MaxResponseContentBufferSize is the token-response cap (1 MiB, AuthClient.MaxTokenResponseBytes) and

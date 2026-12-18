@@ -121,26 +121,28 @@ public class JwksOctKeyTests
 
     /// <summary>
     /// An empty or null <c>ValidAlgorithms</c> pins nothing in IdentityModel (measured on 8.23.0) — every algorithm passes it, so an
-    /// HS one is refused there as well, before any key lookup.
+    /// HS one is refused there as well, before any key lookup. The public constructor refuses an empty pin outright
+    /// (JwtValidatorTests.Empty_allowed_algorithms_fail_at_construction), so both are built from parameters here.
     /// </summary>
     [Fact]
     public async Task Hs_signature_is_refused_when_the_pin_is_empty_or_null()
     {
         var rsa = new RsaSecurityKey(RSA.Create(2048)) { KeyId = "k1" };
-        using var server = Idp(out var issuer, $$"""{"keys":[{{RsaJwk(rsa)}}]}""");
-        using var http = new HttpClient();
-        var opts = new JwtValidatorOptions { Issuer = issuer, Audiences = new[] { "it-client" }, AllowedAlgorithms = Array.Empty<string>() };
+        const string issuer = "https://kc.example.com/realms/r";
+        var opts = new JwtValidatorOptions { Issuer = issuer, Audiences = new[] { "it-client" } };
+        var emptyPin = JwtValidator.BuildParameters(issuer, opts);
+        emptyPin.ValidAlgorithms = Array.Empty<string>();
+        emptyPin.IssuerSigningKey = rsa;
         var noPin = JwtValidator.BuildParameters(issuer, opts);
         noPin.ValidAlgorithms = null;
         noPin.IssuerSigningKey = rsa;
         var forged = Sign(Payload(issuer, "attacker"), new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32)) { KeyId = "k1" }, SecurityAlgorithms.HmacSha256);
 
-        foreach (var validator in new[] { new JwtValidator(issuer, opts, http), new JwtValidator(noPin) })
+        foreach (var validator in new[] { new JwtValidator(emptyPin), new JwtValidator(noPin) })
         {
             var refused = await Assert.ThrowsAsync<KeycloakTokenValidationException>(() => validator.ValidateAsync(forged));
             Assert.Equal("algorithm not allowed: HS256 (a JWKS holds public keys only)", refused.Message);
         }
-        Assert.Empty(server.LogEntries.Select(e => e.RequestMessage?.Path));
     }
 
     /// <summary>
