@@ -1,0 +1,4 @@
+langs: go
+section: Security
+---
+Go 의 admin 파사드 요청은 이제 Accept-Encoding: identity 로 나가고, 파사드 읽기의 2xx 본문이 압축된 채(Content-Encoding 이 identity 가 아닌 값) 오면 풀지 않고 not json 오류(*TransportError)로 거부합니다. 전에는 net/http 가 gzip 을 청해 몰래 풀었으므로 회선 64 KiB 의 gzip 목록 응답이 64 MiB 로 풀려 호출 하나가 수백 MB 를 할당했습니다. 성공 본문에는 여전히 바이트 상한이 없고, 오류 본문과 Raw() 요청은 그대로입니다.

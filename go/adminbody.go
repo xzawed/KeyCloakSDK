@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -163,6 +164,12 @@ func readLoginBody(resp *http.Response, kept *loginBody) {
 //     unmarked, so its body is left as it is;
 //   - any other success body is left as it is.
 //
+// A facade request (marked by call — every facade call goes through it) is sent with Accept-Encoding: identity, whatever
+// the resty client carries (a consumer can set Accept-Encoding there through Raw()): net/http then neither asks for gzip
+// nor decodes one. A facade read's 2xx whose body came content-coded anyway is refused unread (contentCoded) — measured
+// on main 44847300, a 2xx gzip of 65,268 B on the wire was inflated to 67,108,876 B and returned (TotalAlloc +331 MB for
+// one call). Raw() requests are not touched. An error body is still decoded below and then capped (boundError).
+//
 // A body closed before its end is read no further: on HTTP/1.1 net/http drops the connection rather than drain it, on
 // HTTP/2 it resets only that stream. The admin token request's error body passes this bound and the token cap
 // (tokencap.go) both: the two are equal, and the token cap looks one byte past its cap within the read that reaches it, so
@@ -172,12 +179,16 @@ type adminBodyTransport struct{ base http.RoundTripper }
 func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	kept, _ := req.Context().Value(loginBodyKey(0)).(*loginBody)
 	kept.clear() // the record follows the login's last request
+	shape, facadeRead := req.Context().Value(adminFacadeReadKey(0)).(adminShape)
+	if facadeRead {
+		req = req.Clone(req.Context()) // a RoundTripper must not change the request it is handed
+		req.Header.Set("Accept-Encoding", "identity")
+	}
 	resp, err := t.base.RoundTrip(req)
 	if err != nil || resp.Body == nil {
 		return resp, err
 	}
 	keepCreated(req, resp) // a facade create reads its id from the 2xx's Location and this URL (admincreate.go)
-	shape, facadeRead := req.Context().Value(adminFacadeReadKey(0)).(adminShape)
 	switch {
 	case resp.StatusCode >= 300:
 		kept.refuse(boundError(resp)) // the login's error body names its OAuth code (oauth-error-code-surface-divergent)
@@ -215,8 +226,12 @@ func (t adminBodyTransport) RoundTrip(req *http.Request) (*http.Response, error)
 // into Go value of type …" — TestAdminRestCharsetShapeRefused). So is a listing with an element that is not an object
 // (onlyObjects): a null element came back as a nil in the list with no error, the others quoted encoding/json
 // (TestAdminRestCharsetElementRefused). What an element holds is not judged.
+//
+// A body that came content-coded (contentCoded) is refused the same way, unread: it is never decoded, so a small gzip
+// cannot become a large listing. The lazy decoder below (decodedGzip) reads nothing before the first Read, and closing
+// the body runs none. This is no byte cap: an uncoded listing is still read to its end.
 func readFacadeUTF8(resp *http.Response, shape adminShape) {
-	if resp.StatusCode == http.StatusNoContent || !jsonMedia(contentTypeValue(resp.Header)) {
+	if resp.StatusCode == http.StatusNoContent || contentCoded(resp) || !jsonMedia(contentTypeValue(resp.Header)) {
 		_ = resp.Body.Close()
 		resp.Body = io.NopCloser(failedRead{errAdminBodyNotUTF8})
 		return
@@ -235,6 +250,23 @@ func readFacadeUTF8(resp *http.Response, shape adminShape) {
 	}
 	resp.Header.Set("Content-Type", "application/json")
 	resp.Body = io.NopCloser(bytes.NewReader(b))
+}
+
+// contentCoded reports whether resp's body came with a content coding other than identity: a Content-Encoding field
+// naming one (every line, every comma-separated coding, ASCII case ignored), or a gzip coding a layer below already
+// undid — net/http's own or decodedGzip's, both of which drop the field and set Uncompressed.
+func contentCoded(resp *http.Response) bool {
+	if resp.Uncompressed {
+		return true
+	}
+	for _, line := range resp.Header.Values("Content-Encoding") {
+		for _, coding := range strings.Split(line, ",") {
+			if c := asciiLower(trimSPHTAB(coding)); c != "" && c != "identity" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // onlyObjects reports whether every element of b's top-level array is an object. b must be valid JSON text whose
