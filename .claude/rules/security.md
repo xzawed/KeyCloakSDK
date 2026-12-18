@@ -136,7 +136,7 @@ Only what the nine must move **together** lives here — changing one language a
 
 ⚠️ **The JWKS minimum refetch interval defaults to 30 seconds in all nine languages.** 30s equals Nimbus's `DEFAULT_RATE_LIMIT_MIN_INTERVAL`, which makes it **the only candidate with an external justification**.
 
-⚠️ **30s halves the key-rotation recovery window but doubles how often the rate limit reopens — twice the DoS amplification.**
+<!-- 왜 30s 인가의 대가: 키 회전 복구 창은 반이 되지만 rate limit 이 두 배 자주 열린다 — DoS 증폭 두 배. -->
 
 ⚠️ **The ceiling is not "one refetch per window" everywhere.** The six that gate it themselves (python · go · rust · php · ruby · node) allow exactly one. **Java and Kotlin allow two** — Nimbus's `RateLimitedJWKSetSource` opens each window with one request already credited. To reproduce: tighten each SDK's own rate-limit test to `<= 1` and it reports `실제 2` for a flood of 8 unresolved key ids. The JVM consumer docs must say "no more than two".
 
@@ -211,7 +211,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 
 ## Token kind
 
-⚠️ **All nine: the access `validate` accepts only payload `typ` `Bearer`·`DPoP`, ASCII case ignored (Keycloak's own `TokenTypeCheck`); id_tokens need `typ` `ID`, then `azp` (OIDC Core §3.1.3.7).**
+⚠️ **All nine: the access `validate` accepts only payload `typ` `Bearer`·`DPoP`, ASCII case ignored (Keycloak's own `TokenTypeCheck`); id_tokens need `typ` `ID`, then `azp` (OIDC Core §3.1.3.7).** **A rejection quotes no value the token chose — not in its message or cause chain** (log forgery). Tests: `token.?value.?echo`.
 <!-- 왜: 그 전에는 id_token(aud = client id = 기본 expected audience)이 액세스 토큰으로 통과했고(#1131 거부 목록), 거부 목록은
      typ 이 없는 JARM 인가 응답 JWT(26.6.9 AuthorizationResponseToken — realm 키 서명, aud = client id)를 받았다. 허용 목록이
      대소문자를 무시하는 이유: formatTokenType 이 클라이언트 옵션으로 "bearer" 를 쓰고, Keycloak 의 TokenVerifier.TokenTypeCheck

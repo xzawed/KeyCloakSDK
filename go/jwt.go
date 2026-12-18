@@ -250,7 +250,14 @@ func (v *Validator) Validate(ctx context.Context, token string) (*ValidatedToken
 	// Algorithm pinning: only allowedAlgs accepted; unsigned/"none" rejected.
 	parsed, err := jwt.ParseSigned(token, v.opts.allowedAlgs)
 	if err != nil {
-		return nil, &TokenValidationError{Msg: "parse: " + err.Error(), Cause: err}
+		// The refused alg is the token's — go-jose quotes it, so neither its message nor the error itself is kept.
+		// The expected list is this Validator's configuration.
+		var unexpected *jose.ErrUnexpectedSignatureAlgorithm
+		if errors.As(err, &unexpected) {
+			return nil, &TokenValidationError{Msg: fmt.Sprintf("parse: algorithm not allowed; expected %q", v.opts.allowedAlgs)}
+		}
+		msg, cause := joseFailure(err, "malformed token")
+		return nil, &TokenValidationError{Msg: "parse: " + msg, Cause: cause}
 	}
 	if len(parsed.Headers) == 0 {
 		return nil, &TokenValidationError{Msg: "missing JWS header"}
@@ -273,7 +280,8 @@ func (v *Validator) Validate(ctx context.Context, token string) (*ValidatedToken
 	all := map[string]any{}
 	// Verifies the signature (a forgery fails here, without any refetch).
 	if err := parsed.Claims(key, &claims, &all); err != nil {
-		return nil, &TokenValidationError{Msg: "signature: " + err.Error(), Cause: err}
+		msg, cause := joseFailure(err, "undecodable claims")
+		return nil, &TokenValidationError{Msg: "signature: " + msg, Cause: cause}
 	}
 	// go-jose only enforces expiry when exp is present; Keycloak always issues it,
 	// so require it (defense-in-depth, matching Java/Python — a token without exp
@@ -383,7 +391,32 @@ func (v *Validator) resolveKey(ctx context.Context, kid string) (any, error) {
 	if k := v.lookup(kid); k != nil {
 		return k, nil
 	}
-	return nil, fmt.Errorf("no key for kid %q", kid)
+	return nil, errUnknownKid
+}
+
+// The kid is a value the token under validation chose, so neither refusal quotes it (rust/src/jwks.rs words them).
+var (
+	errUnknownKid            = errors.New("unknown kid")
+	errUnknownKidRateLimited = errors.New("unknown kid (refetch rate-limited)")
+)
+
+// joseSentinels are go-jose's fixed-text errors a parse or a signature check can end in. None quotes the token.
+var joseSentinels = []error{
+	jose.ErrCryptoFailure, jose.ErrUnsupportedAlgorithm, jose.ErrUnsupportedKeyType, jose.ErrInvalidKeySize,
+	jose.ErrNotSupported, jose.ErrUnprotectedNonce, jose.ErrUnsupportedCriticalHeader, jose.ErrNotPublic,
+	jose.ErrJWKSKidNotFound, jwt.ErrUnmarshalAudience, jwt.ErrUnmarshalNumericDate, jwt.ErrInvalidClaims,
+}
+
+// joseFailure turns a go-jose parse or signature failure into a message and a cause that hold no token value: the
+// go-jose sentinel it matches (errors.Is keeps working against it), else fallback with no cause. The rest — JSON
+// syntax and type errors, the alg go-jose refused — can quote what the token carried, so they are not kept.
+func joseFailure(err error, fallback string) (string, error) {
+	for _, s := range joseSentinels {
+		if errors.Is(err, s) {
+			return s.Error(), s
+		}
+	}
+	return fallback, nil
 }
 
 // fetchFor decides, under one lock, which fetch serves a cache miss for kid. A fetch in flight is joined — its
@@ -421,7 +454,7 @@ func (v *Validator) fetchFor(ctx context.Context, kid string) (*jwksFlight, erro
 	}
 	// Cached JWKS lacks the kid → possible rotation → forced refetch, rate-limited.
 	if !v.forcedAt.IsZero() && now.Sub(v.forcedAt) < v.opts.minRefetch {
-		return nil, fmt.Errorf("no key for kid %q (refetch rate-limited)", kid)
+		return nil, errUnknownKidRateLimited
 	}
 	f, err := v.startFetchLocked(ctx, now)
 	if err == nil {

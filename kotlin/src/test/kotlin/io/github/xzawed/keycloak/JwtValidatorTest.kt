@@ -378,7 +378,7 @@ internal class JwtValidatorTest {
             assertEquals(listOf(audience), idToken.validate(signedRs256(key, typedId(claims(aud = listOf(audience))))).audience)
             val notForTheClient =
                 assertFailsWith<TokenValidationException> { idToken.validate(signedRs256(key, typedId(claims(aud = listOf(apiAudience))))) }
-            assertEquals("JWT validation failed", notForTheClient.message, "aud 검사의 거부다(종류 검사보다 앞)")
+            assertEquals("JWT validation failed: audience mismatch", notForTheClient.message, "aud 검사의 거부다(종류 검사보다 앞)")
             assertEquals(listOf(apiAudience), access.validate(signedRs256(key, claims(aud = listOf(apiAudience)))).audience)
             assertFailsWith<TokenValidationException> { access.validate(signedRs256(key, claims(aud = listOf(audience)))) }
         }
@@ -923,7 +923,7 @@ internal class JwtValidatorTest {
         }
 
     // typ 은 서명 · iss · aud · exp 가 통과한 **뒤에** 본다 — 검증 전 클레임으로 판정하지 않는다. typ="ID" 를 실은 위조 서명 ·
-    // 다른 aud · 다른 iss 토큰은 typ 이 아니라 그 검사의 「JWT validation failed」로 거부된다.
+    // 다른 aud · 다른 iss 토큰은 typ 이 아니라 그 검사의 「JWT validation failed[: 종류]」로 거부된다.
     @Test
     fun `validate reads the typ claim only after the other checks pass`() =
         runTest {
@@ -932,14 +932,20 @@ internal class JwtValidatorTest {
             val typedId: JWTClaimsSet.Builder.() -> Unit = { claim("typ", "ID") }
             val invalid =
                 mapOf(
-                    "forged signature" to signedWith(rsaKey("k1"), extra = typedId),
-                    "another aud" to signedWith(key, aud = listOf("someone-else"), extra = typedId),
-                    "another iss" to signedWith(key, iss = "https://evil.example.com/realms/r", extra = typedId),
+                    "forged signature" to (signedWith(rsaKey("k1"), extra = typedId) to "JWT validation failed"),
+                    "another aud" to
+                        (signedWith(key, aud = listOf("someone-else"), extra = typedId) to "JWT validation failed: audience mismatch"),
+                    "another iss" to
+                        (
+                            signedWith(key, iss = "https://evil.example.com/realms/r", extra = typedId) to
+                                "JWT validation failed: issuer mismatch"
+                        ),
                 )
 
-            for ((case, token) in invalid) {
+            for ((case, tokenAndMessage) in invalid) {
+                val (token, message) = tokenAndMessage
                 val refused = assertFailsWith<TokenValidationException>(case) { validator.validate(token) }
-                assertEquals("JWT validation failed", refused.message, case)
+                assertEquals(message, refused.message, case)
             }
         }
 

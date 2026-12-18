@@ -136,7 +136,7 @@ internal class CodeExchangeIT {
                 val accessAudience = audienceOf(claimsOf(tokens.accessToken))
                 val notId = assertFailsWith<TokenValidationException> { kc.auth.validateIdToken(tokens.accessToken) }
                 assertEquals(
-                    if ("it-web" in accessAudience) "not an id_token (typ is not \"ID\")" else "JWT validation failed",
+                    if ("it-web" in accessAudience) "not an id_token (typ is not \"ID\")" else "JWT validation failed: audience mismatch",
                     notId.message,
                     "access token aud=$accessAudience",
                 )
@@ -236,10 +236,13 @@ internal class CodeExchangeIT {
                 val idToken = assertNotNull(tokens.idToken)
                 // 전제: 이 id_token 의 aud 에 재정의 값이 없다 — 재정의로 id_token 을 보던 옛 동작이면 위 교환은 거부됐다. 거부는
                 // aud 검사의 것이다(typ 은 그 뒤에야 본다) — 「not an access token」이 이 자리를 대신 채우지 못하게 메시지까지 본다.
-                assertEquals("JWT validation failed", assertFailsWith<TokenValidationException> { kc.auth.validate(idToken) }.message)
+                assertEquals(
+                    "JWT validation failed: audience mismatch",
+                    assertFailsWith<TokenValidationException> { kc.auth.validate(idToken) }.message,
+                )
                 // 액세스 검증은 재정의를 그대로 쓴다.
                 assertEquals(
-                    "JWT validation failed",
+                    "JWT validation failed: audience mismatch",
                     assertFailsWith<TokenValidationException> { kc.auth.validate(tokens.accessToken) }.message,
                 )
                 // 재정의한 이 클라이언트의 공개 id_token 검증은 재정의를 쓰지 않는다 — id_token 의 aud 는 client id 로 본다.

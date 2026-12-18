@@ -28,7 +28,13 @@ from .._internal.frames import ascrub_frames, scrub_frames
 from .._internal.jwks_cache import JwksKeyCache
 from .._internal.jwks_fetch import afetch_jwks
 from .._internal.jwks_keys import import_usable_keys
-from .._internal.jwt import JwtValidator, TokenKind, check_token_size, refuse_hs_algorithm
+from .._internal.jwt import (
+    UNKNOWN_KID_RATE_LIMITED,
+    JwtValidator,
+    TokenKind,
+    check_token_size,
+    refuse_hs_algorithm,
+)
 from .._internal.lower import (
     auth_failure,
     error_in_success,
@@ -356,8 +362,12 @@ class AsyncAuthClient:
         try:
             return validator.validate(token, key_set)
         except TokenKeyError:
-            key_set = await self._load_jwks(force=True)
-            return validator.validate(token, key_set)
+            refreshed = await self._load_jwks(force=True)
+        if refreshed is key_set:
+            # sync 동형 — 재조회 창 안이라 같은 키 집합이 돌아왔다(진행 중이던 fetch 를 기다렸으면
+            # 새 집합이다). `except` 밖에서 던진다 — `__context__` 를 달지 않는다.
+            raise TokenKeyError(UNKNOWN_KID_RATE_LIMITED)
+        return validator.validate(token, refreshed)
 
     async def _load_jwks(self, *, force: bool = False) -> KeySet:
         """캐시된 키셋, 아니면 fetch 결과. 창·백오프 판정은 sync 미러와 같고 fetch 의 소유만 다르다.

@@ -87,6 +87,7 @@ module KeycloakSdk
 
     # 두 진입점이 나누는 검증 본문 — 기대 aud 만 다르다.
     def verify(token, audience)
+      refetch = { refused: false } # the key loader marks a forced refetch the store refused (rate limit)
       reject_oversized!(token) # ⚠️ it comes first — before splitting · decoding · the JWKS load (method below)
       raise ConfigError, "audience is required" if audience.nil? || audience.to_s.strip.empty?
       # ⚠️ ruby-jwt `split`s the token first of all, and with invalid UTF-8 that is a raw ArgumentError (measured).
@@ -96,12 +97,14 @@ module KeycloakSdk
 
       reject_symmetric!(token) # ⚠️ before `JWT.decode` — the alg pin and the key lookup are both inside it
 
-      payload, = JWT.decode(token, nil, true, decode_options(audience))
+      payload, = JWT.decode(token, nil, true, decode_options(audience, refetch))
       to_validated(payload)
     rescue JWT::DecodeError => e
-      # ruby-jwt's messages do not quote the input. Their **cause** does — when a segment is not JSON, the
-      # JSON::ParserError carries the decoded token segment (measured) — so the chain is cut with `RedactedCause`.
-      raise TokenValidationError, "JWT validation failed: #{e.message}", cause: RedactedCause.new(e)
+      # ⚠️ ruby-jwt's messages DO quote the input — kid, iss, aud, CR/LF and all (measured on jwt 3.4) — and their
+      # cause does too (a segment that is not JSON: the JSON::ParserError carries the decoded segment). So neither is
+      # carried: the text comes from `JwtRefusal` and the chain is cut with `RedactedCause` (TokenValueEcho spec).
+      raise TokenValidationError, "JWT validation failed: #{JwtRefusal.text(e, audience, refetch[:refused])}",
+            cause: RedactedCause.new(e)
     end
 
     # 토큰 종류 — 접근 토큰 경로만. 허용 목록이다: String 이고 ASCII 대소문자를 무시하고 Bearer 나 DPoP 와 같을 때만
@@ -170,10 +173,10 @@ module KeycloakSdk
       nil
     end
 
-    def decode_options(audience)
+    def decode_options(audience, refetch)
       {
         algorithms: @algorithms,
-        jwks: jwks_loader,
+        jwks: jwks_loader(refetch),
         verify_iss: true, iss: @issuer,
         verify_aud: true, aud: audience,
         verify_expiration: true,
@@ -186,10 +189,18 @@ module KeycloakSdk
     # 초기 호출 {kid:}=캐시, 미해결 시 {kid_not_found:true, invalidate:true, kid:}=재조회.
     # JwksStore#key_set(force:)는 cold-cache 재조회가 rate-limit되면 nil을 반환할 수 있으므로
     # 빈 key set으로 폴백한다 — ruby-jwt에 nil을 넘기면 raw NoMethodError가 나므로 반드시 가드한다.
-    def jwks_loader
+    #
+    # A forced call the store refused (its 30-second window) hands back the very set the first call did — `JwksStore`
+    # returns its cache object as is, and a refetch replaces it with a new one — so the same object marks the refusal
+    # in `refetch` (the refusal text only: it decides nothing).
+    def jwks_loader(refetch)
+      previous = nil
       lambda do |opts|
         force = opts[:kid_not_found] || opts[:invalidate] || false
-        @jwks_store.key_set(force: force) || { "keys" => [] }
+        set = @jwks_store.key_set(force: force)
+        refetch[:refused] = force && set.equal?(previous)
+        previous = set
+        set || { "keys" => [] }
       end
     end
 

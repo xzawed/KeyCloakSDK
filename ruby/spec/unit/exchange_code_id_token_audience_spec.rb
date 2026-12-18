@@ -56,7 +56,7 @@ RSpec.describe KeycloakSdk::AuthClient, "#exchange_code under an expected_audien
 
   # 거부 메시지가 **client_id 를 기대했다**고 말해야 한다 — 재정의(my-api)를 기대한 거부와 가른다.
   def wrong_audience
-    invalid_id_token("Invalid audience\\. Expected app,")
+    invalid_id_token("audience mismatch \\(expected app\\)")
   end
 
   describe "the id_token audience is the client_id, not the override" do
@@ -82,7 +82,7 @@ RSpec.describe KeycloakSdk::AuthClient, "#exchange_code under an expected_audien
     it "accepts the override's audience and rejects a token for the client_id only" do
       expect(client.auth.validate(sign(access_claims("aud" => "my-api"))).audience).to eq(["my-api"])
       expect { client.auth.validate(sign(access_claims)) }
-        .to raise_error(KeycloakSdk::TokenValidationError, /Invalid audience\. Expected my-api,/)
+        .to raise_error(KeycloakSdk::TokenValidationError, /audience mismatch \(expected my-api\)/)
     end
   end
 
@@ -90,16 +90,16 @@ RSpec.describe KeycloakSdk::AuthClient, "#exchange_code under an expected_audien
   # 모두 aud=client_id 인 토큰이라, 거부는 오디언스가 아니라 각 클레임 때문이다(메시지로 가른다).
   describe "the other id_token checks are unchanged under the override" do
     it "rejects a wrong issuer" do
-      expect { exchange(sign(claims("iss" => "https://evil.example"))) }.to invalid_id_token("Invalid issuer")
+      expect { exchange(sign(claims("iss" => "https://evil.example"))) }.to invalid_id_token("issuer mismatch")
     end
 
     it "rejects an HS256 id_token (algorithm pin)" do
       hs256 = JWT.encode(claims, "shared-secret", "HS256", { kid: "realm-key" })
-      expect { exchange(hs256) }.to invalid_id_token("Expected a different algorithm")
+      expect { exchange(hs256) }.to invalid_id_token("algorithm not allowed")
     end
 
     it "rejects an unsigned id_token (alg none)" do
-      expect { exchange(JWT.encode(claims, nil, "none")) }.to invalid_id_token("Expected a different algorithm")
+      expect { exchange(JWT.encode(claims, nil, "none")) }.to invalid_id_token("algorithm not allowed")
     end
 
     it "honours the 30s clock skew: 20s-expired passes, 40s-expired fails" do
@@ -150,7 +150,7 @@ RSpec.describe KeycloakSdk::AuthClient, "#exchange_code under an expected_audien
     it "shares the unresolved-kid refetch window between validate and the exchange" do
       expect { client.auth.validate(sign(access_claims("aud" => "my-api"), kid: "rotated-1")) }
         .to raise_error(KeycloakSdk::TokenValidationError)
-      expect { exchange(sign(claims, kid: "rotated-2")) }.to invalid_id_token("Could not find public key for kid")
+      expect { exchange(sign(claims, kid: "rotated-2")) }.to invalid_id_token("unknown kid")
       expect(a_request(:get, certs_url)).to have_been_made.twice # 콜드 로드 + 창 안의 재조회 1건
     end
 

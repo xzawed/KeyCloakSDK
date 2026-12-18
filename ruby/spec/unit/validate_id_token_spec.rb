@@ -87,7 +87,7 @@ RSpec.describe KeycloakSdk::AuthClient, "#validate_id_token" do
     "several audiences without azp" => [{ "aud" => %w[app evil] }, %w[azp],
                                         "azp is required when aud has more than one value"],
     "azp another client" => [{ "azp" => "evil" }, [], "azp does not match the client id"],
-    "a wrong issuer" => [{ "iss" => "https://evil.example" }, [], "Invalid issuer"],
+    "a wrong issuer" => [{ "iss" => "https://evil.example" }, [], "issuer mismatch"],
     "an expired token (outside the 30s skew)" => [{ "exp" => Time.now.to_i - 40 }, [], "Signature has expired"]
   }.each do |name, (over, drop, reason)|
     it "keeps the exchange's check: refuses #{name}" do
@@ -104,7 +104,7 @@ RSpec.describe KeycloakSdk::AuthClient, "#validate_id_token" do
 
     it "holds aud to the client_id, not the override" do
       expect { client.auth.validate_id_token(id_token("aud" => "my-api")) }
-        .to raise_error(KeycloakSdk::TokenValidationError, /Invalid audience\. Expected app,/)
+        .to raise_error(KeycloakSdk::TokenValidationError, /audience mismatch \(expected app\)/)
       expect(client.auth.validate_id_token(id_token).audience).to eq(["app"]) # 대조: aud = client_id 는 받는다
     end
   end

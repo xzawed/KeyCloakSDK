@@ -48,7 +48,10 @@ public final class JwtValidator {
     this.jwkSource = jwkSource; this.issuer = issuer; this.audience = audience; this.allowedAlgs = allowedAlgs;
     this.skew = skew; this.idToken = idToken;
     DefaultJWTProcessor<SecurityContext> p = new DefaultJWTProcessor<>();
-    p.setJWSKeySelector(new JWSVerificationKeySelector<>(allowedAlgs, jwkSource)); // 허용 alg만 → none/기타 거부
+    // 세 판정(헤더 typ · 키 선택 · 클레임)을 감싸 거부의 **종류**를 그 호출의 문맥에 적는다 — 판정 자체는 Nimbus 그대로다.
+    // 종류는 고정 문구로만 나간다: 토큰이 고른 값(kid · alg · typ · iss · aud)은 메시지에도 원인 사슬에도 싣지 않는다(TokenValueEchoTest).
+    p.setJWSTypeVerifier(new TypeVerifier());
+    p.setJWSKeySelector(new KeySelector(allowedAlgs, jwkSource)); // 허용 alg만 → none/기타 거부
     // exactMatchClaims에는 issuer만 둔다: audience까지 넣으면 Nimbus가 aud를 [audience]와
     // "완전 일치"로 요구하게 되어, 실제 Keycloak처럼 aud가 다중값(예: ["it-client","realm-management"])인
     // 정상 토큰이 오탐 거부된다. audience는 아래 requiredAudience(첫 인자)로만 넘겨 "포함 검사"로 검증한다.
@@ -56,8 +59,101 @@ public final class JwtValidator {
     DefaultJWTClaimsVerifier<SecurityContext> v =
         new DefaultJWTClaimsVerifier<>(audience, exact, Set.of("exp"));
     v.setMaxClockSkew((int) skew.getSeconds());
-    p.setJWTClaimsSetVerifier(v);
+    p.setJWTClaimsSetVerifier(new ClaimsVerifier(v, issuer, audience));
     this.processor = p;
+  }
+
+  // 한 번의 validate() 동안 감싼 판정이 거부의 종류를 적는 문맥의 열쇠 — 처리기는 스레드 사이에 공유되므로 문맥(Nimbus 의
+  // SimpleSecurityContext)은 호출마다 새로 만든다. 처음 적힌 종류만 남는다.
+  private static final String REFUSAL_KIND = "io.github.xzawed.keycloak.refusal-kind";
+
+  private static void refused(SecurityContext ctx, String kind) {
+    if (ctx instanceof SimpleSecurityContext c && kind != null) {
+      c.putIfAbsent(REFUSAL_KIND, kind);
+    }
+  }
+
+  // 헤더 typ — Nimbus 기본값(DefaultJOSEObjectTypeVerifier.JWS: 없음 · "JWT")과 같은 판정. Nimbus 의 거부는 헤더 typ 값을
+  // 그대로(CR LF 까지) 싣는다 — 원인으로 달지 않고 값 없는 것으로 바꾼다.
+  private static final class TypeVerifier implements JOSEObjectTypeVerifier<SecurityContext> {
+    private final JOSEObjectTypeVerifier<SecurityContext> nimbus =
+        new DefaultJOSEObjectTypeVerifier<>(com.nimbusds.jose.JOSEObjectType.JWT, null);
+
+    @Override
+    public void verify(com.nimbusds.jose.JOSEObjectType type, SecurityContext ctx) throws BadJOSEException {
+      try {
+        nimbus.verify(type, ctx);
+      } catch (BadJOSEException e) {
+        refused(ctx, "header typ not allowed");
+        throw new BadJOSEException("JOSE header typ not allowed");
+      }
+    }
+  }
+
+  // 키 선택 — 허용 밖 alg 는 안쪽 선택기도 빈 목록을 내지만 「kid 를 못 찾음」과 같은 Nimbus 문구라, 여기서 먼저 갈라 적는다.
+  private static final class KeySelector implements JWSKeySelector<SecurityContext> {
+    private final Set<JWSAlgorithm> allowedAlgs;
+    private final JWSVerificationKeySelector<SecurityContext> nimbus;
+
+    KeySelector(Set<JWSAlgorithm> allowedAlgs, JWKSource<SecurityContext> jwkSource) {
+      this.allowedAlgs = allowedAlgs;
+      this.nimbus = new JWSVerificationKeySelector<>(allowedAlgs, jwkSource);
+    }
+
+    @Override
+    public List<? extends java.security.Key> selectJWSKeys(com.nimbusds.jose.JWSHeader header, SecurityContext ctx)
+        throws com.nimbusds.jose.KeySourceException {
+      if (!allowedAlgs.contains(header.getAlgorithm())) {
+        refused(ctx, "algorithm not allowed");
+        return List.of();
+      }
+      List<? extends java.security.Key> found;
+      try {
+        found = nimbus.selectJWSKeys(header, ctx);
+      } catch (RateLimitReachedException e) {
+        refused(ctx, "unknown kid (refetch rate-limited)");
+        throw e; // 메시지 없는 예외다 — 원인으로 남는다(JwksCancellationTest 가 그 타입을 본다)
+      }
+      if (found.isEmpty()) {
+        refused(ctx, "unknown kid");
+      }
+      return found;
+    }
+  }
+
+  // 클레임 — Nimbus 가 거부한 집합의 종류를 그 검사 순서(aud → 필수 클레임 → iss 정확일치)를 따라 처음 걸린 것으로 고른다.
+  // 판정은 Nimbus 가 이미 했다(여기서 받아들이는 일은 없다). exp 부재 · 만료 등은 종류 없이 「JWT validation failed」로 나간다.
+  // Nimbus 의 클레임 거부 문구는 값을 싣지 않는다 — 원인으로 남긴다(TokenValueEchoTest 가 사슬 전체를 본다).
+  private static final class ClaimsVerifier implements JWTClaimsSetVerifier<SecurityContext> {
+    private final DefaultJWTClaimsVerifier<SecurityContext> nimbus;
+    private final String issuer;
+    private final String audience;
+
+    ClaimsVerifier(DefaultJWTClaimsVerifier<SecurityContext> nimbus, String issuer, String audience) {
+      this.nimbus = nimbus;
+      this.issuer = issuer;
+      this.audience = audience;
+    }
+
+    @Override
+    public void verify(JWTClaimsSet claims, SecurityContext ctx) throws BadJWTException {
+      try {
+        nimbus.verify(claims, ctx);
+      } catch (BadJWTException e) {
+        refused(ctx, kindOf(claims));
+        throw e;
+      }
+    }
+
+    private String kindOf(JWTClaimsSet claims) {
+      if (audience != null && (claims.getAudience() == null || !claims.getAudience().contains(audience))) {
+        return "audience mismatch";
+      }
+      if (claims.getExpirationTime() == null) {
+        return null;
+      }
+      return Objects.equals(issuer, claims.getIssuer()) ? null : "issuer mismatch";
+    }
   }
   /**
    * Production validator for the realm {@code md} describes, querying its JWKS lazily. The accepted signature
@@ -181,10 +277,15 @@ public final class JwtValidator {
           "algorithm not allowed: " + alg.getName() + " (a JWKS holds public keys only)", null);
     }
     JWTClaimsSet claims;
+    SimpleSecurityContext refusal = new SimpleSecurityContext();
     try {
-      claims = processor.process(jwt, null);
+      claims = processor.process(jwt, refusal);
     }
-    catch (Exception e) { throw new TokenValidationException("JWT validation failed", e); }
+    catch (Exception e) {
+      Object kind = refusal.get(REFUSAL_KIND);
+      throw new TokenValidationException(
+          kind == null ? "JWT validation failed" : "JWT validation failed: " + kind, e);
+    }
     // 검증을 통과한 클레임만 본다 — 검증 전 클레임으로 판정하지 않는다.
     if (idToken) {
       requireIdTokenType(claims);

@@ -183,7 +183,7 @@ func TestJWKSKeyRemovedFromTheSetIsRejectedOnceTheSetExpires(t *testing.T) {
 	clk.set(t0.Add(299 * time.Second))
 	p.expect(t, v, "k1", "", 1, "299 s — control: within its age the cached set answers")
 	clk.set(t0.Add(301 * time.Second))
-	p.expect(t, v, "k1", `no key for kid "k1"`, 2, "301 s — refetched, k1 is gone")
+	p.expect(t, v, "k1", "key: unknown kid", 2, "301 s — refetched, k1 is gone")
 	p.expect(t, v, "k2", "", 2, "k2 validates from the set just fetched")
 }
 

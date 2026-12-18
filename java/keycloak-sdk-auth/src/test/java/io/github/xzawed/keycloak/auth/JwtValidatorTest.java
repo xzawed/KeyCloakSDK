@@ -542,10 +542,10 @@ class JwtValidatorTest {
     String forApi = signedFor(key, issuer, API_AUDIENCE);
 
     assertEquals(List.of("app"), id.validate(idForApp).getAudience());
-    assertEquals("JWT validation failed", assertThrows(TokenValidationException.class,
+    assertEquals("JWT validation failed: audience mismatch", assertThrows(TokenValidationException.class,
         () -> id.validate(idForApi)).getMessage());
     assertEquals(List.of(API_AUDIENCE), access.validate(forApi).getAudience());
-    assertEquals("JWT validation failed", assertThrows(TokenValidationException.class,
+    assertEquals("JWT validation failed: audience mismatch", assertThrows(TokenValidationException.class,
         () -> access.validate(forApp)).getMessage());
   }
 
@@ -759,17 +759,20 @@ class JwtValidatorTest {
   }
 
   // typ 은 서명 · iss · aud · exp 가 통과한 **뒤에** 본다 — 검증 전 클레임으로 판정하지 않는다. typ="ID" 를 실은 위조 서명 ·
-  // 다른 aud · 다른 iss 토큰은 typ 이 아니라 그 검사의 「JWT validation failed」로 거부된다.
+  // 다른 aud · 다른 iss 토큰은 typ 이 아니라 그 검사의 「JWT validation failed[: 종류]」로 거부된다.
   @Test void validate_readsTheTypClaimOnlyAfterTheOtherChecksPass() throws Exception {
     RSAKey key = new RSAKeyGenerator(2048).keyID("k1").generate();
     RSAKey forger = new RSAKeyGenerator(2048).keyID("k1").generate();
     JwtValidator v = staticValidator(key, "app");
-    for (String token : List.of(
-        signedFor(forger, ISSUER, List.of("app"), c -> c.claim("typ", "ID")),
+    Map<String, String> refusals = Map.of(
+        signedFor(forger, ISSUER, List.of("app"), c -> c.claim("typ", "ID")), "JWT validation failed",
         signedFor(key, ISSUER, List.of("someone-else"), c -> c.claim("typ", "ID")),
-        signedFor(key, "https://evil.example.com/realms/r", List.of("app"), c -> c.claim("typ", "ID")))) {
-      TokenValidationException e = assertThrows(TokenValidationException.class, () -> v.validate(token));
-      assertEquals("JWT validation failed", e.getMessage());
+        "JWT validation failed: audience mismatch",
+        signedFor(key, "https://evil.example.com/realms/r", List.of("app"), c -> c.claim("typ", "ID")),
+        "JWT validation failed: issuer mismatch");
+    for (Map.Entry<String, String> r : refusals.entrySet()) {
+      TokenValidationException e = assertThrows(TokenValidationException.class, () -> v.validate(r.getKey()));
+      assertEquals(r.getValue(), e.getMessage());
     }
   }
 

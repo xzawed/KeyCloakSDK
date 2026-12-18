@@ -105,7 +105,8 @@ class CodeExchangeIT {
       List<String> accessAudience = SignedJWT.parse(tokens.getAccessToken()).getJWTClaimsSet().getAudience();
       TokenValidationException notId =
           assertThrows(TokenValidationException.class, () -> auth.validateIdToken(tokens.getAccessToken()));
-      assertEquals(accessAudience.contains("it-web") ? "not an id_token (typ is not \"ID\")" : "JWT validation failed",
+      assertEquals(accessAudience.contains("it-web") ? "not an id_token (typ is not \"ID\")"
+          : "JWT validation failed: audience mismatch",
           notId.getMessage(), "access token aud=" + accessAudience);
       // 서버가 서명한 id_token 은 typ "ID" 다(실서버 측정) — validate() 는 그것을 액세스 토큰 자리에서 거부한다. 이 클라이언트의
       // 기대 audience 는 client id(it-web)라 aud 검사는 지나고, typ 만이 가른다.
@@ -312,9 +313,9 @@ class CodeExchangeIT {
       assertFalse(idClaims.getAudience().contains("not-it-web"));
       // 같은 클라이언트의 validate 는 재정의를 계속 쓴다 — 두 토큰 다 "not-it-web" 을 담지 않는다. 거부는 aud 검사의 것이다
       // (typ 은 그 뒤에야 본다 — 「not an access token」이 이 자리를 대신 채우지 못하게 메시지까지 본다).
-      assertEquals("JWT validation failed",
+      assertEquals("JWT validation failed: audience mismatch",
           assertThrows(TokenValidationException.class, () -> auth.validate(tokens.getAccessToken())).getMessage());
-      assertEquals("JWT validation failed",
+      assertEquals("JWT validation failed: audience mismatch",
           assertThrows(TokenValidationException.class, () -> auth.validate(tokens.getIdToken())).getMessage());
       // 대조군: 기본 설정(aud = it-web)은 같은 id_token 의 aud 검사를 지나 typ 으로만 거부한다 — 위 거부는 audience 다.
       TokenValidationException notAccess =

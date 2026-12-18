@@ -158,7 +158,7 @@ class AuthClientValidateIdTokenTest {
     String forTheClient = sign(claims(List.of(CLIENT_ID), c -> c.claim("typ", "ID").claim("azp", CLIENT_ID)));
     String accessForTheOverride = sign(claims(List.of(OVERRIDE), c -> c.claim("typ", "Bearer").claim("azp", CLIENT_ID)));
 
-    assertEquals("JWT validation failed",
+    assertEquals("JWT validation failed: audience mismatch",
         assertThrows(TokenValidationException.class, () -> client.validateIdToken(forTheOverride)).getMessage());
     assertEquals(List.of(CLIENT_ID), client.validateIdToken(forTheClient).getAudience());
     assertEquals(List.of(OVERRIDE), client.validate(accessForTheOverride).getAudience());
@@ -171,9 +171,9 @@ class AuthClientValidateIdTokenTest {
     return Stream.of(
         Arguments.of("wrong issuer", sign(key, JWSAlgorithm.RS256,
             typed.apply(claims(List.of(CLIENT_ID), c -> c.issuer("https://evil.example.com/realms/r"))).build()),
-            "JWT validation failed"),
+            "JWT validation failed: issuer mismatch"),
         Arguments.of("algorithm outside the pin", sign(key, JWSAlgorithm.RS512,
-            typed.apply(claims(List.of(CLIENT_ID), c -> c)).build()), "JWT validation failed"),
+            typed.apply(claims(List.of(CLIENT_ID), c -> c)).build()), "JWT validation failed: algorithm not allowed"),
         Arguments.of("expired beyond the skew", sign(key, JWSAlgorithm.RS256,
             typed.apply(claims(List.of(CLIENT_ID), c -> c.expirationTime(secondsFromNow(-45)))).build()),
             "JWT validation failed"),

@@ -15,7 +15,6 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from joserfc import jwt as jjwt
-from joserfc.errors import UnsupportedAlgorithmError
 from joserfc.jwk import ECKey, RSAKey
 from keycloak import KeycloakOpenID
 from keycloak.exceptions import KeycloakAuthenticationError, KeycloakGetError
@@ -1710,7 +1709,7 @@ def test_an_hs_token_over_the_cap_is_refused_by_the_cap_before_the_hs_refusal(jw
 def test_a_lowercase_hs_alg_the_pin_names_is_left_to_joserfc(jwks):
     """대소문자는 joserfc 의 핀처럼 정확히 견준다 — 설정 핀 ("RS256", "hs256") 에서 머리 alg
     `hs256` 은 「HS」 접두가 아니므로 HS 거부가 아니라 지금의 길이다: JWKS 를 적재하고, joserfc 가
-    그 이름을 모른다고 거부한다(원인 `UnsupportedAlgorithmError`)."""
+    그 이름을 모른다고 거부한다(`UnsupportedAlgorithmError` → 고정 문구, 원인 없음)."""
     rsa = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
     config = _config(signature_algorithms=("RS256", "hs256"))
     endpoints = OidcEndpoints.for_realm(config)
@@ -1721,9 +1720,11 @@ def test_a_lowercase_hs_alg_the_pin_names_is_left_to_joserfc(jwks):
     with pytest.raises(TokenSignatureError) as refused:
         client.validate(forged)
 
-    assert (str(refused.value), type(refused.value.__cause__), jwks.call_count) == (
-        "JWT signature/algorithm validation failed",
-        UnsupportedAlgorithmError,
+    # 「algorithm not allowed」(HS 거부와 다른, alg 를 싣지 않는 문구)는 joserfc 의 핀 거부
+    # (`UnsupportedAlgorithmError`)에서만 나온다 — 원인은 달지 않는다(그 메시지가 alg 를 인용한다).
+    assert (str(refused.value), refused.value.__cause__, jwks.call_count) == (
+        "algorithm not allowed",
+        None,
         1,
     )
 

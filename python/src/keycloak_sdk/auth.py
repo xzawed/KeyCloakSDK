@@ -26,7 +26,13 @@ from ._internal.frames import scrub_frames
 from ._internal.jwks_cache import JwksKeyCache
 from ._internal.jwks_fetch import fetch_jwks
 from ._internal.jwks_keys import import_usable_keys
-from ._internal.jwt import JwtValidator, TokenKind, check_token_size, refuse_hs_algorithm
+from ._internal.jwt import (
+    UNKNOWN_KID_RATE_LIMITED,
+    JwtValidator,
+    TokenKind,
+    check_token_size,
+    refuse_hs_algorithm,
+)
 from ._internal.lower import (
     auth_failure,
     error_in_success,
@@ -409,8 +415,13 @@ class AuthClient:
         try:
             return validator.validate(token, key_set)
         except TokenKeyError:
-            key_set = self._load_jwks(force=True)
-            return validator.validate(token, key_set)
+            refreshed = self._load_jwks(force=True)
+        if refreshed is key_set:
+            # 재조회 창 안이라 같은 키 집합이 돌아왔다 — 같은 집합으로 다시 볼 까닭이 없고,
+            # 거부는 「못 찾음」이 아니라 「다시 가져오지 못함」이다.
+            # `except` 밖에서 던진다 — `__context__` 를 달지 않는다.
+            raise TokenKeyError(UNKNOWN_KID_RATE_LIMITED)
+        return validator.validate(token, refreshed)
 
     def _load_jwks(self, *, force: bool = False) -> KeySet:
         cached = self._jwks_keys.fresh()
