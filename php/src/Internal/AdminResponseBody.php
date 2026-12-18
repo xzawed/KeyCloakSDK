@@ -104,7 +104,7 @@ final class AdminResponseBody
      * when its top-level JSON value has `$shape`, every element a JSON object for `LIST` (`refuseOtherShape`). fschmtt maps
      * any JSON value into a representation or collection (a string read as a get → an empty User · an object read as a list
      * → a collection of empty Users · a `null` element → an empty User),
-     * so the shape is judged here, on the body before fschmtt decodes it. Keycloak 26.6 answers the ten facade reads
+     * so the shape is judged here, on the body before fschmtt decodes it. Keycloak 26.6 answers the eleven facade reads
      * with an array (list) or an object (get).
      *
      * ⚠️ Only the read's own GET may run inside — not fschmtt's version detection (`GET /admin/serverinfo`, an object
