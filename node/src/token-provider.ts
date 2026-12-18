@@ -37,6 +37,13 @@ export function sendableBearer(token: string): string {
 /** Supplier interface for the access tokens admin consumes (the only glue between auth and admin). */
 export interface TokenProvider {
   getAccessToken(): Promise<string>
+  /**
+   * Optional. Called when an admin facade request (not `raw()`, not the token grant) is answered HTTP 401, with the
+   * exact Bearer value that request sent (the stripped value {@link sendableBearer} returned). A caching provider drops
+   * that token so the next call obtains a new one. The 401 call itself still fails with its usual error and is not
+   * resent; an exception thrown here is ignored. A provider without this method is unaffected.
+   */
+  invalidate?(token: string): void
 }
 
 /** A source that can issue client-credentials tokens (implemented by AuthClient). */
@@ -69,6 +76,15 @@ export class ClientCredentialsTokenProvider implements TokenProvider {
     } finally {
       this.#inflight = undefined
     }
+  }
+
+  /**
+   * Compare-and-invalidate: drops the cached token only when it equals `token` (the Bearer an admin request sent and
+   * got 401 for), so the next {@link getAccessToken} grants again. A token cached since then — refreshed by a grant
+   * that ran after that request — is kept, and a grant in flight is not touched.
+   */
+  invalidate(token: string): void {
+    if (this.#cached?.token === token) this.#cached = undefined
   }
 
   async #fetch(): Promise<string> {
