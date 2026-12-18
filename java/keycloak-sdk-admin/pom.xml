@@ -12,6 +12,18 @@
   <dependencies>
     <dependency><groupId>io.github.xzawed</groupId><artifactId>keycloak-sdk-core</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.keycloak</groupId><artifactId>keycloak-admin-client</artifactId><version>${keycloak.adminclient.version}</version></dependency>
+    <!-- 🔒 Jackson 보안 핀을 소비자에게 닿게 한다. 부모의 dependencyManagement 는 이 리액터 안에서만 듣는다 — 소비자의
+         해소는 그것을 보지 않고 admin-client 가 선언한 판(CVE 범위)으로 간다. 여기 직접 선언하면 소비자 트리에서
+         admin-client 의 전이보다 가까워 nearest-wins 로 이긴다. 판은 부모 dependencyManagement 가 소유한다(번호를 두 곳에
+         두지 않는다). 집합은 그 dependencyManagement 의 Jackson 행 전부 — 리액터가 시험하는 조합을 소비자가 그대로 받는다.
+         재는 법: 스크래치 소비자 POM 에서 이 모듈에 의존해 `mvn dependency:tree '-Dincludes=com.fasterxml.jackson.*'`. -->
+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-core</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-annotations</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>jackson-datatype-jdk8</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>jackson-datatype-jsr310</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.jakarta.rs</groupId><artifactId>jackson-jakarta-rs-base</artifactId></dependency>
+    <dependency><groupId>com.fasterxml.jackson.module</groupId><artifactId>jackson-module-jakarta-xmlbind-annotations</artifactId></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.mockito</groupId><artifactId>mockito-core</artifactId><version>${mockito.version}</version><scope>test</scope></dependency>
     <dependency><groupId>org.mockito</groupId><artifactId>mockito-junit-jupiter</artifactId><version>${mockito.version}</version><scope>test</scope></dependency>

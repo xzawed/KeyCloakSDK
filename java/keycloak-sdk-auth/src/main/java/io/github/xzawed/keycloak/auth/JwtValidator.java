@@ -228,10 +228,15 @@ public final class JwtValidator {
   // forRealm 의 JWKS 체인. 캐시 TTL 은 JWKS_MAX_AGE_SECONDS · outage tolerance 는 끈다(켜면 장애 중 낡은 집합을 돌려준다).
   // refresh-ahead(기본 켜짐 — TTL 의 마지막 30초에 온 검증이 백그라운드로 미리 가져온다)는 그대로다: 나이를 줄일 뿐
   // 늘리지 않는다. 시험은 이 체인을 jwkSource() 로 꺼내 가짜 시계로 돌린다(JwksMaxAgeTest).
+  // 그 백그라운드 조회는 Nimbus 기본(검증기마다 비데몬 단일 스레드 executor, 닫히지 않음)이 아니라 SDK 공유 데몬 풀에서 돈다 —
+  // 창 길이는 Nimbus 기본값 그대로(DEFAULT_REFRESH_AHEAD_TIME), 예약 refresh 는 끈 채(scheduled executor null), 공유 풀이라
+  // 닫을 때 멈추지 않는다(false). 상세: JwksRefreshExecutor · 시험 JwksRefreshAheadThreadTest.
   private static JWKSource<SecurityContext> remoteJwkSource(java.net.URL jwksUrl,
       com.nimbusds.jose.util.ResourceRetriever retriever, Duration minRefetch) {
     return JWKSourceBuilder.create(jwksUrl, retriever)
         .cache(JWKS_MAX_AGE_SECONDS * 1000L, JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT)
+        .refreshAheadCache(JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME, null, JwksRefreshExecutor.shared(), false,
+            null, false)
         .outageTolerant(false)
         .rateLimited(minRefetch.toMillis())
         .build();

@@ -9,8 +9,12 @@ import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.TimeUnit;
 import org.apache.http.HttpConnection;
+import org.apache.http.HttpHost;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.client.protocol.HttpClientContext;
+import org.apache.http.client.utils.URIUtils;
+import org.apache.http.impl.conn.SystemDefaultRoutePlanner;
 import org.apache.http.protocol.HttpContext;
 import org.apache.http.protocol.HttpCoreContext;
 import org.jboss.resteasy.client.jaxrs.engines.ApacheHttpClient43Engine;
@@ -75,9 +79,30 @@ final class AdminEngine extends ApacheHttpClient43Engine implements HttpContextP
     this.httpContextProvider = this;
   }
 
+  /**
+   * JVM 의 프록시 설정({@code ProxySelector.getDefault()} — {@code http(s).proxyHost} 등)을 요청마다 묻는다. RESTEasy 가 지은 HttpClient 는
+   * {@code DefaultRoutePlanner}(프록시를 보지 않는다)라 admin 레인만 프록시를 건너뛰고 대상에 곧바로 붙었다 — auth 레인
+   * ({@code BoundedTransport})은 {@code SystemDefaultRoutePlanner(null)} 로 따랐다. 엔진을 새로 짓지 않으려고(클래스 설명) 라우트
+   * 계획기를 바꾸지 않고 같은 계획기가 고른 프록시를 요청 구성에 싣는다 — 요청 구성의 프록시가 있으면 HttpClient 의 계획기가 그것으로 라우트를
+   * 짓는다(https 는 CONNECT 터널). 빌더가 기본 프록시를 걸었으면(이 SDK 는 걸지 않는다) 그것을 둔다. 시험 {@code AdminProxyTest}.
+   * 새 타입을 두지 않고(FacadeDumpTest 가 뿌리에서 닿지 않는 상태 있는 타입을 막는다) 공개 {@code determineRoute} 의 프록시만 쓴다 — 요청
+   * 구성에 프록시가 없고 문맥이 비었으니 그 라우트의 프록시는 선택기의 답이다.
+   */
+  private static final SystemDefaultRoutePlanner JVM_PROXY = new SystemDefaultRoutePlanner(null); // null — 부를 때마다 getDefault()
+
   @Override
   protected void loadHttpMethod(ClientInvocation request, HttpRequestBase httpMethod) throws Exception {
     super.loadHttpMethod(request, httpMethod);
+    // RESTEasy 의 loadHttpMethod 는 리다이렉트 설정을 걸며 요청 구성을 늘 단다(클라이언트 기본값 — 타임아웃 — 의 사본). 그 사본에 프록시만
+    // 더한다 — 빈 구성을 새로 달면 요청 구성이 기본값을 통째로 대신해 타임아웃을 잃는다(그래서 구성이 없으면 손대지 않는다).
+    RequestConfig config = httpMethod.getConfig();
+    if (config != null && config.getProxy() == null) {
+      HttpHost proxy = JVM_PROXY.determineRoute(URIUtils.extractHost(httpMethod.getURI()), httpMethod,
+          HttpClientContext.create()).getProxyHost();
+      if (proxy != null) {
+        httpMethod.setConfig(RequestConfig.copy(config).setProxy(proxy).build());
+      }
+    }
     Exchange exchange = new Exchange(httpMethod, readTimeoutMillis);
     request.getMutableProperties().put(EXCHANGE, exchange);
     NEXT_CONTEXT.set(exchange);
