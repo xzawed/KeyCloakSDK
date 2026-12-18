@@ -500,7 +500,7 @@ const JJT = 'POM = LGPL-3.0+ 와 Apache-2.0 이중 — Apache-2.0 을 고른다(
 export const REVIEWED = {
   'pypi:certifi': { license: '(MPL-2.0)', why: 'ASF B(파일 단위 약한 copyleft) — requests 경유 CA 묶음, 고치지 않고 쓴다' },
   'pypi:jwcrypto': { license: '(LGPL-3.0-or-later)', why: 'ASF X — python-keycloak 의 필수 의존. 정적 결합 · 번들 없이 import 만 한다. 되살릴 조건: python-keycloak 을 바꿀 때' },
-  'rubygems:json': { license: '(Ruby)', why: 'ASF B — Ruby 기본 gem(faraday · rack-oauth2 경유)' },
+  'rubygems:json': { license: '(Ruby)', why: 'ASF B — Ruby 기본 gem(faraday 경유)' },
   'cargo:webpki-roots': { license: 'CDLA-Permissive-2.0', why: 'ASF 목록에 없는 관용 데이터 라이선스 — Mozilla CA 목록, reqwest rustls 경유' },
   'maven:jakarta.annotation:jakarta.annotation-api': { license: '(non-standard) AND (GPL-2.0-with-classpath-exception)', versions: ['2.1.1'], why: EPL_GPL },
   'maven:jakarta.ws.rs:jakarta.ws.rs-api': { license: '(EPL-2.0) AND (GPL-2.0-with-classpath-exception)', why: EPL_GPL },

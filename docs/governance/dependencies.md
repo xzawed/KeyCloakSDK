@@ -127,12 +127,12 @@ dev(테스트 csproj — **앵커 있음**):
 
 **Ruby 확정 의존성(gemspec, 범위 지정)**:
 
-<!-- doc-guard: kind=dep source=ruby/keycloak-sdk.gemspec min=3 undocumented=1 -->
+<!-- doc-guard: kind=dep source=ruby/keycloak-sdk.gemspec min=3 undocumented=0 -->
 | 의존성 | gem | 버전 |
 |---|---|---|
-| 인증(OAuth2/OIDC) | `rack-oauth2`(nov) | `~> 2.3` |
-| Admin | (성숙한 gem 부재 — faraday로 Admin REST 직접 래핑) | — |
+| 인증(OAuth2/OIDC) · Admin | (gem 없음 — faraday로 직접 래핑) | — |
 | HTTP | `faraday` | `~> 2.0` |
+| HTTP(하한) | `net-http` | `>= 0.9` |
 | JWT(강화 검증) | `jwt`(ruby-jwt) | `~> 3.2` |
 | 단위 테스트 | rspec · webmock · simplecov · rubocop(+ rubocop-rspec) | — |
 | 통합 테스트 | (docker CLI 셸아웃 — Windows native Ruby가 testcontainers-ruby 소켓 트랜스포트 미지원, PHP와 동일 패턴) | — |
