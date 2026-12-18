@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+admin 파사드 요청이 HTTP 401 을 받으면 보낸 Bearer 값으로 `TokenProvider::invalidate`(새 기본 메서드 — 기본 구현은 아무것도 하지 않음)를 부르고, SDK 의 `ClientCredentialsTokenProvider` 는 캐시된 토큰이 그 값과 같을 때만 버려 다음 호출이 새 토큰을 받습니다. 401 을 받은 호출 자체는 지금처럼 `Admin(AdminError::Other { status: 401 })` 로 실패하며 다시 보내지 않습니다. 이전에는 401 뒤에도 만료될 때까지 같은 토큰을 보내, 서버가 그 토큰을 거부하는 동안(세션 폐기 등) admin 호출이 모두 401 이었습니다. 토큰 부여와 `raw()` 는 바뀌지 않았습니다.

@@ -78,6 +78,8 @@ The Admin representation types (`UserRepresentation`, `ClientRepresentation`, `R
 `RoleRepresentation`, `GroupRepresentation`) are re-exported from `keycloak_sdk::types`, so the `keycloak`
 crate does not need to be a direct dependency of your project.
 
+When an admin facade call gets HTTP 401, the facade passes the Bearer it sent to `TokenProvider::invalidate` and the call fails with `Admin(AdminError::Other { status: 401 })`, without a retry. The SDK's own provider then drops that token if it is still the cached one, so the next call fetches a new token. If you inject your own `TokenProvider` into `AdminClient::new`, implement `invalidate` to get the same behaviour; the default does nothing.
+
 ## Security defaults
 
 - **Algorithm pinning** — only the configured signature algorithms are accepted (default `RS256`); the header's `alg` is never trusted, and `alg: none` is structurally impossible: `jsonwebtoken`'s `Algorithm` enum has no `none` variant, so such a header fails to deserialize before any key is looked up.
