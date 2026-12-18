@@ -22,6 +22,15 @@ final class AdminExceptions {
    * 호출 밖({@code raw()})에서는 null 이다.
    */
   private static final ThreadLocal<Response[]> REDIRECTED = new ThreadLocal<>();
+  /**
+   * 지금 스레드에서 도는 파사드 호출 하나의 마지막 자원 요청이 {@code Authorization: Bearer <sent>} 에 실은 값 — 엔진이 그 요청을 보낼 때
+   * 적고({@link #noteBearer}) {@link #translate} 가 그 응답의 오류 본문과 견준다. 토큰 공급자를 나중에 다시 읽지 않는다 — 그 사이 갱신이
+   * 있으면 다른 토큰과 견주게 된다. 칸은 호출이 끝나면 지운다 — 예외에 싣지 않는다(예외에서 닿으면 그 자체가 토큰의 누출이다).
+   */
+  private static final ThreadLocal<String[]> SENT = new ThreadLocal<>();
+  /** 보낸 bearer 를 되울린 오류 본문 대신 {@code keycloakError} 에 싣는 상수(등록부 error-message-surface-unspecified). */
+  static final String WITHHELD = "response body withheld";
+  private static final String BEARER = "Bearer ";
 
   /**
    * ⚠️ 3xx 자원 응답은 성공이 아니다 — 그 상태의 admin 예외다(분류는 4xx 와 같은 {@link #translate}). RESTEasy 의 프록시는 엔티티를
@@ -34,13 +43,15 @@ final class AdminExceptions {
     // 파사드 호출은 겹치지 않는다 — 람다는 admin-client 위임만 부른다(다른 파사드 호출을 부르지 않는다). 그래서 칸은 이 호출의
     // 것이고 끝나면 지운다(스레드 풀의 스레드에 값을 남기지 않는다 — Sonar S5164).
     Response[] redirected = new Response[1];
+    String[] sent = new String[1];
     REDIRECTED.set(redirected);
+    SENT.set(sent);
     try {
       T result = action.get();
       if (redirected[0] != null) throw new RedirectionException(redirected[0]);
       return result;
     } catch (WebApplicationException e) {
-      throw translate(e);
+      throw translate(e, sent[0]);
     } catch (ProcessingException e) {
       String grant = grantFailure(e);
       if (grant != null) throw new KeycloakAuthException(grant, grantCode(e), e);
@@ -49,7 +60,19 @@ final class AdminExceptions {
       throw new KeycloakTransportException("admin transport failure", e);
     } finally {
       REDIRECTED.remove(); // 파사드 호출 밖에는 칸이 없다 — 응답을 쥐고 있지 않는다
+      SENT.remove();
     }
+  }
+
+  /**
+   * 엔진({@link AdminEngine#invoke})이 요청마다 부른다 — 지금 스레드의 파사드 호출 안에서 나가는 자원 요청의 {@code Authorization} 이
+   * {@code Bearer <sent>} 면 그 {@code sent} 를 적는다(그 밖이면 지운다 — 칸은 늘 마지막 자원 요청의 것이다). 토큰 엔드포인트의 요청은
+   * 적지 않는다(Basic 자격이고 그 실패는 인증 레인이 가른다). 파사드 호출 밖({@code raw()})도 적지 않는다.
+   */
+  static void noteBearer(String method, URI uri, String authorization) {
+    String[] sent = SENT.get();
+    if (sent == null || TokenResponseGuard.inScope(method, uri)) return;
+    sent[0] = authorization != null && authorization.startsWith(BEARER) ? authorization.substring(BEARER.length()) : null;
   }
 
   /**
@@ -180,14 +203,36 @@ final class AdminExceptions {
   }
 
   public static KeycloakAdminException translate(WebApplicationException e) {
+    return translate(e, null);
+  }
+
+  /**
+   * 상태 → 리프 타입, 오류 본문 → {@code keycloakError}. ⚠️ 그 본문(또는 대신 싣는 예외 메시지 — create 의 409 는 admin-client 가
+   * 본문의 errorMessage 를 메시지에 옮긴다)이 그 요청이 보낸 bearer {@code sent}(비어 있지 않을 때)를 대소문자 그대로의 부분 문자열로
+   * 품으면 본문 대신 {@value #WITHHELD} 를 싣고, 원인은 타입 이름과 프레임만 남긴 사본으로 바꾼다 — 원래 예외는 메시지와 버퍼된 본문을
+   * 쥔 {@link Response} 로 같은 토큰을 낸다({@code AdminBodyWithheldTest}). 그 밖은 오늘 그대로다.
+   */
+  static KeycloakAdminException translate(WebApplicationException e, String sent) {
     int status = e.getResponse() == null ? 0 : e.getResponse().getStatus();
     String body = safeBody(e);
+    Throwable cause = e;
+    if (sent != null && !sent.isEmpty() && body != null && body.contains(sent)) {
+      body = WITHHELD;
+      cause = withheldCause(e);
+    }
     return switch (status) {
-      case 404 -> new KeycloakNotFoundException(status, body, e);
-      case 409 -> new KeycloakConflictException(status, body, e);
-      case 403 -> new KeycloakForbiddenException(status, body, e);
-      default -> new KeycloakAdminException(status, body, e);
+      case 404 -> new KeycloakNotFoundException(status, body, cause);
+      case 409 -> new KeycloakConflictException(status, body, cause);
+      case 403 -> new KeycloakForbiddenException(status, body, cause);
+      default -> new KeycloakAdminException(status, body, cause);
     };
+  }
+
+  /** 보류한 본문을 쥔 원인의 사본 — 타입 이름과 프레임만(core {@code WithheldCauses} 와 같은 꼴). 메시지도 원인도 옮기지 않는다. */
+  private static Throwable withheldCause(WebApplicationException e) {
+    Exception copy = new Exception(e.getClass().getName() + " (message withheld: it can quote the response)");
+    copy.setStackTrace(e.getStackTrace());
+    return copy;
   }
 
   private static String safeBody(WebApplicationException e) {

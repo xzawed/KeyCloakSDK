@@ -58,6 +58,7 @@ from typing import Any, Literal
 import httpx
 import requests
 
+from .bearer import sent_tokens
 from .deadline import reader, request_seconds, seconds, within
 from .json_text import is_json_media_type
 from .token_cap import (
@@ -129,13 +130,19 @@ class Answer:
 
     ⚠️ 오류 응답을 세션에서 가로채지 않는다 — python-keycloak 의 401 재시도(그랜트를 새로 받고 한
     번 더 보낸다)가 그 응답을 봐야 한다. 그래서 마지막 것만 둔다: 재시도가 받은 응답이 앞의 401 을
-    덮는다(재시도의 2xx 를 못 쓴 실패를 앞의 401 로 보고하지 않는다). 성공 본문은 담지 않는다."""
+    덮는다(재시도의 2xx 를 못 쓴 실패를 앞의 401 로 보고하지 않는다). 성공 본문은 담지 않는다.
 
-    __slots__ = ("body", "created", "shape", "status")
+    `bearers` 는 그 마지막 응답을 받은 **요청**이 `Authorization` 에 실은 bearer 토큰이다(3xx 도) —
+    경계가 오류 본문이 그것을 되울렸는지 본다(`admin/_translate.by_status`). 나중에 연결의 토큰을
+    다시 읽은 값이 아니다: 그 사이 갱신(401 재시도 · 다른 호출자의 토큰 세터)이면 다른 토큰을
+    견준다."""
+
+    __slots__ = ("bearers", "body", "created", "shape", "status")
 
     def __init__(self, *, shape: Shape | None = None) -> None:
         self.status: int | None = None
         self.body = b""
+        self.bearers: tuple[str, ...] = ()
         #: 마지막 2xx 의 (`Location` — 없으면 None, 그 요청의 URL). create 가 id 를 여기서 읽는다
         #: (`admin/_translate.create_call` — python-keycloak 이 읽은 값이 아니다).
         self.created: tuple[str | None, str] | None = None
@@ -166,7 +173,7 @@ def facade(answer: Answer) -> Iterator[None]:
         _FACADE.reset(token)
 
 
-def _not_a_result(response: requests.Response | httpx.Response) -> None:
+def _not_a_result(response: requests.Response | httpx.Response, bearers: tuple[str, ...]) -> None:
     """파사드 요청의 3xx 는 결과가 아니다 — 오류 응답과 똑같이 정리된(본문은 상한까지 읽은) 뒤
     그 상태와 본문으로 `RedirectionStatus` 를 던진다. 4xx 처럼 상태가 클래스를 정한다.
 
@@ -184,10 +191,14 @@ def _not_a_result(response: requests.Response | httpx.Response) -> None:
     (RFC 9110 §15.3.5) JSON 텍스트가 없다. python-keycloak 의 `raise_error_from_response` 는 204 를
     본문을 보기 전에 `{}` 로 돌려줬다(`get_user` 가 `{}` — 실측 93fd208d, sync · aio). 그 상태만 200
     으로 넘겨 빈 2xx 본문과 같은 길(`_utf8_json` 의 거부 → 그 호출의 `not json` 오류)을 타게 한다.
-    파사드 쓰기의 204 는 결과다(update · delete 가 그것을 기대한다)."""
+    파사드 쓰기의 204 는 결과다(update · delete 가 그것을 기대한다).
+
+    `bearers` 는 그 요청이 실은 bearer 토큰(`bearer.sent_tokens`)이다 — 어느 응답이든(3xx 도) 그
+    호출의 `Answer` 에 둔다."""
     answer = _FACADE.get()
     if answer is None:
         return
+    answer.bearers = bearers
     status = response.status_code
     if 300 <= status < 400:
         raise RedirectionStatus(status, response.content)
@@ -347,7 +358,7 @@ def bounded_send(send: _SyncSend) -> _SyncSend:
         # requests 가 `content` 에서 하는 일 그대로다 — 읽은 본문을 응답에 둔다.
         response._content = body
         response._content_consumed = True
-        _not_a_result(response)
+        _not_a_result(response, sent_tokens([request.headers.get("Authorization")]))
         return response
 
     return bounded
@@ -408,7 +419,7 @@ def abounded_send(send: _AsyncSend) -> Callable[..., Coroutine[Any, Any, httpx.R
             return response
 
         response = await within(request_seconds(request), exchange(), request)
-        _not_a_result(response)
+        _not_a_result(response, sent_tokens(request.headers.get_list("authorization")))
         return response
 
     return bounded

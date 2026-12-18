@@ -90,13 +90,18 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     /// ⚠️ A token provider that parses its own token response throws System.Text.Json's <see cref="JsonException"/> before
     /// any response too. That failure is the provider's, and the call ends in it unchanged — as the warm-up in
     /// <see cref="CreateAsync"/>, every raw call and the typed creates always did; the typed arms called it a request body
-    /// that could not be encoded (measured: <c>TokenProviderFailureTests</c>).</remarks>
-    private static readonly AsyncLocal<StrongBox<(int Status, bool TokenProviderFailed)>?> TypedCallState = new();
+    /// that could not be encoded (measured: <c>TokenProviderFailureTests</c>).
+    /// <para>It also keeps the bearer that response's request carried, for <see cref="Withholds"/> — the one sent, not a fresh
+    /// read of the provider, which may have refreshed since.</para></remarks>
+    private static readonly AsyncLocal<StrongBox<(int Status, bool TokenProviderFailed, string? Sent)>?> TypedCallState = new();
 
-    internal static void Observe(HttpStatusCode status)
+    internal static void Observe(HttpStatusCode status, string sent)
     {
         if (TypedCallState.Value is { } call)
+        {
             call.Value.Status = (int)status;
+            call.Value.Sent = sent;
+        }
     }
 
     /// <summary>The token provider threw; what reaches the typed call's boundary is its failure.</summary>
@@ -114,7 +119,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         AdminResponseBody.MarkFacadeRead(shape);
         var call = TypedCallState.Value = new();
         try { return await fn(_typed).ConfigureAwait(false); }
-        catch (KeycloakHttpClientException ex) { throw HttpError(ex); }
+        catch (KeycloakHttpClientException ex) { throw HttpError(ex, call.Value.Sent); }
         catch (JsonException ex) when (!call.Value.TokenProviderFailed) { throw Undecodable(call.Value.Status, ex); }
         catch (Exception ex) when (call.Value.Status != 0 && IsUnsupportedCharset(ex)) { throw Undecodable(call.Value.Status, ErrorCause.WithholdAll(ex)); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
@@ -127,7 +132,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         AdminResponseBody.LeaveUnread();
         var call = TypedCallState.Value = new();
         try { await fn(_typed).ConfigureAwait(false); }
-        catch (KeycloakHttpClientException ex) { throw HttpError(ex); }
+        catch (KeycloakHttpClientException ex) { throw HttpError(ex, call.Value.Sent); }
         catch (JsonException ex) when (!call.Value.TokenProviderFailed) { throw Undecodable(call.Value.Status, ex); }
         catch (Exception ex) when (call.Value.Status != 0 && IsUnsupportedCharset(ex)) { throw Undecodable(call.Value.Status, ErrorCause.WithholdAll(ex)); }
         catch (HttpRequestException ex) { throw new KeycloakTransportException("admin request failed", ex); }
@@ -149,10 +154,48 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     /// <summary>The SDK error for the typed client's error response, its body as the message — unless that text is not one to
     /// quote (<see cref="ResponseCharset.IsQuotable"/>: a body in another encoding read as UTF-8), which is withheld as an
-    /// undecodable error body is, its chain with it.</summary>
-    private static KeycloakException HttpError(KeycloakHttpClientException ex) => ResponseCharset.IsQuotable(ex.HttpResponse)
-        ? KeycloakErrorMapping.MapHttpError(ex.StatusCode, ex.Response?.ErrorDescription ?? ex.HttpResponse ?? ex.Message, ex)
-        : Undecodable(ex.StatusCode, ErrorCause.WithholdAll(ex));
+    /// undecodable error body is, its chain with it; or the text is withheld (<see cref="Withholds"/>), its chain with it.</summary>
+    /// <remarks>The typed client's exception keeps the whole body (<c>HttpResponse</c>, and <c>error</c> in its message; its
+    /// inner exception's message names the status line) — all of it reachable through the cause, so the bearer is looked for
+    /// there too, not only in the text the message quotes. Not through <c>ToString()</c>: that copies the body again
+    /// (<c>AdminResponseBodyAllocationTests</c>).</remarks>
+    private static KeycloakException HttpError(KeycloakHttpClientException ex, string? sent)
+    {
+        if (!ResponseCharset.IsQuotable(ex.HttpResponse))
+            return Undecodable(ex.StatusCode, ErrorCause.WithholdAll(ex));
+        var text = ex.Response?.ErrorDescription ?? ex.HttpResponse ?? ex.Message;
+        return Withholds(text, sent) || CauseEchoes(ex, sent)
+            ? KeycloakErrorMapping.MapHttpError(ex.StatusCode, BodyWithheld, ErrorCause.WithholdAll(ex))
+            : KeycloakErrorMapping.MapHttpError(ex.StatusCode, text, ex);
+    }
+
+    /// <summary>What an admin error carries in place of the server's text when that text is withheld.</summary>
+    internal const string BodyWithheld = "response body withheld";
+
+    /// <summary>Whether an admin error response's text is withheld from the SDK error (registry
+    /// <c>error-message-surface-unspecified</c>, the same rule in .NET, Go and Node): it echoes the bearer the request sent
+    /// (<paramref name="sent"/>, ordinal), or it holds a CR or LF — a server-chosen line break that would forge log lines.</summary>
+    private static bool Withholds(string text, string? sent) => text.AsSpan().IndexOfAny('\r', '\n') >= 0 || Echoes(text, sent);
+
+    private static bool Echoes(string? text, string? sent) =>
+        !string.IsNullOrEmpty(sent) && text is not null && text.Contains(sent, StringComparison.Ordinal);
+
+    /// <summary>Whether the typed client's exception carries <paramref name="sent"/> — in its body, or a message down its chain.</summary>
+    private static bool CauseEchoes(KeycloakHttpClientException ex, string? sent)
+    {
+        if (Echoes(ex.HttpResponse, sent))
+            return true;
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            if (Echoes(e.Message, sent))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The bearer <paramref name="resp"/>'s request carried — what followed <c>Bearer </c> in its header, which only
+    /// <see cref="BearerHandler"/> sets.</summary>
+    private static string? SentBearer(HttpResponseMessage resp) => resp.RequestMessage?.Headers.Authorization?.Parameter;
 
     internal const string UndecodableBody = "admin response body could not be decoded";
 
@@ -219,12 +262,16 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
 
     /// <summary>The SDK error for an admin error response, its body as the message. A body in a charset .NET does not
     /// support, or text not to quote (<see cref="ResponseCharset.IsQuotable"/>), gets the error the typed path gives an error
-    /// body it cannot decode, under the same status.</summary>
+    /// body it cannot decode, under the same status; a body withheld (<see cref="Withholds"/>), <see cref="BodyWithheld"/>.</summary>
     private static async Task<KeycloakException> ErrorResponseAsync(HttpResponseMessage resp, CancellationToken ct)
     {
         var status = (int)resp.StatusCode;
-        try { return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false) is var text && ResponseCharset.IsQuotable(text) ? KeycloakErrorMapping.MapHttpError(status, text) : Undecodable(status, null); }
+        string text;
+        try { text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false); }
         catch (Exception ex) when (IsUnsupportedCharset(ex)) { return Undecodable(status, ErrorCause.WithholdAll(ex)); }
+        if (!ResponseCharset.IsQuotable(text))
+            return Undecodable(status, null);
+        return KeycloakErrorMapping.MapHttpError(status, Withholds(text, SentBearer(resp)) ? BodyWithheld : text);
     }
 
     /// <summary>A raw read, <paramref name="shape"/> as for <see cref="CallTypedAsync{T}"/>.</summary>

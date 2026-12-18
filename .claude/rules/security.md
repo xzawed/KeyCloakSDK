@@ -10,7 +10,8 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=10164 -->
+<!-- doc-budget: max-bytes=10442 -->
+<!-- 10164 → 10442 (2026-12-18 · error-message-surface-unspecified 서버 본문 갈래): 래칫 조건 (1) — admin 오류 본문 줄은 여섯 언어 시험 `admin.?body.?withheld` 가 잰다(수정 전 RED: go 7 · node 44 · .NET 19 · java · kotlin · python 전부 — 측정표는 PR 본문). 판정 PM 봉인 S = Grok S(위임). -->
 <!-- 10016 → 10164 (2026-12-14 · config-server-url-issuer-normalisation): 래칫 조건 (1) — serverUrl 줄에 빈 포트 · userinfo 거부와 정규형(scheme 소문자 · 포트 앞 0 · 80/443 제거 · host 그대로)을 넣었다; 아홉 언어 시험 `config.?server.?url`(정규형 시험 이름은 `canonical` 도 맞는다 — 수정 전 RED: go 5 · node 42 · rust 5 · java 7 · kotlin 6 · .NET 39 · python 17 · ruby 21 · php 15)이 잰다. 실 Keycloak 26.6.4 실측: iss 는 scheme 소문자 · 기본/앞 0 포트 제거, host 대소문자는 보존(`--hostname=http://LocalHost:…` 도). -->
 <!-- 9921 → 10016 (2026-12-14 · discovery-roundtrip-divergence): 래칫 조건 (1) — realm/issuer 줄에 「JWKS 포함 · discovery 문서를 읽지 않는다」를 넣었다; 시험 `discovery.?document.?never.?fetched`(node · .NET — 수정 전 RED: node 그랜트 다섯이 discovery 의 /ALT 로, .NET 검증기가 discovery 의 jwks_uri 로)가 잰다. 일곱은 스텁 실측 0 건(PR 본문). -->
 <!-- 9700 → 9921 (2026-12-14 · config-validation-gaps): 래칫 조건 (1) — 새 「Config serverUrl · expectedAudience」 줄은 아홉 언어 시험 `config.?server.?url` · `expected.?audience.?empty` 가 잰다(수정 전 RED: python · go · php 전부, rust 일부, node `http:foo`, java `http://:8080`). -->
@@ -186,6 +187,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 ## Admin success body
 
 ⚠️ **A facade read uses a 2xx body only as `application/json` (as below) UTF-8 JSON text at any `charset` — not empty, no leading EF BB BF or 0x00, valid UTF-8 in unbound members too, top level array of objects (list) or object (get) — else the lane's `not json` error; not `raw()` or error bodies.** Tests: `admin.?rest.?charset`.
+⚠️ **Admin error server text (.NET · Go · Node message; Java · Kotlin · Python `keycloakError`) holding the bearer its request sent — or, in a message, CR/LF — becomes `response body withheld`; php · ruby · rust carry none; not `raw()`.** Tests: `admin.?body.?withheld`.
 
 ## Admin path
 

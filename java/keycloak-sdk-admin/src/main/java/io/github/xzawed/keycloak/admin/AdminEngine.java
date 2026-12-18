@@ -2,6 +2,7 @@ package io.github.xzawed.keycloak.admin;
 
 import io.github.xzawed.keycloak.core.ResponseLimits;
 import jakarta.ws.rs.client.Invocation;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import java.io.IOException;
 import java.io.InputStream;
@@ -99,6 +100,9 @@ final class AdminEngine extends ApacheHttpClient43Engine implements HttpContextP
   @Override
   public Response invoke(Invocation inv) {
     ClientInvocation request = (ClientInvocation) inv;
+    // 이 요청이 실은 bearer — 요청 필터(BearerAuthFilter)가 이미 머리를 달았다. 그 응답의 오류 본문이 그것을 되울리면 보류한다
+    // (AdminExceptions.translate)
+    AdminExceptions.noteBearer(request.getMethod(), request.getUri(), request.getHeaders().getHeader(HttpHeaders.AUTHORIZATION));
     long[] before = AdminSockets.current();
     try {
       Response response = super.invoke(inv);

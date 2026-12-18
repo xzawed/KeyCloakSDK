@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TypeVar, cast
 from urllib.parse import urljoin, urlsplit
 
@@ -75,7 +75,9 @@ def encodable(rep: object) -> None:
         raise KeycloakTransportError(UNENCODABLE_BODY)
 
 
-def translate(exc: KeycloakError) -> KeycloakAdminError | KeycloakTransportError:
+def translate(
+    exc: KeycloakError, sent: Iterable[str] = ()
+) -> KeycloakAdminError | KeycloakTransportError:
     """`KeycloakError`를 HTTP 상태 코드에 따라 SDK 예외로 매핑한다.
 
     `response_code`가 없으면(네트워크/전송 계층 실패 — HTTP 응답 자체를 못 받음)
@@ -92,22 +94,38 @@ def translate(exc: KeycloakError) -> KeycloakAdminError | KeycloakTransportError
     ⚠️ admin **자체 토큰 그랜트**의 실패는 여기 오지 않는다 — `admin_failure` 가 auth 레인과
     같은 판정으로 먼저 가른다(`grant_failure`). 여기 오는 것은 admin REST 응답의 오류(리소스의
     401 포함)이고 본문을 싣는다.
+
+    `sent` 는 그 응답을 받은 요청이 실은 bearer 토큰이다(`by_status`).
     """
     status = getattr(exc, "response_code", None)
     if status is None:
         return KeycloakTransportError(str(exc))
-    return by_status(status, getattr(exc, "response_body", None))
+    return by_status(status, getattr(exc, "response_body", None), sent)
 
 
-def by_status(status: int, body: object) -> KeycloakAdminError:
+#: 오류 본문이 그 요청이 보낸 bearer 를 되울릴 때 `keycloak_error` 에 대신 싣는 문구 — 아홉 언어가
+#: 같다(등록부 error-message-surface-unspecified 의 서버 본문 갈래).
+WITHHELD = "response body withheld"
+
+
+def by_status(status: int, body: object, sent: Iterable[str] = ()) -> KeycloakAdminError:
     """상태로 고른 admin 오류(`translate` 의 매핑) — 본문은 그대로 문자열로 싣는다. 파사드
     요청이 받은 3xx(`_internal/admin_body.py` 의 `RedirectionStatus`)도 이것으로 4xx 와 같은
-    판정을 받는다."""
+    판정을 받는다.
+
+    ⚠️ 그 문자열이 `sent`(그 응답을 받은 요청이 `Authorization: Bearer` 로 실은 토큰 —
+    `admin_body.Answer.bearers`) 가운데 비어 있지 않은 것 하나라도 대소문자를 가린 부분 문자열로
+    품으면 본문 대신 `WITHHELD` 를 싣는다 — 받은 토큰을 되울리는 서버 · 프록시의 오류 페이지가
+    그것을 `keycloak_error` 로 소비자의 로그에 옮겼다. 메시지 · 원인(`lower.summarize`)은 본문을
+    싣지 않으므로 그대로다. 접근자 언어라 CR · LF 규칙은 없다(메시지 언어 .NET · Go · Node 만).
+    그 밖의 본문은 예전 그대로다."""
     body_str: str | None
     if isinstance(body, (bytes, bytearray)):
         body_str = body.decode("utf-8", "backslashreplace")
     else:
         body_str = str(body) if body else None
+    if body_str is not None and any(token and token in body_str for token in sent):
+        body_str = WITHHELD
     if status == 404:
         return KeycloakNotFoundError(status, body_str)
     if status == 409:
@@ -138,19 +156,23 @@ def admin_failure(
 
     파사드 요청이 받은 3xx 는 python-keycloak 에 닿지 않는다 — 세션이 던진 `RedirectionStatus`
     (`raw_*` 가 감싼 원인)를 그 상태의 오류로 새로 만든다(`by_status` — 4xx 와 같은 판정).
+
+    셋 다 그 호출이 받은 마지막 응답의 요청이 실은 bearer(`answer.bearers`)를 본문과 견준다 —
+    python-keycloak 이 던진 오류의 본문도 그 마지막 응답의 것이다(401 재시도면 재시도의 응답).
     """
     if is_grant_failure(exc):
         return grant_failure(exc, grant_code(exc))
     refused = refused_body(exc)
     if refused is not None:
         return refused
+    sent = () if answer is None else answer.bearers
     signal = exc.__cause__
     if isinstance(signal, RedirectionStatus):
-        return by_status(signal.status, signal.body)
+        return by_status(signal.status, signal.body, sent)
     if isinstance(exc, KeycloakError):
-        return translate(exc)
+        return translate(exc, sent)
     if answer is not None and answer.status is not None and answer.status >= 400:
-        return by_status(answer.status, answer.body)
+        return by_status(answer.status, answer.body, sent)
     return KeycloakTransportError(
         f"Keycloak admin API returned an unusable response ({type(exc).__name__})"
     )

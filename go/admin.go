@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -204,12 +205,12 @@ func call[T any](ctx context.Context, shape adminShape, fn func(context.Context)
 	ctx, below := withBelowHTTP(ctx)
 	ctx = markFacadeRead(ctx, shape)
 	v, err := fn(ctx)
-	if err == nil {
-		err = below.answered3xx()
-	}
+	var zero T
 	if err != nil {
-		var zero T
 		return zero, toSDKError(err, below)
+	}
+	if answered := below.answered3xx(); answered != nil {
+		return zero, &AdminError{StatusCode: answered.Code, Msg: answered.Message, Cause: answered}
 	}
 	return v, nil
 }
@@ -230,18 +231,51 @@ func run(ctx context.Context, fn func(context.Context) error) error {
 // is text, so a deadline's error is lost in it; the transport kept it in below
 // (cause.go), and the cause joins it to err — errors.Is(err, context.DeadlineExceeded)
 // holds, and the APIError stays reachable with errors.As as before.
+//
+// The APIError's Message is server text — the status line, then the body's error · errorMessage · error_description
+// (gocloak's HTTPErrorResponse), or Realms.Update's whole body. When it contains the bearer the call's last request sent,
+// or spans lines (withholdsServerText), the AdminError carries adminBodyWithheld in its place and a cause the SDK wrote in
+// place of the APIError, so neither the message nor anything errors.Unwrap/errors.As reaches carries that text. The
+// sentinels follow StatusCode, not the cause, so they still match.
 func toSDKError(err error, below *belowHTTPSlot) error {
 	var apiErr *gocloak.APIError
 	if errors.As(err, &apiErr) && apiErr.Code != 0 {
+		if withholdsServerText(apiErr.Message, below.sentBearer()) {
+			return &AdminError{StatusCode: apiErr.Code, Msg: adminBodyWithheld, Cause: &responseFreeError{
+				typ: fmt.Sprintf("%T", apiErr), msg: "HTTP " + strconv.Itoa(apiErr.Code) + ": " + adminBodyWithheld}}
+		}
 		return &AdminError{StatusCode: apiErr.Code, Msg: apiErr.Message, Cause: err}
 	}
+	// A refused redirect's err quotes the Location the server chose (net/http's *url.Error, flattened into gocloak's
+	// message), which can echo the bearer: then the cause, and a TransportError's message, are the SDK's words. Only a
+	// call whose last response was a 3xx is looked at — elsewhere err's text is the SDK's or a decoder's, not the server's.
+	echoed := below != nil && below.status.Load()/100 == 3 && below.sentBearer() != "" &&
+		strings.Contains(err.Error(), below.sentBearer())
 	if code := answeredWithoutStatus(below); code != 0 {
+		if echoed {
+			return &AdminError{StatusCode: code, Msg: unreadAnswer(code),
+				Cause: &responseFreeError{typ: fmt.Sprintf("%T", err), msg: unreadAnswer(code)}}
+		}
 		return &AdminError{StatusCode: code, Msg: unreadAnswer(code), Cause: err}
+	}
+	if echoed { // errors.Join drops a nil lost, so the deadline stays reachable only when the transport kept one
+		free := &responseFreeError{typ: fmt.Sprintf("%T", err), msg: adminBodyWithheld}
+		return &TransportError{Msg: adminBodyWithheld, Cause: errors.Join(free, below.lost(err))}
 	}
 	if lost := below.lost(err); lost != nil {
 		return &TransportError{Msg: err.Error(), Cause: errors.Join(err, lost)}
 	}
 	return &TransportError{Msg: err.Error(), Cause: err}
+}
+
+// adminBodyWithheld is what an *AdminError carries in place of server text toSDKError withholds (registry
+// error-message-surface-unspecified, server-body branch).
+const adminBodyWithheld = "response body withheld"
+
+// withholdsServerText reports whether an admin error's server text is withheld: it contains sent — the bearer the request
+// sent, compared ordinal and case-sensitive, and only when there was one — or a CR or LF.
+func withholdsServerText(text, sent string) bool {
+	return (sent != "" && strings.Contains(text, sent)) || strings.ContainsAny(text, "\r\n")
 }
 
 // answeredWithoutStatus is the status of the response a failure gocloak reports without one (Code 0) did get: the call's

@@ -17,6 +17,12 @@ export const UNENCODABLE_SEGMENT =
  * collection or the realm itself (`DELETE /admin/realms/<realm>/` deletes the realm on Keycloak 26.6).
  */
 export const DOT_SEGMENT = 'admin request failed: a path segment cannot be "." or ".."'
+/**
+ * What an admin error carries in place of the server's text when that text holds the bearer the request sent or a CR/LF
+ * ({@link reject}) — the constant every SDK that carries the server's admin error text uses for this (registry
+ * error-message-surface-unspecified).
+ */
+export const BODY_WITHHELD = 'response body withheld'
 
 /**
  * Where the facade's requests go — `AdminClient.create` builds it once and the five resources share it. It holds
@@ -126,7 +132,8 @@ function target(
  * `null` 로 바꿔 쓴다)는 {@link UNENCODABLE_BODY} 의 {@link KeycloakTransportError} 이고 토큰도 받지 않는다(python · ruby 도
  * 토큰 전에 인코딩한다). admin-client 는 `JSON.stringify` 의 `TypeError` 를 그대로 던져 SDK 오류 계층 밖으로 나갔다(§4).
  * 그다음 토큰을 얻는다 — admin-client 도 주소를 짓기 전에 얻는다. Bearer 는 {@link sendableBearer} 가 돌려준 값이다(앞뒤
- * SP·HTAB·CR·LF 를 뗀 값 · `b64token` 이 아니면 요청 전에 거부).
+ * SP·HTAB·CR·LF 를 뗀 값 · `b64token` 이 아니면 요청 전에 거부). 응답과 함께 그 값(`Bearer ` 뒤에 실은 그대로)을 돌려준다 —
+ * {@link reject} 가 오류 본문이 그것을 되읊는지 본다. 공급자를 나중에 다시 읽으면 그 사이 갱신된 다른 토큰과 비교하게 된다.
  */
 async function send(
   http: AdminHttp,
@@ -134,7 +141,7 @@ async function send(
   path: string,
   query: ReadonlyArray<readonly [string, unknown]> = [],
   body?: unknown,
-): Promise<Response> {
+): Promise<Sent> {
   let json: string | undefined
   try {
     json =
@@ -142,12 +149,13 @@ async function send(
   } catch (e) {
     throw new KeycloakTransportError(UNENCODABLE_BODY, { cause: e })
   }
+  const bearer = sendableBearer(await http.tokenProvider.getAccessToken())
   const headers = new Headers([
-    ['authorization', `Bearer ${sendableBearer(await http.tokenProvider.getAccessToken())}`],
+    ['authorization', `Bearer ${bearer}`],
     ['accept', 'application/json, text/plain, */*'],
   ])
   if (json !== undefined) headers.set('content-type', 'application/json')
-  return fetch(target(http, path, query), {
+  const res = await fetch(target(http, path, query), {
     redirect: 'manual',
     ...(json === undefined ? {} : { body: json }),
     headers,
@@ -155,6 +163,13 @@ async function send(
     // 읽기 기한은 늘 있다 — `AdminClient.create` 가 설정을 다시 검사해 readTimeoutMs 는 1..2^31-1 이다.
     signal: AbortSignal.timeout(http.timeoutMs),
   })
+  return { res, bearer }
+}
+
+/** {@link send} 의 결과 — 응답과 그 요청이 `Authorization: Bearer` 뒤에 실은 값. */
+interface Sent {
+  readonly res: Response
+  readonly bearer: string
 }
 
 /**
@@ -204,13 +219,39 @@ function lowerMessage(data: unknown): string {
 /**
  * 2xx 가 아닌 응답 — admin-client 의 `NetworkError` 와 같은 모양(`response.status` · `responseData` · 메시지)으로 던져
  * {@link call} 이 그대로 분류한다. 소비자가 보는 원인(`scrubCause` 의 사본 — 이름 `Error` · 그 메시지)도 같다.
+ *
+ * ⚠️ 실릴 서버 문구({@link carried}) 중 하나라도 그 요청이 보낸 `bearer` 를 대소문자를 가려 부분 문자열로 담거나 CR · LF 를
+ * 담으면(등록부 error-message-surface-unspecified — 되읊는 서버가 토큰을, 개행이 로그 줄 위조를 싣는다) 본문을 버리고
+ * {@link BODY_WITHHELD} 만 싣는다 — `responseData` 가 없어 {@link call} 의 메시지도, 원인의 메시지 · 스택도 그 문구다.
+ * 상태 · 클래스 · 메시지 모양은 그대로다.
  */
-async function reject(res: Response): Promise<never> {
+async function reject(res: Response, bearer: string): Promise<never> {
   const data = await errorBody(res)
+  if (carried(data).some((text) => withholds(text, bearer))) {
+    throw Object.assign(new Error(BODY_WITHHELD), { response: { status: res.status } })
+  }
   throw Object.assign(new Error(lowerMessage(data)), {
     response: { status: res.status },
     responseData: data,
   })
+}
+
+/**
+ * 오류가 싣는 서버 문구 — 객체 본문의 문자열인 `error` · `errorMessage` 전부. 메시지는 `errorMessage ?? error`({@link call}),
+ * 원인은 `error` 다음 `errorMessage`({@link lowerMessage})라 문자열 멤버 하나하나가 둘 중 어딘가에 실린다. 객체가 아닌
+ * 본문(평문 · JSON 문자열 · 배열 …)은 오늘도 싣지 않는다(고정 문구).
+ */
+function carried(data: unknown): string[] {
+  if (typeof data !== 'object' || data === null) return []
+  const record = data as Record<string, unknown>
+  return [record['error'], record['errorMessage']].filter(
+    (value): value is string => typeof value === 'string',
+  )
+}
+
+/** 그 문구를 싣지 않는가 — 보낸 값(비어 있지 않을 때)을 담거나 CR · LF 를 담는다. */
+function withholds(text: string, bearer: string): boolean {
+  return (bearer !== '' && text.includes(bearer)) || text.includes('\r') || text.includes('\n')
 }
 
 /**
@@ -286,8 +327,8 @@ export async function read<T>(
   path: string,
   query: ReadonlyArray<readonly [string, unknown]> = [],
 ): Promise<T> {
-  const res = await send(http, 'GET', path, query)
-  if (!res.ok) return reject(res)
+  const { res, bearer } = await send(http, 'GET', path, query)
+  if (!res.ok) return reject(res, bearer)
   return (await successBody(res, 'array')) as T
 }
 
@@ -297,12 +338,12 @@ export async function read<T>(
  * {@link read} reads it, except that its top-level value must be a JSON object — a 200 `null` is that error, not absence.
  */
 export async function readOne<T>(http: AdminHttp, path: string): Promise<T | null> {
-  const res = await send(http, 'GET', path)
+  const { res, bearer } = await send(http, 'GET', path)
   if (res.status === 404) {
     await errorBody(res)
     return null
   }
-  if (!res.ok) return reject(res)
+  if (!res.ok) return reject(res, bearer)
   return (await successBody(res, 'object')) as T
 }
 
@@ -313,8 +354,8 @@ export async function write(
   path: string,
   body: unknown,
 ): Promise<void> {
-  const res = await send(http, method, path, [], body)
-  if (!res.ok) return reject(res)
+  const { res, bearer } = await send(http, method, path, [], body)
+  if (!res.ok) return reject(res, bearer)
   await discard(res)
 }
 
@@ -376,8 +417,8 @@ async function posted(
   path: string,
   body: unknown,
 ): Promise<{ res: Response; location: string }> {
-  const res = await send(http, 'POST', path, [], body)
-  if (!res.ok) return reject(res)
+  const { res, bearer } = await send(http, 'POST', path, [], body)
+  if (!res.ok) return reject(res, bearer)
   await discard(res)
   const location = res.headers.get('location')
   if (typeof location !== 'string') {

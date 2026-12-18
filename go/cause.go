@@ -231,6 +231,10 @@ type belowHTTPSlot struct {
 	// says so. Grants decide that from keepBody instead, and at200's order — the OAuth `error` before this media type —
 	// stays there.
 	media string
+	// bearer is what followed "Bearer " in the Authorization header of the last request ("" without one) — the token that
+	// request sent, never a fresh read of the provider. began sets it. toSDKError withholds the server text of an admin error
+	// that contains it (withholdsServerText, admin.go). It is never printed.
+	bearer string
 	// first3xx: the first 3xx any request of the marked call was answered with. began does not reset it (it resets arrived,
 	// cut, status and media), so a later 2xx of the same call — a retry a consumer turned on through Raw() — cannot hide it. Only
 	// the admin facade's call reads it (answered3xx), and a token request never lands in a facade call's slot: the facade
@@ -238,8 +242,8 @@ type belowHTTPSlot struct {
 	first3xx atomic.Int64
 }
 
-// began starts the arrival record of a new request — the class follows the call's last request.
-func (s *belowHTTPSlot) began() {
+// began starts the arrival record of req, a new request — the class follows the call's last request.
+func (s *belowHTTPSlot) began(req *http.Request) {
 	if s != nil {
 		s.sent.Store(true)
 		s.arrived.Store(false)
@@ -248,7 +252,19 @@ func (s *belowHTTPSlot) began() {
 		s.keepBody = false
 		s.captured = nil
 		s.media = ""
+		s.bearer = ""
+		if bearer, ok := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer "); ok {
+			s.bearer = bearer
+		}
 	}
+}
+
+// sentBearer is the bearer the marked call's last request sent ("" when none, or no slot).
+func (s *belowHTTPSlot) sentBearer() string {
+	if s == nil {
+		return ""
+	}
+	return s.bearer
 }
 
 // wasSent reports whether any request of the marked call reached the transport.
@@ -262,8 +278,9 @@ func (s *belowHTTPSlot) wasSent() bool { return s != nil && s.sent.Load() }
 // 301, 302, 303, 307 or 308 that carries a Location — and those the admin lane's errOnRedirect refuses, an error before
 // this — and returns every other 3xx as it is, a 300 with a Location included. The error is a *gocloak.APIError with that
 // status, so toSDKError classifies it as it does a 404 — an *AdminError carrying the code. The message is the SDK's (the
-// code and Go's status text), never the server's reason phrase or body.
-func (s *belowHTTPSlot) answered3xx() error {
+// code and Go's status text), never the server's reason phrase or body — so call converts it without toSDKError's
+// withholding test, which would read a short bearer inside these words as an echo.
+func (s *belowHTTPSlot) answered3xx() *gocloak.APIError {
 	code := int(s.first3xx.Load())
 	if code == 0 {
 		return nil
@@ -403,7 +420,7 @@ type wireScrubTransport struct{ base http.RoundTripper }
 func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	slot := belowHTTPSlotOf(ctx)
-	slot.began()
+	slot.began(req)
 	resp, err := t.base.RoundTrip(req)
 	if err != nil {
 		err = scrubWire(err)

@@ -15,6 +15,16 @@
       "branches": 1,
       "why": "defensive: t.response?.status ?: 0 의 null 쪽 — 응답 없는 WebApplicationException 은 없다(#1125)"
     },
+    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClientKt.noteBearer": {
+      "lines": 0,
+      "branches": 3,
+      "why": "defensive: `authorization?.takeIf { it.startsWith(BEARER) }?.substring` 의 null · Bearer 아님 쪽(JaCoCo 줄 658 mb=3) — 토큰 · logout 엔드포인트 요청은 바로 앞 guardsErrorBody 로 빠지고, 남는 파사드 자원 요청에는 admin-client 의 BearerAuthFilter 가 늘 `Bearer <토큰>` 을 단다"
+    },
+    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClientKt.translateAdminException": {
+      "lines": 0,
+      "branches": 2,
+      "why": "defensive: `!sent.isNullOrEmpty() && text != null` 의 빈 sent · null text 쪽(JaCoCo 줄 755 mb=2 — sent null 은 기본 인자 시험이 덮는다) — 빈 토큰은 보내기 전 bearer 문법(TokenResponseGuard.sendableAsIs · B64TOKEN)이 거부하고, safeBody 는 본문 문자열이거나 RESTEasy 예외의 메시지(`HTTP <code> …` — null 아님)다"
+    },
     "kotlin/src/main/kotlin/io/github/xzawed/keycloak/auth.kt:AuthClient.logout": {
       "lines": 2,
       "branches": 0,
@@ -58,6 +68,16 @@
       "lines": 0,
       "branches": 1,
       "why": "defensive: `?? ex.Message` — HttpResponse 가 null 인 KeycloakHttpClientException 의 몫이다. 라이브러리가 그 예외를 만드는 자리는 EnsureResponseAsync 하나이고 거기서 HttpResponse 는 ReadAsStringAsync 의 결과(null 아님)다(실측: Keycloak.AuthServices.Sdk 2.7.0 의 IL) — HttpError 는 CallTypedAsync · WriteTypedAsync 의 catch (KeycloakHttpClientException) 에서만, 형식 클라이언트가 던진 그 예외로 불린다"
+    },
+    "dotnet/src/Xzawed.Keycloak.Sdk/Admin/AdminClient.cs:AdminClient.Echoes": {
+      "lines": 0,
+      "branches": 2,
+      "why": "defensive: `string.IsNullOrEmpty(sent)` 의 참 쪽 · `text is not null` 의 거짓 쪽 — sent 는 BearerHandler 가 Authorization 에 단 값이다(BearerToken.Sendable 이 빈 값이면 그 전에 KeycloakTransportException 을 던진다 · 형식 경로는 응답 뒤 Observe 로 받은 그 값, raw 경로는 SentBearer). text 는 Withholds 의 string 이거나 CauseEchoes 의 HttpResponse(위 HttpError 와 같은 까닭으로 null 아님) · 예외 Message(null 아님)다"
+    },
+    "dotnet/src/Xzawed.Keycloak.Sdk/Admin/AdminClient.cs:AdminClient.SentBearer": {
+      "lines": 0,
+      "branches": 2,
+      "why": "defensive: `RequestMessage?` · `Authorization?` 의 null 쪽 — HttpClient 는 응답에 그 요청을 단다. 모든 admin 요청(형식 · raw REST · Raw)은 BearerHandler 를 지나고 거기서 Authorization 을 달지 않으면 보내기 전에 던진다"
     },
     "dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:AuthClient.TryDecode": {
       "lines": 3,
