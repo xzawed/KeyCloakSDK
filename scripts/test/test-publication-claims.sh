@@ -760,7 +760,7 @@ assert_eq "9" "$rows_seen" "호환성 표에서 읽은 언어 행 수가 9가 �
 # 기대값은 전부 SSOT 파생. 하드코딩 금지.
 # 미게시(go): df_published_version 은 빈 문자열이고 표는 「미실행」 — 게시되는
 # 순간 기대값이 RC 로 바뀌며 미실행 잔존이 실패한다.
-claude_status_row() { # $1=언어 라벨. 「현재 상태」 절만 — 뒤의 의존성 표와 섞지 않는다.
+claude_status_row() { # $1=언어 라벨. 「현재 상태」 절만 — 다른 절의 표 행과 섞지 않는다.
   awk '/^## 현재 상태$/{p=1;next} p&&/^## /{exit} p' "$ROOT/CLAUDE.md" \
     | grep -F "| $1 |" | head -n1
 }
