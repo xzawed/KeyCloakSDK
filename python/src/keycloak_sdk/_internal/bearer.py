@@ -22,6 +22,7 @@ python-keycloak 의 401 재시도까지 지나는 송신 자리의 검사(나갈
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 
 _RULE = "after trimming SP, HTAB, CR and LF it must be a non-empty RFC 6750 b64token"
 #: 받는 자리·보내는 자리의 거부 메시지.
@@ -34,7 +35,43 @@ _TRIM = " \t\r\n"
 _B64TOKEN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
 
 
+#: RFC 7235 §2.1 — auth-scheme 은 대소문자를 가리지 않는다(ASCII). 이 scheme 의 자격증명만 본다.
+_SCHEME = "bearer"
+
+
 def sendable(token: str) -> str | None:
     """`Bearer ` 뒤에 실을 값 — 규칙에 맞으면 다듬은 토큰, 아니면 `None`."""
     trimmed = token.strip(_TRIM)
     return trimmed if _B64TOKEN.fullmatch(trimmed) else None
+
+
+def header_text(value: object) -> str | None:
+    """헤더 값의 글자 — bytes 는 HTTP 가 싣는 그대로(latin-1) 읽는다(requests 는 bytes 값을 그대로
+    보낸다). 둘 다 아니면 `None` — 보지 않는다."""
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("latin-1")
+    return value if isinstance(value, str) else None
+
+
+def bearer_parts(value: str) -> tuple[str, str] | None:
+    """`value`(Authorization 값 하나)가 bearer 자격증명이면 (scheme 철자, 토큰 자리), 아니면 `None`.
+
+    scheme 은 첫 SP·HTAB·CR·LF 앞까지(없으면 끝까지)이고 ASCII 대소문자를 가리지 않는다 —
+    `bearer …`·`BEARER …`·토큰 없는 `Bearer` 도 bearer 다. 토큰 자리는 그 뒤에서 가르는 SP 하나를
+    뗀 나머지다 — 다른 공백은 규칙(`sendable`)이 다듬거나 거부한다. `Bearer <토큰>` 은 `<토큰>` 을
+    낸다."""
+    end = next((i for i, ch in enumerate(value) if ch in _TRIM), len(value))
+    scheme = value[:end]
+    if not (scheme.isascii() and scheme.lower() == _SCHEME):
+        return None
+    return scheme, value[end + 1 :] if value.startswith(" ", end) else value[end:]
+
+
+def sent_tokens(values: Iterable[object]) -> tuple[str, ...]:
+    """나간 요청의 Authorization 값들(`values`)이 실은 bearer 토큰 — 보내는 자리의 검사
+    (`admin_guard.py`)를 지난 뒤의 값이라 토큰 자리는 다듬어진 b64token 이다. bearer 가 아닌 값과
+    값이 아닌 것(헤더 없음 · `None`)은 건너뛴다. admin 오류 본문의 판정(`admin/_translate.by_status`
+    — 그 요청이 보낸 bearer 를 되울린 본문은 싣지 않는다)이 쓴다."""
+    texts = (header_text(value) for value in values)
+    parts = (bearer_parts(text) for text in texts if text is not None)
+    return tuple(part[1] for part in parts if part is not None)

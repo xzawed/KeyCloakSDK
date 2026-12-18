@@ -52,7 +52,10 @@ class KeycloakAdminError(KeycloakSdkError):
 
     A failure of the admin client's own token grant is not this class — it is `KeycloakAuthError`,
     as the same response is on the auth client, and it carries nothing from the token endpoint's
-    body, which can echo back the client secret and refresh token that were sent."""
+    body, which can echo back the client secret and refresh token that were sent.
+
+    `keycloak_error` is the constant `"response body withheld"` instead of the body when the body
+    contains the bearer access token the failed request sent."""
 
     def __init__(self, status_code: int, keycloak_error: str | None = None) -> None:
         super().__init__(f"Keycloak admin error (HTTP {status_code})")

@@ -129,7 +129,9 @@ from ..tokens import _usable_access_token
 from .admin_body import abounded_send, bounded_send
 from .admin_grant import _ASYNC_GRANTS, _SYNC_GRANTS, _achecked, _checked
 from .admin_upload import aupload, upload
-from .bearer import _TRIM, SENDING, sendable
+from .bearer import SENDING, sendable
+from .bearer import bearer_parts as _bearer_parts
+from .bearer import header_text as _text
 from .frames import reachable
 from .openid_watch import HARDENERS, watched_type
 from .redirects import _refuse_redirects, _require, _unsupported
@@ -170,8 +172,6 @@ _ABSENT = object()
 _GRANT = "admin token grant"
 #: 그랜트 연결의 자리(메시지용) — 중첩 `KeycloakOpenID` 의 `connection`.
 _GRANTED = "connection.keycloak_openid.connection"
-#: RFC 7235 §2.1 — auth-scheme 은 대소문자를 가리지 않는다(ASCII). 이 scheme 의 자격증명만 본다.
-_SCHEME = "bearer"
 #: RFC 9110 §5.1 — 헤더 이름도 대소문자를 가리지 않는다.
 _AUTHORIZATION = "authorization"
 #: 보내는 순간의 URL 거부 — 나갈 bearer 의 토큰이 요청 URL 에 나타난다(머리 주석 3).
@@ -191,31 +191,9 @@ _LATE = "keep an admin request waiting on a trickled response past its timeout"
 _Hook = tuple[Any, str, Any, str]
 
 
-def _text(value: object) -> str | None:
-    """헤더 값의 글자 — bytes 는 HTTP 가 싣는 그대로(latin-1) 읽는다(requests 는 bytes 값을 그대로
-    보낸다). 둘 다 아니면 `None` — 보지 않는다."""
-    if isinstance(value, (bytes, bytearray)):
-        return bytes(value).decode("latin-1")
-    return value if isinstance(value, str) else None
-
-
 def _is_authorization(name: object) -> bool:
     text = _text(name)
     return text is not None and text.isascii() and text.lower() == _AUTHORIZATION
-
-
-def _bearer_parts(value: str) -> tuple[str, str] | None:
-    """`value`(Authorization 값 하나)가 bearer 자격증명이면 (scheme 철자, 토큰 자리), 아니면 `None`.
-
-    scheme 은 첫 SP·HTAB·CR·LF 앞까지(없으면 끝까지)이고 ASCII 대소문자를 가리지 않는다 —
-    `bearer …`·`BEARER …`·토큰 없는 `Bearer` 도 bearer 다. 토큰 자리는 그 뒤에서 가르는 SP 하나를
-    뗀 나머지다 — 다른 공백은 규칙(`bearer.py`)이 다듬거나 거부한다. `Bearer <토큰>` 은 예전과 같은
-    자리를 낸다."""
-    end = next((i for i, ch in enumerate(value) if ch in _TRIM), len(value))
-    scheme = value[:end]
-    if not (scheme.isascii() and scheme.lower() == _SCHEME):
-        return None
-    return scheme, value[end + 1 :] if value.startswith(" ", end) else value[end:]
 
 
 def _settled(value: str) -> str | None:

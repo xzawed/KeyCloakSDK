@@ -51,7 +51,7 @@ internal sealed class BearerHandler : DelegatingHandler
             // exception (measured: UnencodableRequestBodyTests). No response was seen.
             throw new KeycloakTransportException(AdminClient.UnencodableBody, ex);
         }
-        AdminClient.Observe(response.StatusCode);
+        AdminClient.Observe(response.StatusCode, bearer);
         return await AdminResponseBody.SettleAsync(response, unread, facadeRead, ct).ConfigureAwait(false);
     }
 

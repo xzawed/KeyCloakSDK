@@ -27,6 +27,7 @@ import jakarta.ws.rs.client.ClientBuilder
 import jakarta.ws.rs.client.ClientResponseFilter
 import jakarta.ws.rs.client.Invocation
 import jakarta.ws.rs.client.ResponseProcessingException
+import jakarta.ws.rs.core.HttpHeaders
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.UriBuilder
 import jakarta.ws.rs.ext.ReaderInterceptor
@@ -341,6 +342,9 @@ internal class AdminEngine(
      */
     override fun invoke(inv: Invocation): Response {
         val request = inv as ClientInvocation
+        // 이 요청이 실은 bearer — 요청 필터(BearerAuthFilter)가 이미 머리를 달았다. 그 응답의 오류 본문이 그것을 되울리면 보류한다
+        // ([translateAdminException])
+        noteBearer(request.method, request.uri, request.headers.getHeader(HttpHeaders.AUTHORIZATION))
         val before = AdminSockets.current()
         try {
             val response = super.invoke(inv)
@@ -570,8 +574,6 @@ internal suspend fun <T> adminCall(block: () -> T): T =
         onIo { refusingRedirects(block) }
     } catch (e: CancellationException) {
         throw e
-    } catch (e: WebApplicationException) {
-        throw translateAdminException(e)
     } catch (e: ProcessingException) {
         val grant = grantFailure(e)
         if (grant != null) throw KeycloakAuthException(grant, oauthError = grantCode(e), c = RedactedCause.of(e))
@@ -610,20 +612,50 @@ internal suspend fun <T : Any> adminReadList(block: () -> List<T?>?): List<T> =
 // 밖(raw())에서는 null 이다.
 private val REDIRECTED = ThreadLocal<Array<Response?>>()
 
-// [adminCall] 의 블록을 그 호출의 3xx 기록과 함께 돈다(IO 스레드 — RESTEasy 의 동기 교환이 같은 스레드에서 돈다). 3xx 를 받았으면
-// RESTEasy 가 엔티티를 돌려주는 메서드에서 던지는 것과 같은 [RedirectionException] 으로 끝낸다.
+// 지금 스레드에서 도는 파사드 호출 하나의 마지막 자원 요청이 `Authorization: Bearer <sent>` 에 실은 값 — 엔진이 그 요청을 보낼 때
+// 적고([noteBearer]) [translateAdminException] 이 그 응답의 오류 본문과 견준다(Java `AdminExceptions.SENT` 동형). 토큰 공급자를 나중에
+// 다시 읽지 않는다 — 그 사이 갱신이 있으면 다른 토큰과 견주게 된다. 칸은 호출이 끝나면 지운다 — 예외에 싣지 않는다(예외에서 닿으면 그
+// 자체가 토큰의 누출이다).
+private val SENT = ThreadLocal<Array<String?>>()
+
+// 보낸 bearer 를 되울린 오류 본문 대신 keycloakError 에 싣는 상수(등록부 error-message-surface-unspecified · Java
+// `AdminExceptions.WITHHELD` 동형).
+internal const val ADMIN_BODY_WITHHELD = "response body withheld"
+private const val BEARER = "Bearer "
+
+// [adminCall] 의 블록을 그 호출의 3xx 기록 · 보낸 bearer 와 함께 돈다(IO 스레드 — RESTEasy 의 동기 교환이 같은 스레드에서 돈다). 3xx 를
+// 받았으면 RESTEasy 가 엔티티를 돌려주는 메서드에서 던지는 것과 같은 [RedirectionException] 으로 끝낸다. 자원 오류는 칸이 살아 있는
+// 여기서 [translateAdminException] 으로 바꾼다 — [adminCall] 의 catch 는 블록이 끝난 뒤의 다른 스레드라 그 칸을 못 본다.
 // 파사드 호출은 겹치지 않는다 — 블록은 admin-client 위임만 부른다. 그래서 칸은 이 호출의 것이고 끝나면 지운다(IO 스레드 풀에 값을
 // 남기지 않는다 — Java AdminExceptions.call 동형, Sonar S5164).
 private fun <T> refusingRedirects(block: () -> T): T {
     val redirected = arrayOfNulls<Response>(1)
+    val sent = arrayOfNulls<String>(1)
     REDIRECTED.set(redirected)
+    SENT.set(sent)
     try {
         val result = block()
         redirected[0]?.let { throw RedirectionException(it) }
         return result
+    } catch (e: WebApplicationException) {
+        throw translateAdminException(e, sent[0])
     } finally {
         REDIRECTED.remove() // 파사드 호출 밖에는 칸이 없다 — 응답을 쥐고 있지 않는다
+        SENT.remove()
     }
+}
+
+// 엔진([AdminEngine.invoke])이 요청마다 부른다 — 지금 스레드의 파사드 호출 안에서 나가는 자원 요청의 Authorization 이 `Bearer <sent>` 면
+// 그 sent 를 적는다(그 밖이면 지운다 — 칸은 늘 마지막 자원 요청의 것이다). 토큰 · logout 엔드포인트의 요청은 적지 않는다(Basic 자격이고
+// 그 실패는 인증 레인이 가른다). 파사드 호출 밖(raw())도 적지 않는다. Java `AdminExceptions.noteBearer` 동형.
+private fun noteBearer(
+    method: String,
+    uri: URI,
+    authorization: String?,
+) {
+    val sent = SENT.get()
+    if (sent == null || TokenResponseGuard.guardsErrorBody(method, uri)) return
+    sent[0] = authorization?.takeIf { it.startsWith(BEARER) }?.substring(BEARER.length)
 }
 
 // 지금 스레드가 파사드 호출([refusingRedirects]) 안에 있는가 — raw() 의 호출은 밖이다(칸이 없다). RESTEasy 의 동기 교환은 응답 필터까지
@@ -710,15 +742,24 @@ internal fun transportCause(e: ProcessingException): Throwable =
 private fun quotesResponse(t: Throwable): Boolean =
     t is ResponseProcessingException || t is WebApplicationException || t is HttpException || t is MalformedChunkCodingException
 
-// Java AdminExceptions.translate 동형: status→리프 타입 매핑(부록 §auth-admin exactConfig).
-internal fun translateAdminException(e: WebApplicationException): KeycloakAdminException {
+// Java AdminExceptions.translate 동형: status→리프 타입 매핑(부록 §auth-admin exactConfig). ⚠️ 오류 본문(또는 대신 싣는 예외 메시지 —
+// create 의 409 는 admin-client 가 본문의 errorMessage 를 메시지에 옮긴다)이 그 요청이 보낸 bearer [sent](비어 있지 않을 때)를 대소문자
+// 그대로의 부분 문자열로 품으면 본문 대신 [ADMIN_BODY_WITHHELD] 를 싣고, 원인은 [RedactedCause] 로 바꾼다 — 원래 예외는 메시지와 버퍼된
+// 본문을 쥔 Response 로 같은 토큰을 낸다(`AdminBodyWithheldTest`). 그 밖은 오늘 그대로다.
+internal fun translateAdminException(
+    e: WebApplicationException,
+    sent: String? = null,
+): KeycloakAdminException {
     val status = e.response?.status ?: 0
-    val body = safeBody(e)
+    val text = safeBody(e)
+    val withheld = !sent.isNullOrEmpty() && text != null && sent in text
+    val body = if (withheld) ADMIN_BODY_WITHHELD else text
+    val cause: Throwable = if (withheld) RedactedCause.of(e) else e
     return when (status) {
-        404 -> KeycloakAdminException.NotFound(status, body, e)
-        409 -> KeycloakAdminException.Conflict(status, body, e)
-        403 -> KeycloakAdminException.Forbidden(status, body, e)
-        else -> KeycloakAdminException.Other(status, body, e)
+        404 -> KeycloakAdminException.NotFound(status, body, cause)
+        409 -> KeycloakAdminException.Conflict(status, body, cause)
+        403 -> KeycloakAdminException.Forbidden(status, body, cause)
+        else -> KeycloakAdminException.Other(status, body, cause)
     }
 }
 

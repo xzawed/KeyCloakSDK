@@ -45,9 +45,11 @@ public sealed class AdminResponseBodyTests
 
     public AdminResponseBodyTests(ITestOutputHelper output) => _out = output;
 
+    /// <summary>A bearer no error body here quotes: one that did would be withheld (<c>AdminBodyWithheldTests</c>) — a
+    /// one-letter <c>"t"</c> matched inside <c>Not Found</c>.</summary>
     internal sealed class Fixed : ITokenProvider
     {
-        public Task<string> GetAccessTokenAsync(CancellationToken ct = default) => Task.FromResult("t");
+        public Task<string> GetAccessTokenAsync(CancellationToken ct = default) => Task.FromResult("admin-response-body-bearer");
     }
 
     internal static Task<AdminClient> AdminAsync(KeepAliveIdp idp, int readTimeoutMs = 30_000) => AdminClient.CreateAsync(
