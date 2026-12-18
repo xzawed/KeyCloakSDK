@@ -34,11 +34,17 @@ type bodyWithheldIdP struct {
 
 func newBodyWithheldIdP(t *testing.T) *bodyWithheldIdP {
 	t.Helper()
+	return newBodyWithheldIdPIssuing(t, bodyWithheldBearer)
+}
+
+// newBodyWithheldIdPIssuing is newBodyWithheldIdP with the token endpoint issuing bearer instead.
+func newBodyWithheldIdPIssuing(t *testing.T, bearer string) *bodyWithheldIdP {
+	t.Helper()
 	p := &bodyWithheldIdP{}
 	p.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/protocol/openid-connect/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"` + bodyWithheldBearer + `","token_type":"Bearer","expires_in":300}`))
+			_, _ = w.Write([]byte(`{"access_token":"` + bearer + `","token_type":"Bearer","expires_in":300}`))
 			return
 		}
 		h := r.Header.Get("Authorization")
@@ -316,4 +322,93 @@ func TestAdminBodyWithheldRedirectLocation(t *testing.T) {
 			t.Errorf("gocloak's *APIError is no longer reachable for a Location without the bearer: %T", err)
 		}
 	})
+}
+
+// TestAdminBodyWithheldRedirectCutShort — a refused redirect whose body is cut short (Content-Length says more than the
+// server sends) did not arrive in full, so it is a *TransportError; its message quoted the Location. When that Location
+// echoes the bearer, the message and every cause are the SDK's words.
+func TestAdminBodyWithheldRedirectCutShort(t *testing.T) {
+	p := newBodyWithheldIdP(t)
+	a := p.admin(t)
+	h := func(w http.ResponseWriter, _ *http.Request) {
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = fmt.Fprintf(buf, "HTTP/1.1 302 Found\r\nLocation: https://elsewhere.invalid/err?echo=%s\r\n"+
+			"Content-Length: 100\r\nConnection: close\r\n\r\nshort", bodyWithheldBearer)
+		_ = buf.Flush()
+	}
+	p.answer.Store(&h)
+	err := bodyWithheldCalls["Users.Get"](context.Background(), a)
+	var te *TransportError
+	if !errors.As(err, &te) || te.Msg != "response body withheld" {
+		t.Fatalf("want *TransportError with the withheld constant, got %T: %s", err, masked(fmt.Sprint(err)))
+	}
+	for _, s := range reachableTexts(err) {
+		if strings.Contains(s, bodyWithheldBearer) {
+			t.Errorf("a reachable text carries the bearer: %q", masked(s))
+		}
+	}
+}
+
+// TestAdminBodyWithheldSDKWordsAreNotServerText — the error of a 3xx gocloak reported as a success (answered3xx) is the
+// SDK's words; a bearer that happens to be a word of them ("lane") is not an echo, so nothing is withheld.
+func TestAdminBodyWithheldSDKWordsAreNotServerText(t *testing.T) {
+	p := newBodyWithheldIdPIssuing(t, "lane")
+	a := p.admin(t)
+	h := answerWith(http.StatusMultipleChoices, "", "")
+	p.answer.Store(&h)
+	err := bodyWithheldCalls["Users.Get"](context.Background(), a)
+	var ae *AdminError
+	if !errors.As(err, &ae) || ae.StatusCode != http.StatusMultipleChoices {
+		t.Fatalf("want the 300's *AdminError, got %T: %v", err, err)
+	}
+	if !strings.Contains(ae.Msg, "a 3xx is not a success") {
+		t.Errorf("the SDK's 3xx words were withheld: Msg = %q", ae.Msg)
+	}
+}
+
+// TestAdminBodyWithheldRedirectTimedOut — the same refused redirect, its body trickled past the read timeout: the
+// transport kept the deadline (errors.Is(err, context.DeadlineExceeded) holds) while the message and causes carry no
+// bearer.
+func TestAdminBodyWithheldRedirectTimedOut(t *testing.T) {
+	p := newBodyWithheldIdP(t)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	h := func(w http.ResponseWriter, _ *http.Request) {
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = fmt.Fprintf(buf, "HTTP/1.1 302 Found\r\nLocation: https://elsewhere.invalid/err?echo=%s\r\n"+
+			"Content-Length: 100\r\nConnection: close\r\n\r\nshort", bodyWithheldBearer)
+		_ = buf.Flush()
+		<-release
+	}
+	p.answer.Store(&h)
+	c, err := New(Config{ServerURL: p.srv.URL, Realm: "r", ClientID: "c", ClientSecret: "s", ReadTimeout: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	a, err := c.Admin(context.Background())
+	if err != nil {
+		t.Fatalf("admin construction: %v", err)
+	}
+	err = bodyWithheldCalls["Users.Get"](context.Background(), a)
+	var te *TransportError
+	if !errors.As(err, &te) || te.Msg != "response body withheld" {
+		t.Fatalf("want *TransportError with the withheld constant, got %T: %s", err, masked(fmt.Sprint(err)))
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("errors.Is(err, context.DeadlineExceeded) = false: %s", masked(fmt.Sprint(err)))
+	}
+	for _, s := range reachableTexts(err) {
+		if strings.Contains(s, bodyWithheldBearer) {
+			t.Errorf("a reachable text carries the bearer: %q", masked(s))
+		}
+	}
 }

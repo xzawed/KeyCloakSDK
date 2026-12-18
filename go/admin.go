@@ -205,12 +205,12 @@ func call[T any](ctx context.Context, shape adminShape, fn func(context.Context)
 	ctx, below := withBelowHTTP(ctx)
 	ctx = markFacadeRead(ctx, shape)
 	v, err := fn(ctx)
-	if err == nil {
-		err = below.answered3xx()
-	}
+	var zero T
 	if err != nil {
-		var zero T
 		return zero, toSDKError(err, below)
+	}
+	if answered := below.answered3xx(); answered != nil {
+		return zero, &AdminError{StatusCode: answered.Code, Msg: answered.Message, Cause: answered}
 	}
 	return v, nil
 }
@@ -258,12 +258,9 @@ func toSDKError(err error, below *belowHTTPSlot) error {
 		}
 		return &AdminError{StatusCode: code, Msg: unreadAnswer(code), Cause: err}
 	}
-	if echoed {
+	if echoed { // errors.Join drops a nil lost, so the deadline stays reachable only when the transport kept one
 		free := &responseFreeError{typ: fmt.Sprintf("%T", err), msg: adminBodyWithheld}
-		if lost := below.lost(err); lost != nil {
-			return &TransportError{Msg: adminBodyWithheld, Cause: errors.Join(free, lost)}
-		}
-		return &TransportError{Msg: adminBodyWithheld, Cause: free}
+		return &TransportError{Msg: adminBodyWithheld, Cause: errors.Join(free, below.lost(err))}
 	}
 	if lost := below.lost(err); lost != nil {
 		return &TransportError{Msg: err.Error(), Cause: errors.Join(err, lost)}
