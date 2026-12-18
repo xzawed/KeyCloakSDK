@@ -1,5 +1,7 @@
 # 기각 레지스트리
-<!-- doc-budget: max-bytes=13606 -->
+<!-- doc-budget: max-bytes=13836 -->
+<!-- 13606 → 13836 (2026-12-18, +230B = 새 기각 **1건**: 비밀번호(ROPC) 그랜트 공개 API — 등록부 auth-ropc-password-grant).
+     revive-watch 에 MANUAL · SUBSTITUTES(기대는 가드 없음 — 근거는 RFC 9700 의 금지)로 분류했다. PM · Grok 독립 일치(PR 본문). -->
 <!-- 13316 → 13606 (2026-12-16, +290B = 새 기각 **1건**: 게시 잡에서 contents: write 만 떼는 분리 — 등록부
      release-publish-job-holds-contents-write). 되살릴 조건은 revive-watch 의 트리 탐침이 잰다(경위는 PR 본문). -->
 <!-- 12760 → 13052 (2026-12-15, +292B = 새 기각 **1건**: 열 번째 언어 등록 지점 목록 — 등록부 tenth-language-registration-registry).
@@ -118,6 +120,7 @@
 | PHP 브랜치 커버리지 게이트 | PCOV 는 가지를 안 잰다. Xdebug `--path-coverage` 는 재지만 단위 스위트가 잡 `timeout-minutes` 를 크게 넘긴다(재측정: php.md 의 Xdebug 명령 + 그 플래그) | 가지를 재는 실행이 그 한도에 든다 |
 | 게시 잡에서 `contents: write` 만 떼는 분리 | dotnet 잡은 빌드와 게시 키(`id-token`)를 같이 쥐어 뗄 권한이 더 작고, php 잡은 제3자 코드를 안 돌린다 | 둘 중 하나가 바뀔 때(`revive-watch.mjs --tree`) · Release 가 설치 경로가 될 때 |
 | 하네스 이미지에 dependabot `docker` | 떠다니는 마이너가 패치를 받고, 봇이 낼 것은 하한에 묶인 줄(rust · node · php · net8.0)의 범프다. EOL 은 주간 `check-base-image-eol.mjs` | 안 묶인 줄이 낡아 사고가 날 때 |
+| 비밀번호(ROPC) 그랜트 공개 API | RFC 9700 §2.4 「MUST NOT be used」. 하네스는 refresh · logout 시험용 사용자 토큰 픽스처로만 쓴다 | 하네스 밖 소비자의 요구 + BCP 가 금지를 풀 때 |
 
 <!-- GitHub Release 대칭화 행의 「23태그 중 15개」재판정 (2026-08-28 · 2026-09-22 재측정):
      `git ls-remote --tags origin | grep -v '\^{}' | grep -vc archive/` → 37 ·

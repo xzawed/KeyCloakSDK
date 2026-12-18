@@ -160,6 +160,7 @@ export const MANUAL = {
   'kotlin 취소된 `validate` 즉시 반환': '소비자의 보고라는 사건이 조건이다',
   'PHP 브랜치 커버리지 게이트': '툴체인 실행 시간 실측이 조건이다 — 그 실행이 잡 한도를 크게 넘어(37 분에 28 %) 주간 탐침으로 돌리지 않는다',
   '하네스 이미지에 dependabot `docker`': '하한에 안 묶인 줄이 낡아 난 사고라는 사건이 조건이다',
+  '비밀번호(ROPC) 그랜트 공개 API': '소비자의 요구와 BCP 개정이라는 사건이 조건이다',
 }
 
 // 기각 근거가 기대는 대체물 — 「이미 다른 것이 본다」(체크리스트 2)로 내린 기각은 그것이 사라지면 근거가 사라진다(등록부
@@ -234,6 +235,7 @@ export const SUBSTITUTES = {
     { what: '줄마다 지원 종료를 보는 주간 잡', file: '.github/workflows/security-audit.yml', re: /^\s*run: node scripts\/check-base-image-eol\.mjs \.\s*$/m },
     { what: '그 빨강을 이슈로 여는 감시 목록', file: '.github/workflows/nightly-alert.yml', re: /^\s*- security-audit\s*$/m },
   ],
+  '비밀번호(ROPC) 그랜트 공개 API': '근거는 RFC 9700 의 금지다 — 기대는 가드가 없다(하네스 픽스처는 근거가 아니라 쓰임이다)',
 }
 
 /** 주석을 걷은 본문 — 규칙을 모르는 확장자는 null(조용히 원문을 보지 않게 분할이 막는다). */
