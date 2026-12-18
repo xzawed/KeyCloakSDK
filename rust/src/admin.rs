@@ -213,6 +213,11 @@ impl AdminClient {
         if resp.status().is_success() {
             Ok(resp)
         } else {
+            // 401 은 보낸 Bearer 를 공급자에게 알린다(X-01 — [`TokenProvider::invalidate`]) — 캐시하는 공급자는 그 토큰을
+            // 버려 다음 호출이 새로 부여받는다. 이 호출은 재시도 없이 지금의 401 오류 그대로다.
+            if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+                self.token_provider.invalidate(bearer);
+            }
             Err(reject(resp).await)
         }
     }

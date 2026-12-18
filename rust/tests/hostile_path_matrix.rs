@@ -837,6 +837,10 @@ fn drivers() -> Vec<Driver> {
             Client,
             |k, c| { TokenProvider::access_token(k.auth()).await }
         ),
+        // 트레이트의 기본 메서드 — `AuthClient` 는 그것을 덮어쓰지 않으므로 기본 구현이 불린다.
+        drv!("TokenProvider::invalidate", Client, |k, c| {
+            TokenProvider::invalidate(k.auth(), c.a())
+        }),
         // ── AdminClient(KeycloakClient::admin 로 닿는다 — 캐싱 provider 경로) ──
         drv!("AdminClient::create_user", Client, |k, c| k
             .admin()
@@ -932,6 +936,11 @@ fn drivers() -> Vec<Driver> {
             "<ClientCredentialsTokenProvider as TokenProvider>::access_token",
             Provider,
             |p, c| { TokenProvider::access_token(p).await }
+        ),
+        drv!(
+            "<ClientCredentialsTokenProvider as TokenProvider>::invalidate",
+            Provider,
+            |p, c| { TokenProvider::invalidate(p, c.a()) }
         ),
         drv!("JwtValidator::validate", Validator, |v, c| v
             .validate(c.a())

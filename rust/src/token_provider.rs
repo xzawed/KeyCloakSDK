@@ -15,6 +15,12 @@ use tokio::sync::OnceCell;
 #[async_trait]
 pub trait TokenProvider: Send + Sync {
     async fn access_token(&self) -> Result<String>;
+
+    /// Called by the admin facade when a facade request (not the token grant, not `raw()`) gets HTTP 401, with the
+    /// exact Bearer value it sent (the trimmed `b64token`). The call itself still fails with its 401 error and is not
+    /// retried. Drop that token from any cache so the next `access_token` call fetches a new one; leave a token that
+    /// differs from `token` (one refreshed concurrently) alone. The default does nothing.
+    fn invalidate(&self, _token: &str) {}
 }
 
 /// RFC 6750 §2.1 `b64token` 의 한 글자 — ASCII 영숫자와 `-._~+/`(`=` 는 끝의 덧대기로만 따로 본다).
@@ -270,6 +276,19 @@ impl TokenProvider for ClientCredentialsTokenProvider {
             Err(e) => Err(duplicate(e)),
         }
     }
+
+    /// 비교 후 버림(X-01) — 캐시된 토큰이 `token` 과 같을 때만 버린다. 그 사이 새로 받은 토큰은 둔다. 진행 중인 부여는 건드리지
+    /// 않는다(그 결과는 401 받은 토큰이 아니다).
+    fn invalidate(&self, token: &str) {
+        let mut state = self.state();
+        if state
+            .cache
+            .as_ref()
+            .is_some_and(|ts| ts.access_token == token)
+        {
+            state.cache = None;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -424,6 +443,34 @@ mod tests {
         // 끝난 뒤에 온 호출 — 만료를 모르는 토큰은 캐시되지 않은 것과 같아 새 부여다(합류가 아니다).
         assert_eq!(p.access_token().await.unwrap(), "AT");
         assert_eq!(server.received_requests().await.unwrap().len(), 2);
+    }
+
+    /// X-01 (b) — 비교 후 버림: 캐시된 토큰이 아닌 값(그 사이 새로 받은 토큰을 가진 캐시에 늦게 온 401)은 캐시를 두고,
+    /// 캐시된 값과 같으면 버려 다음 호출이 새로 부여받는다.
+    #[tokio::test]
+    async fn admin_401_invalidates_only_the_token_still_cached() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/realms/it-realm/protocol/openid-connect/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "AT", "token_type": "Bearer", "expires_in": 300
+            })))
+            .mount(&server)
+            .await;
+        let grants = || async { server.received_requests().await.unwrap().len() };
+        let p = ClientCredentialsTokenProvider::new(cfg(&server.uri()), reqwest::Client::new());
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        p.invalidate("OLD");
+        p.invalidate("AT ");
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(
+            grants().await,
+            1,
+            "a non-matching token must not drop the cache"
+        );
+        p.invalidate("AT");
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(grants().await, 2, "the cached token must be dropped");
     }
 
     /// 부여를 이끈 호출자가 취소돼도 합류한 호출자는 멈추지 않는다 — `OnceCell` 이 초기화를 다음 대기자에게 넘기고, 그가 새
