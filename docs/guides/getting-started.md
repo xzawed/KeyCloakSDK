@@ -581,7 +581,7 @@ Ruby **`3.2` or newer** (dev/CI top end 3.4) is required. The idiom is sync-only
 To build against your working copy, clone the repository and install the dependencies under `ruby/`:
 
 ```bash
-cd ruby && bundle install   # install dependencies (faraday/jwt/rack-oauth2, etc.)
+cd ruby && bundle install   # install dependencies (faraday/jwt, etc.)
 # Reference locally from a consuming project: add `gem "keycloak-sdk", path: "../KeyCloakSDK/ruby"` to your Gemfile
 ```
 

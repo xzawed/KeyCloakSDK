@@ -1,0 +1,4 @@
+langs: ruby
+section: Fixed
+---
+Ruby gem 이 더는 rack-oauth2 에 의존하지 않습니다. 전에는 `require "keycloak_sdk"` 가 rack-oauth2 를 통해 ActiveSupport(`Object#blank?` · `Hash#to_query` 같은 전역 확장)와 json-jwt · rack 을 소비자 프로세스에 실었습니다. 인가 URL 은 SDK 가 같은 파라미터 · 같은 순서 · 같은 인코딩으로 조립하고, SDK 가 내는 오류 클래스와 메시지는 그대로입니다. ⚠️ 그 gem 들을 이 SDK 를 통해 간접으로만 받던 앱은 직접 Gemfile 에 적어야 합니다.
