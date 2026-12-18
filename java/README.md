@@ -87,6 +87,10 @@ try (KeycloakClient client = KeycloakClient.create(config)) {
   alice.setEnabled(true);
   String userId = client.admin().users().create(alice);
   System.out.println("created userId=" + userId);
+
+  // Exact username lookup — users().search(...) is a substring search over username, email and names.
+  // Two exact matches throw KeycloakConflictException instead of returning the first.
+  client.admin().users().findByUsername("alice").ifPresent(u -> System.out.println("found id=" + u.getId()));
 }
 ```
 
