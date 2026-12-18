@@ -73,6 +73,7 @@ OPS: dict[str, tuple[str, Callable[[Any], Any]]] = {
     "users.create": ("POST", lambda a: a.users.create({"username": "alice"})),
     "users.get": ("GET", lambda a: a.users.get("u1")),
     "users.search": ("GET", lambda a: a.users.search("alice", 0, 10)),
+    "users.find_by_username": ("GET", lambda a: a.users.find_by_username("alice")),
     "users.update": ("PUT", lambda a: a.users.update("u1", {"username": "alice"})),
     "users.delete": ("DELETE", lambda a: a.users.delete("u1")),
     "clients.create": ("POST", lambda a: a.clients.create({"clientId": "c"})),
@@ -97,7 +98,14 @@ OPS: dict[str, tuple[str, Callable[[Any], Any]]] = {
     "realms.delete": ("DELETE", lambda a: a.realms.delete("re")),
 }
 #: 성공 본문이 배열인 연산(list · search) — 나머지는 객체다.
-LISTS = {"users.search", "clients.find_by_client_id", "groups.list", "roles.list", "realms.list"}
+LISTS = {
+    "users.search",
+    "users.find_by_username",
+    "clients.find_by_client_id",
+    "groups.list",
+    "roles.list",
+    "realms.list",
+}
 
 
 def _body(op: str) -> bytes:
@@ -213,7 +221,8 @@ def test_the_table_is_every_public_facade_operation(resource: str) -> None:
     for cls in _RESOURCES[resource]:
         public = {name for name in vars(cls) if not name.startswith("_")}
         assert public == table, f"{cls.__name__}: 공개 {sorted(public)} ≠ 표 {sorted(table)}"
-    assert len(OPS) == 25 and len(LISTS) == 5 and set(OPS) >= LISTS
+    # 26 = 그 25 + users.find_by_username(2026-12-18, 목록 본문).
+    assert len(OPS) == 26 and len(LISTS) == 6 and set(OPS) >= LISTS
 
 
 @pytest.mark.parametrize("op", sorted(OPS))

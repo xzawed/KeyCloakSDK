@@ -51,6 +51,7 @@ from .._internal.redirect_uri import checked_redirect_uri
 from .._internal.redirects import harden_openid
 from .._internal.retries import forbid_retries
 from .._internal.token_cap import Answered, answering, cap_openid
+from .._internal.upstream_url import upstream_server_url
 from .._internal.wire import bound_reads
 from ..auth import AuthorizationUrl, _generate_pkce_pair
 from ..config import KeycloakConfig
@@ -90,7 +91,7 @@ class AsyncAuthClient:
             openid
             if openid is not None
             else KeycloakOpenID(
-                server_url=config.server_url,
+                server_url=upstream_server_url(config.server_url),
                 # The issuer's path segment, not the raw name — sync mirror
                 # (`_internal/realm_segment.py`).
                 realm_name=realm_segment(config.realm),

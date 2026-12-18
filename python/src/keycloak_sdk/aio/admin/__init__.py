@@ -18,6 +18,7 @@ from ..._internal.admin_guard import arm_admin, unarmed_connection
 from ..._internal.frames import scrub_frames
 from ..._internal.realm_segment import realm_segment
 from ..._internal.sdk_keycloak_admin import SdkKeycloakAdmin
+from ..._internal.upstream_url import upstream_server_url
 from ...config import KeycloakConfig
 from ...exceptions import KeycloakConfigError
 from .clients import AsyncClientsResource
@@ -54,7 +55,7 @@ class AsyncAdminClient:
                     "admin API access requires client_secret (client-credentials grant)"
                 )
             admin = SdkKeycloakAdmin(  # sync 미러와 같다 — default-role 조회만 다르다
-                server_url=self._config.server_url,
+                server_url=upstream_server_url(self._config.server_url),
                 realm_name=realm_segment(self._config.realm),  # sync 미러와 같다 — issuer 조각
                 client_id=self._config.client_id,
                 client_secret_key=self._config.client_secret,

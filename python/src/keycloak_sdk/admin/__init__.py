@@ -20,6 +20,7 @@ from .._internal.admin_guard import arm_admin, unarmed_connection
 from .._internal.frames import scrub_frames
 from .._internal.realm_segment import realm_segment
 from .._internal.sdk_keycloak_admin import SdkKeycloakAdmin
+from .._internal.upstream_url import upstream_server_url
 from ..config import KeycloakConfig
 from ..exceptions import KeycloakConfigError
 from .clients import ClientsResource
@@ -50,7 +51,7 @@ class AdminClient:
                     "admin API access requires client_secret (client-credentials grant)"
                 )
             admin = SdkKeycloakAdmin(
-                server_url=self._config.server_url,
+                server_url=upstream_server_url(self._config.server_url),
                 # python-keycloak `str.format`s `connection.realm_name` into its own token URL and
                 # every admin URL pattern — pass the auth lane's issuer segment, not the raw name
                 # (`_internal/realm_segment.py`), so `%2e%2e` is not sent as `..`. So
