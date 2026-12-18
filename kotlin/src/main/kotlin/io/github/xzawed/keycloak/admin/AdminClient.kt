@@ -206,8 +206,12 @@ public class AdminClient internal constructor(
                     builder.isTrustManagerDisabled ||
                     builder.sniHostNames.isNotEmpty()
             builder.httpEngine(
-                BoundedEngineBuilder(config.readTimeout.toMillis().toInt(), builder.getConnectionTTL(TimeUnit.MILLISECONDS), customTls, builder)
-                    .resteasyClientBuilder(builder)
+                BoundedEngineBuilder(
+                    config.readTimeout.toMillis().toInt(),
+                    builder.getConnectionTTL(TimeUnit.MILLISECONDS),
+                    customTls,
+                    builder,
+                ).resteasyClientBuilder(builder)
                     .build(),
             )
             return builder
@@ -239,12 +243,12 @@ public class AdminClient internal constructor(
  * 표시돼 있지만 RESTEasy 자신이 기본 엔진을 그것으로 짓는다 — 제거되면 여기가 컴파일되지 않아 다시 볼 자리를 알린다. 지은 엔진은
  * [AdminEngine] 이 감싼다 — 교환마다 읽지 않고 끊을 손잡이를 달아, 가드가 거부한 응답과 결과를 얻은 자원 응답의 나머지를 HttpCore 가
  * 비우지 않게 하고 오류 본문은 상한까지만 쥐며, 응답을 요청을 보낸 때부터 [readTimeoutMillis](설정의 읽기 타임아웃) 안에 다 읽는다.
+ *
+ * HttpClient 는 RESTEasy 의 `ClientHttpEngineBuilder43.createEngine`(6.2.15, 보안 관리자 없는 분기)과 같은 설정으로 여기서 짓고 경로 계획기
+ * 하나만 더한다 — [SystemDefaultRoutePlanner] 가 요청마다 JVM 기본 `ProxySelector`(`http(s).proxyHost` · `setDefault`)를 묻는다(auth 레인
+ * [io.github.xzawed.keycloak.BoundedTransport] 와 같다). RESTEasy 의 것은 계획기가 없어 admin 만 프록시를 건너 직접 나갔다(`AdminProxyTest`).
+ * 빌더에 준 프록시(`defaultProxy` — 요청 구성)는 계획기보다 앞선다(HttpClient 의 `DefaultRoutePlanner`).
  */
-//
-// HttpClient 는 RESTEasy 의 `ClientHttpEngineBuilder43.createEngine`(6.2.15, 보안 관리자 없는 분기)과 같은 설정으로 여기서 짓고 경로 계획기
-// 하나만 더한다 — [SystemDefaultRoutePlanner] 가 요청마다 JVM 기본 `ProxySelector`(`http(s).proxyHost` · `setDefault`)를 묻는다(auth 레인
-// [io.github.xzawed.keycloak.BoundedTransport] 와 같다). RESTEasy 의 것은 계획기가 없어 admin 만 프록시를 건너 직접 나갔다(`AdminProxyTest`).
-// 빌더에 준 프록시(`defaultProxy` — 요청 구성)는 계획기보다 앞선다(HttpClient 의 `DefaultRoutePlanner`).
 @Suppress("DEPRECATION")
 private class BoundedEngineBuilder(
     private val readTimeoutMillis: Int,
@@ -275,7 +279,9 @@ private class BoundedEngineBuilder(
                 .setRoutePlanner(SystemDefaultRoutePlanner(null as ProxySelector?))
         if (!client.isCookieManagementEnabled) http.disableCookieManagement()
         if (client.isDisableAutomaticRetries) http.disableAutomaticRetries()
-        val built = org.jboss.resteasy.client.jaxrs.engines.ApacheHttpClient43Engine(http.build(), true)
+        val built =
+            org.jboss.resteasy.client.jaxrs.engines
+                .ApacheHttpClient43Engine(http.build(), true)
         built.responseBufferSize = responseBufferSize
         built.hostnameVerifier = verifier
         built.sslContext = theContext

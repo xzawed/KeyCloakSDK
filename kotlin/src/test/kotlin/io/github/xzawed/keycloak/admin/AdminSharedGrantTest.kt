@@ -21,7 +21,10 @@ internal class AdminSharedGrantTest {
     @Test
     fun `admin shared grant - five callers share one failing grant`(): Unit =
         runBlocking {
-            AdminStubIdp(grant = { Thread.sleep(delayMillis); 401 to """{"error":"invalid_client"}""" }).use { idp ->
+            AdminStubIdp(grant = {
+                Thread.sleep(delayMillis)
+                401 to """{"error":"invalid_client"}"""
+            }).use { idp ->
                 AdminClient(idp.config()).use { admin ->
                     val started = System.nanoTime()
                     val outcomes =
@@ -39,7 +42,11 @@ internal class AdminSharedGrantTest {
                                 }
                             }.awaitAll()
                     val elapsed = (System.nanoTime() - started) / 1_000_000
-                    println("[AdminSharedGrantTest] 실패 · ${elapsed}ms · 부여 ${idp.grants.get()} · ${outcomes.map { "${it?.javaClass?.simpleName}(${it?.message})" }}")
+                    println(
+                        "[AdminSharedGrantTest] 실패 · ${elapsed}ms · 부여 ${idp.grants.get()} · ${outcomes.map {
+                            "${it?.javaClass?.simpleName}(${it?.message})"
+                        }}",
+                    )
                     outcomes.forEach {
                         assertIs<KeycloakAuthException>(it)
                         assertEquals("Admin token request failed: HTTP 401", it.message)
@@ -58,7 +65,10 @@ internal class AdminSharedGrantTest {
     @Test
     fun `admin shared grant - five callers share one successful grant`(): Unit =
         runBlocking {
-            AdminStubIdp(grant = { n -> Thread.sleep(delayMillis); 200 to AdminStubIdp.tokenBody("tok$n") }).use { idp ->
+            AdminStubIdp(grant = { n ->
+                Thread.sleep(delayMillis)
+                200 to AdminStubIdp.tokenBody("tok$n")
+            }).use { idp ->
                 AdminClient(idp.config()).use { admin ->
                     val started = System.nanoTime()
                     (1..5).map { async(Dispatchers.Default) { admin.users().search("a", 0, 10) } }.awaitAll()
@@ -77,7 +87,13 @@ internal class AdminSharedGrantTest {
         runTest {
             AdminStubIdp().use { idp ->
                 AdminClient(idp.config()).use { admin ->
-                    assertEquals("tok1", admin.raw().tokenManager().accessToken.token)
+                    assertEquals(
+                        "tok1",
+                        admin
+                            .raw()
+                            .tokenManager()
+                            .accessToken.token,
+                    )
                     assertEquals(1, idp.grants.get())
                 }
             }

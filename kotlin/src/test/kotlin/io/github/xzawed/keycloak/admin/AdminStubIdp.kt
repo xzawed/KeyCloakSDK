@@ -28,7 +28,9 @@ internal class AdminStubIdp(
     private val server: HttpServer =
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
             // 동시 호출 시험이 부여와 자원 요청을 한 스레드에 줄 세우지 않게 한다
-            executor = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
+            executor =
+                java.util.concurrent.Executors
+                    .newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
             createContext("/") { answer(it) }
             start()
         }
