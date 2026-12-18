@@ -11,6 +11,7 @@
 //! - ⚠️ `raw()` 는 crate 그대로 오류 본문을 끝까지 읽는다 — 남긴 자리다(`raw_still_reads_an_error_body_whole`).
 //! - 전송·해석 실패는 전처럼 `Transport("admin request: …")` 다(`a_transport_failure_keeps_its_shape`).
 //! - 파사드가 crate 와 **같은 요청**을 보낸다 — `raw()` 의 crate 메서드가 기준(`the_facade_sends_what_the_crate_sends`).
+//!   일부러 다른 것 하나: 파사드는 `Accept-Encoding: identity` 를 보낸다(`admin_gzip_success_body_sends_identity`).
 //!
 //! ⚠️ **할당은 이 프로세스 전체를 센다**(`#[global_allocator]`) — 이 바이너리의 시험은 `SERIAL` 로 하나씩 돈다. 가짜 서버는
 //! 큰 본문을 **만들지 않는다**: 정적 공백 버퍼를 조각내 흘려보낸다. `TC_PRINT=1` 이면 사례마다 잰 값을 찍는다.
@@ -723,6 +724,73 @@ fn wire(r: &Request) -> String {
     )
 }
 
+/// [`wire`] 에서 머리 `accept-encoding: identity` 하나를 뗀 것 — 그 머리가 없으면 `None`.
+fn without_identity(wire: &str) -> Option<String> {
+    let (head, rest) = wire.split_once(" | ")?;
+    let (headers, body) = rest.split_once(" | ")?;
+    let mut kept: Vec<&str> = headers.split(" ; ").collect();
+    let at = kept
+        .iter()
+        .position(|h| *h == "accept-encoding: identity")?;
+    kept.remove(at);
+    Some(format!("{head} | {} | {body}", kept.join(" ; ")))
+}
+
+/// admin 요청은 `Accept-Encoding: identity` 를 보낸다 — 2xx 본문을 압축으로 받지 않겠다는 뜻이다(본문은 풀지 않는다 —
+/// `tests/gzip_consumer/tests/admin_gzip_success_body.rs`). 셋을 잰다: SDK 가 지은 클라이언트의 파사드 GET · PUT, 그
+/// 클라이언트의 `raw()`(클라이언트 기본 머리), 주입된 클라이언트의 파사드 GET(요청 머리).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admin_gzip_success_body_sends_identity() {
+    let _serial = SERIAL.lock().await;
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::path(
+        "/realms/r/protocol/openid-connect/token",
+    ))
+    .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+        "access_token": "AT", "token_type": "Bearer", "expires_in": 300
+    })))
+    .mount(&server)
+    .await;
+    Mock::given(any()).respond_with(Echo).mount(&server).await;
+    let cfg = KeycloakConfig::new(server.uri().as_str(), "r", "it-client")
+        .unwrap()
+        .with_client_secret("s");
+    let sdk = keycloak_sdk::KeycloakClient::new(cfg).unwrap();
+    let got = [
+        d(sdk.admin().get_realm().await),
+        d(sdk.admin().update_realm("r", realm_rep()).await),
+        d(sdk.admin().raw().realm_get("r").await),
+        d(admin(&server.uri(), Duration::from_secs(4))
+            .get_realm()
+            .await),
+    ];
+    let sent: Vec<String> = server
+        .received_requests()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.url.path().starts_with("/admin/"))
+        .map(|r| {
+            let ae = r
+                .headers
+                .get_all("accept-encoding")
+                .iter()
+                .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{} {} accept-encoding=[{ae}]", r.method, r.url.path())
+        })
+        .collect();
+    assert!(
+        sent.len() == 4
+            && sent
+                .iter()
+                .all(|s| s.ends_with("accept-encoding=[identity]")),
+        "every admin request must send exactly Accept-Encoding: identity:\n{}\nresults {got:?}",
+        sent.join("\n")
+    );
+}
+
 /// 바이트 0x00–0x7F 전부 + 비ASCII — 인코딩이 crate 와 한 바이트라도 다르면 와이어가 갈린다.
 fn every_byte() -> String {
     let mut s: String = (0u8..=0x7F).map(char::from).collect();
@@ -1038,7 +1106,15 @@ async fn the_facade_sends_what_the_crate_sends() {
             ));
             continue;
         }
+        // 파사드의 `accept-encoding: identity` 는 일부러 다르다 — 확인하고 떼어 낸 뒤 나머지를 대조한다(주입된
+        // 클라이언트의 crate 요청에는 머리를 얹을 자리가 없다 · `admin_gzip_success_body_sends_identity`).
         let (f, c) = (wire(&reqs[0]), wire(&reqs[1]));
+        let Some(f) = without_identity(&f) else {
+            wrong.push(format!(
+                "{m:?}: facade sent no accept-encoding: identity — {f}"
+            ));
+            continue;
+        };
         note(format!("[wire] {m:?}: {f}"));
         if f != c {
             wrong.push(format!("{m:?} request:\n  facade {f}\n  crate  {c}"));

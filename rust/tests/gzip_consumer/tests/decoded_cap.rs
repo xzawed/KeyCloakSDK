@@ -7,7 +7,9 @@
 //! 판정은 시간으로 가른다 — 가짜 서버는 gzip 본문을 **꼬리(CRC·길이 8 바이트)만 빼고** 보낸 뒤 멈춘다. 압축된 바이트는
 //! 몇 KiB 라 상한이 압축 바이트를 셌다면 상한에 닿지 못하고 기한(`timeout`)까지 기다린다. 푼 바이트를 세면 상한을 넘는
 //! 순간 끝난다. 압축을 아예 풀지 않는 빌드(기능 통합이 안 된 경우)는 대조 행(`*_within_the_cap_*`)이 가른다 — 풀지 않으면
-//! 토큰 응답이 JSON 이 아니고, 서버가 `Accept-Encoding: gzip` 을 받지 못한다.
+//! 토큰 응답이 JSON 이 아니고, 서버가 `Accept-Encoding: gzip` 을 받지 못한다. admin 은 여기서 주입된 클라이언트로 잰다 —
+//! 그 요청은 `Accept-Encoding: identity` 지만 그래도 온 gzip 은 풀린다. SDK 가 짓는 admin 클라이언트는 아예 풀지 않는다
+//! (`admin_gzip_success_body.rs`).
 
 use async_trait::async_trait;
 use flate2::Compression;
@@ -134,9 +136,11 @@ async fn admin_error_body_counts_decoded_bytes_against_the_cap() {
     let start = Instant::now();
     let r = a.get_user("u1").await;
     let ms = start.elapsed().as_millis();
+    // admin 요청은 `Accept-Encoding: identity` 다 — reqwest 가 gzip 을 얹지 않는다. 그래도 서버는 gzip 으로 답하고, 주입된
+    // 클라이언트는 그것을 푼다(기능 통합 — 풀지 않으면 압축 바이트 몇 KiB 가 상한에 못 닿아 아래 기한을 기다린다).
     assert!(
-        server.saw_gzip.load(SeqCst),
-        "the consumer build did not turn on reqwest's gzip"
+        !server.saw_gzip.load(SeqCst),
+        "an admin request must send Accept-Encoding: identity, not gzip"
     );
     assert!(
         matches!(r, Err(KeycloakError::Admin(AdminError::NotFound))) && ms < 1500,
