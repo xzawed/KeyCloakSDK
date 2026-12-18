@@ -8,7 +8,7 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 
 /// <summary>
 /// X-04 — <see cref="UsersResource.FindByUsernameAsync"/> is the exact lookup (Rust <c>find_user_by_username</c>):
-/// <c>GET …/users?exact=true&amp;first=0&amp;max=2&amp;username=&lt;u&gt;</c>; no user → null, one → that user, two → the
+/// <c>GET …/users</c> with exact=true, first=0, max=2, username=&lt;u&gt; through the typed client; no user → null, one → that user, two → the
 /// conflict error, never the first of them.
 /// </summary>
 [Trait("Category", "Unit")]
@@ -51,14 +51,16 @@ public sealed class UsersFindByUsernameTests : IDisposable
         var query = SentQuery();
         Assert.Equal(new Dictionary<string, string>
         {
-            ["exact"] = "true",
+            ["exact"] = "True",
             ["first"] = "0",
             ["max"] = "2",
             ["username"] = "al ice+%",
         }, query);
-        // Rust's order, the value percent-encoded as one query value.
+        // The query exactly as the typed client (Keycloak.AuthServices) writes it — exact=True, capitalised. Keycloak binds
+        // `exact` as a JAX-RS Boolean query parameter, which RESTEasy converts with Boolean.valueOf (case-insensitive), so
+        // True reads as true. The live check is integration/E2ETests.cs: the name finds the user, a prefix of it finds no one.
         var raw = Assert.Single(_kc.LogEntries, e => e.RequestMessage?.Path == UsersPath).RequestMessage!.RawQuery;
-        Assert.Equal("?exact=true&first=0&max=2&username=al%20ice%2B%25", raw);
+        Assert.Equal("?exact=True&first=0&max=2&username=al%20ice%2B%25", raw);
     }
 
     [Fact]
@@ -97,9 +99,7 @@ public sealed class UsersFindByUsernameTests : IDisposable
         Assert.DoesNotContain("alice", error.Message, StringComparison.Ordinal);
     }
 
-    // The same error boundary as SearchAsync: an error status raises the same SDK class and status. The message is the raw
-    // REST path's (the body as text) — SearchAsync's typed client quotes error_description, and calls a non-JSON 5xx body
-    // undecodable — so it is compared only where the two paths agree.
+    // The same error boundary as SearchAsync — both go through the typed client: the same SDK class, status and message.
     [Theory]
     [InlineData(403, """{"error":"forbidden"}""")]
     [InlineData(400, """{"error":"invalid_request","error_description":"bad query"}""")]
@@ -113,10 +113,7 @@ public sealed class UsersFindByUsernameTests : IDisposable
         Assert.IsAssignableFrom<KeycloakAdminException>(find);
         Assert.Equal(search!.GetType(), find!.GetType());
         Assert.Equal(((KeycloakAdminException)search).StatusCode, ((KeycloakAdminException)find).StatusCode);
-        if (status is 403 or 404)
-            Assert.Equal(search.Message, find.Message);
-        else
-            Assert.Equal($"HTTP {status}: {body}", find.Message);
+        Assert.Equal(search.Message, find.Message);
     }
 
     // A 2xx body that is not a JSON array of objects is the facade read's not-json error, as for SearchAsync.

@@ -29,18 +29,18 @@ public sealed class UsersResource
                 new GetUsersRequestParameters { Username = username, First = first, Max = max }, ct)).ToList());
 
     /// <summary>The user whose username is exactly <paramref name="username"/>, or null when there is none:
-    /// <c>GET …/users?exact=true&amp;first=0&amp;max=2&amp;username=…</c>. Keycloak keeps usernames unique in a realm, so
-    /// the answer holds 0 or 1 users; it asks for 2 so that a broken invariant shows. Two users fail the call with
-    /// <see cref="KeycloakConflictException"/> (409) — never the first of them. An error status raises the exception class
-    /// <see cref="SearchAsync"/> raises for it.</summary>
-    /// <remarks>Sent as raw REST, not through the typed client: its query builder writes <c>exact=True</c> and its own
-    /// parameter order. On an error status the message is the raw path's (as <c>Roles</c> and <c>Clients</c> reads): the
-    /// body as text, where the typed <see cref="SearchAsync"/> quotes <c>error_description</c>.</remarks>
+    /// <c>GET …/users</c> with <c>exact=true</c>, <c>first=0</c>, <c>max=2</c> and <c>username</c>. Keycloak keeps usernames
+    /// unique in a realm, so the answer holds 0 or 1 users; it asks for 2 so that a broken invariant shows. Two users fail
+    /// the call with <see cref="KeycloakConflictException"/> (409) — never the first of them. Errors are those of
+    /// <see cref="SearchAsync"/>: both go through the typed client.</summary>
+    /// <remarks>The typed client writes the flag as <c>exact=True</c>; Keycloak binds it as a JAX-RS <c>Boolean</c>, which
+    /// RESTEasy converts with <c>Boolean.valueOf</c> (case-insensitive).</remarks>
     public async Task<UserRepresentation?> FindByUsernameAsync(string username, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(username);
-        var found = await _a.GetJsonAsync<List<UserRepresentation>>(JsonTokenType.StartArray,
-            $"admin/realms/{_a.RealmSegment}/users?exact=true&first=0&max=2&username={Uri.EscapeDataString(username)}", ct)
+        var found = await _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
+            (IReadOnlyList<UserRepresentation>)(await c.GetUsersAsync(_a.RealmSegment,
+                new GetUsersRequestParameters { Exact = true, First = 0, Max = 2, Username = username }, ct)).ToList())
             .ConfigureAwait(false);
         return found.Count switch
         {
