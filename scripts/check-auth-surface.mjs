@@ -15,7 +15,7 @@
 //   PHP        private/protected 아닌 `function` · `__` 매직 메서드 제외
 //   Rust       모든 `impl AuthClient` 블록의 `pub fn`(new 제외) + `impl <Trait> for AuthClient` 의 메서드
 //   Ruby       줄 순서대로 — 맨 `private`/`protected` 는 닫고 맨 `public` 은 연다 · `private :name` 은 그 이름을 닫는다 ·
-//              `def` 와 attr_reader/attr_accessor 를 센다 · initialize · `self.` 제외
+//              `def` 와 attr_reader/attr_accessor 를 센다 · initialize · `self.` 제외 · 클래스 직속만(중첩 클래스 제외)
 //   .NET       메서드에 더해 공개 속성(`=>` · `{ get`)도 — 두 표 모두
 //   Python     `_` 로 시작하지 않는 `def` — aio 미러(AsyncAuthClient)는 sync 집합에서 close→aclose 와 같아야 한다
 // 엔드포인트 표는 필드 · 접근자만 센다 — 정적 팩터리(forRealm · For · from_config · for_realm · new)는 표에 없다.
@@ -307,10 +307,14 @@ function extract(lang, table) {
         const body = block(lines.slice(a), /./, new RegExp(`^${indent}end\\b`));
         // 줄 순서대로 판정한다 — 맨 `private`/`protected` 는 닫고 맨 `public` 은 다시 연다 · `private :a, :b`(기호 꼴)는 앞서
         // 선언된 그 이름만 닫는다 · `private def x` 는 그 def 만. attr_reader/attr_accessor 는 두 표 모두에서 공개 이름이다.
+        // 클래스 직속(들여쓰기 = 클래스 + 2)만 본다 — 중첩 클래스(`GrantRefused` · private_constant)의 attr_reader · def ·
+        // `private` 는 AuthClient 의 표면이 아니다(Kotlin 의 「클래스 직속만」과 같다).
+        const member = `${indent}  `;
         let pub = true;
         let skipped = 0;
         const vis = new Map(); // 이름 → 마지막 판정(공개?)
         for (const l of body) {
+          if (/^\s*/.exec(l)[0] !== member) continue;
           const bare = /^\s*(private|protected|public)\s*$/.exec(l);
           if (bare) {
             pub = bare[1] === "public";
