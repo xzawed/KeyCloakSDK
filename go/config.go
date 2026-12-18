@@ -250,8 +250,15 @@ func errOnRedirect(*http.Request, []*http.Request) error { return errBackChannel
 // is 3,018 bytes (five Set-Cookie on the SSO redirect) — measured, so the cap refuses nothing a default Keycloak sends.
 const responseHeaderMaxBytes = 65536
 
+// maxIdleConns is the transport's idle pool, in all and per host. Every lane talks to one host (the Keycloak server),
+// so the per-host limit is the one that binds: left at net/http's default (2) a burst kept 2 connections and closed the
+// rest, and the next burst dialled them all again — 198 new connections for two waves of 100 concurrent requests, 100
+// with this (TestTransportKeepsIdleConnectionsPerHost).
+const maxIdleConns = 100
+
 // transport mirrors http.DefaultTransport's defaults but injects ConnectTimeout
-// into the dial and TLS-handshake deadlines, and caps the response header block.
+// into the dial and TLS-handshake deadlines, caps the response header block, and keeps
+// as many idle connections to one host as in all (maxIdleConns).
 // It is the only transport the SDK builds: auth, the JWKS validator and admin all use it.
 func (c Config) transport() *http.Transport {
 	connect := time.Duration(c.ConnectTimeout) * time.Millisecond
@@ -259,7 +266,8 @@ func (c Config) transport() *http.Transport {
 		Proxy:                  http.ProxyFromEnvironment,
 		DialContext:            (&net.Dialer{Timeout: connect}).DialContext,
 		ForceAttemptHTTP2:      true,
-		MaxIdleConns:           100,
+		MaxIdleConns:           maxIdleConns,
+		MaxIdleConnsPerHost:    maxIdleConns,
 		IdleConnTimeout:        90 * time.Second,
 		TLSHandshakeTimeout:    connect,
 		ExpectContinueTimeout:  time.Second,

@@ -1,0 +1,4 @@
+langs: go
+section: Fixed
+---
+Go: SDK 가 만드는 HTTP transport(auth · JWKS · admin 세 레인 공통)가 한 호스트에 대한 유휴 keep-alive 커넥션을 전체 상한과 같은 100 개까지 보관합니다. 전에는 호스트별 상한이 net/http 기본값 2 라서 동시 요청이 몰리면 두 개만 남기고 나머지 커넥션을 닫았고, 다음 몰림에서 그만큼 새로 연결했습니다(동시 100 요청 두 번: 새 연결 198 → 100). `http.DefaultTransport` 는 건드리지 않습니다.
