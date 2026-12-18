@@ -2,6 +2,7 @@ package keycloak
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/Nerzal/gocloak/v13"
 )
@@ -33,7 +34,8 @@ func (r *UsersResource) Get(ctx context.Context, id string) (*gocloak.User, erro
 	})
 }
 
-// Search finds users by username (optional), with pagination.
+// Search finds users by username (optional), with pagination. The username is a substring match (Keycloak's default:
+// "ali" finds "alice" and "kalina"); for an exact match use FindByUsername.
 func (r *UsersResource) Search(ctx context.Context, username string, first, max int) ([]*gocloak.User, error) {
 	tok, err := r.a.token(ctx)
 	if err != nil {
@@ -46,6 +48,32 @@ func (r *UsersResource) Search(ctx context.Context, username string, first, max 
 	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.User, error) {
 		return r.a.gc.GetUsers(ctx, tok, r.a.realmPath(), params)
 	})
+}
+
+// FindByUsername returns the user whose username is exactly username (exact=true), or (nil, nil) when there is none.
+//
+// It takes no page bounds: Keycloak keeps usernames unique within a realm, so an exact match is 0 or 1 users. It still
+// asks for max=2 — with max=1 one result could not be told from a truncated list — and when 2 arrive that invariant is
+// broken, so it fails with *AdminError HTTP 409 (ErrConflict) instead of picking one. Errors are translated as Search's.
+func (r *UsersResource) FindByUsername(ctx context.Context, username string) (*gocloak.User, error) {
+	tok, err := r.a.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	exact, first, max := true, 0, 2
+	params := gocloak.GetUsersParams{Exact: &exact, First: &first, Max: &max, Username: &username}
+	found, err := call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.User, error) {
+		return r.a.gc.GetUsers(ctx, tok, r.a.realmPath(), params)
+	})
+	switch {
+	case err != nil:
+		return nil, err
+	case len(found) > 1:
+		return nil, &AdminError{StatusCode: http.StatusConflict, Msg: "exact username lookup matched more than one user"}
+	case len(found) == 1:
+		return found[0], nil
+	}
+	return nil, nil
 }
 
 // Update updates the user identified by id. gocloak builds the path from the body's .ID, so the body carries the segment

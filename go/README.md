@@ -94,6 +94,8 @@ Errors are values, not panics. Use `errors.Is` to match the sentinel errors `Err
 
 When an admin facade request is answered with HTTP 401, the call fails with its `*AdminError` (no retry), and the facade hands the bearer that request sent to the provider's optional `TokenInvalidator` hook (`InvalidateToken(token string)`). The SDK's own provider drops that token if it is still the cached one, so the next admin call fetches a new token; a provider you pass to `NewAdminClient` can implement the hook to do the same. Requests made through `Raw()` do not call it.
 
+`admin.Users.Search(ctx, username, first, max)` matches the username as a substring. For one user by exact username use `admin.Users.FindByUsername(ctx, username)`: it returns `(nil, nil)` when there is none, the user when there is one, and `*AdminError` HTTP 409 (`ErrConflict`) if Keycloak ever returns two.
+
 ## Security defaults
 
 - **Algorithm pinning** — the accepted JWT signature algorithms are pinned (`RS256` by default, configurable via `Config.SignatureAlgorithms`); the header-supplied `alg`, including `none`, is never trusted.
