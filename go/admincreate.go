@@ -37,10 +37,10 @@ func keepCreated(req *http.Request, resp *http.Response) {
 // only Clients.Create passes one, since Keycloak stores a sent client id verbatim (it refuses a sent user id with 400 and
 // reads a sent group id as a move, so Users and Groups pass ""). When the Location names an id and sent is not empty,
 // sent is that id: the Location keeps valid %XX triples of it while encoding the rest, so only the sent value is exact.
-func created(ctx context.Context, sent string, fn func(context.Context) error) (string, error) {
+func created(ctx context.Context, facade *AdminClient, sent string, fn func(context.Context) error) (string, error) {
 	s := new(createdSlot)
 	ctx = context.WithValue(ctx, createdKey(0), s)
-	if err := run(ctx, func(ctx context.Context) error { return fn(withoutBody(ctx)) }); err != nil {
+	if err := run(ctx, facade, func(ctx context.Context) error { return fn(withoutBody(ctx)) }); err != nil {
 		return "", err
 	}
 	a := s.answer.Load()

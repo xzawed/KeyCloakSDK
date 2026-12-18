@@ -92,6 +92,10 @@ A stock realm does **not** put the client id in a client-credentials token's `au
 
 Errors are values, not panics. Use `errors.Is` to match the sentinel errors `ErrNotFound` / `ErrConflict` / `ErrForbidden`, or `errors.As` to reach the concrete `*AuthError`, `*AdminError`, `*TokenValidationError` or `*TransportError`. On the token, introspection and admin-login requests, `*TransportError` means the request was not sent or the response did not arrive in full (network failure, timeout, a body cut short, a response over the size cap). On those requests, a response that arrived but is not usable is an `*AuthError`, whatever its HTTP status, so a token endpoint's 404 never matches `ErrNotFound`.
 
+When an admin facade request is answered with HTTP 401, the call fails with its `*AdminError` (no retry), and the facade hands the bearer that request sent to the provider's optional `TokenInvalidator` hook (`InvalidateToken(token string)`). The SDK's own provider drops that token if it is still the cached one, so the next admin call fetches a new token; a provider you pass to `NewAdminClient` can implement the hook to do the same. Requests made through `Raw()` do not call it.
+
+`admin.Users.Search(ctx, username, first, max)` matches the username as a substring. For one user by exact username use `admin.Users.FindByUsername(ctx, username)`: it returns `(nil, nil)` when there is none, the user when there is one, and `*AdminError` HTTP 409 (`ErrConflict`) if Keycloak ever returns two.
+
 ## Security defaults
 
 - **Algorithm pinning** — the accepted JWT signature algorithms are pinned (`RS256` by default, configurable via `Config.SignatureAlgorithms`); the header-supplied `alg`, including `none`, is never trusted.

@@ -22,7 +22,7 @@ func (r *ClientsResource) Create(ctx context.Context, client gocloak.Client) (st
 	if client.ID != nil {
 		sent = *client.ID
 	}
-	return created(ctx, sent, func(ctx context.Context) error {
+	return created(ctx, r.a, sent, func(ctx context.Context) error {
 		_, err := r.a.gc.CreateClient(ctx, tok, r.a.realmPath(), client)
 		return err
 	})
@@ -35,7 +35,7 @@ func (r *ClientsResource) Get(ctx context.Context, id string) (*gocloak.Client, 
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.Client, error) {
+	return call(ctx, r.a, adminObject, func(ctx context.Context) (*gocloak.Client, error) {
 		return r.a.gc.GetClient(ctx, tok, r.a.realmPath(), seg)
 	})
 }
@@ -47,7 +47,7 @@ func (r *ClientsResource) FindByClientID(ctx context.Context, clientID string) (
 		return nil, err
 	}
 	params := gocloak.GetClientsParams{ClientID: &clientID}
-	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.Client, error) {
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.Client, error) {
 		return r.a.gc.GetClients(ctx, tok, r.a.realmPath(), params)
 	})
 }
@@ -60,7 +60,7 @@ func (r *ClientsResource) Update(ctx context.Context, id string, client gocloak.
 		return err
 	}
 	client.ID = &seg
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.UpdateClient(withoutBody(ctx), tok, r.a.realmPath(), client)
 	})
 }
@@ -71,7 +71,7 @@ func (r *ClientsResource) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.DeleteClient(withoutBody(ctx), tok, r.a.realmPath(), seg)
 	})
 }

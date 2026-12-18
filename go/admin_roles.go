@@ -15,7 +15,7 @@ func (r *RolesResource) Create(ctx context.Context, role gocloak.Role) error {
 	if err != nil {
 		return err
 	}
-	_, err = call(ctx, adminNoBody, func(ctx context.Context) (string, error) {
+	_, err = call(ctx, r.a, adminNoBody, func(ctx context.Context) (string, error) {
 		return r.a.gc.CreateRealmRole(withoutBody(ctx), tok, r.a.realmPath(), role)
 	})
 	return err
@@ -28,7 +28,7 @@ func (r *RolesResource) Get(ctx context.Context, name string) (*gocloak.Role, er
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.Role, error) {
+	return call(ctx, r.a, adminObject, func(ctx context.Context) (*gocloak.Role, error) {
 		return r.a.gc.GetRealmRole(ctx, tok, r.a.realmPath(), seg)
 	})
 }
@@ -39,7 +39,7 @@ func (r *RolesResource) List(ctx context.Context) ([]*gocloak.Role, error) {
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.Role, error) {
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.Role, error) {
 		return r.a.gc.GetRealmRoles(ctx, tok, r.a.realmPath(), gocloak.GetRoleParams{})
 	})
 }
@@ -55,7 +55,7 @@ func (r *RolesResource) Update(ctx context.Context, name string, role gocloak.Ro
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.UpdateRealmRole(withoutBody(ctx), tok, r.a.realmPath(), seg, role)
 	})
 }
@@ -66,7 +66,7 @@ func (r *RolesResource) Delete(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.DeleteRealmRole(withoutBody(ctx), tok, r.a.realmPath(), seg)
 	})
 }

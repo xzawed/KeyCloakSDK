@@ -16,7 +16,7 @@ func (r *RealmsResource) Create(ctx context.Context, realm gocloak.RealmRepresen
 	if err != nil {
 		return err
 	}
-	_, err = call(ctx, adminNoBody, func(ctx context.Context) (string, error) {
+	_, err = call(ctx, r.a, adminNoBody, func(ctx context.Context) (string, error) {
 		return r.a.gc.CreateRealm(withoutBody(ctx), tok, realm)
 	})
 	return err
@@ -29,7 +29,7 @@ func (r *RealmsResource) Get(ctx context.Context, realmName string) (*gocloak.Re
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, adminObject, func(ctx context.Context) (*gocloak.RealmRepresentation, error) {
+	return call(ctx, r.a, adminObject, func(ctx context.Context) (*gocloak.RealmRepresentation, error) {
 		return r.a.gc.GetRealm(ctx, tok, seg)
 	})
 }
@@ -41,7 +41,7 @@ func (r *RealmsResource) List(ctx context.Context) ([]*gocloak.RealmRepresentati
 	if err != nil {
 		return nil, err
 	}
-	return call(ctx, adminArray, func(ctx context.Context) ([]*gocloak.RealmRepresentation, error) {
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.RealmRepresentation, error) {
 		return r.a.gc.GetRealms(ctx, tok)
 	})
 }
@@ -63,7 +63,7 @@ func (r *RealmsResource) Update(ctx context.Context, realmName string, realm goc
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error {
+	return run(ctx, r.a, func(ctx context.Context) error {
 		resp, err := r.a.gc.GetRequestWithBearerAuth(withoutBody(ctx), tok).
 			SetBody(realm).
 			Put(r.a.baseURL + "/admin/realms/" + seg)
@@ -87,5 +87,5 @@ func (r *RealmsResource) Delete(ctx context.Context, realmName string) error {
 	if err != nil {
 		return err
 	}
-	return run(ctx, func(ctx context.Context) error { return r.a.gc.DeleteRealm(withoutBody(ctx), tok, seg) })
+	return run(ctx, r.a, func(ctx context.Context) error { return r.a.gc.DeleteRealm(withoutBody(ctx), tok, seg) })
 }
