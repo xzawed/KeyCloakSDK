@@ -84,18 +84,35 @@ def refuse_hs_algorithm(token: str, allowed_algs: Collection[str]) -> None:
     joserfc 가 거부한다. `check_token_size` 처럼 파사드(`_validate_for`, JWKS 적재 앞)와
     `JwtValidator.validate` 가 둘 다 부른다.
     """
-    alg = _header_alg(token)
+    alg = _header(token).get("alg")
     if isinstance(alg, str) and alg in allowed_algs and alg.startswith("HS"):
         raise TokenSignatureError(f"algorithm not allowed: {alg} (a JWKS holds public keys only)")
 
 
-def _header_alg(token: str | bytes) -> object:
-    """보호 헤더의 `alg` 값 — joserfc 와 같은 디코더로 읽는다. 읽을 수 없으면 None."""
+def refuse_missing_kid(token: str, allowed_algs: Collection[str]) -> None:
+    """비지 않은 문자열 `kid` 가 없는 헤더를 **키를 찾기 전에** 모르는 kid 로 거부한다
+    (등록부 kid-missing-divergent).
+
+    Keycloak 은 모든 토큰에 kid 를 쓰고, 재조회는 헤더에 kid 를 더하지 못한다 —
+    그래서 JWKS 적재도 강제 재조회도 하지 않는다. joserfc 는 키 집합이 키 하나면 kid
+    없는 토큰을 그 키로 받았다(실측). 핀 밖 alg 와 읽을 수 없는 헤더는 판정하지 않는다
+    — 지금처럼 joserfc 가 거부한다. `refuse_hs_algorithm` 바로 뒤, 같은 세 자리가 부른다.
+    """
+    header = _header(token)
+    alg = header.get("alg")
+    kid = header.get("kid")
+    if isinstance(alg, str) and alg in allowed_algs and not (isinstance(kid, str) and kid):
+        raise TokenKeyError(UNKNOWN_KID)
+
+
+def _header(token: str | bytes) -> dict[str, Any]:
+    """보호 헤더 — joserfc 와 같은 디코더로 읽는다. 읽을 수 없으면(객체가 아니어도) 빈 dict."""
     try:
         raw = token.encode() if isinstance(token, str) else token
-        return json_b64decode(raw.partition(b".")[0]).get("alg")
+        header = json_b64decode(raw.partition(b".")[0])
     except Exception:  # 기형 헤더 · 문자열이 아닌 토큰 — 판정은 지금의 길(joserfc)에 맡긴다
-        return None
+        return {}
+    return header if isinstance(header, dict) else {}
 
 
 class JwtValidator:
@@ -159,6 +176,7 @@ class JwtValidator:
     def validate(self, token: str, key_set: KeySet) -> ValidatedToken:
         check_token_size(token)
         refuse_hs_algorithm(token, self._algs)
+        refuse_missing_kid(token, self._algs)
         decoded = self._decode(token, key_set)
         if isinstance(decoded, TokenValidationError):
             # ⚠️ `except` 블록 **밖**에서 던진다 — 안에서 던지면 `from None` 이어도 `__context__` 에

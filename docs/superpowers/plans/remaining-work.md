@@ -81,7 +81,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `kid-missing-divergent`(넷 먼저 잰다) → `error-message-surface-unspecified`(서버 본문 · 한글 메시지). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `error-message-surface-unspecified`(서버 본문 · 한글 메시지). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -220,7 +220,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 243건 (열림 15)
+## C. 품질 부채 — 243건 (열림 14)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -281,9 +281,9 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `node-nonsdk-error-escapes` **[L/S · 닫힘 2026-11-17 #1129]** 공개 경로 넷이 SDK 오류 — `public-path-nonsdk-errors.test.ts` · 동등성 시험의 `sdkConversionOf`
 - [x] `rust-admin-error-cause-flattened` **[L/M · 닫힘 2026-11-10 #1009]** 파사드는 공급자의 오류 그대로 — `raw()` 는 crate 의 401
 - [ ] `error-message-surface-unspecified` **[L/M · 토큰 값 갈래 닫힘 2026-12-18 · `token.?value.?echo`]** 서버 본문 원문 삽입과 한글 메시지 · `dotnet/src/Xzawed.Keycloak.Sdk/Admin/AdminClient.cs:95-101`
-- [x] `dotnet-unknown-kid-any-key` **[L/S · 닫힘 2026-12-18]** 서명 키의 kid = 헤더 kid(서수) · 기각안: PR 본문 · 시험 `unknown.?kid.?any.?key`
-- [ ] `kid-missing-divergent` **[L/S · 신규 2026-12-18]** kid 없는 토큰 — dotnet·php·rust 거부 · python 은 키 하나면 받음 · 넷 못 잼
 <!-- 남은 갈래(서버 본문) 실측 — 2026-10-03 #710(.NET): admin 타입 경로 AdminClient.cs:66/74 (ErrorDescription 원문, LF 그대로)·raw 경로 :98-100 (본문 통째). 2026-10-05 물결 4 레그: .NET admin 오류 본문이 KeycloakAdminException 메시지에 원문으로 실려, 받은 bearer 를 되울리는 admin 서버면 그것을 찍는다(SendRawAsync·IdFromLocationAsync 의 MapHttpError, raw·타입드 401·404 16/16 LEAK=bearer, 6f23931 도 같음 — 보낸 bearer 를 가릴지 php 처럼 본문을 버릴지 판정). go AdminError.Msg 도 apiErr.Message 를 그대로 싣는다(admin.go:178, 카나리아 1 히트 — cause.go 는 토큰·introspection 레인만 정화). · 2026-10-09 (secret-echo JVM 구현 레그): java getKeycloakError() 가 admin 리소스 오류 본문을 그대로 돌려준다 — 그 요청은 Bearer 를 실었다(되울리면 남는다). -->
+- [x] `dotnet-unknown-kid-any-key` **[L/S · 닫힘 2026-12-18]** 서명 키의 kid = 헤더 kid(서수) · 기각안: PR 본문 · 시험 `unknown.?kid.?any.?key`
+- [x] `kid-missing-divergent` **[L/S · 닫힘 2026-12-18 · 아홉 언어 · 위임 PM = Grok]** kid 없음 · 빈 · 문자열 아님은 JWKS 요청 전에 거부 · 실측: PR 본문 · 시험 `kid.?missing` · php `MissingKid`
 - [x] `config-validation-gaps` **[L/M · 닫힘 2026-12-14 · 아홉 언어]** 설정이 serverUrl 공통 벡터 스물넷을 가르고 `expectedAudience` `""` 는 미설정 · 실측: PR 본문 · 재판정: 시험 `config.?server.?url` · `expected.?audience.?empty`
 - [x] `config-server-url-issuer-normalisation` **[L/S · 닫힘 2026-12-14]** serverUrl 을 `iss` 정규형으로 · 빈 포트 · userinfo 거부 · 실측: PR 본문 · 시험 `config.?server.?url`
 - [x] `php-server-url-port-text` **[L/S · 닫힘 2026-12-14]** 포트 글자 = ASCII 숫자 · 값 1–65535(앞 0 무관) · 17 벡터 실측: PR 본문 · 시험 `config.?server.?url`

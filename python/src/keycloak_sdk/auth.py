@@ -32,6 +32,7 @@ from ._internal.jwt import (
     TokenKind,
     check_token_size,
     refuse_hs_algorithm,
+    refuse_missing_kid,
 )
 from ._internal.lower import (
     auth_failure,
@@ -404,6 +405,7 @@ class AuthClient:
         """
         check_token_size(token)
         refuse_hs_algorithm(token, self._config.signature_algorithms)
+        refuse_missing_kid(token, self._config.signature_algorithms)
         key_set = self._load_jwks()
         validator = JwtValidator(
             issuer=self._endpoints.issuer,

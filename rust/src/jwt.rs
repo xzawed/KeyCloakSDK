@@ -194,6 +194,7 @@ impl JwtValidator {
         let kid = header
             .kid
             .as_deref()
+            .filter(|k| !k.is_empty())
             .ok_or_else(|| KeycloakError::TokenValidation("missing kid".into()))?;
 
         // (2) JWKS에서 kid로 키 → DecodingKey (키셋 수명 300초 · 그 안에서는 미해결 kid만 DoS-safe 재조회).
@@ -1737,6 +1738,45 @@ mod tests {
                 assert_eq!(m, "token verification failed: audience mismatch")
             }
             other => panic!("foreign audiences: want the audience refusal, got {other:?}"),
+        }
+    }
+
+    /// kid 없는(또는 빈) 머리는 JWKS 요청 전에 거부한다(등록부 kid-missing-divergent — 아홉 언어 같은 규칙). Rust 는
+    /// 없는 kid 는 처음부터 그랬다(`missing kid`). `/certs` 는 한 번도 불리면 안 된다(`expect(0)` 은 서버가
+    /// 내려갈 때 본다).
+    #[tokio::test]
+    async fn kid_missing_is_refused_before_any_jwks_request() {
+        let fx = make_key();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/certs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys":[fx.jwk]})))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let cfg = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+        let jwks_uri = format!("{}/certs", server.uri());
+        let store = JwksStore::new(jwks_uri, reqwest::Client::new(), 60);
+        let v = JwtValidator::new(&cfg, &OidcEndpoints::new(&cfg), store).unwrap();
+        let ek = EncodingKey::from_rsa_pem(fx.priv_pem.as_bytes()).unwrap();
+        // 빈 kid 도 kid 가 없는 것이다 — 그것은 이 묶음이 새로 막았다.
+        for kid in [None, Some(String::new())] {
+            let no_kid = |typ: &str| {
+                let mut c = good_claims();
+                c["typ"] = json!(typ);
+                c["azp"] = json!("it-client");
+                let mut h = Header::new(Algorithm::RS256);
+                h.kid = kid.clone();
+                encode(&h, &c, &ek).unwrap()
+            };
+            match v.validate(&no_kid("Bearer")).await {
+                Err(KeycloakError::TokenValidation(m)) => assert_eq!(m, "missing kid", "{kid:?}"),
+                other => panic!("access {kid:?}: want missing kid, got {other:?}"),
+            }
+            match v.validate_id_token(&no_kid("ID"), "it-client").await {
+                Err(KeycloakError::TokenValidation(m)) => assert_eq!(m, "missing kid", "{kid:?}"),
+                other => panic!("id_token {kid:?}: want missing kid, got {other:?}"),
+            }
         }
     }
 }

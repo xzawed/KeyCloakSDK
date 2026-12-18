@@ -96,6 +96,7 @@ module KeycloakSdk
       end
 
       reject_symmetric!(token) # ⚠️ before `JWT.decode` — the alg pin and the key lookup are both inside it
+      reject_kidless!(token) # the same place, the same reason
 
       payload, = JWT.decode(token, nil, true, decode_options(audience, refetch))
       to_validated(payload)
@@ -159,18 +160,34 @@ module KeycloakSdk
     # 대소문자 없이 견준다(`valid_alg?` 의 `casecmp` — 아니면 `hs256` 이 핀을 지나 키를 찾았다, 실측). 허용 목록 밖의
     # alg 와 읽을 수 없는 헤더는 판정하지 않는다 — 지금처럼 ruby-jwt 가 거부한다.
     def reject_symmetric!(token)
-      alg = header_alg(token)
+      alg = header(token)["alg"]
       return unless alg.is_a?(String) && alg.upcase.start_with?("HS")
-      return unless Array(@algorithms).any? { |a| a.to_s.casecmp(alg)&.zero? }
+      return unless allowed_alg?(alg)
 
       raise TokenValidationError, "JWT validation failed: algorithm not allowed: #{alg} (a JWKS holds public keys only)"
     end
 
-    # 헤더의 `alg` — ruby-jwt 가 `JWT.decode` 에서 읽는 그 해석(`JWT::EncodedToken#header`)으로 읽는다.
-    def header_alg(token)
-      JWT::EncodedToken.new(token).header["alg"]
+    # 비지 않은 문자열 `kid` 가 없는 헤더는 JWKS 요청 전에 모르는 kid 로 거부한다(등록부 kid-missing-divergent) — Keycloak 은
+    # 모든 토큰에 kid 를 쓰고, 재조회는 헤더에 kid 를 더하지 못한다. ruby-jwt 도 거부했지만(x5t 만 있어도 — 실측) 제 문구
+    # (`No key id (kid) or x5t …` · `Invalid type for kid …`)였다 — 아홉 언어가 모르는 kid 의 거부로 맞춘다. 핀 밖 alg 와
+    # 읽을 수 없는 헤더는 지금처럼 ruby-jwt 가 거부한다.
+    def reject_kidless!(token)
+      head = header(token)
+      return unless head["alg"].is_a?(String) && allowed_alg?(head["alg"])
+      return if head["kid"].is_a?(String) && !head["kid"].empty?
+
+      raise TokenValidationError, "JWT validation failed: unknown kid"
+    end
+
+    # ruby-jwt 의 `valid_alg?` 처럼 대소문자 없이 견준다.
+    def allowed_alg?(alg) = Array(@algorithms).any? { |a| a.to_s.casecmp(alg)&.zero? }
+
+    # 헤더 — ruby-jwt 가 `JWT.decode` 에서 읽는 그 해석(`JWT::EncodedToken#header`)으로 읽는다. 못 읽으면 빈 Hash.
+    def header(token)
+      head = JWT::EncodedToken.new(token).header
+      head.is_a?(Hash) ? head : {}
     rescue StandardError # 기형 헤더 · String 이 아닌 값 — 판정은 지금의 길(ruby-jwt)에 맡긴다
-      nil
+      {}
     end
 
     def decode_options(audience, refetch)

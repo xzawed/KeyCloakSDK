@@ -270,6 +270,12 @@ func (v *Validator) Validate(ctx context.Context, token string) (*ValidatedToken
 		return nil, &TokenValidationError{Msg: fmt.Sprintf("algorithm not allowed: %s (a JWKS holds public keys only)", alg)}
 	}
 	kid := parsed.Headers[0].KeyID
+	// A header with no kid, or an empty one (go-jose reads both as ""), is refused before the key lookup and any JWKS request, as an unknown kid (registry
+	// kid-missing-divergent): Keycloak writes one on every token, and a refetch cannot add one. Looked up, "" matched a
+	// JWKS key that has no kid of its own.
+	if kid == "" {
+		return nil, &TokenValidationError{Msg: "key: " + errUnknownKid.Error(), Cause: errUnknownKid}
+	}
 
 	key, err := v.resolveKey(ctx, kid)
 	if err != nil {
