@@ -16,6 +16,7 @@ import kotlin.test.assertEquals
 // (BoundedTransport)과 달리 연결 빌리기에 연결 타임아웃을 걸지 않는다: RESTEasy 의 connectionCheckoutTimeout 기본이 -1 이라 요청 구성에 빌리기
 // 시한이 실리지 않고(먼저 빌린 호출은 저마다 응답 마감이 묶는다), 응답 마감은 보낸 때부터다(AdminEngine.Exchange). 연결 1 초 · 읽기 3 초 ·
 // 응답 2 초에 60 호출 — 기다린 10 호출도 기다림 2 초 + 응답 2 초로 성공한다(등록부 jvm-transport-50-per-route).
+// ⚠️ 단언하는 것은 그 조건의 행동(60 성공)뿐이다 — 빌리기 시한 -1(끝없음)은 javap 로 잰 근거이고 여기서 고정하지 않는다.
 internal class AdminPoolLeaseTest {
     @Test
     @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
