@@ -1,8 +1,6 @@
 <!-- doc-status: active -->
-<!-- doc-budget: max-bytes=125130 max-raw-bytes=129795 -->
-<!-- max-bytes 125059 → 125130 · max-raw-bytes 129979 → 129795: 토큰 값 갈래 마감 · 새 항목 하나(dotnet-unknown-kid-any-key) · 체크박스 416 → 417 · 닫힌 kid 실측 주석은 git log 로 · 후보 교체. -->
-<!-- max-bytes 그대로(여유 300B 안) · max-raw-bytes 133217 → 131953: glob 번들 · JVM 토큰 가드 잔여 마감 — 닫힘 둘 · 진입점 후보 교체 · 옛 예산 이력 하나(config-validation-gaps)는 git log 로. -->
-<!-- max-bytes 126940 → 125859 · max-raw-bytes 134249 → 133217: 라이선스 단언 · 하네스 포트 둘 마감 — 닫힘 셋 · install 포트의 옛 실측 세 줄은 git log 로 · 새 항목 하나(전이 라이선스) · 체크박스 414 → 415 · 후보 교체. -->
+<!-- doc-budget: max-bytes=125265 max-raw-bytes=129394 -->
+<!-- max-bytes 125130 → 125265 · max-raw-bytes 129795 → 129394: dotnet kid 마감 · 새 항목 하나(kid-missing-divergent) · 체크박스 417 → 418 · 후보 교체 · 옛 예산 이력 둘은 git log 로. -->
 <!-- max-bytes 129233 → 129494 · max-raw-bytes 136526 → 136570: auth-surface 마감(표 + 가드) · 새 항목 하나(무효 워크플로 — #1439) · 후보 교체 · 체크박스 413 → 414. 옛 예산 이력 둘은 git log 로. -->
 <!-- max-bytes 129598 → 129233 · max-raw-bytes 137097 → 136526: 출처 증명 · 패키징 · admin 범위 · php 트레이스(#622 가 이미 닫음) 마감 — 닫힘 넷 · 진입점 후보 교체 · 옛 예산 이력 하나(포트 글자)는 git log 로. -->
 <!-- max-bytes 129307 → 129598 · max-raw-bytes 137211 그대로: issuer 정규형 · php 위임 드리프트 마감 — 닫힘 둘(시험 `config.?server.?url` · 아홉 실측) · 새 항목 둘 · 진입점 후보 교체 · 체크박스 411 → 413. 옛 예산 이력 둘(물결 9 · 묶음 v)은 git log 로. -->
@@ -53,7 +51,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `417`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `418`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -83,7 +81,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `dotnet-unknown-kid-any-key`(먼저 재측정) → `auth-ropc-password-grant`(새 공개 API — 아홉 언어 minor). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: `kid-missing-divergent`(넷 먼저 잰다) → `error-message-surface-unspecified`(서버 본문 · 한글 메시지). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -222,11 +220,11 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 242건 (열림 15)
+## C. 품질 부채 — 243건 (열림 15)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
-### 9언어 소스 — 155
+### 9언어 소스 — 156
 
 - [x] `authz-redirect-uri-not-per-call` **[M/M · 닫힘 2026-09-12 · 사람 판정 (a)]** §4 「표기가 아니라 능력의 차이이니 API 를 맞춘다」 · 서사: `git show 8d7316c:docs/superpowers/plans/remaining-work.md` 522행
 
@@ -283,7 +281,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `node-nonsdk-error-escapes` **[L/S · 닫힘 2026-11-17 #1129]** 공개 경로 넷이 SDK 오류 — `public-path-nonsdk-errors.test.ts` · 동등성 시험의 `sdkConversionOf`
 - [x] `rust-admin-error-cause-flattened` **[L/M · 닫힘 2026-11-10 #1009]** 파사드는 공급자의 오류 그대로 — `raw()` 는 crate 의 401
 - [ ] `error-message-surface-unspecified` **[L/M · 토큰 값 갈래 닫힘 2026-12-18 · `token.?value.?echo`]** 서버 본문 원문 삽입과 한글 메시지 · `dotnet/src/Xzawed.Keycloak.Sdk/Admin/AdminClient.cs:95-101`
-- [ ] `dotnet-unknown-kid-any-key` **[L/S · 신규 2026-12-18]** .NET 만 모르는 `kid` 의 토큰을 다른 JWKS 키로 서명이 맞으면 받는다(실측) — 여덟은 거부
+- [x] `dotnet-unknown-kid-any-key` **[L/S · 닫힘 2026-12-18]** 서명 키의 kid = 헤더 kid(서수) · 기각안: PR 본문 · 시험 `unknown.?kid.?any.?key`
+- [ ] `kid-missing-divergent` **[L/S · 신규 2026-12-18]** kid 없는 토큰 — dotnet·php·rust 거부 · python 은 키 하나면 받음 · 넷 못 잼
 <!-- 남은 갈래(서버 본문) 실측 — 2026-10-03 #710(.NET): admin 타입 경로 AdminClient.cs:66/74 (ErrorDescription 원문, LF 그대로)·raw 경로 :98-100 (본문 통째). 2026-10-05 물결 4 레그: .NET admin 오류 본문이 KeycloakAdminException 메시지에 원문으로 실려, 받은 bearer 를 되울리는 admin 서버면 그것을 찍는다(SendRawAsync·IdFromLocationAsync 의 MapHttpError, raw·타입드 401·404 16/16 LEAK=bearer, 6f23931 도 같음 — 보낸 bearer 를 가릴지 php 처럼 본문을 버릴지 판정). go AdminError.Msg 도 apiErr.Message 를 그대로 싣는다(admin.go:178, 카나리아 1 히트 — cause.go 는 토큰·introspection 레인만 정화). · 2026-10-09 (secret-echo JVM 구현 레그): java getKeycloakError() 가 admin 리소스 오류 본문을 그대로 돌려준다 — 그 요청은 Bearer 를 실었다(되울리면 남는다). -->
 - [x] `config-validation-gaps` **[L/M · 닫힘 2026-12-14 · 아홉 언어]** 설정이 serverUrl 공통 벡터 스물넷을 가르고 `expectedAudience` `""` 는 미설정 · 실측: PR 본문 · 재판정: 시험 `config.?server.?url` · `expected.?audience.?empty`
 - [x] `config-server-url-issuer-normalisation` **[L/S · 닫힘 2026-12-14]** serverUrl 을 `iss` 정규형으로 · 빈 포트 · userinfo 거부 · 실측: PR 본문 · 시험 `config.?server.?url`
@@ -493,7 +492,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-## D. 원장 밖 — 110건 (열림 5)
+## D. 원장 밖 — 110건 (열림 4)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -532,7 +531,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 - [ ] `admin-relations-role-mapping-group-membership` **[H/L]** 역할 부여·그룹 가입이 9개 언어 어디에도 없다 — CRUD만 있고 리소스 간 연결이 없다 · `docs/reference/admin-capability.md:18`
 - [ ] `admin-client-roles-and-user-subresources` **[H/L]** roles 파사드는 realm role 전용 — client role·client secret·user credential/session이 0/9 · `node/src/admin/roles.ts:5`
-- [ ] `auth-ropc-password-grant` **[H/M]** ROPC(password) 그랜트가 SDK에 없어 9개 하네스 앱이 전부 raw HTTP로 손수 만든다 · `harness/apps/node/server.js:62`
+- [x] `auth-ropc-password-grant` **[H/M · 기각 2026-12-18 · 위임 PM = Grok]** → `rejected.md` 「비밀번호(ROPC) 그랜트 공개 API」
 - [x] `auth-surface-parity-unguarded` **[M/M · 닫힘 2026-12-15]** 갈림은 고치지 않고 `docs/reference/auth-surface.md` 두 표에 선언 — 가드 `check-auth-surface.mjs` 가 아홉 소스와 집합 대조
 - [x] `admin-family-scope-undeclared` **[M/S · 닫힘 2026-12-15]** admin-capability 의 Scope 절 — 가드 `check-admin-capability.mjs` 가 범위 밖 목록을 아홉 파사드와 대조
 - [x] `tenth-language-registration-registry` **[M/M · 기각 2026-12-15]** → `rejected.md` 「열 번째 언어 등록 지점 목록」

@@ -290,6 +290,7 @@ public sealed class JwtValidator
             throw Refusal(result.Exception, alg is not null && PinAllows(tvp, alg), closedWindow?.Value == true);
 
         var jwt = (JsonWebToken)result.SecurityToken;
+        RequireKidSelectedKey(jwt);
         lastCheck(jwt);
         var claims = result.Claims.ToDictionary(kv => kv.Key, kv => (object?)kv.Value); // matches IntrospectAsync projection; no CS8620
         return new ValidatedToken(
@@ -299,6 +300,20 @@ public sealed class JwtValidator
             ExpiresAt: jwt.TryGetPayloadValue<long>("exp", out var exp) ? exp : null,
             IssuedAt: jwt.TryGetPayloadValue<long>("iat", out var iat) ? iat : null,
             Claims: claims);
+    }
+
+    /// <summary>The header <c>kid</c> picks the key, as in the other eight: the key that verified the signature must be the
+    /// one whose <c>kid</c> equals the header's (ordinal), and a header with no string <c>kid</c> is refused. A token
+    /// refused here gets the unresolved kid's message and inner type, the IDX code included.</summary>
+    /// <remarks>⚠️ Not <c>TryAllIssuerSigningKeys = false</c>: IdentityModel then reports an unmatched kid as IDX10500 — no
+    /// signing keys — which <see cref="Refusal"/> reads as a failed fetch's (measured). Its default tries every key of the
+    /// set when none has the header's kid (or the header has none) and accepted whichever verified (registry
+    /// dotnet-unknown-kid-any-key) — only a holder of a realm signing key can make such a token, since the kid is signed.</remarks>
+    private static void RequireKidSelectedKey(JsonWebToken jwt)
+    {
+        if (!(jwt.TryGetHeaderValue<string>("kid", out var kid) && kid is not null
+              && string.Equals(jwt.SigningKey?.KeyId, kid, StringComparison.Ordinal)))
+            throw new KeycloakTokenValidationException("IDX10503: unknown kid", new SecurityTokenSignatureKeyNotFoundException("IDX10503"));
     }
 
     /// <summary>The error for IdentityModel's negative verdict. IDX10500 — no signing keys at all — after a failed
