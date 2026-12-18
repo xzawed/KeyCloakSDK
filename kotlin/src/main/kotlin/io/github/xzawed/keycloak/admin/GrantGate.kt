@@ -34,14 +34,8 @@ internal class GrantGate : ClientRequestFilter {
 
     private val inflight = AtomicReference<CompletableFuture<Unit>?>()
 
-    /**
-     * 선도의 `BearerAuthFilter` 가 토큰을 얻은 뒤 — 그 결과(성공)를 알린다. ⚠️ 부여 자신(토큰 엔드포인트로의 요청)도 같은 스레드에서 이
-     * 필터를 지난다 — 그것은 아직 결과가 아니다(실측: 거기서 알리면 기다린 호출이 풀려 모니터 앞에 줄을 섰다 — 부여 다섯).
-     */
-    internal val after: ClientRequestFilter =
-        ClientRequestFilter { request ->
-            if (!TokenResponseGuard.guardsErrorBody(request.method, request.uri)) settle(null)
-        }
+    /** 선도의 `BearerAuthFilter` 가 토큰을 얻은 뒤 — 그 결과(성공)를 알린다([After]). */
+    internal val after: ClientRequestFilter = After()
 
     override fun filter(requestContext: ClientRequestContext) {
         if (tokens == null || !inFacadeCall() || LEADING.get() != null) return
@@ -54,7 +48,7 @@ internal class GrantGate : ClientRequestFilter {
             }
             val mine = CompletableFuture<Unit>()
             if (inflight.compareAndSet(null, mine)) {
-                LEADING.set(Leading(this, mine))
+                LEADING.set(this)
                 return
             }
         }
@@ -82,10 +76,16 @@ internal class GrantGate : ClientRequestFilter {
         }
     }
 
-    private class Leading(
-        val gate: GrantGate,
-        val mine: CompletableFuture<Unit>,
-    )
+    /**
+     * 뒤 필터 — 상태가 없다. ⚠️ 부여 자신(토큰 엔드포인트로의 요청)도 같은 스레드에서 이 필터를 지난다 — 그것은 아직 결과가 아니다(실측: 거기서
+     * 알리면 기다린 호출이 풀려 모니터 앞에 줄을 섰다 — 부여 다섯). 람다가 아니라 이름 있는 클래스다 — 람다의 숨은 클래스는 이름으로 적재되지 않아
+     * 파사드를 걷는 시험(HostilePathMatrixTest)이 실패했다(실측).
+     */
+    private class After : ClientRequestFilter {
+        override fun filter(requestContext: ClientRequestContext) {
+            if (!TokenResponseGuard.guardsErrorBody(requestContext.method, requestContext.uri)) settle(null)
+        }
+    }
 
     internal companion object {
         // admin-client 의 BearerAuthFilter(USER)보다 앞 — 그 필터가 모니터에 닿기 전에 합류한다
@@ -94,17 +94,18 @@ internal class GrantGate : ClientRequestFilter {
         // BearerAuthFilter(USER) 바로 뒤 — 선도가 토큰을 얻었다
         internal const val AFTER_PRIORITY: Int = Priorities.USER + 1
 
-        // 지금 스레드가 선도인 진행 중 부여(파사드 호출은 IO 스레드 하나에서 동기로 돈다)
-        private val LEADING = ThreadLocal<Leading?>()
+        // 지금 스레드가 선도인 게이트(파사드 호출은 IO 스레드 하나에서 동기로 돈다) — 그 게이트의 진행 중 부여([inflight])가 이 스레드의 것이다:
+        // 그것을 비우는 것은 선도뿐이다
+        private val LEADING = ThreadLocal<GrantGate?>()
 
         /**
          * 지금 스레드가 선도로 남아 있으면 그 결과를 알린다 — [failure] 가 null 이면 성공이다. 뒤 필터와 파사드 호출의 끝([refusingRedirects])이
          * 부른다: 선도의 요청이 뒤 필터에 닿지 못하고 끝났으면(부여 실패 · 취소) 그 예외가 결과다.
          */
         internal fun settle(failure: Throwable?) {
-            val leading = LEADING.get() ?: return
+            val gate = LEADING.get() ?: return
             LEADING.remove()
-            leading.gate.publish(leading.mine, failure)
+            gate.inflight.get()?.let { gate.publish(it, failure) }
         }
     }
 }
