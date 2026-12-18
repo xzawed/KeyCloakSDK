@@ -690,7 +690,7 @@ fun main() = runBlocking {
         clientSecret = "changeme".toCharArray(), // load the real value from an env var / secrets manager (toString is auto-masked)
     )
 
-    // use { }: close() releases the admin client if it was created (AuthClient owns no closeable resource).
+    // use { }: close() releases the admin client if it was created and closes the JWKS key source.
     KeycloakClient.create(config).use { client ->
         // 1) Issue a token via the client-credentials grant. TokenSet.toString() masks access/refresh tokens as "***".
         val token = client.auth.clientCredentialsToken()

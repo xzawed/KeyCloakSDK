@@ -238,13 +238,16 @@ public class AuthClient internal constructor(
     public suspend fun validateIdToken(idToken: String): ValidatedToken = ensureValidator().withAudience(config.clientId).validate(idToken)
 
     /**
-     * Releases auth resources. The auth/JWKS transport has one connection pool per process ([BoundedTransport] — like
-     * HttpURLConnection's keep-alive cache), so AuthClient owns no connection pool and this is a no-op, but it
-     * implements `AutoCloseable` for symmetry with the [KeycloakClient] close protocol (isomorphic with Node
-     * `AuthClient.close()`). An idle connection is closed by the next call once its lifetime (5 seconds) has passed.
+     * Releases auth resources: closes the key source of the token validator this client created (or was given), when
+     * that source is closeable. Validation keeps working after close — the key source's background refresh runs on one
+     * process-wide pool of daemon threads that close does not shut down. The auth/JWKS transport has one connection pool
+     * per process ([BoundedTransport] — like HttpURLConnection's keep-alive cache), so AuthClient owns no connection pool;
+     * an idle connection is closed by the next call once its lifetime (5 seconds) has passed.
      */
     override fun close() {
-        // 의도적 no-op: 소유하는 커넥션 풀/자원이 없다(위 KDoc 참조). AutoCloseable만 대칭을 위해 구현.
+        // 검증기를 만든 적 없으면 만들지 않는다. 키 원천(Nimbus JWKSetBasedJWKSource 는 Closeable)을 닫는다 — 공유 refresh-ahead
+        // 실행기는 끄지 않는다(jwt.kt JwksRefresh · shutdownExecutorOnClose = false).
+        (jwtValidator?.jwkSource() as? java.io.Closeable)?.close()
     }
 
     private fun ensureValidator(): JwtValidator {
