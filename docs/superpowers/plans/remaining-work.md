@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 283건 (열림 40)
+## C. 품질 부채 — 283건 (열림 36)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -501,18 +501,18 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `python-admin-401-retries-resend` **[L/S · P2]** python-keycloak 이 401 에 재그랜트 뒤 같은 요청을 재전송 · 그것도 401 이면 거부된 토큰이 캐시에 남는다
 - [ ] `php-facade-calls-process-global` **[L/S · P3]** `$facadeCalls` 가 프로세스 전역 — 코루틴이 겹치면 `raw()` 가 파사드로 취급된다
 - [ ] `http-tls-client-injection-absent` **[M/L · P2]** 사설 CA · mTLS · HTTP 클라이언트를 주입할 수 없다(아홉) — `cross-cutting-http-capabilities` 가 빠뜨린 축
-- [ ] `nonce-exchange-needs-openid-scope` **[M/S · P2]** scopes 에 `openid` 가 없으면 id_token 이 없어 nonce 교환이 늘 실패(S6 · node · .NET 확인 · 나머지 미측정 · rust 는 늘 붙인다)
+- [x] `nonce-exchange-needs-openid-scope` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `auth.?url.?openid`
 - [ ] `token-cache-margin-is-clock-skew` **[L/S · P2]** JWT `clockSkew` 를 캐시 선갱신 여유로도 써 수명 ≤ 30 s 토큰은 호출마다 그랜트(일곱 언어)
-- [ ] `python-admin-gzip-unbounded` **[M/S · P2]** admin gzip 응답을 상한 없이 푼다(65 KB → 137 MB) · roles · realms 목록 무페이지는 서버 동작(S2)
+- [x] `python-admin-gzip-unbounded` **[M/S · 닫힘 2026-12-19 · P2]** 다섯이 풀었다(+ go · node · php · rust) · 재판정: `admin.?gzip.?success.?body`
 - [ ] `signature-algorithms-unchecked-at-config` **[L/S · P2]** `rs256` · `none` · 오타가 설정을 통과하고 모든 토큰을 거부(go · java · kotlin · python)
 - [ ] `timeout-rounded-to-seconds` **[L/S · P2]** 0.4 s → 1 s · auth 와 admin 의 의미가 다르다(node · python)
 - [ ] `public-internal-url-split-absent` **[M/L · P2]** issuer · 브라우저 · 백채널 URL 이 `serverUrl` 하나에서 나온다
 - [ ] `client-credentials-implemented-twice` **[L/S · P3]** scope · token_type · 인증 방식이 두 구현에서 어긋난다(rust · ruby · php)
 - [ ] `token-cache-wall-clock` **[L/S · P3]** 캐시 만료를 벽시계로 잰다(ruby · go · .NET)
 - [ ] `ruby-connection-per-request` **[M/S · P2]** 요청마다 TCP/TLS 를 새로 연다
-- [ ] `ruby-jwks-fetch-holds-mutex` **[M/S · P2]** JWKS fetch 동안 뮤텍스 — 위조 kid 재조회가 캐시 적중 검증을 1.8 s 붙든다
+- [x] `ruby-jwks-fetch-holds-mutex` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `jwks_fetch_in_flight_spec`
 - [ ] `php-no-psr-cache-hook` **[M/M · P2]** PSR-6/16 훅이 없어 FPM 에서 요청마다 JWKS · 그랜트
-- [ ] `jvm-transport-50-per-route` **[M/S · P2]** 경로당 연결 50 고정 — 동시 60 중 10 실패
+- [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 빌리기 = 읽기 타임아웃 · 재판정: `PoolLease`
 - [ ] `python-transport-errors-indistinct` **[M/S · P2]** 거부 · 타임아웃 · TLS · DNS 가 같은 「Can't connect to server」
 - [ ] `client-auth-secret-post-only` **[M/M · P2]** 클라이언트 인증이 `client_secret_post` 고정(node · go) — private_key_jwt · mTLS 불가
 - [ ] `node-connect-timeout-unused` **[L/S · P2]** `connectTimeoutMs` 를 검증만 하고 쓰지 않는다
