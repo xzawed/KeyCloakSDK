@@ -126,9 +126,10 @@ class AuthClient:
                 client_id=config.client_id,
                 client_secret_key=config.client_secret,
                 verify=True,
-                # python-keycloak의 timeout은 정수 초(int)다. int()로 자르면
-                # sub-second(0.5→0)가 "타임아웃 0"으로 붕괴하므로 round+최소 1초로 가드.
-                timeout=max(1, round(config.read_timeout)),
+                # 설정값(초, float) 그대로 — 반올림도 1 초 하한도 없다(admin 레인과
+                # 같다). python-keycloak 은 그 값을 매 요청에 requests 로 넘긴다. 스텁만
+                # int 로 적는다(런타임은 float 를 받는다).
+                timeout=config.read_timeout,  # type: ignore[arg-type]
             )
         )
         # 백채널은 3xx를 따라가지 않는다 — 주입된 인스턴스도 동일하게 막는다(주입 경로가

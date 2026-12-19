@@ -129,9 +129,9 @@ class KeycloakConfig:
             # 거부하게 만든다.
             if name not in VERIFIABLE_SIGNATURE_ALGORITHMS:
                 raise KeycloakConfigError(f"unsupported signature algorithm: {name}")
-        # read_timeout이 0 이하·NaN·±inf면 인증 경로는 max(1, round(...))로 1초로 조용히
-        # 클램프하고, 어드민 경로는 python-keycloak에 그대로 넘겨 모든 호출이 즉시 실패한다.
-        # 음수·비유한 clock_skew도 같다. jwks 간격은 `< 0`만으로는 NaN·+inf가 통과한다.
+        # read_timeout은 auth·admin 두 레인 모두 python-keycloak에 그대로 넘어간다 — 0 이하·NaN·
+        # ±inf는 타임아웃으로 쓸 수 없는 값이다. 음수·비유한 clock_skew도 같다. jwks 간격은
+        # `< 0`만으로는 NaN·+inf가 통과한다.
         # 쓸 수 없는 클라이언트가 에러 없이 생기지 않게 생성 시 거부한다(Ruby·.NET·JVM과 동일).
         if self.jwks_min_refetch_seconds < 0 or not math.isfinite(self.jwks_min_refetch_seconds):
             raise KeycloakConfigError("jwks_min_refetch_seconds must be >= 0")

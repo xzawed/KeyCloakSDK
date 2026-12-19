@@ -9,9 +9,9 @@ import { oidcEndpoints, type OidcEndpoints } from './oidc-metadata.js'
 import { redirectUrl } from './redirect-uri.js'
 import {
   drainCapped,
-  fetchTokenEndpointBounded,
   responseTooLarge,
   responseUnusable,
+  tokenEndpointFetch,
 } from './token-response-cap.js'
 import { transportInChain } from './transport.js'
 import {
@@ -428,9 +428,11 @@ export class AuthClient {
    *
    * - `id_token_signing_alg_values_supported` 는 {@link ID_TOKEN_ALGS_PASSED_THROUGH} 에 설정한 핀을 더한 것이다 — 핀이
    *   아니다. alg 의 판정은 SDK 검증기 하나가 한다(그 상수의 주석).
-   * - `timeout` 은 read 타임아웃(**초**) — 이 Configuration 의 모든 HTTP 요청에 걸린다.
-   * - `[oidc.customFetch]` 는 응답 본문 상한이다(`token-response-cap.ts`) — 세 그랜트 · introspection 이 전부 이 한 자리를
-   *   지난다. ⚠️ jose 의 `customFetch` 심볼과 **다르다**(실측 `jose.customFetch === oidc.customFetch` → false) — 그것을
+   * - `timeout` 은 0 이다 — openid-client 6.9.1 은 falsy 면 자기 신호를 달지 않는다(`signal()` · build/index.js). read
+   *   타임아웃은 아래 fetch 가 설정한 밀리초 그대로 건다({@link tokenEndpointFetch} — 초 단위 `timeout` 은 정수가 아닌
+   *   밀리초를 `AbortSignal.timeout` 에 넘겨 던진다). 기본값(30 초)으로 두면 더 긴 설정을 30 초에 끊는다.
+   * - `[oidc.customFetch]` 는 응답 본문 상한과 그 마감이다(`token-response-cap.ts`) — 세 그랜트 · introspection 이 전부 이
+   *   한 자리를 지난다. ⚠️ jose 의 `customFetch` 심볼과 **다르다**(실측 `jose.customFetch === oidc.customFetch` → false) — 그것을
    *   쓰면 조용히 무시된다.
    */
   #config(): oidc.Configuration {
@@ -453,8 +455,8 @@ export class AuthClient {
       this.#cfg.clientId,
       this.#cfg.clientSecret,
     )
-    config.timeout = Math.max(1, Math.round(this.#cfg.readTimeoutMs / 1000))
-    config[oidc.customFetch] = fetchTokenEndpointBounded
+    config.timeout = 0
+    config[oidc.customFetch] = tokenEndpointFetch(this.#cfg.readTimeoutMs)
     if (this.#cfg.serverUrl.startsWith('http://')) {
       oidc.allowInsecureRequests(config)
     }

@@ -24,7 +24,6 @@ import {
   KeycloakTransportError,
 } from '../../src/errors.js'
 import { JwtValidator } from '../../src/jwt.js'
-import { fetchTokenEndpointBounded } from '../../src/token-response-cap.js'
 import { TokenSet } from '../../src/tokens.js'
 
 const cfg = defineConfig({
@@ -138,7 +137,7 @@ describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', (
     ])
   })
 
-  it('readTimeoutMs(초) · 본문 상한 fetch 를 Configuration 에 달고, 그 Configuration 으로 그랜트를 보낸다', async () => {
+  it('openid-client 의 timeout 은 끄고(0) 마감 · 본문 상한 fetch 를 Configuration 에 달고, 그 Configuration 으로 그랜트를 보낸다', async () => {
     const c = defineConfig({
       serverUrl: 'https://kc',
       realm: 'r',
@@ -152,8 +151,9 @@ describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', (
     } as never)
     await new AuthClient(c).clientCredentialsToken()
     const [config] = configurations()
-    expect(config?.timeout).toBe(5)
-    expect(config?.[oidc.customFetch]).toBe(fetchTokenEndpointBounded)
+    // 마감은 설정한 밀리초 그대로 그 fetch 가 건다(`auth-timeout-sub-second.test.ts` 가 시간을 잰다).
+    expect(config?.timeout).toBe(0)
+    expect(typeof config?.[oidc.customFetch]).toBe('function')
     expect(vi.mocked(oidc.clientCredentialsGrant).mock.calls[0]?.[0]).toBe(config)
     // https 는 TLS 를 강제한다.
     expect(oidc.allowInsecureRequests).not.toHaveBeenCalled()

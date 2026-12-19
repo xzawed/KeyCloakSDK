@@ -99,8 +99,8 @@ class AsyncAuthClient:
                 client_id=config.client_id,
                 client_secret_key=config.client_secret,
                 verify=True,
-                # python-keycloak timeout은 정수 초(int) — sub-second 0-붕괴 방지.
-                timeout=max(1, round(config.read_timeout)),
+                # 설정값(초, float) 그대로 — sync 미러와 같다(httpx 로 넘어간다).
+                timeout=config.read_timeout,  # type: ignore[arg-type]
             )
         )
         # async 전송(httpx)은 오늘 안전하지만, 이 객체는 쓰이지 않는 sync requests 세션도
