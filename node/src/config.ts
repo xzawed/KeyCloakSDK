@@ -17,8 +17,11 @@ export interface KeycloakConfig {
    * undici dispatcher, which the underlying libraries do not expose). This field is kept for cross-language config
    * symmetry but is not wired separately into the fetch path (a documented limitation — unlike sync/blocking-HTTP
    * languages such as Java, Go and PHP). The effective timeout is readTimeoutMs.
+   *
+   * Both timeouts are in milliseconds; a fractional value is rounded up to a whole millisecond.
    */
   readonly connectTimeoutMs: number
+  /** The per-request deadline in milliseconds; a fractional value is rounded up to a whole millisecond. */
   readonly readTimeoutMs: number
   readonly clockSkewSeconds: number
   /** Algorithm pin accepted when verifying JWT signatures (default ['RS256']). Configurable for ES256/PS256 realms. */
@@ -247,8 +250,10 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     clientId: input.clientId,
     clientSecret: input.clientSecret,
     scopes: input.scopes ?? [],
-    connectTimeoutMs: input.connectTimeoutMs ?? 10_000,
-    readTimeoutMs: input.readTimeoutMs ?? 30_000,
+    // 올림한 정수 밀리초 — `AbortSignal.timeout` 은 정수가 아닌 지연에 RangeError 를 던진다(logout · admin 파사드 ·
+    // raw() · JWKS 가 이 값을 그대로 쓴다). 위 범위 검사는 원래 입력에 하고, 2147483647 이하의 올림은 범위 안이다.
+    connectTimeoutMs: Math.ceil(input.connectTimeoutMs ?? 10_000),
+    readTimeoutMs: Math.ceil(input.readTimeoutMs ?? 30_000),
     clockSkewSeconds: input.clockSkewSeconds ?? 30,
     signatureAlgorithms: input.signatureAlgorithms ?? ['RS256'],
     jwksMinRefetchSeconds: input.jwksMinRefetchSeconds ?? 30,

@@ -15,6 +15,8 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { AdminClient } from '../../src/admin/index.js'
+import { defineConfig, type KeycloakConfigInput } from '../../src/config.js'
 import { KeycloakClient, KeycloakTransportError } from '../../src/index.js'
 import { tokenEndpointFetch } from '../../src/token-response-cap.js'
 
@@ -115,6 +117,50 @@ describe('auth lane read timeout', () => {
       }
     },
   )
+
+  it('fractional ms timeouts are rounded up to a whole millisecond in the config', () => {
+    const c = defineConfig({
+      serverUrl: origin,
+      realm: 'r',
+      clientId: 'c',
+      readTimeoutMs: 400.5,
+      connectTimeoutMs: 0.2,
+    })
+    expect([c.readTimeoutMs, c.connectTimeoutMs]).toEqual([401, 1])
+  })
+
+  // `AbortSignal.timeout` takes only an integer delay — before the config rounded up, 400.5 ms made logout and every
+  // admin facade request fail with a RangeError at once instead of a timeout.
+  it.each<[string, (input: KeycloakConfigInput) => Promise<unknown>]>([
+    ['logout', (input) => KeycloakClient.create(input).auth.logout('r')],
+    [
+      'admin users.get',
+      async (input) => {
+        const provider = { getAccessToken: () => Promise.resolve('AT') }
+        const admin = await AdminClient.create(defineConfig(input), provider)
+        return admin.users.get('u1')
+      },
+    ],
+  ])('fractional ms timeout — %s times out at 400.5 ms', async (_lane, run) => {
+    stall = true
+    const input: KeycloakConfigInput = {
+      serverUrl: origin,
+      realm: 'r',
+      clientId: 'c',
+      clientSecret: 's',
+      readTimeoutMs: 400.5,
+    }
+    const started = performance.now()
+    const error = await run(input).then(
+      () => new Error('expected a failure'),
+      (e: unknown) => e,
+    )
+    const ms = performance.now() - started
+    expect(error).toBeInstanceOf(KeycloakTransportError)
+    expect(String((error as Error).message)).not.toMatch(/out of range/)
+    expect(ms).toBeGreaterThanOrEqual(SUB_SECOND_MS * 0.75)
+    expect(ms).toBeLessThan(SUB_SECOND_BOUND_MS)
+  })
 
   it('auth timeout sub-second — the deadline joins a signal the caller already passed', async () => {
     stall = false
