@@ -88,6 +88,16 @@ RSpec.describe KeycloakSdk::JwtValidator do
     end
   end
 
+  # 오늘 동작하는 설정은 그대로 동작한다 — 소문자 `rs256` 을 둔 Config 는 정규 철자로 두고, RS256 토큰이 끝까지 통과한다.
+  it "unsupported signature algorithm check keeps a lowercase rs256 config validating an RS256 token" do
+    stub_jwks
+    lower = KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: audience,
+                                    signature_algorithms: ["rs256"])
+    expect(lower.signature_algorithms).to eq(["RS256"])
+    expect(described_class.from_config(config: lower, jwks_store: jwks_store).validate(sign(base_claims)).subject)
+      .to eq("user-1")
+  end
+
   it "unsupported signature algorithm set: the Config set is exactly the measured one" do
     expect(KeycloakSdk.const_get(:SIGNATURE_ALGORITHMS))
       .to eq(%w[RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K])
@@ -552,7 +562,7 @@ RSpec.describe KeycloakSdk::JwtValidator do
     end
 
     # 허용 목록 원소가 Symbol 이어도 — 생성자는 받은 그대로 두고 ruby-jwt 도 그 목록을 받는다 — 문자열로 견준다. (Config 는
-    # Symbol 을 그대로 두지만 :HS256 은 이름으로 거부한다 — config_spec 의 unsupported signature algorithm.)
+    # Symbol 을 정규 철자의 문자열로 두고 :HS256 은 이름으로 거부한다 — config_spec 의 unsupported signature algorithm.)
     it "허용 목록이 Symbol(%i[RS256 HS256])이어도 HS256 을 JWKS 를 부르지 않고 거부한다" do
       symbols = described_class.new(issuer: issuer, audience: audience, jwks_store: jwks_store,
                                     algorithms: %i[RS256 HS256], clock_skew: 30)

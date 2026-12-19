@@ -93,10 +93,11 @@ RSpec.describe KeycloakSdk::Config do
   end
 
   # 설정의 서명 알고리즘은 검증기가 공개 JWK 로 실제로 검증하는 것만 받는다 — 전에는 무엇이든 받아 생성은 성공하고 모든
-  # 토큰이 검증에서 거부됐다(오타 `RS265` · `EdDSA` — ruby-jwt 3.4 에는 EdDSA 도 OKP JWK 도 없다). 이름은 대소문자까지
-  # 정확해야 한다: ruby-jwt 는 대소문자 없이 견줘 `rs256` 이 RS256 처럼 통과했다(실측). `none` 과 HS 는 받지 않는다 —
-  # 검증 키는 JWKS(공개 문서)뿐이다. 판정은 빈 목록 다음, 목록 순서대로 처음 걸린 이름이다.
-  %w[rs256 none HS256 HS384 HS512 RS265 EdDSA Ed25519].each do |name|
+  # 토큰이 검증에서 거부됐다(오타 `RS265` · `EdDSA` — ruby-jwt 3.4 에는 EdDSA 도 OKP JWK 도 없다). `none` 과 HS 는 받지
+  # 않는다 — 검증 키는 JWKS(공개 문서)뿐이다(대소문자를 바꿔도: `hs256`). 판정은 빈 목록 다음, 목록 순서대로 처음 걸린
+  # 이름이고 문구는 준 그대로의 이름이다. ASCII 대소문자만 다른 이름은 받는다(아래) — ruby-jwt 가 대소문자 없이 견줘
+  # `rs256` 이 오늘 통과하므로(실측) 그 설정을 깨지 않는다.
+  ["none", "HS256", "HS384", "HS512", "hs256", "RS265", "EdDSA", "Ed25519", "eddsa", " RS256", "RS256 "].each do |name|
     it "unsupported signature algorithm: refuses #{name} at construction" do
       expect { valid(signature_algorithms: ["RS256", name]) }
         .to raise_error(KeycloakSdk::ConfigError, "unsupported signature algorithm: #{name}")
@@ -118,10 +119,24 @@ RSpec.describe KeycloakSdk::Config do
       .to raise_error(KeycloakSdk::ConfigError, "signature_algorithms must be non-empty")
   end
 
-  it "unsupported signature algorithm: a Symbol is judged by its name, exact case" do
-    expect(valid(signature_algorithms: %i[RS256 ES256]).signature_algorithms).to eq(%i[RS256 ES256])
+  it "unsupported signature algorithm: a Symbol is judged by its name and stored as the canonical String" do
+    expect(valid(signature_algorithms: %i[RS256 ES256]).signature_algorithms).to eq(%w[RS256 ES256])
+    expect(valid(signature_algorithms: %i[rs256 Es384]).signature_algorithms).to eq(%w[RS256 ES384])
     expect { valid(signature_algorithms: %i[RS256 HS256]) }
       .to raise_error(KeycloakSdk::ConfigError, "unsupported signature algorithm: HS256")
+  end
+
+  # 오늘 동작하는 설정을 깨지 않는다 — ASCII 대소문자만 다른 이름은 받아 정규 철자로 둔다(`rs256` → `RS256`).
+  it "unsupported signature algorithm check accepts an ASCII case variant and stores the canonical spelling" do
+    expect(valid(signature_algorithms: %w[rs256 Es256 ps512 es256k]).signature_algorithms)
+      .to eq(%w[RS256 ES256 PS512 ES256K])
+    expect(valid(signature_algorithms: %w[rs256]).signature_algorithms).to be_frozen
+  end
+
+  # ASCII 밖의 대소문자 접기는 하지 않는다 — 전각 `ＲＳ256` 은 RS256 이 아니다.
+  it "unsupported signature algorithm: no case folding beyond ASCII" do
+    expect { valid(signature_algorithms: ["ＲＳ256"]) }
+      .to raise_error(KeycloakSdk::ConfigError, "unsupported signature algorithm: ＲＳ256")
   end
 
   # 받는 것 — 검증기가 실제로 검증하는 전부(jwt_validator_spec 의 같은 이름 예제가 각 알고리즘으로 서명한 토큰을 통과시킨다).
