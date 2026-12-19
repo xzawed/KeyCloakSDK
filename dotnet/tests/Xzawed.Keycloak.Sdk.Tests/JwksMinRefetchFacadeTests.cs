@@ -38,7 +38,6 @@ public sealed class JwksMinRefetchFacadeTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0)]
     [InlineData(1)]
     [InlineData(7)]
     [InlineData(300)]
@@ -49,18 +48,26 @@ public sealed class JwksMinRefetchFacadeTests : IDisposable
         Assert.Equal(seconds, KeycloakClient.ValidatorOptionsFor(cfg, "https://kc.example.com/realms/r").RefreshIntervalSeconds);
     }
 
-    [Fact]
-    public void JwksMinRefetchFacade_negative_is_refused()
+    /// <summary>0 is refused too, unlike <see cref="KeycloakConfig.ClockSkewSeconds"/>: <c>Microsoft.IdentityModel</c> takes
+    /// no refresh interval under one second. Measured with 0 let through: <see cref="KeycloakClient.Create"/> threw a raw
+    /// <see cref="ArgumentOutOfRangeException"/> (IDX10107).</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void JwksMinRefetchFacade_zero_or_negative_is_refused(int seconds)
     {
-        var ex = Assert.Throws<KeycloakConfigException>(() => (Base() with { JwksMinRefetchSeconds = -1 }).Normalized());
-        Assert.Equal("JwksMinRefetchSeconds must be >= 0", ex.Message);
+        var cfg = Base() with { JwksMinRefetchSeconds = seconds };
+        var ex = Assert.Throws<KeycloakConfigException>(() => cfg.Normalized());
+        Assert.Equal($"JwksMinRefetchSeconds must be > 0 (was {seconds})", ex.Message);
+        Assert.Equal(ex.Message, Assert.Throws<KeycloakConfigException>(() => KeycloakClient.Create(cfg)).Message);
     }
 
     /// <summary>End to end through <see cref="KeycloakClient.Create"/>: tokens with a kid the key set lacks each ask for a
-    /// refetch. Under the default window the second one is turned down; with the interval at 0 both reach the IdP.</summary>
+    /// refetch, 1.1 s apart. Under the default window the second one is turned down; with a 1-second interval both reach the
+    /// IdP.</summary>
     [Theory]
     [InlineData(null, 2)]   // cold load + one refetch; the 30 s window holds the second
-    [InlineData(0, 3)]      // cold load + a refetch per unresolved kid
+    [InlineData(1, 3)]      // cold load + a refetch per unresolved kid
     public async Task JwksMinRefetchFacade_paces_forced_refetches_through_Create(int? seconds, int expectedFetches)
     {
         var p = _key.Rsa!.ExportParameters(false);
@@ -76,6 +83,7 @@ public sealed class JwksMinRefetchFacadeTests : IDisposable
         using var stranger = RSA.Create(2048);
         for (var i = 0; i < 2; i++)
         {
+            if (i > 0) await Task.Delay(TimeSpan.FromMilliseconds(1100));
             await Assert.ThrowsAsync<KeycloakTokenValidationException>(
                 () => kc.Auth.ValidateAsync(Sign(issuer, new RsaSecurityKey(stranger) { KeyId = $"unknown-{i}" })));
         }

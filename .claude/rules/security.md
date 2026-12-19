@@ -154,7 +154,7 @@ Only what the nine must move **together** lives here — changing one language a
 
 ⚠️ **`.NET` refetches on a bad signature too — the other eight do not.** `Microsoft.IdentityModel` reads a *recoverable* signature failure as a key-rotation signal and calls `RequestRefresh()` (an `aud`/`exp` rejection does not); disabling it means giving up genuine rotation refresh. The same 30-second interval is what bounds it. Detail and the "do not assert zero refetches" rule: `.claude/rules/dotnet.md`; consumer wording: `SECURITY.md` and `dotnet/README.md`.
 
-⚠️ **The interval is consumer-configurable in eight languages, not nine.** `.NET` exposes it on `JwtValidatorOptions` but not on `KeycloakConfig`, so a consumer going through the facade gets the 30-second default and cannot change it.
+⚠️ **The interval is consumer-configurable in all nine.** `.NET` takes it on `KeycloakConfig.JwksMinRefetchSeconds` (into `JwtValidatorOptions.RefreshIntervalSeconds`), at least 1 — `Microsoft.IdentityModel` refuses a shorter one.
 
 **`clockSkew` (the `exp`/`nbf` tolerance on a JWT) is the same invariant and is likewise 30 seconds** — if it grows in one language, expired tokens live longer in that language alone.
 
