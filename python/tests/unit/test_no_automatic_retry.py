@@ -251,7 +251,7 @@ def _breaking_idp(tls: ssl.SSLContext | None = None) -> Iterator[_Idp]:
 
 
 def _config(url: str) -> KeycloakConfig:
-    # auth 레인의 타임아웃은 정수 초라 1 초가 바닥이다(`max(1, round(...))`) — admin 은 0.3 초다.
+    # auth · admin 두 레인 모두 0.3 초 그대로다(`test_auth_timeout_sub_second.py`).
     return KeycloakConfig(
         server_url=url, realm="r", client_id="c", client_secret=_SECRET, read_timeout=0.3
     )

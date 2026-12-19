@@ -4,6 +4,19 @@ import java.time.Duration;
 import java.util.*;
 
 public final class KeycloakConfig {
+  /**
+   * The JWS {@code alg} names {@link Builder#signatureAlgorithms} accepts, exact case — the algorithms the SDK's JWT
+   * validator verifies with a public JWK: RSA (RS256/384/512, PS256/384/512) and EC (ES256/384/512). Any other name
+   * ({@code none}, every HS* — a JWKS holds public keys only —, ES256K, EdDSA, a typo, other case) fails
+   * {@link Builder#build()} with {@code unsupported signature algorithm: <name>}.
+   */
+  // Nimbus 의 JWSAlgorithm.Family.RSA ∪ Family.EC 에서 이 SDK 가 검증하지 못하는 ES256K(JDK 의 SunEC 에 secp256k1 이 없다)를
+  // 뺀 것이다 — core 는 Nimbus 를 모르므로 이름으로 적고, auth 의 SupportedSignatureAlgorithmsTest 가 그 유도와 각 이름의 실제
+  // 서명 · 검증을 잰다. Family.ED(EdDSA · Ed25519 · Ed448)는 Nimbus 의 키 선택이 OKP 키를 java 키로 바꾸지 못해 검증되지 않는다.
+  // 검증기의 deprecated forRealm(Set<JWSAlgorithm>) 도 이 목록으로 거부한다(목록은 여기 하나다).
+  public static final List<String> SUPPORTED_SIGNATURE_ALGORITHMS =
+      List.of("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512");
+
   private final String serverUrl, realm, clientId;
   private final char[] clientSecret;               // nullable (public client)
   private final List<String> scopes;
@@ -91,6 +104,7 @@ public final class KeycloakConfig {
       requireNoNulls(scopes, "scopes"); requireNoNulls(signatureAlgorithms, "signatureAlgorithms");
       if (signatureAlgorithms.isEmpty())
         throw new KeycloakConfigException("signatureAlgorithms must be non-empty", null);
+      requireSupportedSignatureAlgorithms(signatureAlgorithms);
       requireHttpUrl(serverUrl);
       requireTimeout(connectTimeout, "connectTimeout");
       requireTimeout(readTimeout, "readTimeout");
@@ -98,6 +112,14 @@ public final class KeycloakConfig {
       requireNonNegative(jwksMinRefetch, "jwksMinRefetch");
       requireMillis(jwksMinRefetch, "jwksMinRefetch");
       return new KeycloakConfig(this);
+    }
+    // 핀 밖의 이름은 설정에서 거부한다 — 지나가면 검증기가 만들어진 뒤 모든 토큰이 「algorithm not allowed」 로 거부됐다
+    // (소문자 · 오타 · none · HS — 등록부 signature-algorithms-unchecked-at-config). 목록 순서대로 처음 걸린 이름을 싣는다.
+    private static void requireSupportedSignatureAlgorithms(List<String> names) {
+      for (String name : names) {
+        if (!SUPPORTED_SIGNATURE_ALGORITHMS.contains(name))
+          throw new KeycloakConfigException("unsupported signature algorithm: " + name, null);
+      }
     }
     private static void require(String v, String name) {
       if (v == null || v.isBlank())

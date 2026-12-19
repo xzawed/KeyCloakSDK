@@ -52,8 +52,10 @@ module KeycloakSdk
       @client_secret = client_secret
       @scopes = Array(scopes).freeze
       # Pin of the algorithms allowed for JWT signature verification (default RS256). Configurable for ES256/PS256
-      # realms, but an empty set would disable the alg pin, so it is rejected.
-      @signature_algorithms = non_empty_array("signature_algorithms", signature_algorithms).freeze
+      # realms, but an empty set would disable the alg pin, so it is rejected — and so is any name the validator does
+      # not verify (`SIGNATURE_ALGORITHMS`, ASCII case ignored, stored canonical), which used to construct and then
+      # reject every token.
+      @signature_algorithms = supported_algorithms(non_empty_array("signature_algorithms", signature_algorithms)).freeze
       @connect_timeout = positive("connect_timeout", connect_timeout)
       @read_timeout = positive("read_timeout", read_timeout)
       @clock_skew = non_negative("clock_skew", clock_skew)
@@ -184,6 +186,18 @@ module KeycloakSdk
       raise ConfigError, "#{name} must be non-empty" if arr.empty?
 
       arr
+    end
+
+    # Each name must be one the validator verifies, ignoring ASCII case (a Symbol by its name), and is kept in its
+    # canonical spelling (`rs256` → "RS256") — ruby-jwt matches names without regard to case, so a lowercase pin
+    # validated before this check existed and must keep working. The first name that matches none, in list order, is
+    # the error, quoted as given. The other eight SDKs compare exact case: there a lowercase name never validated a
+    # token, so refusing it breaks no working config.
+    def supported_algorithms(names)
+      names.map do |name|
+        SIGNATURE_ALGORITHMS.find { |alg| alg.casecmp(name.to_s)&.zero? } ||
+          raise(ConfigError, "unsupported signature algorithm: #{name}") # nil too: "".casecmp matches nothing
+      end
     end
   end
 end

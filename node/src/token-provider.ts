@@ -93,8 +93,20 @@ export class ClientCredentialsTokenProvider implements TokenProvider {
     const token = sendableBearer(ts.accessToken)
     this.#cached = {
       token,
-      expiresAt: Date.now() + Math.max(0, ts.expiresIn - this.skewSeconds) * 1000,
+      expiresAt: Date.now() + cacheLifetimeSeconds(ts.expiresIn, this.skewSeconds) * 1000,
     }
     return token
   }
+}
+
+/**
+ * How long a token with `expiresIn` stays cached: `expiresIn` less a lead — the clock skew when `expiresIn` is longer
+ * than it, else `floor(expiresIn / 2)`. With the skew as every token's lead, one that lived no longer than the skew was
+ * never cached and every admin call made a grant (registry `token-cache-margin-is-clock-skew`). An `expiresIn` that is
+ * not above 0 (absent, 0, negative, NaN) is not cached, as before.
+ */
+function cacheLifetimeSeconds(expiresIn: number, skewSeconds: number): number {
+  if (!(expiresIn > 0)) return 0
+  const lead = expiresIn > skewSeconds ? skewSeconds : Math.floor(expiresIn / 2)
+  return Math.max(0, expiresIn - lead)
 }

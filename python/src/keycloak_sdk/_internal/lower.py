@@ -19,12 +19,13 @@ import re
 import string
 from collections.abc import Iterable
 
-from keycloak.exceptions import KeycloakError
+from keycloak.exceptions import KeycloakConnectionError, KeycloakError
 
 from ..exceptions import KeycloakAuthError, KeycloakTransportError
 from .json_text import is_json_media_type, parsed, unusable
 from .jwt import JWT_MAX_BYTES
 from .token_cap import Answered, ResponseRefused
+from .transport_kind import unreached
 
 #: 등록된 OAuth 오류 코드의 모양(`invalid_grant` 등 — RFC 6749 §5.2 · IANA 레지스트리 · Keycloak 의
 #: 코드가 전부 이렇다). `carried_code` 가 쓴다.
@@ -184,10 +185,21 @@ def auth_failure(
     if isinstance(exc, KeycloakError):
         status = exc.response_code
         if status is None:
-            # 응답을 못 받았다 — 실을 본문이 없으므로 상류 메시지(연결 실패 사유)를 그대로 둔다.
-            return KeycloakTransportError(str(exc))
+            # 응답을 못 받았다 — 실을 본문이 없으므로 상류 메시지를 그대로 두되, 연결 실패면 그
+            # 종류를 붙인다(`transport_kind.py` — 하위 예외의 문장은 옮기지 않는다).
+            return transport_failure(exc)
         return oauth_failure(status, oauth_error(exc) if carry_code else None, sent)
     return unusable_answer(exc, answered)
+
+
+def transport_failure(exc: KeycloakError) -> KeycloakTransportError:
+    """응답을 받지 못한 python-keycloak 실패(상태 없음)의 전송 오류 — auth 레인 · admin 자체
+    그랜트(`auth_failure`)와 admin REST(`admin._translate.translate`)가 함께 쓴다.
+    `KeycloakConnectionError` 면 `Can't connect to server: <종류>`(`transport_kind.unreached` —
+    종류를 못 가리면 예전 문장), 그 밖은 예전대로 그 문장이다."""
+    if isinstance(exc, KeycloakConnectionError):
+        return KeycloakTransportError(unreached(exc))
+    return KeycloakTransportError(str(exc))
 
 
 def oauth_failure(

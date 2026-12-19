@@ -452,10 +452,10 @@ public sealed class TokenResponseClassTests
         var failing = 0;
         using var idp = new ScriptedIdp((_, path) => path switch
         {
-            // expires_in 1 is inside the provider's 30 s skew, so every admin request fetches a new token.
+            // expires_in 0 is no usable expiry, so the provider caches nothing and every admin request fetches a new token.
             $"{Oidc}/token" => Volatile.Read(ref failing) == 1
                 ? TokenCells[cell]
-                : A(200, Json, """{"access_token":"AT-ok-token","token_type":"Bearer","expires_in":1}"""),
+                : A(200, Json, """{"access_token":"AT-ok-token","token_type":"Bearer","expires_in":0}"""),
             UserPath => A(200, Json, """{"id":"u1","username":"u"}"""),
             _ => A(404, Json, "{}"),
         });

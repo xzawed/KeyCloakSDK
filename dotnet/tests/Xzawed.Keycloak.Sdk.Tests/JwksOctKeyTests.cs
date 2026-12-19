@@ -98,7 +98,7 @@ public class JwksOctKeyTests
             Audiences = new[] { "it-client" },
             AllowedAlgorithms = new[] { "RS256", alg },
             RefreshIntervalSeconds = 1,
-        }, http);
+        }, http, null, null);
         var forged = Sign(Payload(issuer, "attacker"), new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(64)) { KeyId = "k1" }, alg);
 
         foreach (var path in new Func<Task>[]
@@ -249,13 +249,14 @@ public class JwksOctKeyTests
 
     private static string SdkRefusal(string alg) => $"algorithm not allowed: {alg} (a JWKS holds public keys only)";
 
+    // The internal constructor: the public one refuses a pin naming hs256 (UnsupportedSignatureAlgorithmTests).
     private static JwtValidator Pinned(string issuer, HttpClient http, params string[] algs) => new(issuer, new JwtValidatorOptions
     {
         Issuer = issuer,
         Audiences = new[] { "it-client" },
         AllowedAlgorithms = algs,
         RefreshIntervalSeconds = 1,
-    }, http);
+    }, http, null, null);
 
     // An HMAC-SHA256 token whose header alg is written as given, kid k1 — CreateToken does not sign under a name it does not
     // know ("hs256").
@@ -311,13 +312,15 @@ public class JwksOctKeyTests
         return server;
     }
 
+    // HS256 allowed — through the internal constructor, since the public one and KeycloakConfig refuse an HS pin
+    // (UnsupportedSignatureAlgorithmTests). These cells keep the validator's own HS refusal measured behind that.
     internal static JwtValidator HsAllowed(string issuer, HttpClient http) => new(issuer, new JwtValidatorOptions
     {
         Issuer = issuer,
         Audiences = new[] { "it-client" },
         AllowedAlgorithms = new[] { "RS256", "HS256" },
         RefreshIntervalSeconds = 1,
-    }, http);
+    }, http, null, null);
 
     internal static string RsaJwk(RsaSecurityKey key)
     {

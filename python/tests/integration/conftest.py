@@ -72,14 +72,18 @@ def web_config(
     algorithms: tuple[str, ...] = ("RS256",),
     expected_audience: str | None = None,
 ) -> KeycloakConfig:
-    return KeycloakConfig(
+    config = KeycloakConfig(
         server_url=keycloak_url,
         realm="it-realm",
         client_id=client_id,
         client_secret=WEB_CLIENT_SECRETS[client_id],
-        signature_algorithms=algorithms,
         expected_audience=expected_audience,
     )
+    # 핀은 생성 뒤에 넣는다 — 설정 생성은 HS 를 `unsupported signature algorithm` 으로 거부하고,
+    # HS 칸은 그 거부 뒤에 남은 방어(키를 찾기 전의 HS 거부)를 실서버로 잰다. frozen 이라
+    # `object.__setattr__` 로만 쓴다.
+    object.__setattr__(config, "signature_algorithms", algorithms)
+    return config
 
 
 @dataclass(frozen=True)

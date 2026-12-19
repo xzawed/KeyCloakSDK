@@ -32,6 +32,7 @@ from typing import Any
 from ..exceptions import KeycloakTransportError
 from .deadline import reader, seconds, within
 from .token_cap import _inflater
+from .transport_kind import UNREACHABLE, transport_kind
 from .wire import FRAMING_ALLOWANCE_BYTES, exchange
 
 # Nimbus `JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT`. 아홉 언어가 **함께 움직이는** 값이라
@@ -55,6 +56,15 @@ class _TooBig(Exception):
 
 def _too_big() -> KeycloakTransportError:
     return KeycloakTransportError(f"JWKS response exceeds {JWKS_MAX_BYTES} bytes")
+
+
+def _failed(exc: Exception) -> KeycloakTransportError:
+    """조회의 실패 — 연결 실패의 종류를 가리면 `JWKS fetch failed: Can't connect to server:
+    <종류>`(`transport_kind.py` — 하위 예외의 문장은 호스트 · 포트를 품는다), 못 가리면 예전대로
+    그 문장이다. 원인은 호출자가 `from exc` 로 그대로 단다."""
+    kind = transport_kind(exc)
+    detail = str(exc) if kind is None else f"{UNREACHABLE}: {kind}"
+    return KeycloakTransportError(f"JWKS fetch failed: {detail}")
 
 
 def _inflate(data: bytes, encoding: str) -> bytes:
@@ -119,7 +129,7 @@ def fetch_jwks(session: Any, url: str, *, timeout: Any, verify: Any, cert: Any) 
                 cert=cert,
             )
         except Exception as exc:
-            raise KeycloakTransportError(f"JWKS fetch failed: {exc}") from exc
+            raise _failed(exc) from exc
 
         try:
             body = bytearray()
@@ -140,7 +150,7 @@ def fetch_jwks(session: Any, url: str, *, timeout: Any, verify: Any, cert: Any) 
         except _TooBig as exc:
             raise _too_big() from exc
         except Exception as exc:
-            raise KeycloakTransportError(f"JWKS fetch failed: {exc}") from exc
+            raise _failed(exc) from exc
         finally:
             response.close()
 
@@ -185,6 +195,6 @@ async def afetch_jwks(client: Any, url: str, *, timeout: Any) -> dict[str, Any]:
     except _TooBig as exc:
         raise _too_big() from exc
     except Exception as exc:
-        raise KeycloakTransportError(f"JWKS fetch failed: {exc}") from exc
+        raise _failed(exc) from exc
 
     return _decode(_inflate(body, encoding), status)

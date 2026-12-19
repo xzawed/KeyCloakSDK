@@ -373,9 +373,9 @@ module HostilePathMatrixSpec
 
     def certs = certs_down ? { status: 503 } : { status: 200, headers: JSON_HEADERS, body: @fixture.jwks }
 
-    # ⚠️ expires_in 은 skew(30s)보다 짧다 — provider 캐시가 늘 식어 있어 부여에 닿을 수 있는 메서드는 실제로 닿는다.
+    # ⚠️ expires_in 0 — provider 가 캐시하지 않아 캐시가 늘 식어 있고 부여에 닿을 수 있는 메서드는 실제로 닿는다.
     def default_token
-      Wire.json(200, access_token: "hp-access", token_type: "Bearer", expires_in: 1, refresh_token: "hp-refresh",
+      Wire.json(200, access_token: "hp-access", token_type: "Bearer", expires_in: 0, refresh_token: "hp-refresh",
                      id_token: @fixture.id_token, scope: "openid")
     end
   end

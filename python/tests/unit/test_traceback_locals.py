@@ -550,7 +550,8 @@ async def test_the_group_behind_a_failed_aio_jwks_fetch_loses_its_tracebacks(lan
     assert hits[-1] == f"GET {httpx.URL(_ENDPOINTS.jwks).path}"
     assert (type(err), str(err)) == (
         KeycloakTransportError,
-        "JWKS fetch failed: All connection attempts failed",
+        # 그룹의 구성원(거부)에서 가린 종류 — `test_transport_error_kind.py`.
+        "JWKS fetch failed: Can't connect to server: connection refused",
     )
     groups = [path for path, node in _reached(err) if isinstance(node, _GROUP)]
     assert groups == ["err.__cause__.__context__.__cause__"], "전제 — 숨긴 문맥 너머의 그룹"

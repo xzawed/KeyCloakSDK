@@ -195,13 +195,13 @@ func TestBearerGrammarAtInjectedConstruction(t *testing.T) {
 
 // (c) The SDK's own grant: the token endpoint returns the row's token on a refresh. A refused token is not cached — the
 // next call asks the IdP again; a sent one is cached as it was sent — the next call asks the IdP nothing. The first grant
-// expires inside the clock skew, so the call after Client.Admin refreshes. (JSON carries no raw byte past ASCII:
+// has expires_in 0 and is not cached, so the call after Client.Admin refreshes. (JSON carries no raw byte past ASCII:
 // encoding/json turns 0xff into U+FFFD, which is refused just the same.)
 func TestBearerGrammarOnTheSDKGrant(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range grammarCases(t) {
 		t.Run(c.id, func(t *testing.T) {
-			p := newBearerIdP(t, tokenGrant{"tok-first", 1}, tokenGrant{c.in, 300}, tokenGrant{"tok-third", 300})
+			p := newBearerIdP(t, tokenGrant{"tok-first", 0}, tokenGrant{c.in, 300}, tokenGrant{"tok-third", 300})
 			cl, err := New(Config{ServerURL: p.srv.URL, Realm: "r", ClientID: "c", ClientSecret: "s"})
 			if err != nil {
 				t.Fatal(err)

@@ -36,13 +36,51 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider do
   end
 
   # 캐시 계약(등록부 tokenprovider-cache-contract-untested) — 위 예제는 「다시 받는다」를 보지 않는다(만료를 안 보는 변이에도
-  # 초록이었다). expires_in 이 clock_skew(30)보다 짧으면 받자마자 만료다 — 둘째 호출이 새로 받는다. 스큐를 빼지 않으면 1 번이다.
-  it "refetches once the cached token is within the clock skew of expiry" do
-    stub = stub_request(:post, token_url)
-           .to_return(status: 200, body: { access_token: "AT1", expires_in: 20, token_type: "Bearer" }.to_json,
-                      headers: { "Content-Type" => "application/json" })
-    2.times { provider.access_token }
-    expect(stub).to have_been_requested.twice
+  # 초록이었다). 앞당김(lead)은 expires_in > clock_skew 면 clock_skew, 아니면 floor(expires_in / 2) 다(등록부
+  # token-cache-margin-is-clock-skew — 예전에는 늘 clock_skew 라 expires_in ≤ 30 인 토큰은 받자마자 만료였고 admin 호출마다 부여했다).
+  # 시계는 `Time.now` 스텁이다(공급자는 그것만 읽는다).
+  describe "short-lived token cached for its lifetime less the lead" do
+    let(:t0) { 1_800_000_000.0 }
+    let(:clock) { [t0] }
+
+    before { allow(Time).to receive(:now) { Time.at(clock[0]) } }
+
+    def at(seconds) = clock[0] = t0 + seconds
+
+    def granting(expires_in)
+      calls = 0
+      stub_request(:post, token_url).to_return do
+        calls += 1
+        { status: 200, headers: { "Content-Type" => "application/json" },
+          body: { access_token: "AT#{calls}", expires_in: expires_in, token_type: "Bearer" }.to_json }
+      end
+    end
+
+    it "short-lived token cached: expires_in 20, skew 30 — two sequential calls are one grant" do
+      stub = granting(20)
+      expect(Array.new(2) { provider.access_token }).to eq(%w[AT1 AT1])
+      expect(stub).to have_been_requested.once
+    end
+
+    it "short-lived token cached: expires_in 20, skew 30 — lead 10, so a new grant at 10 s and not before" do
+      stub = granting(20)
+      expect(provider.access_token).to eq("AT1")
+      at(9.999)
+      expect(provider.access_token).to eq("AT1")
+      at(10)
+      expect(provider.access_token).to eq("AT2")
+      expect(stub).to have_been_requested.twice
+    end
+
+    it "short-lived token cached control: expires_in 60, skew 30 — the lead stays 30 (cached 30 s, not 60)" do
+      stub = granting(60)
+      expect(provider.access_token).to eq("AT1")
+      at(29.999)
+      expect(provider.access_token).to eq("AT1")
+      at(30)
+      expect(provider.access_token).to eq("AT2")
+      expect(stub).to have_been_requested.twice
+    end
   end
 
   # 동시 호출은 한 번의 부여로 합쳐진다(single-flight — 붙은 호출은 그 부여의 결과를 받는다). 느린 IdP 앞에서 여덟 스레드가 함께 물어도 부여는

@@ -153,8 +153,8 @@ public sealed class TokenResponseCapTests
         {
             if (req.Path.StartsWith("/admin/", StringComparison.Ordinal))
                 return CapIdp.Resp.Json(200, """[{"realm":"r"}]""");
-            // expires_in 1 is inside the provider's 30 s skew, so every admin request fetches a new token.
-            var head = Encoding.UTF8.GetBytes($$"""{"access_token":"{{token}}","token_type":"Bearer","expires_in":1}""");
+            // expires_in 0 is no usable expiry, so the provider caches nothing and every admin request fetches a new token.
+            var head = Encoding.UTF8.GetBytes($$"""{"access_token":"{{token}}","token_type":"Bearer","expires_in":0}""");
             return new CapIdp.Resp(200, head, oversized ? Cap + 1 : 0, Chunked: true);
         });
         await using var kc = Facade(idp);

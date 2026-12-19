@@ -586,6 +586,27 @@ export async function fetchTokenEndpointBounded(
 }
 
 /**
+ * {@link fetchTokenEndpointBounded} under the auth lane's read timeout: the whole exchange — connect, send, head and
+ * the capped body — must finish within `readTimeoutMs` of sending (rounded up to a whole millisecond, the unit
+ * `AbortSignal.timeout` takes), exactly as configured; no whole-second rounding, no 1 s floor (registry
+ * `timeout-rounded-to-seconds`). The SDK sets openid-client's `Configuration.timeout` to 0 so this is the only deadline.
+ *
+ * ⚠️ Not `Configuration.timeout = readTimeoutMs / 1000`: openid-client 6.9.1 hands `timeout * 1000` to
+ * `AbortSignal.timeout`, which on Node 22 throws `ERR_OUT_OF_RANGE` for a non-integer — `(1001 / 1000) * 1000` is
+ * `1000.9999999999999`, so every grant would fail (`test/unit/auth-timeout-sub-second.test.ts`).
+ */
+export function tokenEndpointFetch(
+  readTimeoutMs: number,
+): (url: string, init?: RequestInit) => Promise<Response> {
+  const ms = Math.ceil(readTimeoutMs)
+  return (url, init) => {
+    const own = AbortSignal.timeout(ms)
+    const signal = init?.signal ? AbortSignal.any([init.signal, own]) : own
+    return fetchTokenEndpointBounded(url, { ...init, signal })
+  }
+}
+
+/**
  * Whether `header`'s media type is `application/json`: the text before the first `;`, trimmed of SP and HTAB only, ASCII
  * case ignored (A–Z only — a Unicode lowercase maps U+212A to `k`). An absent header is not, nor is one holding a comma
  * anywhere — inside a quoted-string too (batch t C1).

@@ -1,5 +1,6 @@
 import { KeycloakConfigError } from './errors.js'
 import { mask } from './masking.js'
+import { requireSupportedSignatureAlgorithms } from './jwt.js'
 
 const INSPECT = Symbol.for('nodejs.util.inspect.custom')
 
@@ -16,6 +17,8 @@ export interface KeycloakConfig {
    * undici dispatcher, which the underlying libraries do not expose). This field is kept for cross-language config
    * symmetry but is not wired separately into the fetch path (a documented limitation — unlike sync/blocking-HTTP
    * languages such as Java, Go and PHP). The effective timeout is readTimeoutMs.
+   *
+   * Both timeouts are in milliseconds; a fractional value is rounded up to a whole millisecond.
    */
   readonly connectTimeoutMs: number
   readonly readTimeoutMs: number
@@ -217,6 +220,9 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     // 빈 집합은 알고리즘 핀을 무력화한다(핀 없이는 alg 혼동 공격에 노출).
     throw new KeycloakConfigError('signatureAlgorithms must be non-empty')
   }
+  // 검증기가 공개 JWK 로 검증하는 alg 만 — `rs256` · `none` · `HS256` · 오타는 여기서 거부한다(전에는 지나고 모든 토큰이
+  // 거부됐다).
+  requireSupportedSignatureAlgorithms(input.signatureAlgorithms ?? [])
   // ⚠️ 0 이하·NaN·Infinity·2^31 이상의 타임아웃은 여기서 거부한다 — 조용히 받으면 쓸 수 없는 클라이언트가
   // 된다(실측 2026-09-26: -1 은 logout 이 항상 실패(AbortSignal.timeout 범위 오류), 0 은 즉시 abort,
   // 2^31 이상은 Node 타이머가 TimeoutOverflowWarning 과 함께 1ms 로 바꿔 즉시 abort, cc·introspect 는 1 초로
@@ -243,8 +249,10 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     clientId: input.clientId,
     clientSecret: input.clientSecret,
     scopes: input.scopes ?? [],
-    connectTimeoutMs: input.connectTimeoutMs ?? 10_000,
-    readTimeoutMs: input.readTimeoutMs ?? 30_000,
+    // 올림한 정수 밀리초 — `AbortSignal.timeout` 은 정수가 아닌 지연에 RangeError 를 던진다(logout · admin 파사드 ·
+    // raw() · JWKS 가 이 값을 그대로 쓴다). 위 범위 검사는 원래 입력에 하고, 2147483647 이하의 올림은 범위 안이다.
+    connectTimeoutMs: Math.ceil(input.connectTimeoutMs ?? 10_000),
+    readTimeoutMs: Math.ceil(input.readTimeoutMs ?? 30_000),
     clockSkewSeconds: input.clockSkewSeconds ?? 30,
     signatureAlgorithms: input.signatureAlgorithms ?? ['RS256'],
     jwksMinRefetchSeconds: input.jwksMinRefetchSeconds ?? 30,

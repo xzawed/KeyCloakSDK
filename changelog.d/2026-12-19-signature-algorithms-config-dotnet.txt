@@ -1,0 +1,4 @@
+langs: dotnet
+section: Fixed
+---
+.NET 의 KeycloakConfig.Normalized()(따라서 KeycloakClient.Create)와 JwtValidator 공개 생성자가 검증기가 JWKS 공개 키로 검증하지 못하는 SignatureAlgorithms · JwtValidatorOptions.AllowedAlgorithms 이름을 KeycloakConfigException("unsupported signature algorithm: <이름>") 으로 거부합니다 — 대소문자 정확일치로 RS256·RS384·RS512·PS256·PS384·PS512·ES256·ES384·ES512(플랫폼에 ML-DSA 가 있으면 ML-DSA-44·ML-DSA-65·ML-DSA-87 도)만 받고 none · HS* · EdDSA 는 받지 않습니다. 전에는 `rs256`·`none`·`HS256`·`RS265`·`EdDSA` 같은 이름도 클라이언트가 만들어진 뒤 모든 토큰이 IDX10511(algorithm not allowed)로 거부됐습니다. 빈 목록의 거부 문구는 그대로입니다.

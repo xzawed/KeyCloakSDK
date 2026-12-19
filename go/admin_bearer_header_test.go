@@ -211,12 +211,12 @@ func TestAdminLoginRefusesAnAccessTokenAHeaderCannotCarry(t *testing.T) {
 }
 
 // The unusable token is not cached: the refresh that returned it fails, and the next call asks the IdP again. The first
-// grant expires inside the clock skew, so every call after Client.Admin refreshes.
+// grant has expires_in 0 and is not cached, so every call after Client.Admin refreshes.
 func TestAdminDoesNotCacheAnAccessTokenAHeaderCannotCarry(t *testing.T) {
 	ctx := context.Background()
 	for _, bad := range []string{"tok-\r-cr", "tok-\n-lf", "tok-\r\n-crlf", "tok-\x00-nul"} {
 		label := fmt.Sprintf("%q", bad)
-		p := newBearerIdP(t, tokenGrant{"tok-first", 1}, tokenGrant{bad, 300}, tokenGrant{"tok-third", 300})
+		p := newBearerIdP(t, tokenGrant{"tok-first", 0}, tokenGrant{bad, 300}, tokenGrant{"tok-third", 300})
 		c, err := New(Config{ServerURL: p.srv.URL, Realm: "r", ClientID: "c", ClientSecret: "s"})
 		if err != nil {
 			t.Fatal(err)

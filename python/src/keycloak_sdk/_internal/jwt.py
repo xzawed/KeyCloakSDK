@@ -27,6 +27,13 @@ from ..tokens import ValidatedToken
 #: Bearer(65,459 B)의 약 3.9 배라 서버가 낸 토큰은 거부하지 않는다.
 JWT_MAX_BYTES = 256_000
 
+#: 이 검증기가 공개 JWK 로 검증하는 JWS `alg` — 검증기가 쓰는 joserfc 레지스트리에서 `none` 과
+#: HS(대칭 — JWKS 는 공개 키뿐이다)를 뺀 것. 설정(`KeycloakConfig.signature_algorithms`)은 이 밖의
+#: 이름을 대소문자까지 정확히 견주어 거부한다 — 그 밖의 이름은 모든 토큰을 거부하게 만들 뿐이다.
+VERIFIABLE_SIGNATURE_ALGORITHMS: frozenset[str] = frozenset(
+    name for name in JWSRegistry.algorithms if name != "none" and not name.startswith("HS")
+)
+
 #: access 토큰의 `typ` — `org.keycloak.util.TokenUtil`(keycloak-client-common-synced 26.0.12)의
 #: `TOKEN_TYPE_BEARER` · `TOKEN_TYPE_DPOP` 를 ASCII 소문자로 접은 값. access 경로는 이 둘만 받는다
 #: (허용 목록 — Keycloak 자신의 `TokenVerifier.TokenTypeCheck` 가 `equalsIgnoreCase` 로 견준다).

@@ -602,7 +602,7 @@ func (o iotestOneByte) Read(p []byte) (int, error) {
 func TestAdminTokenCapCountsDecodedBytesWhenTheCallerAskedForGzip(t *testing.T) {
 	p := newCapIdP(t, capShape{name: "small", tokLen: 900})
 	p.mu.Lock()
-	p.expiresIn = 1 // 기본 skew 30초 안 — 공급자가 즉시 만료로 보고 admin 호출마다 다시 받는다
+	p.expiresIn = 0 // 캐시하지 않는 토큰 — 공급자가 admin 호출마다 다시 받는다
 	p.mu.Unlock()
 	c := p.client(t)
 	a, err := c.Admin(context.Background())
@@ -630,7 +630,7 @@ func TestAdminTokenCapCountsDecodedBytesWhenTheCallerAskedForGzip(t *testing.T) 
 func TestAdminTokenRefreshOverCapSendsNoAdminRequest(t *testing.T) {
 	p := newCapIdP(t, capShape{name: "small", tokLen: 900})
 	p.mu.Lock()
-	p.expiresIn = 1 // 기본 skew 30초 안 — 공급자가 즉시 만료로 보고 admin 호출마다 다시 받는다
+	p.expiresIn = 0 // 캐시하지 않는 토큰 — 공급자가 admin 호출마다 다시 받는다
 	p.mu.Unlock()
 	c := p.client(t)
 	a, err := c.Admin(context.Background())

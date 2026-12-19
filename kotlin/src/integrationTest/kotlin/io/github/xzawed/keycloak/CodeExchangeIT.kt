@@ -318,14 +318,11 @@ internal class CodeExchangeIT {
     // 같은 키 선택 단계의 같은 거부(`JWSVerificationKeySelector` 가 빈 목록)로 끝나 SDK 는 둘 다
     // `TokenValidationException` 원인의 "invalid id_token" 으로 답한다(python 은 `TokenSignatureError` 와
     // `TokenKeyError` 로 갈린다). 원인 사슬의 Nimbus 문구까지 같다(실측: 둘 다 "Signed JWT rejected: Another
-    // algorithm expected, or no matching key(s) found"). 그래서 둘 다 돌리되 같은 것을 단언한다.
+    // algorithm expected, or no matching key(s) found"). ⚠️ 「핀을 연」 변형(RS256 · HS256)은 뺐다 — 설정이 HS 를 받지 않는다
+    // (`unsupported signature algorithm: HS256`, `UnsupportedSignatureAlgorithmTest`). HS 를 연 검증기의 거부는 단위 `JwksOctKeyTest` 가 잰다.
     @Test
     fun `id_token signed by a key outside the JWKS is refused under the RS256 pin`(): Unit =
         assertHs256Refused(listOf("RS256")) { it.nonce }
-
-    @Test
-    fun `id_token signed by a key outside the JWKS is refused even with HS256 allowed`(): Unit =
-        assertHs256Refused(listOf("RS256", "HS256")) { it.nonce }
 
     /**
      * 서명을 **먼저** 본다 — nonce 까지 틀린 HS256 id_token 은 「unexpected nonce」가 아니라 「invalid id_token」이다.

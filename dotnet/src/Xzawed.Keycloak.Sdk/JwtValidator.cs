@@ -11,7 +11,8 @@ public sealed class JwtValidatorOptions
     public required string Issuer { get; init; }
     public required IReadOnlyList<string> Audiences { get; init; }
     /// <summary>The algorithms a token's header may name (default <c>RS256</c>). An empty list is refused when the
-    /// validator is built (<see cref="KeycloakConfigException"/>) — IdentityModel would read it as no pin at all.</summary>
+    /// validator is built (<see cref="KeycloakConfigException"/>) — IdentityModel would read it as no pin at all — and so is a
+    /// name the validator cannot verify with a public key (RS/PS/ES 256–512, plus ML-DSA-44/65/87 where the platform has ML-DSA; exact case).</summary>
     public IReadOnlyList<string> AllowedAlgorithms { get; init; } = new[] { "RS256" };
     public int ClockSkewSeconds { get; init; } = 30;
     public int RefreshIntervalSeconds { get; init; } = 30;
@@ -57,9 +58,49 @@ public sealed class JwtValidator
     /// makes the validator load the keys the new location serves, another origin included, and accept
     /// tokens signed with them. Build the handler with <c>AllowAutoRedirect = false</c>, as <c>KeycloakClient.Create</c>
     /// does.</para></param>
-    /// <exception cref="KeycloakConfigException"><see cref="JwtValidatorOptions.AllowedAlgorithms"/> is empty or null.</exception>
+    /// <exception cref="KeycloakConfigException"><see cref="JwtValidatorOptions.AllowedAlgorithms"/> is empty or null, or names
+    /// an algorithm outside <see cref="SupportedSignatureAlgorithms"/>.</exception>
     public JwtValidator(string issuer, JwtValidatorOptions opts, HttpClient http)
-        : this(issuer, opts, http, null, null) { }
+        : this(issuer, Checked(opts), http, null, null) { }
+
+    /// <summary>The JWS <c>alg</c> names this validator verifies with a public JWK, exact case — IdentityModel's pin compares
+    /// ordinally. Measured on 8.25.0 by signing a real token with each and validating it against a stubbed JWKS
+    /// (<c>UnsupportedSignatureAlgorithmTests</c>). ML-DSA-44/65/87 are members only where the platform has ML-DSA
+    /// (<c>MLDsa.IsSupported</c>) — elsewhere every ML-DSA token is refused, so the name is too. Not here: <c>none</c>, every
+    /// HS (a JWKS holds public keys only), EdDSA (IdentityModel reads no OKP key). A configured name outside it would refuse
+    /// every token, so <see cref="KeycloakConfig.Normalized"/> and the public constructor refuse it.</summary>
+    internal static readonly IReadOnlyList<string> SupportedSignatureAlgorithms =
+        new[]
+        {
+            SecurityAlgorithms.RsaSha256, SecurityAlgorithms.RsaSha384, SecurityAlgorithms.RsaSha512,
+            SecurityAlgorithms.RsaSsaPssSha256, SecurityAlgorithms.RsaSsaPssSha384, SecurityAlgorithms.RsaSsaPssSha512,
+            SecurityAlgorithms.EcdsaSha256, SecurityAlgorithms.EcdsaSha384, SecurityAlgorithms.EcdsaSha512,
+        }
+        .Concat(System.Security.Cryptography.MLDsa.IsSupported
+            ? new[] { SecurityAlgorithms.MlDsa44, SecurityAlgorithms.MlDsa65, SecurityAlgorithms.MlDsa87 }
+            : Array.Empty<string>())
+        .ToArray();
+
+    /// <summary>Throws <c>unsupported signature algorithm: &lt;name&gt;</c> for the first name outside
+    /// <see cref="SupportedSignatureAlgorithms"/>.</summary>
+    internal static void RequireSupportedAlgorithms(IEnumerable<string> algorithms)
+    {
+        foreach (var alg in algorithms)
+        {
+            if (!SupportedSignatureAlgorithms.Contains(alg, StringComparer.Ordinal))
+                throw new KeycloakConfigException($"unsupported signature algorithm: {alg}");
+        }
+    }
+
+    // The public constructor's checks — the empty pin first, with its own message. The internal constructor keeps only the
+    // empty check: tests reach the validator's own HS refusal through it with an HS pin.
+    private static JwtValidatorOptions Checked(JwtValidatorOptions opts)
+    {
+        if (opts.AllowedAlgorithms is not { Count: > 0 })
+            throw new KeycloakConfigException("AllowedAlgorithms must be non-empty");
+        RequireSupportedAlgorithms(opts.AllowedAlgorithms);
+        return opts;
+    }
 
     /// <param name="issuer">Realm issuer URL; the JWKS address is assembled from it.</param>
     /// <param name="opts">Hardened validation options.</param>

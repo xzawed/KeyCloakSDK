@@ -1,0 +1,4 @@
+langs: go
+section: Fixed
+---
+Go 의 New 와 NewAdminClient 가 검증기가 JWKS 공개 키로 검증하지 못하는 Config.SignatureAlgorithms 이름을 *ConfigError("keycloak: unsupported signature algorithm: <이름>") 으로 거부합니다 — 대소문자 정확일치로 RS256·RS384·RS512·PS256·PS384·PS512·ES256·ES384·ES512·EdDSA 만 받고 none 과 HS* 는 받지 않습니다. 전에는 `rs256`·`none`·`HS256`·`RS265` 같은 이름도 클라이언트가 만들어진 뒤 모든 토큰이 「parse: algorithm not allowed」로 거부됐습니다. 비운 목록은 지금처럼 RS256 기본값입니다.

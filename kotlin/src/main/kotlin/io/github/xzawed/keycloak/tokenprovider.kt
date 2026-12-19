@@ -24,8 +24,9 @@ public class ClientCredentialsTokenProvider(
     private val clock: Clock = Clock.systemUTC(),
     private val skew: Duration = Duration.ofSeconds(30),
 ) : TokenProvider {
+    // 캐시된 토큰과 그 앞당김(만료 얼마 전에 갈아 끼우는가 — [leadFor])을 한 참조로 둔다 — 잠금 밖 빠른 길이 둘을 따로 읽어 엇갈리지 않게.
     @Volatile
-    private var cached: TokenSet? = null
+    private var cached: Pair<TokenSet, Duration>? = null
 
     // 진행 중인 fetch 하나(X-02 — Go singleflight · Node #inflight 와 같은 규칙). 결과는 성공 · 실패, 또는 null(선도가 취소됐다 — 기다리던
     // 호출자가 다시 시도한다). fetch 동안 잠금을 쥐지 않는다 — 전에는 Mutex 를 쥔 채 fetch 해, 실패 뒤 다음 대기자가 저마다 다시 fetch 했다
@@ -35,11 +36,11 @@ public class ClientCredentialsTokenProvider(
 
     override suspend fun accessToken(): String {
         while (true) {
-            cached?.let { if (!it.isExpired(clock, skew)) return it.accessToken }
+            cached?.let { (token, margin) -> if (!token.isExpired(clock, margin)) return token.accessToken }
             var lead = false
             val shared =
                 synchronized(lock) {
-                    cached?.let { if (!it.isExpired(clock, skew)) return it.accessToken }
+                    cached?.let { (token, margin) -> if (!token.isExpired(clock, margin)) return token.accessToken }
                     inflight ?: CompletableDeferred<Result<TokenSet>?>().also {
                         inflight = it
                         lead = true
@@ -50,8 +51,9 @@ public class ClientCredentialsTokenProvider(
                 return outcome.getOrThrow().accessToken
             }
             try {
+                val obtainedAt = clock.instant().epochSecond
                 val fresh = fetch()
-                cached = fresh
+                cached = fresh to leadFor(fresh, obtainedAt)
                 settle(shared, Result.success(fresh))
                 return fresh.accessToken
             } catch (e: CancellationException) {
@@ -62,6 +64,18 @@ public class ClientCredentialsTokenProvider(
                 throw e
             }
         }
+    }
+
+    // 앞당김 — expires_in 이 skew 보다 길면 skew, 아니면 그 반(정수 초). skew 하나만 쓰면 skew 보다 짧게 사는 토큰은 캐시되지 않아 호출마다
+    // 새로 부여받았다. expires_in 은 TokenSet 에 없어 만료 시각 − fetch 직전의 초로 잰다(AuthClient 의 만료 시각은 요청 직전의 초 +
+    // expires_in 이다 — 그 사이 초가 바뀌면 1 크게 읽히지만 작게는 읽히지 않으므로 skew 보다 긴 토큰은 늘 skew 를 받는다). 만료 시각이 없거나
+    // expires_in 이 0 이하면 skew 그대로다(예전처럼 캐시되지 않는다).
+    private fun leadFor(
+        token: TokenSet,
+        obtainedAt: Long,
+    ): Duration {
+        val expiresIn = (token.expiresAt ?: return skew).epochSecond - obtainedAt
+        return if (expiresIn <= 0 || Duration.ofSeconds(expiresIn) > skew) skew else Duration.ofSeconds(expiresIn / 2)
     }
 
     // 결과를 알리기 전에 비운다 — 그 뒤에 온 호출자는 새 fetch 를 시작한다(합류는 진행 중인 것에만).

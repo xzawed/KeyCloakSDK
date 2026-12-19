@@ -143,10 +143,10 @@ func newHPIdP(t *testing.T, key *rsa.PrivateKey) *hpIdP {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		// expires_in 을 기본 skew(30s) 보다 짧게 준다 — provider 캐시가 늘 식어 있어, 부여에 **닿을 수 있는**
+		// expires_in 0 — provider 가 캐시하지 않아 캐시가 늘 식어 있고, 부여에 **닿을 수 있는**
 		// 메서드는 실제로 닿는다(admin 메서드가 생성 때 데운 토큰에 가려 OTHER 로 읽히지 않게).
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"access_token": "hp-access", "token_type": "Bearer", "expires_in": 1,
+			"access_token": "hp-access", "token_type": "Bearer", "expires_in": 0,
 			"refresh_token": "hp-refresh", "id_token": idp.idToken, "scope": "openid",
 		})
 	})

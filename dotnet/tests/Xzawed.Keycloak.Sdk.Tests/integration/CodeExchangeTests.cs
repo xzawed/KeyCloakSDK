@@ -292,31 +292,21 @@ public sealed class CodeExchangeTests
     }
 
     /// <summary><c>it-web-hs256</c> 의 id_token 은 realm 의 HMAC 키로 서명된다 — 대칭키는 JWKS 에 없다.</summary>
-    /// <remarks>⚠️ <b>두 행은 사유가 갈린다.</b> RS256 만 허용하면 IdentityModel 이 알고리즘 핀보다 kid 조회를 먼저 해
-    /// IDX10503(kid 가 JWKS 에 없다)이 난다(실측) — 실서버로는 핀 자체가 판정하는 경로에 닿지 않고, 핀은 단위
+    /// <remarks>RS256 만 허용하면 IdentityModel 이 알고리즘 핀보다 kid 조회를 먼저 해 IDX10503(kid 가 JWKS 에 없다)이
+    /// 난다(실측) — 실서버로는 핀 자체가 판정하는 경로에 닿지 않고, 핀은 단위
     /// <c>JwtValidatorTests.Algorithm_pin_violation_rejected</c> 와 <c>Hs256_forged_with_rsa_public_key_rejected</c> 가 잰다.
-    /// HS256 을 허용으로 열면 SDK 가 키를 찾기 전에 HS 를 거부한다(등록부 hs-refusal-rests-on-libraries — 원인 없음).
-    /// 두 행이 지키는 것은 「HS256 을 허용으로 열어도 JWKS 밖 키는 통과하지 않는다」와 그 사유다.</remarks>
-    [Theory]
-    [InlineData("RS256")]
-    [InlineData("RS256,HS256")]
-    public async Task Id_token_signed_by_a_key_outside_the_jwks_is_refused(string algorithms)
+    /// HS256 을 허용으로 여는 설정은 이제 <c>KeycloakClient.Create</c> 가 거부한다(<c>UnsupportedSignatureAlgorithmTests</c>);
+    /// 그 뒤의 HS 거부(등록부 hs-refusal-rests-on-libraries)는 단위 <c>JwksOctKeyTests</c> 가 내부 생성자로 잰다.</remarks>
+    [Fact]
+    public async Task Id_token_signed_by_a_key_outside_the_jwks_is_refused()
     {
-        await using var kc = WebClient("it-web-hs256", algorithms: algorithms.Split(','));
+        await using var kc = WebClient("it-web-hs256", algorithms: new[] { "RS256" });
         var (request, code) = await LoginAsync(kc);
         var refused = await Assert.ThrowsAsync<KeycloakAuthException>(
             () => kc.Auth.ExchangeCodeAsync(code, RedirectUri, request.CodeVerifier, request.Nonce));
         Assert.Equal("id_token validation failed", refused.Message);
         var validation = Assert.IsType<KeycloakTokenValidationException>(refused.InnerException);
-        if (algorithms.Contains("HS256", StringComparison.Ordinal))
-        {
-            Assert.Equal("algorithm not allowed: HS256 (a JWKS holds public keys only)", validation.Message);
-            Assert.Null(validation.InnerException);
-        }
-        else
-        {
-            Assert.IsType<SecurityTokenSignatureKeyNotFoundException>(validation.InnerException);
-        }
+        Assert.IsType<SecurityTokenSignatureKeyNotFoundException>(validation.InnerException);
     }
 
     private static IEnumerable<Exception> Chain(Exception e)

@@ -40,7 +40,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `458`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `459`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -70,7 +70,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 
 **다음 순서** — ①초록이 거짓 → ②게시본 소비자 → ③잠복 → ④완결성 축 그대로.
 
-1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: 2026-12-18 감사 소절의 P2(묶음 줄은 쪼개서) → `admin-relations-role-mapping-group-membership`(H/L · 계획부터). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
+1. 다음 묶음(PM 선택 · 항목마다 Grok 레그) — 후보: 2026-12-18 감사 소절의 남은 P2(묶음 줄은 쪼개서) → `admin-relations-role-mapping-group-membership`(H/L · 계획부터). `stale-comments-nobody-collates` 는 만나는 대로 고친다. ⚠️ 하위 메서드 하나가 요청을 여럿 보낸다 — 스텁은 경로마다 달리 답한다(#1405). `coverage-omit-hides-security-paths` 의 남은 일곱(admin 표면)은 사람 판정(2026-11-28 「열린 항목 유지」)으로 열린 채다 — 다음 묶음은 그 밖에서 고른다. ⚠️ 미출시 노트는 조각이라 릴리스를 미뤄도 막히지 않는다 — 대기분이 아홉 언어 물결로 8c 의 75 % 를 넘으면 `doc-facts` 가 경고한다. ⚠️ 공개 기본값을 바꾸는 계획은 semver 부터 본다(php `php-semver-checker` V097 = MAJOR · #1153).
 2. ⚠️ **손대기 전에 전제를 잰다 — CI 의 하위 판은 로컬과 다르다**(urllib3 2.8 · CPython 의 트레일러 상한이 대조군을 뒤집었다, #893 — 대조군은 동작으로 가른다). 충돌한 PR 에는 실행이 안 생긴다(머리 sha 로 잰다). ⚠️ 측정이 도는 워크트리를 지우지 않는다 — `|| true` 가 git 실패를 삼켜 거짓 수를 냈다(2026-10-30).
 **판정 2026-10-29(사람 위임 「권장안」)** — 대기 판정이 모두 났다 — 항목 표제줄의 「판정 2026-10-29」와 그 주석이 소유한다(PM·Grok 대조는 #881 · 라운드 2 #892 본문). 항목 없는 둘 — php 하한 `guzzle ^7.15.2`·`psr7 ^2.12.3`(composer.json 반영) · rust·node `raw()` 오류 본문 상한은 두지 않는다. 2026-10-23 판정 — commons-codec 은 1.15 유지(이유·이동 조건은 `.github/dependabot.yml` 의 ignore 주석).
 
@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 283건 (열림 36)
+## C. 품질 부채 — 284건 (열림 33)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -480,7 +480,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-### 2026-12-18 전체 코드 감사 — 40
+### 2026-12-18 전체 코드 감사 — 41
 
 `main` d6ccf64c 배포 코드 전수(Claude 9 · Grok 9 독립 레그 · 한쪽만 찾은 주장은 반대편이 판정 · 실서버 KC 26.6 측정). 우선순위 P1 = 다음 묶음, 나머지 P2–P3. ⚠️ 끝의 「묶음」 여덟 줄은 근본원인 여럿을 접었다 — 착수할 때 하나씩 쪼갠다. 반박된 주장(roles·groups 100 절단 · brief 갱신의 attributes 삭제 등)은 올리지 않았다.
 
@@ -502,10 +502,11 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `php-facade-calls-process-global` **[L/S · P3]** `$facadeCalls` 가 프로세스 전역 — 코루틴이 겹치면 `raw()` 가 파사드로 취급된다
 - [ ] `http-tls-client-injection-absent` **[M/L · P2]** 사설 CA · mTLS · HTTP 클라이언트를 주입할 수 없다(아홉) — `cross-cutting-http-capabilities` 가 빠뜨린 축
 - [x] `nonce-exchange-needs-openid-scope` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `auth.?url.?openid`
-- [ ] `token-cache-margin-is-clock-skew` **[L/S · P2]** JWT `clockSkew` 를 캐시 선갱신 여유로도 써 수명 ≤ 30 s 토큰은 호출마다 그랜트(일곱 언어)
+- [x] `token-cache-margin-is-clock-skew` **[L/S · 닫힘 2026-12-19 · P2]** 공급자 여덟 · 재판정: `short.?lived.?token.?cached`
+- [ ] `admin-lib-token-min-validity-30` **[L/S · P3]** java·kotlin admin-client · php fschmtt 가 30 s 를 쥔다 — 수명 ≤ 30 s 면 admin 호출마다 그랜트
 - [x] `python-admin-gzip-unbounded` **[M/S · 닫힘 2026-12-19 · P2]** 다섯이 풀었다(+ go · node · php · rust) · 재판정: `admin.?gzip.?success.?body`
-- [ ] `signature-algorithms-unchecked-at-config` **[L/S · P2]** `rs256` · `none` · 오타가 설정을 통과하고 모든 토큰을 거부(go · java · kotlin · python)
-- [ ] `timeout-rounded-to-seconds` **[L/S · P2]** 0.4 s → 1 s · auth 와 admin 의 의미가 다르다(node · python)
+- [x] `signature-algorithms-unchecked-at-config` **[L/S · 닫힘 2026-12-19 · P2]** 아홉(ruby 는 대소문자 무시 → 정규 철자) · 재판정: `unsupported.?signature.?algorithm`
+- [x] `timeout-rounded-to-seconds` **[L/S · 닫힘 2026-12-19 · P2]** 재판정: `timeout.?(sub.?second|not.?rounded)`
 - [ ] `public-internal-url-split-absent` **[M/L · P2]** issuer · 브라우저 · 백채널 URL 이 `serverUrl` 하나에서 나온다
 - [ ] `client-credentials-implemented-twice` **[L/S · P3]** scope · token_type · 인증 방식이 두 구현에서 어긋난다(rust · ruby · php)
 - [ ] `token-cache-wall-clock` **[L/S · P3]** 캐시 만료를 벽시계로 잰다(ruby · go · .NET)
@@ -513,7 +514,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `ruby-jwks-fetch-holds-mutex` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `jwks_fetch_in_flight_spec`
 - [ ] `php-no-psr-cache-hook` **[M/M · P2]** PSR-6/16 훅이 없어 FPM 에서 요청마다 JWKS · 그랜트
 - [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 빌리기 = 읽기 타임아웃 · 재판정: `PoolLease`
-- [ ] `python-transport-errors-indistinct` **[M/S · P2]** 거부 · 타임아웃 · TLS · DNS 가 같은 「Can't connect to server」
+- [x] `python-transport-errors-indistinct` **[M/S · 닫힘 2026-12-19 · P2]** `Can't connect to server: <종류>` · 재판정: `transport.?error.?kind`
 - [ ] `client-auth-secret-post-only` **[M/M · P2]** 클라이언트 인증이 `client_secret_post` 고정(node · go) — private_key_jwt · mTLS 불가
 - [ ] `node-connect-timeout-unused` **[L/S · P2]** `connectTimeoutMs` 를 검증만 하고 쓰지 않는다
 - [ ] `audit-1218-hardcoding` **[L/S · P3 · 묶음]** php provider `26.0.0` · `token_type_hint` 고정 · go 0 값이 조용히 30 s · kotlin Nimbus 대기 15 s · .NET 파사드 JWKS 간격 고정

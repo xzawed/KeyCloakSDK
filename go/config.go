@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,7 +37,9 @@ type Config struct {
 	Scopes       []string
 	// SignatureAlgorithms pins the JWT signature algorithms accepted during
 	// validation (default ["RS256"]). Set it for ES256/PS256-signed realms — a
-	// hardcoded RS256 would reject every otherwise-valid token there.
+	// hardcoded RS256 would reject every otherwise-valid token there. New refuses
+	// a name it cannot verify with a JWKS key, exact case: RS256/384/512,
+	// PS256/384/512, ES256/384/512 and EdDSA are accepted; none and HS* are not.
 	SignatureAlgorithms []string
 	ConnectTimeout      int64 // ms; default 10000
 	ReadTimeout         int64 // ms; default 30000
@@ -77,6 +80,13 @@ func (c Config) check(requireClientID bool) error {
 	}
 	if reason := serverURLProblem(c.ServerURL); reason != "" {
 		return &ConfigError{Msg: "invalid config: ServerURL must be an absolute http(s) URL: " + reason}
+	}
+	// A name the validator cannot verify with a JWKS key (a lowercase or mistyped name, none, HS*) would construct and
+	// then fail every token. Empty stays allowed: withDefaults fills RS256.
+	for _, name := range c.SignatureAlgorithms {
+		if !slices.Contains(verifiableSignatureAlgorithms, jose.SignatureAlgorithm(name)) {
+			return &ConfigError{Msg: "unsupported signature algorithm: " + name}
+		}
 	}
 	// Negative timeouts/skew are silently accepted by withDefaults (it only replaces
 	// zero), yielding a client that never dials — reject them up front.

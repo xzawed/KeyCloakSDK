@@ -367,11 +367,12 @@ private class HpIdP(
             readTimeout = Duration.ofSeconds(10),
         )
 
-    // expires_in 을 기본 skew(30s) 보다 짧게 준다 — 캐시가 늘 식어 있어 부여에 **닿을 수 있는** 멤버는 실제로 닿는다.
+    // expires_in 0 — 만료 시각이 없는 토큰이라 provider 가 캐시하지 않아 늘 식어 있고, 부여에 **닿을 수 있는** 멤버는 실제로 닿는다
+    // (skew 보다 짧은 1 은 이제 그 반 앞까지 캐시된다).
     fun normalToken(): HpResp =
         HpResp(
             200,
-            """{"access_token":"hp-access","token_type":"Bearer","expires_in":1,"refresh_token":"hp-refresh",""" +
+            """{"access_token":"hp-access","token_type":"Bearer","expires_in":0,"refresh_token":"hp-refresh",""" +
                 """"id_token":"$idToken","scope":"openid"}""",
         )
 

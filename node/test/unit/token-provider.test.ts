@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { ClientCredentialsTokenProvider } from '../../src/token-provider.js'
 import { TokenSet } from '../../src/tokens.js'
 import { defineConfig } from '../../src/config.js'
@@ -65,6 +65,57 @@ describe('ClientCredentialsTokenProvider', () => {
     expect(await p.getAccessToken()).toBe('t')
   })
 
+  // 등록부 token-cache-margin-is-clock-skew — 캐시는 `expiresIn - skew` 까지였어서 expiresIn ≤ skew 인 토큰은 한 번도
+  // 캐시되지 않았다(admin 호출마다 부여). 이제 앞당김(lead)은 expiresIn > skew 면 skew, 아니면 floor(expiresIn / 2) 다.
+  // 시계는 vitest 의 가짜 Date 다(공급자는 Date.now 만 읽는다).
+  describe('short-lived token cached for its lifetime less the lead', () => {
+    const T0 = Date.UTC(2026, 11, 19)
+    const at = (seconds: number): void => {
+      vi.setSystemTime(T0 + seconds * 1000)
+    }
+    const provider = (expiresIn: number) => {
+      let n = 0
+      const source = {
+        clientCredentialsToken: vi.fn(async () => tokenSet(`t${++n}`, expiresIn)),
+      }
+      return { source, p: new ClientCredentialsTokenProvider(source, 30) }
+    }
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      at(0)
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('short-lived token cached: expires_in 20, skew 30 — two sequential calls are one grant', async () => {
+      const { source, p } = provider(20)
+      expect(await p.getAccessToken()).toBe('t1')
+      expect(await p.getAccessToken()).toBe('t1')
+      expect(source.clientCredentialsToken).toHaveBeenCalledTimes(1)
+    })
+
+    it('short-lived token cached: expires_in 20, skew 30 — lead 10, so a new grant at 10 s and not before', async () => {
+      const { source, p } = provider(20)
+      expect(await p.getAccessToken()).toBe('t1')
+      at(9.999)
+      expect(await p.getAccessToken()).toBe('t1')
+      at(10)
+      expect(await p.getAccessToken()).toBe('t2')
+      expect(source.clientCredentialsToken).toHaveBeenCalledTimes(2)
+    })
+
+    it('short-lived token cached control: expires_in 60, skew 30 — the lead stays 30 (cached 30 s, not 60)', async () => {
+      const { source, p } = provider(60)
+      expect(await p.getAccessToken()).toBe('t1')
+      at(29.999)
+      expect(await p.getAccessToken()).toBe('t1')
+      at(30)
+      expect(await p.getAccessToken()).toBe('t2')
+      expect(source.clientCredentialsToken).toHaveBeenCalledTimes(2)
+    })
+  })
+
   // ⚠️ **생성자 기본값이 `config.clockSkewSeconds` 와 같은지 아무도 안 봤다.** 교차언어 가드의
   // 코드 축은 언어당 파일 하나만 읽고 node 는 `config.ts` 라, 이 자리의 `= 30` 은 어느 축에도
   // 안 걸린다. 위 테스트들도 못 잡는다 — 인자를 생략하는 것들은 `expiresIn: 300` 을 쓰므로
@@ -79,28 +130,27 @@ describe('ClientCredentialsTokenProvider', () => {
       clientId: 'c',
     }).clockSkewSeconds
 
-    // 유효기간이 skew 와 정확히 같으면 캐시 수명이 0이므로 두 번째 호출은 재발급이어야 한다.
-    // 기본값이 **작아지면** 캐시가 남아 1회로 끝나 여기서 깨진다.
-    const atSkew = {
-      clientCredentialsToken: vi
-        .fn()
-        .mockResolvedValueOnce(tokenSet('a1', skew))
-        .mockResolvedValueOnce(tokenSet('a2', skew)),
+    // expiresIn 300(> skew)의 앞당김은 skew 그대로라 캐시 수명은 정확히 300 - skew 초다 — 가짜 Date 로 그 경계 양쪽을 본다.
+    // 기본값이 **작아지면** 경계에서 아직 캐시라 1회로 끝나고, **커지면** 경계 1ms 앞에서 이미 재발급이라 깨진다.
+    // ⚠️ 예전에는 「expiresIn == skew 면 수명 0」으로 쟀다 — 짧은 토큰도 이제 floor(expiresIn / 2) 앞당김으로 캐시되므로
+    // (등록부 token-cache-margin-is-clock-skew) 시계 없이는 경계를 볼 수 없다.
+    const t0 = Date.UTC(2026, 11, 19)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(t0)
+      let n = 0
+      const source = {
+        clientCredentialsToken: vi.fn(async () => tokenSet(`a${++n}`, 300)),
+      }
+      const p = new ClientCredentialsTokenProvider(source)
+      expect(await p.getAccessToken()).toBe('a1')
+      vi.setSystemTime(t0 + (300 - skew) * 1000 - 1)
+      expect(await p.getAccessToken()).toBe('a1')
+      vi.setSystemTime(t0 + (300 - skew) * 1000)
+      expect(await p.getAccessToken()).toBe('a2')
+      expect(source.clientCredentialsToken).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
     }
-    const pa = new ClientCredentialsTokenProvider(atSkew)
-    expect(await pa.getAccessToken()).toBe('a1')
-    expect(await pa.getAccessToken()).toBe('a2')
-    expect(atSkew.clientCredentialsToken).toHaveBeenCalledTimes(2)
-
-    // ⚠️ 여기서 `skew + 60` 같은 여유값을 쓰면 **증가 방향을 못 잡는다** — 기본값이 60 이어도
-    // 수명이 30초 남아 캐시되기 때문이다(실측: 그렇게 썼더니 30→60 변이가 SILENT 였다).
-    // `skew + 1` 이면 수명이 정확히 1초라, 기본값이 1이라도 커지는 순간 0이 되어 재발급한다.
-    const beyond = {
-      clientCredentialsToken: vi.fn().mockResolvedValue(tokenSet('b1', skew + 1)),
-    }
-    const pb = new ClientCredentialsTokenProvider(beyond)
-    expect(await pb.getAccessToken()).toBe('b1')
-    expect(await pb.getAccessToken()).toBe('b1')
-    expect(beyond.clientCredentialsToken).toHaveBeenCalledTimes(1)
   })
 })

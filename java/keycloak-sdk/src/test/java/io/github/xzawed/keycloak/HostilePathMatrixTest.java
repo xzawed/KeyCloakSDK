@@ -281,11 +281,11 @@ class HostilePathMatrixTest {
         MalformedIdpResponseTest.Resp r;
         if (path.equals(OC + "/token")) {
           MalformedIdpResponseTest.Reply over = tokenReply.get();
-          // expires_in 을 기본 skew(30s)보다 짧게 준다 — 캐시가 늘 식어 있어 부여에 닿을 수 있는 메서드는 실제로 닿는다
-          // (Go 함정: 300 이면 캐시가 부여 경로를 가려 TOKEN_GRANT 29→3 이 됐다).
+          // expires_in 0 — 만료 시각이 없는 토큰이라 provider 가 캐시하지 않아 늘 식어 있고, 부여에 닿을 수 있는 메서드는 실제로 닿는다
+          // (Go 함정: 300 이면 캐시가 부여 경로를 가려 TOKEN_GRANT 29→3 이 됐다. skew 보다 짧은 1 은 이제 그 반 앞까지 캐시된다).
           r = over != null ? over.reply(body, ex.getRequestHeaders().getFirst("Authorization"))
               : new MalformedIdpResponseTest.Resp(200, "application/json", "{\"access_token\":\"hp-access\","
-                  + "\"token_type\":\"Bearer\",\"expires_in\":1,\"refresh_token\":\"hp-refresh\",\"id_token\":\""
+                  + "\"token_type\":\"Bearer\",\"expires_in\":0,\"refresh_token\":\"hp-refresh\",\"id_token\":\""
                   + idToken() + "\",\"scope\":\"openid\"}");
         } else if (path.equals(OC + "/token/introspect")) {
           r = new MalformedIdpResponseTest.Resp(200, "application/json",
@@ -514,6 +514,9 @@ class HostilePathMatrixTest {
         return Optional.empty();
       }
       if (e.isEnum()) return Optional.of(e.getEnumConstants()[0]);
+      // JWSAlgorithm 의 첫 공개 상수는 HS256 이다 — 설정과 폐기된 forRealm(Set) 이 받지 않는다(unsupported signature algorithm).
+      // 받는 것(설정 기본값 RS256)을 준다.
+      if (e == JWSAlgorithm.class) return Optional.of(JWSAlgorithm.RS256);
       for (Field f : e.getFields()) {
         if (Modifier.isStatic(f.getModifiers()) && f.getType() == e) return Optional.ofNullable(f.get(null));
       }

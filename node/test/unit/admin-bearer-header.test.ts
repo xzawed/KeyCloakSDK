@@ -279,7 +279,7 @@ describe('admin — 헤더에 실을 수 없는 Bearer 는 토큰 없는 SDK 오
   it.each(UNSENDABLE)(
     '%s — 다시 받은 토큰이면 admin 호출이 요청 없이 같은 오류',
     async (_label, literal) => {
-      serveToken('"first"', 10) // expires_in ≤ skew(30 초) — provider 캐시가 곧바로 만료돼 다음 호출이 다시 받는다
+      serveToken('"first"', 0) // expires_in 0 — provider 가 캐시하지 않아 다음 호출이 다시 받는다
       const admin = await client().admin()
       serveToken(literal)
       const before = idp.counts.admin
@@ -307,7 +307,7 @@ describe('admin — 헤더에 실을 수 없는 Bearer 는 토큰 없는 SDK 오
     expect(idp.counts.admin).toBe(before)
     for (const text of renderings(refused)) expect(text).not.toContain('SECRET')
 
-    serveToken('"first"', 10) // 곧 만료 — 다음 호출이 다시 받는다
+    serveToken('"first"', 0) // 캐시하지 않는 토큰 — 다음 호출이 다시 받는다
     const admin = await client().admin()
     serveToken(SURROGATE_LITERAL)
     const again = idp.counts.admin

@@ -517,8 +517,8 @@ func TestE2ECodeExchange(t *testing.T) {
 		layer      string // the TokenValidationError.Msg prefix — which check refused
 	}{
 		{"PinnedRS256", []string{"RS256"}, "parse: "}, // the algorithm pin refuses first
-		// opening the pin does not help: HS is refused before the key lookup (a JWKS holds public keys only)
-		{"HS256Allowed", []string{"RS256", "HS256"}, "algorithm not allowed: HS256 (a JWKS holds public keys only)"},
+		// Opening the pin is refused at New (unsupported signature algorithm: HS256 — the subtest below); behind it the
+		// validator still refuses HS before the key lookup (jwks_oct_key_test.go, through the internal validator).
 	} {
 		t.Run("IDTokenSignedOutsideTheJWKSIsRefused/"+tc.name, func(t *testing.T) {
 			hs := webClient(t, serverURL, "it-web-hs256", func(c *Config) { c.SignatureAlgorithms = tc.algorithms })
@@ -533,4 +533,12 @@ func TestE2ECodeExchange(t *testing.T) {
 			}
 		})
 	}
+	t.Run("IDTokenSignedOutsideTheJWKSIsRefused/HS256AllowedUnsupportedSignatureAlgorithm", func(t *testing.T) {
+		cfg := Config{ServerURL: serverURL, Realm: "it-realm", ClientID: "it-web-hs256",
+			ClientSecret: itWebSecrets["it-web-hs256"], SignatureAlgorithms: []string{"RS256", "HS256"}}
+		var ce *ConfigError
+		if _, err := New(cfg); !errors.As(err, &ce) || ce.Msg != "unsupported signature algorithm: HS256" {
+			t.Fatalf("HS256 allowed: want ConfigError unsupported signature algorithm: HS256, got %v", err)
+		}
+	})
 }

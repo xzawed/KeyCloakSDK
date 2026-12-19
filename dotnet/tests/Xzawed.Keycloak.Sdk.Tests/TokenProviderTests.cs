@@ -59,6 +59,59 @@ public class TokenProviderTests
         Assert.Equal(2, src.Calls);
     }
 
+    // ── Short-lived token: the cache lead is the skew only while expires_in > skew, else floor(expires_in / 2). Before, a token
+    // with expires_in <= skew (30) was never cached — every call granted anew. ──
+
+    sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now = new(2026, 12, 19, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task Short_lived_token_cached_across_two_calls()
+    {
+        var src = new CountingSource { ExpiresIn = 20, DelayMs = 0 };
+        var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: new ManualClock());
+        var a = await p.GetAccessTokenAsync();
+        var b = await p.GetAccessTokenAsync();
+        Assert.Equal(a, b);
+        Assert.Equal(1, src.Calls); // expires_in 20, skew 30 → lead 10
+    }
+
+    [Fact]
+    public async Task Short_lived_token_cached_until_its_lead_then_regranted()
+    {
+        var clock = new ManualClock();
+        var src = new CountingSource { ExpiresIn = 20, DelayMs = 0 };
+        var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: clock);
+        var first = await p.GetAccessTokenAsync();
+        clock.Now = clock.Now.AddSeconds(9);                 // 1 s before obtained + 20 - 10
+        Assert.Equal(first, await p.GetAccessTokenAsync());
+        Assert.Equal(1, src.Calls);
+        clock.Now = clock.Now.AddSeconds(1);                 // obtained + 10 — past the lead
+        Assert.NotEqual(first, await p.GetAccessTokenAsync());
+        Assert.Equal(2, src.Calls);
+    }
+
+    // Control: a token longer than the skew keeps the skew as its lead — 60 (the lead stays 30) and 300 (half would be 150).
+    [Theory]
+    [InlineData(60)]
+    [InlineData(300)]
+    public async Task Short_lived_token_cached_control_longer_token_keeps_the_skew_lead(long expiresIn)
+    {
+        var clock = new ManualClock();
+        var src = new CountingSource { ExpiresIn = expiresIn, DelayMs = 0 };
+        var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: clock);
+        var first = await p.GetAccessTokenAsync();
+        clock.Now = clock.Now.AddSeconds(expiresIn - 31);    // 1 s before obtained + expires_in - 30
+        Assert.Equal(first, await p.GetAccessTokenAsync());
+        Assert.Equal(1, src.Calls);
+        clock.Now = clock.Now.AddSeconds(1);                 // obtained + expires_in - 30
+        Assert.NotEqual(first, await p.GetAccessTokenAsync());
+        Assert.Equal(2, src.Calls);
+    }
+
     // Covers the non-null side of `clock ?? TimeProvider.System` (ctor injects the caller's clock).
     [Fact]
     public async Task Explicit_clock_injected_and_used()

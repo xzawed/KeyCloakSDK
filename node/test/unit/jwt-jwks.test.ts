@@ -466,11 +466,12 @@ describe('JWKS 의 대칭(oct) 키 — HS256 을 허용한 설정', () => {
     await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
     try {
       const uri = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/certs`
-      const v = JwtValidator.forJwksUri(uri, {
-        ...baseOpts,
-        allowedAlgs: ['RS256', 'HS256'],
-        jwksMinRefetchSeconds: 0,
-      })
+      // 이음매 — 공개 `forJwksUri` 는 HS 를 받지 않는다(unsupported-signature-algorithm.test.ts). 같은 체인이다.
+      const v = JwtValidator.forJwksUriWithSeams(
+        uri,
+        { ...baseOpts, allowedAlgs: ['RS256', 'HS256'], jwksMinRefetchSeconds: 0 },
+        {},
+      )
       const legit = () =>
         new SignJWT({ sub: 'u', aud: 'my-client', typ: 'Bearer' })
           .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
@@ -545,11 +546,12 @@ describe('HS 서명은 설정이 허용해도 키를 찾기 전에 거부한다'
       await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
       try {
         const uri = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/certs`
-        const v = JwtValidator.forJwksUri(uri, {
-          ...baseOpts,
-          allowedAlgs: ['RS256', alg],
-          jwksMinRefetchSeconds: 0,
-        })
+        // 이음매 — 공개 `forJwksUri` 는 HS 를 받지 않는다(unsupported-signature-algorithm.test.ts). 같은 체인이다.
+        const v = JwtValidator.forJwksUriWithSeams(
+          uri,
+          { ...baseOpts, allowedAlgs: ['RS256', alg], jwksMinRefetchSeconds: 0 },
+          {},
+        )
         const signed = (
           header: { alg: string; kid: string },
           key: Parameters<SignJWT['sign']>[0],
@@ -619,7 +621,12 @@ describe('HS 거부의 경계 — 상한 · 허용 목록 · 읽을 수 없는 �
     await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', resolve))
     try {
       const uri = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/certs`
-      const v = JwtValidator.forJwksUri(uri, { ...baseOpts, allowedAlgs, jwksMinRefetchSeconds: 0 })
+      // 이음매 — 공개 `forJwksUri` 는 HS · 소문자를 받지 않는다(unsupported-signature-algorithm.test.ts). 같은 체인이다.
+      const v = JwtValidator.forJwksUriWithSeams(
+        uri,
+        { ...baseOpts, allowedAlgs, jwksMinRefetchSeconds: 0 },
+        {},
+      )
       await run(v, () => certs)
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()))

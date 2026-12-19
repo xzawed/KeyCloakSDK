@@ -257,9 +257,9 @@ describe('원인 사슬', () => {
 
 describe('admin — 만료 뒤 다시 받는 토큰도 상한 안에서 판정한다', () => {
   it('재발급 응답이 상한을 넘으면 admin 요청 없이 KeycloakTransportError', async () => {
-    // expires_in 이 skew(30 초) 이하면 provider 캐시는 곧바로 만료다 — 다음 admin 호출이 토큰을 다시 받는다.
+    // expires_in 0 이면 provider 가 캐시하지 않는다 — 다음 admin 호출이 토큰을 다시 받는다.
     idp.token = {
-      head: JSON.stringify({ access_token: 'first', token_type: 'Bearer', expires_in: 10 }),
+      head: JSON.stringify({ access_token: 'first', token_type: 'Bearer', expires_in: 0 }),
     }
     const admin = await client().admin()
     idp.token = {

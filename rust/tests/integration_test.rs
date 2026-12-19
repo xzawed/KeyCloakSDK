@@ -557,15 +557,11 @@ const IT_WEB: (&str, &str) = ("it-web", "it-web-secret");
 /// realm JSON 의 `it-web-hs256` — id_token 을 realm 의 HMAC 키로 서명한다(대칭키는 JWKS 에 없다).
 const IT_WEB_HS256: (&str, &str) = ("it-web-hs256", "it-web-hs256-secret");
 const RS256_ONLY: &[&str] = &["RS256"];
-const RS256_AND_HS256: &[&str] = &["RS256", "HS256"];
 const UNEXPECTED_NONCE: &str = "authorization code exchange failed: unexpected nonce";
 /// ⚠️ rust 는 kid 를 핀보다 **먼저** 푼다(`JwtValidator::validate` 의 (2) → (3)). HMAC 키의 kid 는 JWKS 에
 /// 없으므로 핀이 RS256 뿐이면 여기서 거부된다 — python 은 핀이 먼저 거부한다.
 const KID_OUTSIDE_JWKS: &str =
     "authorization code exchange failed: invalid id_token: token validation error: unknown kid";
-/// HS256 을 허용하면 kid 보다 앞에서 거부된다 — JWKS 는 공개 키만 담는다(등록부 hs-refusal-rests-on-libraries).
-const HS_REFUSED_BEFORE_THE_KID: &str = "authorization code exchange failed: invalid id_token: \
-     token validation error: algorithm not allowed: HS256 (a JWKS holds public keys only)";
 const MISSING_ID_TOKEN: &str =
     "authorization code exchange failed: missing id_token for nonce validation";
 const ID_TOKEN_AUDIENCE_MISMATCH: &str = "authorization code exchange failed: invalid id_token: \
@@ -1201,15 +1197,9 @@ async fn code_exchange() {
                 KID_OUTSIDE_JWKS,
             )),
         );
-        add(
-            "id_token_signed_by_a_key_outside_the_jwks_is_refused/RS256+HS256",
-            Box::pin(id_token_signed_by_a_key_outside_the_jwks_is_refused(
-                env.clone(),
-                redirect,
-                RS256_AND_HS256,
-                HS_REFUSED_BEFORE_THE_KID,
-            )),
-        );
+        // RS256+HS256 칸은 없다 — 그 핀은 이제 클라이언트를 만들지 못한다(`unsupported signature algorithm: HS256`,
+        // jwt.rs `unsupported_signature_algorithm_is_refused_when_the_validator_is_built`). HS 허용 핀에서 키 조회 전의 HS
+        // 거부는 jwt.rs `hs_is_refused_before_any_key_lookup_even_when_allowed` 가 시험 이음매로 잰다.
     }
 
     let mut failed = Vec::new();

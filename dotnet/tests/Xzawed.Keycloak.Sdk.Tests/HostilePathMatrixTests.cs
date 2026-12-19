@@ -1335,7 +1335,7 @@ public sealed class HostilePathMatrixTests
                 ("POST", Oidc + "/token") => cell.TokenOverride is { } o
                     ? Respond(o.Status, o.ContentType, o.Body)
                     : Respond(200, "application/json",
-                        $$"""{"access_token":"hp-access","token_type":"Bearer","expires_in":1,"refresh_token":"hp-refresh","id_token":"{{cell.IdToken}}","scope":"openid"}"""),
+                        $$"""{"access_token":"hp-access","token_type":"Bearer","expires_in":0,"refresh_token":"hp-refresh","id_token":"{{cell.IdToken}}","scope":"openid"}"""),
                 ("POST", Oidc + "/token/introspect") => Respond(200, "application/json", """{"active":true,"username":"svc","client_id":"c","sub":"u1"}"""),
                 ("GET", Oidc + "/certs") => cell.CertsDown ? Respond(503, null, null) : Respond(200, "application/json", _jwks),
                 ("POST", Oidc + "/logout") => Respond(204, null, null),
@@ -1411,7 +1411,8 @@ public sealed class HostilePathMatrixTests
         public string Universal { get; }
         public string IdToken { get; }
 
-        // expires_in 을 기본 skew(30s)보다 짧게 준다(정상 응답의 1) — provider 캐시가 늘 식어 있어, 부여에 **닿을 수 있는** 메서드는 실제로
+        // expires_in 0 을 준다(정상 응답) — 만료 시각이 없는 토큰이라 provider 캐시가 늘 식어 있어(skew 보다 짧은 1 은 이제 그 반 앞까지
+        // 캐시된다), 부여에 **닿을 수 있는** 메서드는 실제로
         // 닿는다(admin 메서드가 뿌리 때 데운 토큰에 가려 OTHER 로 읽히지 않게).
         public KeycloakConfig Config => new() { ServerUrl = BaseUrl, Realm = "r", ClientId = "c", ClientSecret = "hp-client-secret" };
 
