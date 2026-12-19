@@ -258,8 +258,9 @@ impl ClientCredentialsTokenProvider {
                 .get("scope")
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
+            // 서버 값이다 — 터무니없는 수명은 「먼 미래」로 포화한다(감겨 과거가 되거나 패닉하지 않는다).
             expires_at: if expires_in > 0 {
-                Some(now_secs() + expires_in)
+                Some(now_secs().saturating_add(expires_in))
             } else {
                 None
             },

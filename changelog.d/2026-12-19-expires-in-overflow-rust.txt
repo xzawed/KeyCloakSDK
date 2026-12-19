@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+Rust: 토큰 응답의 `expires_in` 이 터무니없이 크면(`u64::MAX` 근처) `TokenSet.expires_at` 계산(받은 때 + `expires_in`)이 넘쳤습니다 — 디버그 빌드는 `attempt to add with overflow` 로 패닉했고, 릴리스 빌드는 값이 감겨 `expires_at` 이 과거가 되어 `ClientCredentialsTokenProvider` 가 호출마다 새 토큰을 받았습니다. 이제 포화 덧셈이라 그런 수명은 「먼 미래」(`u64::MAX`)가 되어 패닉하지 않고 캐시됩니다. `AuthClient` 의 세 부여(client_credentials · refresh · exchange_code)와 provider 가 같고, `TokenSet::is_expired(now, skew)` 의 `now + skew` 도 포화해 넘치는 합은 만료로 판정합니다. 정상 범위의 `expires_in` · 캐시 앞당김(lead) · `expires_in` 이 없거나 0 인 토큰의 동작은 그대로입니다.

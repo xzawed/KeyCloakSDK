@@ -14,10 +14,11 @@ impl TokenSet {
     /// Expiry judged against expires_at (absolute epoch), with the skew applied. An unknown expires_at is conservatively
     /// treated as true (isomorphic with Go/Python/Node/C#/Kotlin) — this stops a provider from caching a token of
     /// unknown expiry forever, which would make admin fail permanently once that token expires (Keycloak's standard
-    /// flows always send expires_in, so the real paths are unaffected).
+    /// flows always send expires_in, so the real paths are unaffected). `now + skew` saturates: an overflowing sum
+    /// reads as expired, never as a wrapped past instant.
     pub fn is_expired(&self, now: u64, skew: u64) -> bool {
         match self.expires_at {
-            Some(at) => now + skew >= at,
+            Some(at) => now.saturating_add(skew) >= at,
             None => true,
         }
     }
