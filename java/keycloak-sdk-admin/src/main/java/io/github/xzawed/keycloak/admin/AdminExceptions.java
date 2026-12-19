@@ -46,19 +46,26 @@ final class AdminExceptions {
     String[] sent = new String[1];
     REDIRECTED.set(redirected);
     SENT.set(sent);
+    RuntimeException failure = null;
     try {
       T result = action.get();
       if (redirected[0] != null) throw new RedirectionException(redirected[0]);
       return result;
     } catch (WebApplicationException e) {
+      failure = e;
       throw translate(e, sent[0]);
     } catch (ProcessingException e) {
+      // 그랜트의 실패는 여기로 온다 — RESTEasy 가 요청 필터(BearerAuthFilter)의 예외를 ProcessingException 으로 감싼다
+      failure = e;
       String grant = grantFailure(e);
       if (grant != null) throw new KeycloakAuthException(grant, grantCode(e), e);
       // 전송 실패(연결거부/DNS/TLS/타임아웃)는 HTTP 상태가 없는 ProcessingException으로 온다.
       // WebApplicationException(상태 있음)과 달리 SDK 전송 예외로 변환한다(§4 경계, Kotlin 동형).
       throw new KeycloakTransportException("admin transport failure", e);
     } finally {
+      // 이 호출이 토큰 그랜트의 선도였는데 그 요청이 토큰을 얻기 전에 끝났으면(그랜트 실패) 기다린 호출에 그 실패를 — 변환 전의 날것을 —
+      // 알린다. 기다린 호출의 이 경계가 그것을 같은 종류 · 메시지로 다시 가른다(GrantGate)
+      GrantGate.settle(failure);
       REDIRECTED.remove(); // 파사드 호출 밖에는 칸이 없다 — 응답을 쥐고 있지 않는다
       SENT.remove();
     }
