@@ -195,6 +195,18 @@ export function revalidateForAdmin(config: KeycloakConfig): KeycloakConfig {
 }
 
 /**
+ * Re-runs the `defineConfig` checks on a config handed straight to `new AuthClient(cfg)` and returns the normalised
+ * copy — the constructor is public, so a JS caller can pass a plain object that never went through `defineConfig`.
+ * clientId is required, as in `defineConfig`. Idempotent: a `defineConfig` config comes back equal.
+ *
+ * @internal
+ */
+export function revalidate(config: KeycloakConfig): KeycloakConfig {
+  // revalidateForAdmin 과 같다 — 배열을 펼치지 않고 넘겨 buildConfig 가 모양을 보고 얼린 복사본을 만든다.
+  return buildConfig(config as unknown as KeycloakConfigInput, true)
+}
+
+/**
  * `scopes` · `signatureAlgorithms` 의 방어 복사 — 원소를 한 번씩 읽어 문자열만 담고 얼린다. 호출자가 나중에 원래 배열을
  * 바꿔도 설정은 그대로다(전에는 참조를 보관해 `defineConfig` 뒤에 넣은 `HS256` 이 알고리즘 검사를 지나쳤다). 아래 검사는
  * 모두 이 복사본에 한다. 메시지에는 키 이름만 싣는다 — 값을 되울리지 않는다.

@@ -38,12 +38,17 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider do
   # 캐시 계약(등록부 tokenprovider-cache-contract-untested) — 위 예제는 「다시 받는다」를 보지 않는다(만료를 안 보는 변이에도
   # 초록이었다). 앞당김(lead)은 expires_in > clock_skew 면 clock_skew, 아니면 floor(expires_in / 2) 다(등록부
   # token-cache-margin-is-clock-skew — 예전에는 늘 clock_skew 라 expires_in ≤ 30 인 토큰은 받자마자 만료였고 admin 호출마다 부여했다).
-  # 시계는 `Time.now` 스텁이다(공급자는 그것만 읽는다).
+  # 시계는 `Time.now`(벽)와 인자 하나의 `CLOCK_MONOTONIC` 스텁이고, 여기서는 둘이 함께 간다 — 둘이 갈라지는 경우는
+  # 아래 「monotonic cache clock」이 본다.
   describe "short-lived token cached for its lifetime less the lead" do
     let(:t0) { 1_800_000_000.0 }
     let(:clock) { [t0] }
 
-    before { allow(Time).to receive(:now) { Time.at(clock[0]) } }
+    before do
+      allow(Time).to receive(:now) { Time.at(clock[0]) }
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { clock[0] - t0 + 500.0 }
+    end
 
     def at(seconds) = clock[0] = t0 + seconds
 
@@ -80,6 +85,47 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider do
       at(30)
       expect(provider.access_token).to eq("AT2")
       expect(stub).to have_been_requested.twice
+    end
+  end
+
+  # 캐시를 쓸지는 단조 시계로 정한다(등록부 token-cache-wall-clock) — 예전에는 벽시계(`Time.now`)라, 부여 뒤 벽시계가
+  # 뒤로 뛰면(NTP · VM 재개 · 수동 변경) 수명이 다한 토큰을 계속 내주고(서버는 401), 앞으로 뛰면 일찍 다시 받았다.
+  # 벽시계와 단조 시계를 따로 움직인다. 공개 `TokenSet#expires_at` 은 그대로 벽시계다.
+  describe "monotonic cache clock" do
+    let(:wall) { [1_800_000_000.0] }
+    let(:mono) { [500.0] }
+
+    before do
+      allow(Time).to receive(:now) { Time.at(wall[0]) }
+      allow(Process).to receive(:clock_gettime).and_call_original
+      allow(Process).to receive(:clock_gettime).with(Process::CLOCK_MONOTONIC) { mono[0] }
+    end
+
+    def granting
+      calls = 0
+      stub_request(:post, token_url).to_return do
+        calls += 1
+        { status: 200, headers: { "Content-Type" => "application/json" },
+          body: { access_token: "AT#{calls}", expires_in: 300, token_type: "Bearer" }.to_json }
+      end
+    end
+
+    it "monotonic: the wall clock stepping back 1 h does not keep a token past its monotonic deadline" do
+      stub = granting
+      expect(provider.access_token).to eq("AT1")
+      wall[0] -= 3600
+      mono[0] += 271 # past expires_in 300 - lead 30
+      expect(provider.access_token).to eq("AT2")
+      expect(stub).to have_been_requested.twice
+    end
+
+    it "monotonic: the wall clock stepping forward 1 h does not re-grant a token still fresh on the monotonic clock" do
+      stub = granting
+      expect(provider.access_token).to eq("AT1")
+      wall[0] += 3600
+      mono[0] += 1
+      expect(provider.access_token).to eq("AT1")
+      expect(stub).to have_been_requested.once
     end
   end
 

@@ -1,0 +1,4 @@
+langs: go
+section: Fixed
+---
+Go: `NewClientCredentialsTokenProvider` 가 캐시한 토큰을 아직 써도 되는지 단조 시계로 판정합니다 — 부여할 때 `time.Now()` 에 캐시 수명(`ExpiresIn` 에서 앞당김을 뺀 값, 규칙은 그대로)을 더한 기한을 두고 `time.Now().Before(기한)` 으로 비교합니다(단조 읽기). 극단 `ExpiresIn` 은 먼 미래로 포화합니다(전에는 넘쳐 호출마다 재부여). 이전에는 에포크 초(`time.Now().Unix()`, 벽시계)로 비교해, 부여 뒤 벽시계가 뒤로 뛰면(NTP · VM 재개 · 수동 변경) 수명이 다한 토큰을 계속 보내 admin 호출이 401 로 실패했고, 앞으로 뛰면 아직 쓸 수 있는 토큰을 버리고 다시 부여받았습니다. 공개 `TokenSet.ExpiresAt` · `Expired` 는 그대로 벽시계이고, `ExpiresIn` 이 0 이하인 토큰은 여전히 캐시하지 않습니다.

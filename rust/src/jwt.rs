@@ -256,7 +256,11 @@ impl JwtValidator {
         v.set_audience(&[audience]); // 집합 정확 포함(부분문자열 아님)
         v.validate_exp = true; // exp 검증
         v.validate_nbf = true; // 기본 false → 강화(미래 nbf 거부)
-        v.leeway = self.clock_skew; // 기본 60 → config(30)
+        // 기본 60 → config(30). ⚠️ 지금(epoch 초)에서 자른다 — jsonwebtoken 은 `now - leeway`(exp) · `now + leeway`(nbf)를
+        // u64 로 계산해, now 보다 큰 스큐는 debug 에서 panic 하고 release 에서 감아 모든 토큰을 거부했다(등록부
+        // rust-clock-skew-beyond-now-panics). now 로 자르면 exp 쪽 뜻(0 보다 큰 exp 는 전부 허용 안)은 같고, nbf 상한은
+        // 2·now 로 넘치지 않는다. 같은 시계 함수를 쓴다(jsonwebtoken 이 곧 읽을 now 와 같은 출처).
+        v.leeway = self.clock_skew.min(jsonwebtoken::get_current_timestamp());
         v.set_required_spec_claims(&["exp", "iss", "aud"]); // exp/iss/aud 부재 시 거부
 
         // 전체 클레임을 serde_json::Value로 역직렬화한다(자매 SDK의 claims 맵과 동형 — nonce 등
@@ -1340,6 +1344,71 @@ mod tests {
             ),
             "exp 45s in the past MUST be rejected under configured leeway=30 \
              (jsonwebtoken's default leeway=60 would have accepted it)"
+        );
+    }
+
+    // ── 지금(epoch 초)보다 큰 clock_skew 가 검증을 죽이지 않는다 (rust-clock-skew-beyond-now-panics) ──
+    //
+    // jsonwebtoken 11.1.0 `validation.rs` 는 `now - leeway` · `now + leeway` 를 u64 로 계산한다 — leeway 가 now 보다
+    // 크면 debug 는 「attempt to subtract with overflow」로 panic 하고 release 는 감아 돌아 모든 토큰을 거부한다.
+    // 그런 스큐의 뜻은 「0 보다 큰 exp 는 전부 허용 안」이다 — 검증은 그 뜻대로 끝나야 한다.
+
+    fn cfg_with_skew(clock_skew: u64) -> KeycloakConfig {
+        let mut cfg = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+        cfg.clock_skew = clock_skew;
+        cfg
+    }
+
+    #[tokio::test]
+    async fn clock_skew_beyond_now_accepts_a_long_expired_token_as_the_skew_says() {
+        let fx = make_key();
+        let v = validator_for_config(&fx, cfg_with_skew(now() * 2)).await;
+        let mut c = good_claims();
+        c["exp"] = json!(1); // 1970 — 스큐(now 의 두 배) 안이다
+        let got = v.validate(&sign(&fx, c, "test-kid")).await;
+        assert!(
+            got.is_ok(),
+            "an exp within a clock_skew larger than now must pass: {got:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn clock_skew_beyond_now_at_u64_max_validates_without_overflow() {
+        let fx = make_key();
+        let v = validator_for_config(&fx, cfg_with_skew(u64::MAX)).await;
+        let mut c = good_claims();
+        c["nbf"] = json!(now()); // `now + leeway` 도 넘치지 않아야 한다
+        let got = v.validate(&sign(&fx, c, "test-kid")).await;
+        assert!(got.is_ok(), "a current token must pass: {got:?}");
+    }
+
+    #[tokio::test]
+    async fn clock_skew_beyond_now_keeps_every_other_check() {
+        let fx = make_key();
+        let v = validator_for_config(&fx, cfg_with_skew(u64::MAX)).await;
+        for (claim, value) in [
+            ("iss", json!("http://kc:8080/realms/other")),
+            ("aud", json!(["someone-else"])),
+            ("typ", json!("Refresh")),
+        ] {
+            let mut c = good_claims();
+            c[claim] = value;
+            assert!(
+                matches!(
+                    v.validate(&sign(&fx, c, "test-kid")).await,
+                    Err(KeycloakError::TokenValidation(_))
+                ),
+                "{claim} must still be checked under a clock_skew beyond now"
+            );
+        }
+        let mut c = good_claims();
+        c.as_object_mut().unwrap().remove("exp");
+        assert!(
+            matches!(
+                v.validate(&sign(&fx, c, "test-kid")).await,
+                Err(KeycloakError::TokenValidation(_))
+            ),
+            "exp stays required under a clock_skew beyond now"
         );
     }
 

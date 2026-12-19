@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+Rust: `clock_skew` 를 지금 시각(epoch 초)보다 크게 설정해도 JWT 검증이 더는 panic 하지 않습니다. 전에는 그 값을 jsonwebtoken 의 leeway 로 그대로 넘겨 debug 빌드는 「attempt to subtract with overflow」로 panic 하고 release 빌드는 값이 감겨 모든 토큰을 거부했습니다. 이제 leeway 를 지금 시각에서 잘라 넘기므로 그런 스큐는 뜻대로 0 보다 큰 exp 를 모두 허용합니다. 설정 API 와 기본값(30 초), 그 밖의 검사(서명 · iss · aud · exp 필수 · nbf · typ)는 그대로입니다.

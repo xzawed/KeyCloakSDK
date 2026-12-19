@@ -3,6 +3,7 @@ package keycloak
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"sync"
@@ -61,11 +62,15 @@ type clientCredentialsProvider struct {
 	// afterMiss runs in Token after the cache missed, just before the caller asks for the shared refresh. It is nil
 	// outside tests, which hold a caller there to order it against a refresh without sleeping.
 	afterMiss func()
-	group     singleflight.Group
+	// now is the clock seam: time.Now outside tests. The cache decision compares two of its readings with Before, so with
+	// time.Now it is monotonic — a wall clock step (NTP, VM resume, a manual change) neither keeps a token past its
+	// lifetime nor grants again early, as comparing epoch seconds did (registry token-cache-wall-clock).
+	now   func() time.Time
+	group singleflight.Group
 
 	mu       sync.Mutex
 	token    string
-	expireAt int64 // epoch sec, lead-adjusted (cacheLifetime)
+	deadline time.Time // the grant's reading of now plus cacheLifetime; zero when nothing is cached
 }
 
 // String keeps the cached access token out of fmt — NewClientCredentialsTokenProvider hands this type
@@ -93,7 +98,7 @@ func (p *clientCredentialsProvider) Format(f fmt.State, verb rune) {
 // from its ends. A token that is not then an RFC 6750 bearer token is not cached — the refresh fails with *AuthError and
 // the next call asks the source again.
 func NewClientCredentialsTokenProvider(src TokenSource, skewSec int64) TokenProvider {
-	return &clientCredentialsProvider{src: src, skewSec: skewSec, timeout: tokenRefreshTimeout}
+	return &clientCredentialsProvider{src: src, skewSec: skewSec, timeout: tokenRefreshTimeout, now: time.Now}
 }
 
 func (p *clientCredentialsProvider) Token(ctx context.Context) (string, error) {
@@ -138,7 +143,7 @@ func (p *clientCredentialsProvider) Token(ctx context.Context) (string, error) {
 		}
 		p.mu.Lock()
 		p.token = tok
-		p.expireAt = time.Now().Unix() + cacheLifetime(ts.ExpiresIn, p.skewSec)
+		p.deadline = p.now().Add(lifetimeDuration(cacheLifetime(ts.ExpiresIn, p.skewSec)))
 		p.mu.Unlock()
 		return tok, nil
 	})
@@ -159,7 +164,7 @@ func (p *clientCredentialsProvider) InvalidateToken(token string) {
 	defer p.mu.Unlock()
 	if token != "" && p.token == token {
 		p.token = ""
-		p.expireAt = 0
+		p.deadline = time.Time{}
 	}
 }
 
@@ -168,7 +173,7 @@ func (p *clientCredentialsProvider) InvalidateToken(token string) {
 func (p *clientCredentialsProvider) cached() (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.token != "" && time.Now().Unix() < p.expireAt {
+	if p.token != "" && p.now().Before(p.deadline) {
 		return p.token, true
 	}
 	return "", false
@@ -235,6 +240,18 @@ func cacheLifetime(expiresIn, skewSec int64) int64 {
 		lead = expiresIn / 2
 	}
 	return max64(0, expiresIn-lead)
+}
+
+// lifetimeDuration is sec seconds (>= 0) as a Duration, saturating at the largest one (about 292 years): sec *
+// time.Second overflowed int64 nanoseconds into a negative Duration — a deadline in the past, so a token with an absurd
+// expires_in was granted again on every call. Adding the saturated Duration takes the deadline past the range a
+// monotonic reading covers, so time.Time.Add drops that reading and Before compares the far-future wall clock (measured:
+// TestProviderCache_expires_in_overflow_SaturatesTheDeadline).
+func lifetimeDuration(sec int64) time.Duration {
+	if sec > int64(math.MaxInt64/time.Second) {
+		return math.MaxInt64
+	}
+	return time.Duration(sec) * time.Second
 }
 
 func max64(a, b int64) int64 {
