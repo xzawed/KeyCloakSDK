@@ -107,6 +107,15 @@ class AdminLibShortTokenTest {
             }
         }
 
+    // 규칙 자체 — 스큐보다 길면 30, 아니면 절반(내림), 0 이하는 30(오늘처럼 캐시하지 않는다).
+    @Test
+    fun adminLibShortTokenLeadRule() {
+        assertEquals(
+            listOf(30L, 30L, 15L, 10L, 2L, 0L, 30L, 30L),
+            listOf(300L, 31L, 30L, 20L, 5L, 1L, 0L, -5L).map { TokenLead.lead(it) },
+        )
+    }
+
     // 수명 0 · 음수 · 없음은 캐시하지 않는다 — 오늘처럼 호출마다 부여한다.
     @Test
     fun adminLibShortTokenUnknownLifetimeIsNotCached(): Unit =

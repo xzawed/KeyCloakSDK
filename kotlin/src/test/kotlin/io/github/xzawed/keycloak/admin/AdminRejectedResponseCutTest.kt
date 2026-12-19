@@ -511,13 +511,13 @@ internal class AdminRejectedResponseCutTest {
     @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     fun `responses read to their end keep their connection`() {
         val refreshing =
-            """{"access_token":"good","token_type":"Bearer","expires_in":1,"refresh_token":"rt","refresh_expires_in":300}"""
+            """{"access_token":"good","token_type":"Bearer","expires_in":0,"refresh_token":"rt","refresh_expires_in":300}"""
         ArcRawServer(null).use { server ->
             server.reply(arcJson(refreshing))
             arcAdmin(server, Duration.ofSeconds(20)).use { admin -> repeat(3) { assertNull(arcCall(admin).thrown) } }
             val used = "토큰 ${server.tokenHits.get()} · admin ${server.adminHits.get()} · 연결 ${server.connections.get()}"
             println("[AdminRejectedResponseCutTest] 쓸 수 있는 토큰(부여·갱신) → $used")
-            assertEquals(3, server.tokenHits.get(), used) // expires_in 1 < TokenManager 최소 유효기간 30 초 — 호출마다 갱신한다
+            assertEquals(3, server.tokenHits.get(), used) // expires_in 0 — 캐시하지 않는다(TokenLead) · 호출마다 갱신한다
             assertEquals(3, server.adminHits.get(), used)
             assertEquals(1, server.connections.get(), "EOF 까지 읽은 응답의 연결을 다시 쓰지 않았다 — $used")
         }

@@ -119,8 +119,8 @@ private suspend fun atrOutcome(call: suspend () -> Unit): Throwable? =
         e
     }
 
-// 갱신 시나리오의 첫 응답 — expires_in 1 < TokenManager 최소 유효기간(30s) 이라 다음 호출이 refresh_token 으로 갱신한다.
-private val ATR_REFRESHABLE = atrTokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300", expiresIn = 1)
+// 갱신 시나리오의 첫 응답 — expires_in 0 은 캐시하지 않아(TokenLead) 다음 호출이 refresh_token 으로 갱신한다.
+private val ATR_REFRESHABLE = atrTokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300", expiresIn = 0)
 
 private fun atrGzip(s: String): ByteArray = atrGzip(s.toByteArray())
 

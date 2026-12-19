@@ -615,7 +615,7 @@ internal class TokenResponseClassTest {
             adminReply = trxJson(200, """{"id":"x","username":"alice"}""")
 
             // 갱신 400 → TokenManager 가 BadRequestException 을 받아 client_credentials 로 다시 부여한다
-            val first = """{"access_token":"AT-1","token_type":"Bearer","expires_in":1,"refresh_token":"RT-1","refresh_expires_in":300}"""
+            val first = """{"access_token":"AT-1","token_type":"Bearer","expires_in":0,"refresh_token":"RT-1","refresh_expires_in":300}"""
             tokens(trxJson(200, first), trxJson(400, """{"error":"invalid_grant"}"""), trxJson(200, trxToken("AT-3")))
             val twice =
                 KeycloakClient.create(config()).use { kc ->
