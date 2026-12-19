@@ -68,9 +68,11 @@ use Psr\Http\Message\StreamInterface;
  * inflated into a 64 MiB user list (measured on main 44847300: peak 70 MB, collection returned). A coded 2xx that arrives
  * anyway reaches fschmtt as its raw bytes, which no JSON reader takes — the `not json` error. An error body is kept raw too,
  * capped on the bytes received (before, the cap counted decoded bytes). Token grants are not touched.
- * ⚠️ A `raw()` call is not a facade call: it keeps fschmtt's reading of a 3xx (and of any 2xx media type). The count of running facade calls is
- * process-wide state, so a `raw()` request sent while a facade call is running elsewhere in the process — possible only
- * where calls interleave, as coroutines can — is refused as well.
+ * ⚠️ A `raw()` call is not a facade call: it keeps fschmtt's reading of a 3xx (and of any 2xx media type). The count of running
+ * facade calls is kept per PHP Fiber (`\Fiber::getCurrent()`, the main stack as its own) — registry
+ * php-facade-calls-process-global. A process-wide count made a `raw()` request sent by one coroutine (ReactPHP · Revolt —
+ * Fiber based) while another coroutine's facade call was suspended mid-request a facade request, its 3xx refused
+ * (`AdminFacadeCallFiberTest`). Coroutines that are not PHP Fibers (Swoole's own) all count as the main stack.
  *
  * @internal
  */
@@ -82,8 +84,15 @@ final class AdminResponseBody
     /** A get read's shape — its 2xx body's top-level JSON value is an object (`shaped()`). */
     public const OBJECT = '{';
 
-    /** 지금 도는 파사드 호출의 수 — `facadeCall()` 이 세고, 미들웨어가 요청을 보낼 때 읽는다(클래스 docblock). */
-    private static int $facadeCalls = 0;
+    /** 메인 스택(파이버 밖)에서 지금 도는 파사드 호출의 수 — `facadeCall()` 이 세고, 미들웨어가 요청을 보낼 때 읽는다(클래스 docblock). */
+    private static int $mainFacadeCalls = 0;
+
+    /**
+     * 파이버마다 지금 도는 파사드 호출의 수(0 이면 항목이 없다) — 약한 키라 끝난 파이버의 항목은 파이버와 함께 사라진다.
+     *
+     * @var \WeakMap<\Fiber<mixed, mixed, mixed, mixed>, int>|null
+     */
+    private static ?\WeakMap $fiberFacadeCalls = null;
 
     /**
      * Runs one admin facade call — a 3xx answer to any request it sends is refused (class docblock).
@@ -97,18 +106,41 @@ final class AdminResponseBody
      */
     public static function facadeCall(#[\SensitiveParameter] callable $fn): mixed
     {
-        self::$facadeCalls++;
+        $fiber = \Fiber::getCurrent();   // 들어간 파이버에서 나온다 — 같은 값으로 센다
+        self::countFacadeCall($fiber, 1);
         try {
             return $fn();
         } finally {
-            self::$facadeCalls--;
+            self::countFacadeCall($fiber, -1);
         }
     }
 
-    /** Is a facade call running — the count `facadeCall()` keeps (process-wide — class docblock). `AdminTokenStorage` reads it. */
+    /** Is a facade call running in this Fiber (or on the main stack) — the count `facadeCall()` keeps (class docblock). `AdminTokenStorage` reads it. */
     public static function inFacadeCall(): bool
     {
-        return self::$facadeCalls > 0;
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null) {
+            return self::$mainFacadeCalls > 0;
+        }
+
+        return self::$fiberFacadeCalls !== null && isset(self::$fiberFacadeCalls[$fiber]);
+    }
+
+    /** @param \Fiber<mixed, mixed, mixed, mixed>|null $fiber */
+    private static function countFacadeCall(?\Fiber $fiber, int $by): void
+    {
+        if ($fiber === null) {
+            self::$mainFacadeCalls += $by;
+
+            return;
+        }
+        $calls = self::$fiberFacadeCalls ??= new \WeakMap();
+        $count = ($calls[$fiber] ?? 0) + $by;
+        if ($count > 0) {
+            $calls[$fiber] = $count;
+        } else {
+            unset($calls[$fiber]);
+        }
     }
 
     /**
@@ -198,7 +230,7 @@ final class AdminResponseBody
             // 압축을 풀지 않는다(클래스 docblock 「compression」) — 묻는 것은 identity 뿐이고, 그래도 온 압축 본문은 날것으로 둔다.
             $request = $request->withHeader('Accept-Encoding', 'identity');
             $options['decode_content'] = false;
-            $facade = self::$facadeCalls > 0;   // 파사드 호출이 보내는 요청 — 그 답의 3xx 를 거부한다(클래스 docblock)
+            $facade = self::inFacadeCall();   // 이 파이버의 파사드 호출이 보내는 요청 — 그 답의 3xx 를 거부한다(클래스 docblock)
             $shape = $facade ? self::shapeOfThisCall() : null;   // 파사드 읽기의 GET — 그 2xx 본문의 최상위 모양(`shaped()`)
             $direct = !self::mayUseProxy($options);   // 프록시가 끼어들 수 있으면 머리에서 끊지 않는다 — 클래스 docblock
             $head = null;     // 최종 응답의 머리

@@ -54,8 +54,10 @@ final class AdminFacadeCallFiberTest extends TestCase
         $status = AdminResponseBody::facadeCall(static function () use ($client): int {
             $raw = new \Fiber(static fn (): int => $client->request('GET', 'http://kc.test/admin/realms/r/users')->getStatusCode());
             $raw->start();
+            $status = $raw->getReturn();
+            self::assertIsInt($status);
 
-            return $raw->getReturn();
+            return $status;
         });
 
         self::assertSame(302, $status);
