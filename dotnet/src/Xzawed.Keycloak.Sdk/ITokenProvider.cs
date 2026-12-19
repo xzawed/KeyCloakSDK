@@ -140,7 +140,7 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
             // A token the admin facade could not send fails the grant and is not cached — the next call asks the source
             // again. One it can send is cached as it goes out, trimmed.
             token = BearerToken.Sendable(ts.AccessToken) ?? throw new KeycloakAuthException(BearerToken.GrantRefused);
-            var expiresAt = _clock.GetUtcNow().AddSeconds(Math.Max(0, ts.ExpiresIn - _skewSeconds));
+            var expiresAt = _clock.GetUtcNow().AddSeconds(Math.Max(0, ts.ExpiresIn - Lead(ts.ExpiresIn)));
             _cache = new Cached(token, expiresAt);
         }
         catch (Exception ex)
@@ -152,6 +152,12 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
         EndFlight();
         outcome.SetResult(token);
     }
+
+    /// <summary>How long before its expiry a cached token is replaced: the skew while <paramref name="expiresIn"/> is longer,
+    /// else half of it (whole seconds) — with the skew alone a token living no longer than it was never cached, and every call
+    /// granted anew. No usable expiry (<c>expires_in</c> &lt;= 0) keeps the skew: such a token is never cached.</summary>
+    private long Lead(long expiresIn) =>
+        expiresIn <= 0 || expiresIn > _skewSeconds ? _skewSeconds : expiresIn / 2;
 
     private void EndFlight()
     {
