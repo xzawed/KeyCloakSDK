@@ -209,9 +209,8 @@ module KeycloakSdk
     # 본문은 `TOKEN_RESPONSE_MAX_BYTES` 까지만 읽는다. 못 읽는 200 은 `TokenResponse` 의 AuthError 이고(`rescue Error`
     # 가 그대로 올린다), 그 밖의 상태(201–299 도)의 못 읽는 본문은 날 바이트로 남아 `oauth_token` 이 상태로 판정한다.
     def post_grant(operation, params)
-      form = form!(operation, **params).reject { |_, v| v.nil? || v.to_s.match?(/\A[[:space:]]*\z/) }
-      pair = [@config.client_id, @config.client_secret].map { |v| URI.encode_www_form_component(v) }.join(":")
-      basic = { "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }
+      form = TokenResponse.sendable_form(form!(operation, **params))
+      basic = TokenResponse.client_basic(@config)
       # 보내다 · 읽다 난 하위 예외는 `TokenResponse.read` 가 TransportError 로 바꾼다(응답이 오지 않았다).
       TokenResponse.decode_token(TokenResponse.read(@http, @endpoints.token, body: form, headers: basic))
     end

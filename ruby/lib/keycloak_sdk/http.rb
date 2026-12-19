@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
+require "base64"
 require "faraday"
 require "faraday/net_http"
 require "json"
+require "uri"
 
 module KeycloakSdk
   # The Content-Type lines of a response as they came off the socket — the fiber-local `Http.read_capped` arms for the
@@ -573,6 +575,19 @@ module KeycloakSdk
       raise
     rescue StandardError => e
       raise TransportError, "token endpoint transport error: #{RedactedCause.describe(e)}", cause: RedactedCause.new(e)
+    end
+
+    # 토큰 엔드포인트 요청의 클라이언트 인증 머리 — HTTP Basic(id·secret 을 각각 form-url-encode 한 뒤 base64 — RFC 6749
+    # §2.3.1, nil 은 빈 값). `AuthClient` 의 그랜트와 `ClientCredentialsTokenProvider` 가 이것 하나를 쓴다(등록부
+    # client-credentials-implemented-twice — provider 는 id·secret 을 본문에 실었다).
+    def client_basic(config)
+      pair = [config.client_id, config.client_secret].map { |v| URI.encode_www_form_component(v) }.join(":")
+      { "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }
+    end
+
+    # 그랜트 폼에서 보내지 않는 값(nil · 공백뿐인 문자열)을 뺀 폼 — 그래서 빈 scope 는 매개변수째 빠진다. 두 그랜트가 같다.
+    def sendable_form(form)
+      form.reject { |_, v| v.nil? || v.to_s.match?(/\A[[:space:]]*\z/) }
     end
 
     # 200 응답의 미디어 타입이 `application/json` 이 아닐 때의 메시지 끝 — `what` 은 "token" · "introspection". 받은 값은
