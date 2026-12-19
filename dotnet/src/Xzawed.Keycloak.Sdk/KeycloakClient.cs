@@ -54,7 +54,9 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
     /// (<c>AuthClient.ValidateIdTokenAsync</c> → <c>JwtValidator.ValidateForAudienceAsync</c>) on the same key store.</summary>
     internal static JwtValidatorOptions ValidatorOptionsFor(KeycloakConfig cfg, string issuer) => new()
     {
+#pragma warning disable CS0618 // Issuer is obsolete (never read) but still required; the validator takes the issuer argument
         Issuer = issuer,
+#pragma warning restore CS0618
         Audiences = new[] { cfg.ExpectedAudience ?? cfg.ClientId },
         AllowedAlgorithms = cfg.SignatureAlgorithms,
         ClockSkewSeconds = cfg.ClockSkewSeconds,
