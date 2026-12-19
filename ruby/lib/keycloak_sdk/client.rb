@@ -29,8 +29,11 @@ module KeycloakSdk
       end
     end
 
+    # Kept for the cross-language close contract (§4). With the `:net_http` adapter (`Http.build`) every request opens
+    # and closes its own socket, so today there is nothing to release: `Faraday::Connection#close` reaches the
+    # adapter's no-op `close`. It stays safe to call, and becomes meaningful if a pooling adapter is ever used.
     def close
-      @admin&.close # also closes the lazily built admin's Faraday connection (§4 close contract — previously missed)
+      @admin&.close # forwards to the lazily built admin, if any — same no-op today
       [@form_http, @jwks_http].each { |h| h.close if h.respond_to?(:close) }
       nil
     end
