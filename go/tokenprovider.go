@@ -61,11 +61,15 @@ type clientCredentialsProvider struct {
 	// afterMiss runs in Token after the cache missed, just before the caller asks for the shared refresh. It is nil
 	// outside tests, which hold a caller there to order it against a refresh without sleeping.
 	afterMiss func()
-	group     singleflight.Group
+	// now is the clock seam: time.Now outside tests. The cache decision compares two of its readings with Before, so with
+	// time.Now it is monotonic — a wall clock step (NTP, VM resume, a manual change) neither keeps a token past its
+	// lifetime nor grants again early, as comparing epoch seconds did (registry token-cache-wall-clock).
+	now   func() time.Time
+	group singleflight.Group
 
 	mu       sync.Mutex
 	token    string
-	expireAt int64 // epoch sec, lead-adjusted (cacheLifetime)
+	deadline time.Time // the grant's reading of now plus cacheLifetime; zero when nothing is cached
 }
 
 // String keeps the cached access token out of fmt — NewClientCredentialsTokenProvider hands this type
@@ -93,7 +97,7 @@ func (p *clientCredentialsProvider) Format(f fmt.State, verb rune) {
 // from its ends. A token that is not then an RFC 6750 bearer token is not cached — the refresh fails with *AuthError and
 // the next call asks the source again.
 func NewClientCredentialsTokenProvider(src TokenSource, skewSec int64) TokenProvider {
-	return &clientCredentialsProvider{src: src, skewSec: skewSec, timeout: tokenRefreshTimeout}
+	return &clientCredentialsProvider{src: src, skewSec: skewSec, timeout: tokenRefreshTimeout, now: time.Now}
 }
 
 func (p *clientCredentialsProvider) Token(ctx context.Context) (string, error) {
@@ -138,7 +142,7 @@ func (p *clientCredentialsProvider) Token(ctx context.Context) (string, error) {
 		}
 		p.mu.Lock()
 		p.token = tok
-		p.expireAt = time.Now().Unix() + cacheLifetime(ts.ExpiresIn, p.skewSec)
+		p.deadline = p.now().Add(time.Duration(cacheLifetime(ts.ExpiresIn, p.skewSec)) * time.Second)
 		p.mu.Unlock()
 		return tok, nil
 	})
@@ -159,7 +163,7 @@ func (p *clientCredentialsProvider) InvalidateToken(token string) {
 	defer p.mu.Unlock()
 	if token != "" && p.token == token {
 		p.token = ""
-		p.expireAt = 0
+		p.deadline = time.Time{}
 	}
 }
 
@@ -168,7 +172,7 @@ func (p *clientCredentialsProvider) InvalidateToken(token string) {
 func (p *clientCredentialsProvider) cached() (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.token != "" && time.Now().Unix() < p.expireAt {
+	if p.token != "" && p.now().Before(p.deadline) {
 		return p.token, true
 	}
 	return "", false

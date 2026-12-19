@@ -70,7 +70,7 @@ module KeycloakSdk
       @token_url = OidcEndpoints.from_config(config).token
       @mutex = Mutex.new
       @cached = nil
-      @expires_at = 0.0
+      @deadline = 0.0 # monotonic seconds (`monotonic`) — the cache serves @cached while monotonic < @deadline
       @flight = nil
     end
 
@@ -82,7 +82,7 @@ module KeycloakSdk
     # "there is a token".
     def inspect
       "#<KeycloakSdk::ClientCredentialsTokenProvider config=#{@config.inspect} " \
-        "cached=#{@cached ? '"***"' : 'nil'} expires_at=#{@expires_at.inspect}>"
+        "cached=#{@cached ? '"***"' : 'nil'} deadline=#{@deadline.inspect}>"
     end
     alias to_s inspect
 
@@ -106,7 +106,7 @@ module KeycloakSdk
       @mutex.synchronize do
         if @cached && @cached == token
           @cached = nil
-          @expires_at = 0.0
+          @deadline = 0.0
         end
       end
       nil
@@ -118,7 +118,7 @@ module KeycloakSdk
     # 이끌기([flight, true]). 부여 자체(I/O)는 잠금 밖이다 — 쥔 채 받으면 실패한 부여 뒤 기다리던 호출이 저마다 다시 받는다.
     def cached_or_flight
       @mutex.synchronize do
-        return @cached if @cached && Time.now.to_f < @expires_at
+        return @cached if @cached && monotonic < @deadline
         return [@flight, false] if @flight
 
         @flight = Flight.new
@@ -137,7 +137,7 @@ module KeycloakSdk
       raise
     ensure
       @mutex.synchronize do
-        @cached, @expires_at = granted if granted
+        @cached, @deadline = granted if granted
         @flight = nil
       end
       flight.settle(outcome)
@@ -154,24 +154,29 @@ module KeycloakSdk
     # Checked before caching — a token that every admin request would reject is not held until it expires (the next
     # call asks the IdP again). Unknown expiry (no `expires_in`) counts as expired — the next call asks again, as
     # `TokenSet#expired?` says. A guessed lifetime (this was `now + 60`) serves a token the IdP may have retired.
+    # The deadline is on the monotonic clock (registry token-cache-wall-clock): with `TokenSet#expires_at` (the wall
+    # clock), a wall clock step back after the grant kept serving a token past its lifetime, and one forward granted
+    # again early. `TokenSet#expires_at` itself stays on the wall clock.
     def grant
-      now = Time.now.to_f
       ts = request_token
       token = BearerGrammar.sendable(ts.access_token)
       unless token
         raise AuthError, "token response has no usable access_token: it is not an RFC 6750 bearer token (b64token)"
       end
 
-      [token, ts.expires_at ? (ts.expires_at - cache_lead(ts.expires_in)) : now]
+      now = monotonic
+      [token, ts.expires_in&.positive? ? now + ts.expires_in - cache_lead(ts.expires_in) : now]
     end
+
+    def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
     # How long before its expiry a token stops being served from the cache: the clock skew when `expires_in` is longer
     # than it, else floor(expires_in / 2). With the skew as every token's lead, one that lived no longer than the skew
-    # was never cached and every admin call made a grant (registry token-cache-margin-is-clock-skew). An `expires_in`
-    # of 0 or less keeps the skew — such a token is already expired, as before.
+    # was never cached and every admin call made a grant (registry token-cache-margin-is-clock-skew). Asked only for a
+    # positive `expires_in` — a token with none, or 0 or less, is not cached (`grant`).
     def cache_lead(expires_in)
       skew = @config.clock_skew
-      expires_in.positive? && expires_in <= skew ? expires_in / 2 : skew
+      expires_in <= skew ? expires_in / 2 : skew
     end
 
     # 본문은 `Http::TOKEN_RESPONSE_MAX_BYTES` 까지만 읽는다 — 넘으면 `TransportError` 이고 admin 요청은 나가지 않는다.

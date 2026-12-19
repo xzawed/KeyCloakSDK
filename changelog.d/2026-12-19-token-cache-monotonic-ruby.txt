@@ -1,0 +1,4 @@
+langs: ruby
+section: Fixed
+---
+Ruby: admin 레인의 `ClientCredentialsTokenProvider` 가 캐시한 토큰을 아직 써도 되는지 단조 시계(`Process.clock_gettime(Process::CLOCK_MONOTONIC)`)로 판정합니다 — 부여할 때 단조 시각에 캐시 수명(`expires_in` 에서 앞당김을 뺀 값, 규칙은 그대로)을 더한 기한까지 씁니다. 이전에는 벽시계(`Time.now`)로 판정해, 부여 뒤 벽시계가 뒤로 뛰면(NTP · VM 재개 · 수동 변경) 수명이 다한 토큰을 계속 보내 admin 호출이 401 로 실패했고, 앞으로 뛰면 아직 쓸 수 있는 토큰을 버리고 다시 부여받았습니다. 공개 `TokenSet#expires_at` · `#expired?` 는 그대로 벽시계이고, `expires_in` 이 없거나 0 이하인 토큰은 여전히 캐시하지 않습니다. provider 의 `inspect` 는 `expires_at=` 대신 단조 기한 `deadline=` 을 보입니다.

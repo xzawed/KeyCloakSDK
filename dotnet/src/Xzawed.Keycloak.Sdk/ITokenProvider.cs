@@ -79,14 +79,17 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
     // outcome is published, so a caller arriving after it starts a new grant when the cache is empty — nothing negative is
     // cached.
     private Task<string>? _inflight;
-    // token+expiry published as one immutable snapshot so the fast-path read is a single atomic
-    // reference read — no tearing of the multi-word DateTimeOffset on weak memory models (ARM64).
+    // token+deadline published as one immutable snapshot so the fast-path read is a single atomic
+    // reference read — no tearing of the pair on weak memory models (ARM64).
     private volatile Cached? _cache;
 
-    private sealed record Cached(string Token, DateTimeOffset ExpiresAt)
+    // Deadline is a reading of the clock's monotonic timestamp (TimeProvider.GetTimestamp), not the wall clock: on the wall
+    // clock a step back after the grant (NTP, VM resume, a manual change) kept serving a token past its lifetime, and one
+    // forward granted again early (registry token-cache-wall-clock). TokenSet.ExpiresAt / IsExpired stay on the wall clock.
+    private sealed record Cached(string Token, long Deadline)
     {
         // A record's generated ToString() prints every member, so Token would appear in plain text.
-        public override string ToString() => $"Cached {{ Token = ***, ExpiresAt = {ExpiresAt:O} }}";
+        public override string ToString() => $"Cached {{ Token = ***, Deadline = {Deadline} }}";
     }
 
     public ClientCredentialsTokenProvider(ITokenSource source, int skewSeconds = 30, TimeProvider? clock = null)
@@ -140,8 +143,8 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
             // A token the admin facade could not send fails the grant and is not cached — the next call asks the source
             // again. One it can send is cached as it goes out, trimmed.
             token = BearerToken.Sendable(ts.AccessToken) ?? throw new KeycloakAuthException(BearerToken.GrantRefused);
-            var expiresAt = _clock.GetUtcNow().AddSeconds(Math.Max(0, ts.ExpiresIn - Lead(ts.ExpiresIn)));
-            _cache = new Cached(token, expiresAt);
+            var lifetime = Math.Max(0, ts.ExpiresIn - Lead(ts.ExpiresIn));
+            _cache = new Cached(token, checked(_clock.GetTimestamp() + lifetime * _clock.TimestampFrequency));
         }
         catch (Exception ex)
         {
@@ -174,5 +177,5 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
             Interlocked.CompareExchange(ref _cache, null, c);
     }
 
-    private string? Fresh(Cached? c) => c is not null && _clock.GetUtcNow() < c.ExpiresAt ? c.Token : null;
+    private string? Fresh(Cached? c) => c is not null && _clock.GetTimestamp() < c.Deadline ? c.Token : null;
 }
