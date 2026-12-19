@@ -14,9 +14,14 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
 
     public AuthClient Auth { get; }
 
+    /// <summary>Builds the admin facade for <see cref="AdminAsync"/> — <see cref="AdminClient.CreateAsync"/>. Test seam: a
+    /// test replaces it to hold the build open while the client is disposed.</summary>
+    internal Func<ITokenProvider, CancellationToken, Task<AdminClient>> AdminFactory { get; set; }
+
     private KeycloakClient(KeycloakConfig config, HttpClient httpClient, AuthClient auth)
     {
         _config = config; _httpClient = httpClient; Auth = auth;
+        AdminFactory = (provider, ct) => AdminClient.CreateAsync(config, provider, ct);
     }
 
     public static KeycloakClient Create(KeycloakConfig config)
@@ -62,7 +67,7 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
         {
             if (_admin is { } fresh) return fresh;      // double-check under gate
             _adminTokenProvider ??= new ClientCredentialsTokenProvider(Auth, _config.ClockSkewSeconds);
-            var admin = await AdminClient.CreateAsync(_config, _adminTokenProvider, ct).ConfigureAwait(false); // failure not cached
+            var admin = await AdminFactory(_adminTokenProvider, ct).ConfigureAwait(false); // failure not cached
             _admin = admin;
             return admin;
         }
