@@ -16,13 +16,16 @@ import io.github.xzawed.keycloak.admin.AdminClient
 // 이미 조립)를 그대로 재사용한다 — 별도 팩토리 추가는 불필요했다. `tokenprovider.kt`의
 // `ClientCredentialsTokenProvider`는 §4 계약을 보이는 독립 유틸리티로 남는다(T5에서 이미 자체 테스트됨) —
 // 이 파사드가 admin에 직접 배선하지는 않는다.
-// ⚠️ admin 은 `lazy` 가 아니라 잠금 하나 + 닫힘 표시다 — `lazy` 의 `isInitialized()` 는 다른 스레드가 짓는 중이면 거짓이라
-// close() 가 그 admin 을 놓쳤고(누수), 닫은 뒤 접근은 새 admin 을 지었다. 짓기와 close() 가 같은 잠금이라 close() 는 짓는 중인
-// admin 을 기다렸다가 닫는다(ClientTest 「admin after close」).
+// ⚠️ admin 의 수명은 잠금 하나 + 닫힘 표시가 정한다 — `lazy` 의 `isInitialized()` 는 다른 스레드가 짓는 중이면 거짓이라
+// close() 가 그 admin 을 놓쳤고(누수), 닫은 뒤 접근은 새 admin 을 지었다. `adminLazy` 는 이제 잠금 안에서 부르는 팩토리일
+// 뿐이고 `isInitialized()` 는 쓰지 않는다. 짓기와 close() 가 같은 잠금이라 close() 는 짓는 중인 admin 을 기다렸다가 닫는다
+// (ClientTest 「admin after close」).
+// ⚠️ 생성자 인자 타입(`Lazy<AdminClient>`)을 바꾸지 말 것 — internal 생성자는 망글되지 않은 public JVM 생성자라, 바꾸면
+// kotlin-ci 의 japicmp(게시본 대비)가 CONSTRUCTOR_REMOVED 로 실패한다.
 public class KeycloakClient internal constructor(
     public val config: KeycloakConfig,
     public val auth: AuthClient,
-    private val adminFactory: () -> AdminClient,
+    private val adminLazy: Lazy<AdminClient>,
 ) : AutoCloseable {
     private val lock = Any()
 
@@ -40,7 +43,7 @@ public class KeycloakClient internal constructor(
         get() =
             synchronized(lock) {
                 check(!closed) { "KeycloakClient is closed" }
-                adminInstance ?: adminFactory().also { adminInstance = it }
+                adminInstance ?: adminLazy.value.also { adminInstance = it }
             }
 
     /** admin 이 이미 지어졌는지 — close() 가 쓰는 판단 그대로다(시험이 관측하는 것이 운영의 판단과 갈리지 않는다). */
@@ -67,15 +70,6 @@ public class KeycloakClient internal constructor(
 
     public companion object {
         /** Production entry point — creates auth eagerly and defers admin until first access. */
-        public fun create(config: KeycloakConfig): KeycloakClient = KeycloakClient(config, AuthClient(config), ConfiguredAdmin(config))
+        public fun create(config: KeycloakConfig): KeycloakClient = KeycloakClient(config, AuthClient(config), lazy { AdminClient(config) })
     }
-}
-
-// create() 의 admin 팩토리 — 람다가 아니라 이름 있는 클래스다. 파사드가 이것을 필드로 쥐므로 FacadeDumpTest 의 걷기가 닿고,
-// HostilePathMatrixTest 가 닿은 타입을 이름으로 다시 읽는다 — 람다의 숨은 클래스(`…$$Lambda/0x…`)는 그 이름으로 읽히지 않는다
-// (실측: ClassNotFoundException — Java `AdminPath.Items` 와 같은 함정).
-private class ConfiguredAdmin(
-    private val config: KeycloakConfig,
-) : () -> AdminClient {
-    override fun invoke(): AdminClient = AdminClient(config)
 }

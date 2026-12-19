@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 // ClientTest — KeycloakClient 파사드의 지연 생성/close 계약을 검증한다: auth 즉시 생성·admin 지연 생성·
 // close()가 미접근 admin을 강제로 실현시키지 않음(핵심 불변식)·admin 접근이 팩토리를 한 번 부름·close()가
 // auth와(실현됐다면) admin 둘 다 정리함. 실 `AdminClient(config)`는 KeycloakBuilder로 실 JAX-RS 클라이언트를
-// 만들므로 여기서는 절대 실현하지 않는다(대신 `error(...)` 던지는 팩토리 또는 MockK로 대체) — 오직
+// 만들므로 여기서는 절대 실현하지 않는다(대신 `error(...)` 던지는 lazy 팩토리 또는 MockK로 대체) — 오직
 // "admin이 실제로 접근됐는가"만 검증하고 admin 자체의 행동은 T8(AdminBoundaryTest)이 이미 커버한다.
 internal class ClientTest {
     private fun config() =
@@ -57,7 +57,7 @@ internal class ClientTest {
             KeycloakClient(
                 config(),
                 auth,
-                { error("admin must not be realized when it was never accessed") },
+                lazy { error("admin must not be realized when it was never accessed") },
             )
 
         client.close()
@@ -70,10 +70,14 @@ internal class ClientTest {
         val adminMock = mockk<AdminClient>(relaxed = true)
         var builds = 0
         val client =
-            KeycloakClient(config(), AuthClient(config())) {
-                builds++
-                adminMock
-            }
+            KeycloakClient(
+                config(),
+                AuthClient(config()),
+                lazy {
+                    builds++
+                    adminMock
+                },
+            )
 
         val first = client.admin
         val second = client.admin
@@ -88,7 +92,7 @@ internal class ClientTest {
     fun `close after accessing admin closes both auth and admin`() {
         val auth = mockk<AuthClient>(relaxed = true)
         val adminMock = mockk<AdminClient>(relaxed = true)
-        val client = KeycloakClient(config(), auth) { adminMock }
+        val client = KeycloakClient(config(), auth, lazy { adminMock })
 
         client.admin
         client.close()
@@ -116,10 +120,14 @@ internal class ClientTest {
     fun `admin after close never accessed throws without building`() {
         var builds = 0
         val client =
-            KeycloakClient(config(), mockk(relaxed = true)) {
-                builds++
-                mockk<AdminClient>(relaxed = true)
-            }
+            KeycloakClient(
+                config(),
+                mockk(relaxed = true),
+                lazy {
+                    builds++
+                    mockk<AdminClient>(relaxed = true)
+                },
+            )
 
         client.close()
 
@@ -131,7 +139,7 @@ internal class ClientTest {
     @Test
     fun `admin after close after admin was accessed throws instead of returning the closed admin`() {
         val adminMock = mockk<AdminClient>(relaxed = true)
-        val client = KeycloakClient(config(), mockk(relaxed = true)) { adminMock }
+        val client = KeycloakClient(config(), mockk(relaxed = true), lazy { adminMock })
         client.admin
 
         client.close()
@@ -144,7 +152,7 @@ internal class ClientTest {
     fun `admin after close - close is idempotent and closes auth and admin exactly once`() {
         val auth = mockk<AuthClient>(relaxed = true)
         val adminMock = mockk<AdminClient>(relaxed = true)
-        val client = KeycloakClient(config(), auth) { adminMock }
+        val client = KeycloakClient(config(), auth, lazy { adminMock })
         client.admin
 
         client.close()
@@ -157,7 +165,7 @@ internal class ClientTest {
     @Test
     fun `admin after close - auth stays available`() {
         val auth = mockk<AuthClient>(relaxed = true)
-        val client = KeycloakClient(config(), auth) { error("admin must not be built") }
+        val client = KeycloakClient(config(), auth, lazy { error("admin must not be built") })
 
         client.close()
 
@@ -176,11 +184,15 @@ internal class ClientTest {
         val building = CountDownLatch(1)
         val release = CountDownLatch(1)
         val client =
-            KeycloakClient(config(), mockk(relaxed = true)) {
-                building.countDown()
-                release.await(10, TimeUnit.SECONDS)
-                adminMock
-            }
+            KeycloakClient(
+                config(),
+                mockk(relaxed = true),
+                lazy {
+                    building.countDown()
+                    release.await(10, TimeUnit.SECONDS)
+                    adminMock
+                },
+            )
         val pool = Executors.newSingleThreadExecutor()
         try {
             val got = pool.submit<AdminClient> { client.admin }
