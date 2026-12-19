@@ -43,10 +43,13 @@ type Config struct {
 	SignatureAlgorithms []string
 	ConnectTimeout      int64 // ms; default 10000
 	ReadTimeout         int64 // ms; default 30000
-	ClockSkew           int64 // seconds; default 30
+	// ClockSkew is the exp/nbf tolerance (seconds; default 30). 0 means the
+	// default (30 s); an explicit zero cannot be expressed before the next major.
+	ClockSkew int64
 	// JwksMinRefetch is the minimum interval (seconds; default 30) between JWKS
 	// refetches triggered by an unresolved kid (key rotation) — a DoS-amplification
-	// cap. A forged random kid cannot flood the IdP faster than this.
+	// cap. A forged random kid cannot flood the IdP faster than this. 0 means the
+	// default (30 s); an explicit zero cannot be expressed before the next major.
 	JwksMinRefetch int64
 	// ExpectedAudience is the value Validate looks for in the token's aud claim.
 	// Unset, it defaults to ClientID (the previous behaviour). A stock realm does
