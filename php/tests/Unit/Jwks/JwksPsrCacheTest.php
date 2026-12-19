@@ -197,7 +197,7 @@ final class JwksPsrCacheTest extends TestCase
         $k = self::key();
         self::assertMatchesRegularExpression('/\A[A-Za-z0-9_.]{1,64}\z/', $k);
         self::assertStringStartsWith('kcsdk.jwks.', $k);
-        self::assertStringStartsWith(substr($k, strlen('kcsdk.jwks.')), hash('sha256', self::URI));
+        self::assertSame(substr(hash('sha256', self::URI), 0, 64 - strlen('kcsdk.jwks.')), substr($k, strlen('kcsdk.jwks.')));
         $other = self::cacheKeyOf(new JwksStore(self::URI . 'x', self::http([]), new HttpFactory(), cache: new ArrayCache()));
         self::assertNotSame($k, $other);
     }
@@ -281,34 +281,20 @@ final class ArrayCache implements CacheInterface
         return true;
     }
 
-    /** @return iterable<string, mixed> */
     public function getMultiple(iterable $keys, mixed $default = null): iterable
     {
-        $out = [];
-        foreach ($keys as $k) {
-            $out[$k] = $this->get($k, $default);
-        }
-
-        return $out;
+        throw new \LogicException('the SDK calls get and set only');
     }
 
-    /** @param iterable<string, mixed> $values */
+    /** @param iterable<mixed, mixed> $values */
     public function setMultiple(iterable $values, \DateInterval|int|null $ttl = null): bool
     {
-        foreach ($values as $k => $v) {
-            $this->set($k, $v, $ttl);
-        }
-
-        return true;
+        throw new \LogicException('the SDK calls get and set only');
     }
 
     public function deleteMultiple(iterable $keys): bool
     {
-        foreach ($keys as $k) {
-            $this->delete($k);
-        }
-
-        return true;
+        throw new \LogicException('the SDK calls get and set only');
     }
 
     public function has(string $key): bool
@@ -356,6 +342,7 @@ final class ThrowingCache implements CacheInterface
         throw $this->e;
     }
 
+    /** @param iterable<mixed, mixed> $values */
     public function setMultiple(iterable $values, \DateInterval|int|null $ttl = null): bool
     {
         throw $this->e;

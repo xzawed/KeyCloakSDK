@@ -104,6 +104,7 @@ dev(테스트 csproj — **앵커 있음**):
 | JWT(강화 검증) | `firebase/php-jwt` | `^7.1` |
 | HTTP(PSR-18) | `guzzlehttp/guzzle` | `^7.19.1` |
 | HTTP(PSR-17) | `guzzlehttp/psr7` | `^2.12.3` |
+| JWKS 캐시(PSR-16) | `psr/simple-cache` | `>=1.0 <4.0` |
 
 | 의존성 | 좌표 | 버전 |
 |---|---|---|

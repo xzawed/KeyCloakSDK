@@ -8,6 +8,7 @@ use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\StreamInterface;
+use Psr\SimpleCache\CacheInterface;
 use Xzawed\Keycloak\Exception\KeycloakTransportError;
 use Xzawed\Keycloak\Exception\SanitizedCause;
 use Xzawed\Keycloak\KeycloakConfig;
@@ -17,6 +18,7 @@ use Xzawed\Keycloak\Exception\TokenValidationError;
  * DoS-safe JWKS store: caches by kid; within the lifetime (300 seconds) it refetches only for an unresolved kid, and the
  * refetch is rate-limited.
  * Blocks the unauthenticated DoS amplification in which forged-signature (wrong kid) spam hits the IdP.
+ * An optional PSR-16 cache shares the JWKS document across processes (PHP-FPM) — see the constructor's `$cache`.
  */
 final class JwksStore
 {
@@ -43,6 +45,19 @@ final class JwksStore
      */
     public const JWKS_READ_CHUNK_BYTES = 8192;
 
+    /**
+     * TTL (seconds) of the JWKS document written to the optional PSR-16 cache. Keys rotate rarely, and a key ID the
+     * cached document does not hold still goes to the network (under the usual refetch rate limit), so a new signing key
+     * is picked up regardless of this TTL.
+     *
+     * ⚠️ The reverse is not covered: a key **removed** from the realm stays usable for up to this long through the shared
+     * cache, whereas the in-memory key set expires after 300 seconds. Without a cache nothing changes.
+     */
+    public const JWKS_CACHE_TTL_SECONDS = 3600;
+
+    /** Prefix of the PSR-16 key; the rest is the JWKS URI's SHA-256 hex, cut so the key stays within PSR-16's 64 characters. */
+    private const CACHE_KEY_PREFIX = 'kcsdk.jwks.';
+
     /** @var array<string,array<string,mixed>> kid → JWK */
     private array $keys = [];
     /** `$keys` 를 가져온 적재가 끝난 단조 시각(초) — 수명의 기준. null 이면 아직 적재하지 못했다. */
@@ -65,6 +80,15 @@ final class JwksStore
      */
     private \Closure $clock;
 
+    /**
+     * @param CacheInterface|null $cache Optional PSR-16 cache that shares the JWKS document (public keys only) between
+     *   processes — under PHP-FPM every request is a new process, so without it the first validation of every request
+     *   fetches the JWKS. Tokens are never put in it: they stay in memory. A cached document is parsed and filtered
+     *   exactly like a fetched one (size cap, `oct` keys dropped, at least one usable key); anything else, and any
+     *   exception the cache throws, is a miss.
+     *   ⚠️ The cache is your trust boundary: anyone who can write its entry can plant signing keys, and the SDK then
+     *   accepts tokens signed with them. Use a cache only your application writes.
+     */
     public function __construct(
         private readonly string $jwksUri,
         private readonly ClientInterface $http,
@@ -73,6 +97,7 @@ final class JwksStore
         // `final class` + public 생성자라 소비자가 파사드를 거치지 않고 직접 생성할 수 있고,
         // 예전에는 그 경로가 문서의 30이 아니라 60을 받았다(2026-08-13 Task D1).
         private readonly int $minRefetchIntervalSeconds = KeycloakConfig::DEFAULT_JWKS_MIN_REFETCH_SECONDS,
+        private readonly ?CacheInterface $cache = null,
     ) {
         $this->clock = static fn (): float => (float) \hrtime(true) / 1e9;
         $this->backoff = new FailureBackoff(fn (): float => ($this->clock)());
@@ -87,9 +112,17 @@ final class JwksStore
     public function getKeyByKid(#[\SensitiveParameter] string $kid): array
     {
         $fetchedAt = $this->fetchedAt;
+        $cacheRead = false;
         if ($fetchedAt === null || ($this->clock)() - $fetchedAt >= self::JWKS_MAX_AGE_SECONDS) {
-            // 초기 로드와 수명이 지난 집합은 같은 콜드 적재다 — rate-limit 을 소모하지 않고(첫 키회전 허용), 실패하면 그 오류로 끝난다
-            $this->fetch();
+            // 초기 로드와 수명이 지난 집합은 같은 콜드 적재다 — rate-limit 을 소모하지 않고(첫 키회전 허용), 실패하면 그 오류로 끝난다.
+            // 공유 캐시가 먼저다 — 쓸 수 있는 문서면 네트워크도 실패 백오프도 건드리지 않는다.
+            $cacheRead = true;
+            $cached = $this->readCache();
+            if ($cached !== null) {
+                $this->adopt($cached);
+            } else {
+                $this->fetch();
+            }
         }
         if (isset($this->keys[$kid])) {
             return $this->keys[$kid];
@@ -104,6 +137,15 @@ final class JwksStore
         // stamp-after-fetch면 실패한 fetch가 lastRefetchAt을 갱신하지 못해, 위조 kid 스팸이
         // IdP를 무제한 때린다(미인증 DoS 증폭). Rust/Go/Python/Ruby 동형.
         $this->lastRefetchAt = $now;
+        // 다른 프로세스가 회전 뒤의 문서를 이미 캐시에 썼을 수 있다 — 그 문서가 kid 를 풀면 네트워크로 가지 않는다.
+        // ⚠️ 읽기는 게이트 **뒤**다 — 앞이면 위조 kid 스팸이 캐시 백엔드를 무제한 두드린다. 이 호출의 콜드 적재가 방금
+        // 읽었으면 다시 읽지 않는다(같은 문서다).
+        $cached = $cacheRead ? null : $this->readCache();
+        if ($cached !== null && isset($cached[$kid])) {
+            $this->adopt($cached);
+
+            return $cached[$kid];
+        }
         $this->fetch();
         if (isset($this->keys[$kid])) {
             return $this->keys[$kid];
@@ -154,12 +196,80 @@ final class JwksStore
                 sprintf('JWKS response exceeds %d bytes', self::JWKS_MAX_BYTES),
             );
         }
-        $json = json_decode($buf, true);
         // ⚠️ 「JWKS response invalid」 는 접두로 남는다 — 소비자가 그 문구로 맞출 수 있다. 뒤에 원인을 붙여 503 과 깨진
         // 본문을 가른다(예전에는 같은 문구였다). 상태를 먼저 본다 — JSON 아닌 오류 본문도 상태로 말한다.
         if ($response->getStatusCode() !== 200) {
             throw new KeycloakTransportError(sprintf('JWKS response invalid: HTTP %d', $response->getStatusCode()));
         }
+        $map = self::parse($buf);
+        $this->adopt($map);
+        $this->writeCache($buf);
+    }
+
+    /**
+     * 공유 캐시의 문서를 읽어 네트워크 본문과 **같은** 길(상한 · {@see parse()})로 판정한다. 없음 · 문자열 아님 · 상한 초과 ·
+     * 파싱 실패 · 캐시가 던진 예외는 모두 미스(null)다 — 캐시는 검증을 실패시키지 않는다. 미스 뒤의 성공한 받기가 덮어쓴다.
+     *
+     * @return array<string,array<string,mixed>>|null kid → JWK
+     */
+    private function readCache(): ?array
+    {
+        if ($this->cache === null) {
+            return null;
+        }
+        try {
+            $doc = $this->cache->get($this->cacheKey());
+        } catch (\Throwable) {
+            return null;
+        }
+        if (!is_string($doc) || strlen($doc) > self::JWKS_MAX_BYTES) {
+            return null;
+        }
+        try {
+            return self::parse($doc);
+        } catch (KeycloakTransportError) {
+            return null;
+        }
+    }
+
+    /** 성공한 받기의 본문을 받은 그대로 쓴다. 캐시가 던지면 쓰지 않고 넘어간다(검증은 이미 성공했다). */
+    private function writeCache(string $doc): void
+    {
+        if ($this->cache === null) {
+            return;
+        }
+        try {
+            $this->cache->set($this->cacheKey(), $doc, self::JWKS_CACHE_TTL_SECONDS);
+        } catch (\Throwable) {
+            // 미스와 같다 — 다음 프로세스가 다시 받는다
+        }
+    }
+
+    /**
+     * PSR-16 가 모든 구현에 요구하는 키는 `A-Z a-z 0-9 _ .` 로 64 자까지다 — 접두 11 자 + SHA-256 hex 앞 53 자(212 비트).
+     */
+    private function cacheKey(): string
+    {
+        return self::CACHE_KEY_PREFIX . substr(hash('sha256', $this->jwksUri), 0, 64 - strlen(self::CACHE_KEY_PREFIX));
+    }
+
+    /** @param array<string,array<string,mixed>> $map */
+    private function adopt(array $map): void
+    {
+        $this->keys = $map;
+        $this->fetchedAt = ($this->clock)(); // 수명은 적재가 끝난 이 시각부터다(강제 재조회도 다시 시작한다)
+    }
+
+    /**
+     * JWKS 본문을 kid → JWK 로 푼다 — 네트워크 본문과 공유 캐시의 문서가 **같이** 지나는 유일한 길이다.
+     *
+     * @return array<string,array<string,mixed>>
+     *
+     * @throws KeycloakTransportError 키 집합이 아니거나 쓸 수 있는 키가 없다
+     */
+    private static function parse(string $buf): array
+    {
+        $json = json_decode($buf, true);
         if (!is_array($json) || !isset($json['keys']) || !is_array($json['keys'])) {
             throw new KeycloakTransportError('JWKS response invalid: body is not a JWK set');
         }
@@ -191,8 +301,8 @@ final class JwksStore
             // 원소가 있었는데 다 버려졌으면(kid 없음 · oct) 「키 없음」이 아니라 「쓸 수 있는 키 없음」이다.
             throw new KeycloakTransportError($json['keys'] === [] ? 'JWKS response contains no keys' : 'JWKS response contains no usable keys');
         }
-        $this->keys = $map;
-        $this->fetchedAt = ($this->clock)(); // 수명은 적재가 끝난 이 시각부터다(강제 재조회도 다시 시작한다)
+
+        return $map;
     }
 
     /**
