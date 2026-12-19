@@ -10,7 +10,11 @@ import java.util.Optional;
  *
  * <p>Wiring it here alone would break the §4 isomorphism — the other eight would have to follow in
  * the same change.
+ *
+ * @deprecated Unused: no SDK path reads or writes a {@code TokenStore}. Removed in 2.0 — keep tokens in your own
+ *     storage.
  */
+@Deprecated(since = "1.4.0", forRemoval = true)
 public interface TokenStore {
   void save(TokenSet tokens);
   Optional<TokenSet> load();

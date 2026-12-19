@@ -315,6 +315,7 @@ class FacadeDumpTest {
    * 공개 API 로 뿌리를 만들고, 그 과정이 흘려 넣은 비밀 전부를 {@code canaries} 에 남긴다. {@link HostilePathMatrixTest}
    * 가 선언 집합을 파생하려고 같은 뿌리·걷기를 쓴다(두 번째 걷기를 만들지 않는다).
    */
+  @SuppressWarnings("removal") // InMemoryTokenStore 는 2.0 에서 지울 때까지 공개 타입이라 덤프 대상이다.
   static Map<String, Object> roots(FakeIdp idp, RSAKey key, Map<String, String> canaries,
       List<AutoCloseable> closers) throws Exception {
     KeycloakConfig.Builder builder = KeycloakConfig.builder()
