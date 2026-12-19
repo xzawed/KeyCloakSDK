@@ -1,7 +1,6 @@
 import KcAdminClient from '@keycloak/keycloak-admin-client'
 import { revalidateForAdmin, type KeycloakConfig } from '../config.js'
 import { ConnectPool } from '../connect-pool.js'
-import { KeycloakConfigError } from '../errors.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
 import { call } from './call.js'
 import { ClientsResource } from './clients.js'
@@ -59,11 +58,11 @@ export class AdminClient {
 
   /**
    * Creates the admin-client, registers `tokenProvider` and then obtains the initial token. It injects the read
-   * timeout of `config` so admin calls never wait forever (not injected = thread-exhaustion DoS). Without a
-   * clientSecret it fails with {@link KeycloakConfigError} before any network access, and likewise when `config` fails
-   * the `defineConfig` checks (serverUrl, a realm of exactly "." or "..", timeouts) — clientId excepted, which this
-   * path never reads. A config that did not come from `defineConfig` is checked the same way; the client uses the
-   * normalised copy.
+   * timeout of `config` so admin calls never wait forever (not injected = thread-exhaustion DoS). It fails with
+   * `KeycloakConfigError` before any network access when `config` fails the `defineConfig` checks (serverUrl, a
+   * realm of exactly "." or "..", timeouts) — clientId and clientSecret excepted, which this path never reads:
+   * `tokenProvider` authenticates. A config that did not come from `defineConfig` is checked the same way; the client
+   * uses the normalised copy.
    *
    * It registers the SDK's caching {@link TokenProvider} instead of admin-client's built-in TokenManager. When the
    * access token expires, the built-in TokenManager only tries the refresh_token grant (`#refreshAccessToken`), and
@@ -74,9 +73,6 @@ export class AdminClient {
    * response with `decodeToken(undefined)`.
    */
   static async create(config: KeycloakConfig, tokenProvider: TokenProvider): Promise<AdminClient> {
-    if (config.clientSecret === undefined) {
-      throw new KeycloakConfigError('clientSecret is required for admin client-credentials')
-    }
     // `defineConfig` 를 거치지 않은 객체(평범한 JS 객체 · 인터페이스를 채운 TS 리터럴)도 같은 규칙을 탄다 — 전에는
     // realm ".." · serverUrl "ftp://…" 이 생성을 통과했다(실측: 첫 호출에서야 KeycloakTransportError). 정규화한 사본을 쓴다.
     const cfg = revalidateForAdmin(config)
