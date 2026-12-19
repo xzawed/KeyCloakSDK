@@ -92,6 +92,27 @@ mod tests {
         assert!(ts.is_expired(1290, 30)); // 1290+30 >= 1300
     }
 
+    /// `now + skew` 은 포화 덧셈이다 — 터무니없는 skew(또는 now)가 디버그에서 패닉하거나 릴리스에서 감겨 만료된 토큰을
+    /// 살려 두지 않는다. 넘치는 합은 `u64::MAX` 라 어떤 `expires_at` 이든 만료다(보수적). 먼 미래(`u64::MAX`)로 포화된
+    /// `expires_at`(expires_in_overflow)도 정상 skew 로는 만료가 아니다.
+    #[test]
+    fn is_expired_saturates_on_expires_in_overflow() {
+        let mut ts = TokenSet {
+            access_token: "a".into(),
+            token_type: "Bearer".into(),
+            expires_in: u64::MAX,
+            refresh_token: None,
+            id_token: None,
+            scope: None,
+            expires_at: Some(u64::MAX),
+        };
+        assert!(!ts.is_expired(1_800_000_000, 30));
+        assert!(ts.is_expired(1_800_000_000, u64::MAX));
+        assert!(ts.is_expired(u64::MAX, 1));
+        ts.expires_at = Some(1300);
+        assert!(ts.is_expired(1200, u64::MAX));
+    }
+
     #[test]
     fn unknown_expiry_treated_as_expired() {
         // expires_at=None(만료 불명)은 보수적으로 만료로 판정 — provider가 영구 캐시하지 않도록
