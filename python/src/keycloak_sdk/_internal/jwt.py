@@ -9,6 +9,7 @@ typ 허용 목록 ID 와 azp)가 붙는다.
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Collection
 from typing import Any, Literal
@@ -122,6 +123,21 @@ def _header(token: str | bytes) -> dict[str, Any]:
     return header if isinstance(header, dict) else {}
 
 
+def _instant(value: object) -> float | None:
+    """`exp` · `nbf` 의 초 — JSON 수(정수 · 실수, 불리언 아님)이고 유한한 double 이면 그 값,
+    아니면 `None`(거부). joserfc 는 페이로드를 그냥 `json.loads` 로 읽어 `1e400` 이 `inf`,
+    `NaN` · `Infinity` 도 그대로 들어온다 — 예전의 `float(exp)` 비교는 그것을 만료되지 않는 토큰으로
+    받았고 문자열 `"9999999999"` 도 받았다. double 로 넘치는 정수(10**400)도 유한하지 않은 것과
+    같다(`float()` 가 `OverflowError`)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        seconds = float(value)
+    except OverflowError:
+        return None
+    return seconds if math.isfinite(seconds) else None
+
+
 class JwtValidator:
     """joserfc 기반 자체 강화 JWT 검증기.
 
@@ -191,17 +207,10 @@ class JwtValidator:
             raise decoded
 
         claims: dict[str, Any] = dict(decoded.claims)
-        malformed = False
-        try:
-            self._check_claims(claims)
-        except TokenValidationError:
-            raise
-        except Exception:  # 잘못된 타입의 클레임(예: exp/nbf가 숫자가 아님)이
-            # float() 변환 등에서 raw ValueError/TypeError를 던지는 것을 방지한다. 그 예외는
-            # 클레임 값을 인용하므로(`could not convert string to float: '…'`) 사슬에 남기지 않는다.
-            malformed = True
-        if malformed:
-            raise TokenValidationError("Malformed claim value")
+        # 클레임 검사는 변환하지 않고 타입을 먼저 본다(`_instant`) — 예전의 `float(exp)` 는 문자열을
+        # 받아 주고(`"9999999999"`) 그 밖의 값에서 값을 인용하는 raw 예외를 던져 `Malformed claim
+        # value` 로 덮었다. 이제 거부는 전부 고정 문구의 `TokenValidationError` 다.
+        self._check_claims(claims)
 
         aud = claims.get("aud")
         if isinstance(aud, list):
@@ -252,12 +261,19 @@ class JwtValidator:
         exp = claims.get("exp")
         if exp is None:
             raise TokenValidationError("Missing exp claim")
-        if now - self._skew >= float(exp):
+        expires = _instant(exp)
+        if expires is None:
+            raise TokenValidationError("Invalid exp claim")
+        if now - self._skew >= expires:
             raise TokenValidationError("Token expired")
 
         nbf = claims.get("nbf")
-        if nbf is not None and now + self._skew < float(nbf):
-            raise TokenValidationError("Token not yet valid")
+        if nbf is not None:
+            not_before = _instant(nbf)
+            if not_before is None:
+                raise TokenValidationError("Invalid nbf claim")
+            if now + self._skew < not_before:
+                raise TokenValidationError("Token not yet valid")
 
         if self._kind == "id_token":
             # 종류가 azp 보다 먼저다 — 그 토큰이 id_token 인지가 azp 를 읽을 전제다.
