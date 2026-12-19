@@ -351,8 +351,7 @@ public class AuthClient {
   // configuredScope 그대로다.
   private Scope authorizationScope() {
     Scope scope = new Scope("openid");
-    for (String s : config.getScopes()) {
-      if (s == null) continue;
+    for (String s : config.getScopes()) { // 원소는 null 이 아니다 — KeycloakConfig 가 requireNoNulls · List.copyOf
       for (String token : s.split(" ")) {
         if (!token.isBlank() && !token.equals("openid")) scope.add(token);
       }

@@ -80,6 +80,7 @@ public class AuthClientTests : IDisposable
             (new[] { "profile", "openid", "email" }, "openid profile email"),
             (new[] { "openid profile" }, "openid profile"),
             (new[] { "OPENID" }, "openid OPENID"),
+            (new[] { " profile  email " }, "openid profile email"),
         };
         var wrong = new List<string>();
         foreach (var (scopes, want) in cases)

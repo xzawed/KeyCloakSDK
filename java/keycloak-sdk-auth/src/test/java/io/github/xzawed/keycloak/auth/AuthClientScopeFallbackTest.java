@@ -59,10 +59,12 @@ class AuthClientScopeFallbackTest {
     java.util.List<String> wrong = new java.util.ArrayList<>();
     if (!"openid".equals(scopeParam(byDefault))) wrong.add("default → " + scopeParam(byDefault));
     String[][] inputs = {
-      {}, {"profile"}, {"openid", "profile"}, {"profile", "openid", "email"}, {"openid profile"}, {"OPENID"}
+      {}, {"profile"}, {"openid", "profile"}, {"profile", "openid", "email"}, {"openid profile"}, {"OPENID"},
+      {" profile  email "}
     };
     String[] wants = {
-      "openid", "openid profile", "openid profile", "openid profile email", "openid profile", "openid OPENID"
+      "openid", "openid profile", "openid profile", "openid profile email", "openid profile", "openid OPENID",
+      "openid profile email"
     };
     for (int i = 0; i < inputs.length; i++) {
       String got = scopeParam(urlFor(inputs[i]));
