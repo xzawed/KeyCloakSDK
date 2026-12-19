@@ -2,6 +2,7 @@ package keycloak
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -66,6 +67,29 @@ func TestProviderCache_monotonic_WhenTheWallClockStepsBack(t *testing.T) {
 	}
 	if n := calls.Load(); n != 2 {
 		t.Fatalf("source called %d times, want 2", n)
+	}
+}
+
+// An expires_in near the int64 maximum (a custom TokenSource can return one) saturates the deadline at the far future: the
+// grant succeeds, the token is cached, and the next call is served from the cache. Lifetime seconds times time.Second
+// overflowed int64 nanoseconds to a negative Duration — a deadline in the past, so every call granted again.
+func TestProviderCache_expires_in_overflow_SaturatesTheDeadline(t *testing.T) {
+	for _, expiresIn := range []int64{math.MaxInt64, math.MaxInt64 / int64(time.Second) * 4, 200 * 365 * 86400} {
+		t.Run(strconv.FormatInt(expiresIn, 10), func(t *testing.T) {
+			var calls atomic.Int32
+			p := NewClientCredentialsTokenProvider(func(context.Context) (*TokenSet, error) {
+				n := calls.Add(1)
+				return &TokenSet{AccessToken: "AT" + strconv.Itoa(int(n)), ExpiresIn: expiresIn}, nil
+			}, 30)
+			for i := 0; i < 2; i++ {
+				if tok, err := p.Token(context.Background()); err != nil || tok != "AT1" {
+					t.Fatalf("call %d: Token() = %q, %v — want AT1", i+1, tok, err)
+				}
+			}
+			if n := calls.Load(); n != 1 {
+				t.Fatalf("source called %d times, want 1", n)
+			}
+		})
 	}
 }
 

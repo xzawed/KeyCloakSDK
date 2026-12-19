@@ -152,6 +152,23 @@ public class TokenProviderTests
         Assert.Equal(1, src.Calls);
     }
 
+    // An expires_in near long.MaxValue (a custom ITokenSource can return one) saturates the deadline at the far future: the
+    // grant succeeds and the token is cached. The deadline arithmetic overflowed — a raw OverflowException (before:
+    // AddSeconds' ArgumentOutOfRangeException) reached the admin caller. Both the system clock and a clock whose timestamp is
+    // already high.
+    [Theory]
+    [InlineData(long.MaxValue, false)]
+    [InlineData(long.MaxValue / TimeSpan.TicksPerSecond / 10 * 6, true)]
+    public async Task Cache_expires_in_overflow_saturates_the_deadline_and_caches(long expiresIn, bool highTimestamp)
+    {
+        var src = new CountingSource { ExpiresIn = expiresIn, DelayMs = 0 };
+        TimeProvider clock = highTimestamp ? new ManualClock { Ticks = long.MaxValue / 2 } : TimeProvider.System;
+        var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: clock);
+        var first = await p.GetAccessTokenAsync();
+        Assert.Equal(first, await p.GetAccessTokenAsync());
+        Assert.Equal(1, src.Calls);
+    }
+
     // Covers the non-null side of `clock ?? TimeProvider.System` (ctor injects the caller's clock).
     [Fact]
     public async Task Explicit_clock_injected_and_used()
