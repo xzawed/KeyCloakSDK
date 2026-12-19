@@ -160,9 +160,8 @@ func TestSuccessStatusOAuthErrorProviderCachesNothing(t *testing.T) {
 // TestProviderShortLivedTokenCachedUntilHalfItsLifetime — a token whose expires_in was at most the clock skew was cached
 // until expires_in - skew, i.e. never: every admin call made a grant (registry token-cache-margin-is-clock-skew). Its
 // lead is now floor(expires_in / 2): expires_in 20 at skew 30 is cached for 10 s. A token longer than the skew keeps the
-// skew as its lead (control: expires_in 60 is cached 30 s, not 60). The provider reads time.Now, so "k seconds later"
-// is the stored expiry moved k seconds back — cached() compares now < expireAt, the same comparison. Each offset stays a
-// whole second clear of its boundary, so a second ticking during the test changes no outcome.
+// skew as its lead (control: expires_in 60 is cached 30 s, not 60). The provider reads its clock seam (p.now); here a
+// stepClock moves the wall and the monotonic reading together (TestProviderCache_monotonic_* moves them apart).
 func TestProviderShortLivedTokenCachedUntilHalfItsLifetime(t *testing.T) {
 	for _, tc := range []struct {
 		name                    string
@@ -184,26 +183,27 @@ func TestProviderShortLivedTokenCachedUntilHalfItsLifetime(t *testing.T) {
 					t.Fatalf("%s: Token() = %q, %v — want %q (grants so far: %d)", when, tok, err, want, calls.Load())
 				}
 			}
-			later := func(sec int64) {
-				p.mu.Lock()
-				p.expireAt -= sec
-				p.mu.Unlock()
-			}
+			t0 := time.Now()
+			clk := &stepClock{t: t0}
+			p.now = clk.now
+			later := func(sec int64) { clk.set(t0.Add(time.Duration(sec) * time.Second)) }
 
-			before := time.Now().Unix()
 			token("AT1", "the first call")
-			after := time.Now().Unix()
 			p.mu.Lock()
-			expireAt := p.expireAt
+			deadline := p.deadline
 			p.mu.Unlock()
-			if expireAt < before+tc.lifetime || expireAt > after+tc.lifetime {
-				t.Fatalf("cached until %d, want the grant time (%d..%d) + %d s", expireAt, before, after, tc.lifetime)
+			if got := deadline.Sub(t0); got != time.Duration(tc.lifetime)*time.Second {
+				t.Fatalf("cached for %v after the grant, want %d s", got, tc.lifetime)
 			}
 			token("AT1", "the second call")
 			later(tc.inside)
 			token("AT1", strconv.FormatInt(tc.inside, 10)+" s after the grant")
-			later(tc.pastTheBoundary - tc.inside)
-			token("AT2", strconv.FormatInt(tc.pastTheBoundary, 10)+" s after the grant")
+			later(tc.lifetime - 1)
+			token("AT1", strconv.FormatInt(tc.lifetime-1, 10)+" s after the grant")
+			later(tc.lifetime)
+			token("AT2", strconv.FormatInt(tc.lifetime, 10)+" s after the grant — the deadline")
+			later(tc.pastTheBoundary)
+			token("AT2", strconv.FormatInt(tc.pastTheBoundary, 10)+" s after the grant — the new token")
 			if n := calls.Load(); n != 2 {
 				t.Fatalf("source called %d times, want 2", n)
 			}

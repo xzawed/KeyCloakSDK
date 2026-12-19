@@ -62,10 +62,20 @@ public class TokenProviderTests
     // ── Short-lived token: the cache lead is the skew only while expires_in > skew, else floor(expires_in / 2). Before, a token
     // with expires_in <= skew (30) was never cached — every call granted anew. ──
 
+    // The wall clock (GetUtcNow) and the monotonic clock (GetTimestamp) move separately: Advance moves both, as time passing
+    // does; a step of the wall clock alone (NTP, VM resume, a manual change) is Now = ... with Ticks left where it is.
     sealed class ManualClock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 12, 19, 0, 0, 0, TimeSpan.Zero);
+        public long Ticks = 1_000_000_000;
         public override DateTimeOffset GetUtcNow() => Now;
+        public override long GetTimestamp() => Ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public void Advance(double seconds)
+        {
+            Now = Now.AddSeconds(seconds);
+            Ticks += (long)(seconds * TimeSpan.TicksPerSecond);
+        }
     }
 
     [Fact]
@@ -86,10 +96,10 @@ public class TokenProviderTests
         var src = new CountingSource { ExpiresIn = 20, DelayMs = 0 };
         var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: clock);
         var first = await p.GetAccessTokenAsync();
-        clock.Now = clock.Now.AddSeconds(9);                 // 1 s before obtained + 20 - 10
+        clock.Advance(9);                                    // 1 s before obtained + 20 - 10
         Assert.Equal(first, await p.GetAccessTokenAsync());
         Assert.Equal(1, src.Calls);
-        clock.Now = clock.Now.AddSeconds(1);                 // obtained + 10 — past the lead
+        clock.Advance(1);                                    // obtained + 10 — past the lead
         Assert.NotEqual(first, await p.GetAccessTokenAsync());
         Assert.Equal(2, src.Calls);
     }
@@ -104,12 +114,42 @@ public class TokenProviderTests
         var src = new CountingSource { ExpiresIn = expiresIn, DelayMs = 0 };
         var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: clock);
         var first = await p.GetAccessTokenAsync();
-        clock.Now = clock.Now.AddSeconds(expiresIn - 31);    // 1 s before obtained + expires_in - 30
+        clock.Advance(expiresIn - 31);                       // 1 s before obtained + expires_in - 30
         Assert.Equal(first, await p.GetAccessTokenAsync());
         Assert.Equal(1, src.Calls);
-        clock.Now = clock.Now.AddSeconds(1);                 // obtained + expires_in - 30
+        clock.Advance(1);                                    // obtained + expires_in - 30
         Assert.NotEqual(first, await p.GetAccessTokenAsync());
         Assert.Equal(2, src.Calls);
+    }
+
+    // ── The cache decision is on the monotonic clock (registry token-cache-wall-clock). It was the wall clock, so a step back
+    // after the grant (NTP, VM resume, a manual change) kept serving a token past its lifetime — the server answers 401 — and a
+    // step forward granted again early. TokenSet.ExpiresAt / IsExpired stay on the wall clock. ──
+
+    [Fact]
+    public async Task Cache_is_monotonic_wall_clock_stepping_back_does_not_keep_the_token_past_its_deadline()
+    {
+        var clock = new ManualClock();
+        var src = new CountingSource { ExpiresIn = 300, DelayMs = 0 };
+        var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: clock);
+        var first = await p.GetAccessTokenAsync();
+        clock.Now = clock.Now.AddHours(-1);
+        clock.Ticks += 271 * TimeSpan.TicksPerSecond;        // past expires_in 300 - lead 30
+        Assert.NotEqual(first, await p.GetAccessTokenAsync());
+        Assert.Equal(2, src.Calls);
+    }
+
+    [Fact]
+    public async Task Cache_is_monotonic_wall_clock_stepping_forward_does_not_regrant_a_fresh_token()
+    {
+        var clock = new ManualClock();
+        var src = new CountingSource { ExpiresIn = 300, DelayMs = 0 };
+        var p = new ClientCredentialsTokenProvider(src, skewSeconds: 30, clock: clock);
+        var first = await p.GetAccessTokenAsync();
+        clock.Now = clock.Now.AddHours(1);
+        clock.Ticks += 1 * TimeSpan.TicksPerSecond;
+        Assert.Equal(first, await p.GetAccessTokenAsync());
+        Assert.Equal(1, src.Calls);
     }
 
     // Covers the non-null side of `clock ?? TimeProvider.System` (ctor injects the caller's clock).
