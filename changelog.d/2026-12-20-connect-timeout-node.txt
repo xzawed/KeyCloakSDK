@@ -1,0 +1,4 @@
+langs: node
+section: Fixed
+---
+Node: `connectTimeoutMs` 가 이제 실제로 연결 단계(TCP 연결과 `https://` 의 TLS 핸드셰이크)를 제한합니다. 전에는 검증만 하고 쓰지 않아, 끝나지 않는 연결은 설정과 무관하게 Node 전역 디스패처의 연결 타임아웃이나 `readTimeoutMs` 까지 기다렸습니다. `AuthClient` 와 `AdminClient` 가 각자 이 값으로 만든 연결 풀(새 런타임 의존성 `undici` 의 `Agent`)을 갖고 그랜트 · introspection · logout · JWKS · admin 파사드 · `raw()` 요청이 그것을 지나며, 늦은 연결은 `KeycloakTransportError` 입니다. `close()` 는 이제 그 풀을 닫으므로 닫은 뒤의 요청은 실패합니다(두 번 불러도 됩니다). `readTimeoutMs` 는 전과 같이 교환 전체를 제한하고, `JwtValidator.forJwksUri` 단독 검증기는 전역 디스패처를 그대로 씁니다.

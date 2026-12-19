@@ -1,4 +1,5 @@
 import { types } from 'node:util'
+import type { ConnectPool } from '../connect-pool.js'
 import { KeycloakAdminError, KeycloakTransportError } from '../errors.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
 import { jsonMedia, readCapped, TOKEN_RESPONSE_MAX_BYTES } from '../token-response-cap.js'
@@ -27,12 +28,14 @@ export const BODY_WITHHELD = 'response body withheld'
 /**
  * Where the facade's requests go — `AdminClient.create` builds it once and the five resources share it. It holds
  * the same values that were given to the admin-client of `raw()` (server address · read deadline · token
- * provider). `raw().setConfig()` does not change it.
+ * provider · connection pool). `raw().setConfig()` does not change it.
  */
 export interface AdminHttp {
   readonly serverUrl: string
   readonly timeoutMs: number
   readonly tokenProvider: TokenProvider
+  /** The `AdminClient`'s connection pool — connect bounded by `connectTimeoutMs`, closed by `AdminClient.close`. */
+  readonly pool: ConnectPool
 }
 
 /**
@@ -161,14 +164,18 @@ async function send(
     ['accept-encoding', 'identity'],
   ])
   if (json !== undefined) headers.set('content-type', 'application/json')
-  const res = await fetch(target(http, path, query), {
-    redirect: 'manual',
-    ...(json === undefined ? {} : { body: json }),
-    headers,
-    method,
-    // 읽기 기한은 늘 있다 — `AdminClient.create` 가 설정을 다시 검사해 readTimeoutMs 는 1..2^31-1 이다.
-    signal: AbortSignal.timeout(http.timeoutMs),
-  })
+  const res = await fetch(
+    target(http, path, query),
+    // 연결 단계는 풀의 connectTimeoutMs 가, 교환 전체는 아래 읽기 기한이 묶는다.
+    http.pool.init({
+      redirect: 'manual',
+      ...(json === undefined ? {} : { body: json }),
+      headers,
+      method,
+      // 읽기 기한은 늘 있다 — `AdminClient.create` 가 설정을 다시 검사해 readTimeoutMs 는 1..2^31-1 이다.
+      signal: AbortSignal.timeout(http.timeoutMs),
+    }),
+  )
   if (res.status === 401) invalidate(http.tokenProvider, bearer)
   return { res, bearer }
 }

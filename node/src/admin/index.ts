@@ -1,5 +1,6 @@
 import KcAdminClient from '@keycloak/keycloak-admin-client'
 import { revalidateForAdmin, type KeycloakConfig } from '../config.js'
+import { ConnectPool } from '../connect-pool.js'
 import { KeycloakConfigError } from '../errors.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
 import { call } from './call.js'
@@ -44,9 +45,11 @@ export class AdminClient {
   readonly roles: RolesResource
   readonly groups: GroupsResource
   readonly #kc: KcAdminClient
+  readonly #http: AdminHttp
 
   private constructor(kc: KcAdminClient, http: AdminHttp, realm: string) {
     this.#kc = kc
+    this.#http = http
     this.users = new UsersResource(http, realm)
     this.clients = new ClientsResource(http, realm)
     this.realms = new RealmsResource(http)
@@ -77,6 +80,8 @@ export class AdminClient {
     // `defineConfig` 를 거치지 않은 객체(평범한 JS 객체 · 인터페이스를 채운 TS 리터럴)도 같은 규칙을 탄다 — 전에는
     // realm ".." · serverUrl "ftp://…" 이 생성을 통과했다(실측: 첫 호출에서야 KeycloakTransportError). 정규화한 사본을 쓴다.
     const cfg = revalidateForAdmin(config)
+    // 이 AdminClient 의 연결 풀 — 파사드와 `raw()` 가 함께 쓰고 `close` 가 닫는다. 연결 단계는 connectTimeoutMs 로 묶인다.
+    const pool = new ConnectPool(cfg.connectTimeoutMs)
     const kc = new KcAdminClient({
       baseUrl: cfg.serverUrl,
       realmName: cfg.realm,
@@ -85,8 +90,9 @@ export class AdminClient {
       // SSRF 하드닝: admin REST도 3xx를 따라가지 않는다. 이 경로가 가장 위험하다 — 실측에서
       // admin 요청이 302를 따라가며 **Authorization 헤더를 리다이렉트 대상까지 들고 갔고**
       // 호출은 성공으로 resolve됐다. requestOptions는 admin-client가 모든 리소스 fetch에
-      // 전달한다. Java·Kotlin·Go·.NET·PHP·Rust·Ruby와 동형.
-      requestOptions: { redirect: 'manual' },
+      // 전달한다(`fetchWithError` 가 거르지 않고 fetch 에 넘긴다 — 그래서 dispatcher 도 닿는다).
+      // Java·Kotlin·Go·.NET·PHP·Rust·Ruby와 동형.
+      requestOptions: pool.init({ redirect: 'manual' }),
     })
     // `raw()` 의 요청마다 admin-client는 이 provider에서 액세스 토큰을 얻는다(만료 시 provider가 재인증).
     // ⚠️ admin-client 가 그 토큰으로 헤더를 짓기 **직전**의 SDK 쪽 마지막 자리라 여기서 보낼 값으로 바꾼다
@@ -99,12 +105,19 @@ export class AdminClient {
     // 초기 자격증명 검증(fail-fast) + provider 캐시 워밍. call()로 감싸 401·전송 실패가 raw fetch
     // 오류로 누출되지 않고 SDK 예외(KeycloakAdminError/KeycloakTransportError)로 변환되도록(§4 경계).
     // 보낼 수 없는 Bearer 도 여기서 거부한다 — 첫 요청까지 미루지 않는다.
-    await call(async () => sendableBearer(await tokenProvider.getAccessToken()))
+    try {
+      await call(async () => sendableBearer(await tokenProvider.getAccessToken()))
+    } catch (e) {
+      // 돌려줄 AdminClient 가 없으니 풀을 닫을 주인도 없다 — 여기서 닫는다.
+      await pool.close()
+      throw e
+    }
     // 파사드의 목적지 — admin-client 에 준 것과 같은 값. `raw().setConfig()` 는 이것을 바꾸지 않는다.
     const http: AdminHttp = {
       serverUrl: cfg.serverUrl,
       timeoutMs: cfg.readTimeoutMs,
       tokenProvider,
+      pool,
     }
     return new AdminClient(kc, http, cfg.realm)
   }
@@ -123,10 +136,12 @@ export class AdminClient {
   }
 
   /**
-   * Resource-cleanup hook. The facade and admin-client are built on the global `fetch` and hold no connections, so
-   * this is currently a no-op, but it is kept for symmetry with the {@link KeycloakClient} close protocol.
+   * Releases admin resources: closes the connection pool this client owns — the one the facade's requests and the
+   * admin-client of {@link raw} go through, bounded at connect by `connectTimeoutMs`. A request made through this
+   * client afterwards fails (on the facade, with a `KeycloakTransportError`). Calling it again does nothing more.
+   * Request options replaced with `raw().setConfig()` drop that pool, and requests sent with them are not affected.
    */
   async close(): Promise<void> {
-    return undefined
+    await this.#http.pool.close()
   }
 }

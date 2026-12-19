@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 287건 (열림 28)
+## C. 품질 부채 — 287건 (열림 26)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -500,7 +500,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `java-admin-lane-serializes-grants` **[M/M · 닫힘 2026-12-19 · P2]** java `GrantGate` · 재판정: `shared.?grant`
 - [x] `python-admin-401-retries-resend` **[L/S · 닫힘 2026-12-19 · P2]** 재시도는 둔다 · 재전송도 401 이면 값 비교로 버린다 · 재판정: `admin_401_resend`
 - [x] `php-facade-calls-process-global` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `FacadeCallFiber`
-- [ ] `php-shape-backtrace-crosses-fiber` **[L/S · P3]** `shapeOfThisCall` — 파이버의 backtrace 는 시작한 쪽 프레임까지 보인다(실측)
+- [x] `php-shape-backtrace-crosses-fiber` **[L/S · 닫힘 2026-12-20 · P3]** 재판정: `ShapeFiber`
 - [ ] `http-tls-client-injection-absent` **[M/L · P2]** 사설 CA · mTLS · HTTP 클라이언트를 주입할 수 없다(아홉) — `cross-cutting-http-capabilities` 가 빠뜨린 축
 - [x] `nonce-exchange-needs-openid-scope` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `auth.?url.?openid`
 - [x] `token-cache-margin-is-clock-skew` **[L/S · 닫힘 2026-12-19 · P2]** 공급자 여덟 · 재판정: `short.?lived.?token.?cached`
@@ -511,13 +511,13 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `public-internal-url-split-absent` **[M/L · P2]** issuer · 브라우저 · 백채널 URL 이 `serverUrl` 하나에서 나온다
 - [ ] `client-credentials-implemented-twice` **[L/S · P3]** scope · token_type · 인증 방식이 두 구현에서 어긋난다(rust · ruby · php)
 - [x] `token-cache-wall-clock` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `monotonic` · `expires_in_overflow`
-- [ ] `ruby-connection-per-request` **[M/S · P2]** 요청마다 TCP/TLS 를 새로 연다
+- [ ] `ruby-connection-per-request` **[M/M · P2 · 재추정 2026-12-20]** 요청마다 TCP/TLS 를 새로 연다 — `faraday-net_http_persistent` 는 `BoundedTransport` prepend 를 못 받는다 · `ruby/lib/keycloak_sdk/http.rb:418`
 - [x] `ruby-jwks-fetch-holds-mutex` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `jwks_fetch_in_flight_spec`
 - [ ] `php-no-psr-cache-hook` **[M/M · P2]** PSR-6/16 훅이 없어 FPM 에서 요청마다 JWKS · 그랜트
 - [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 빌리기 = 읽기 타임아웃 · 재판정: `PoolLease`
 - [x] `python-transport-errors-indistinct` **[M/S · 닫힘 2026-12-19 · P2]** `Can't connect to server: <종류>` · 재판정: `transport.?error.?kind`
 - [ ] `client-auth-secret-post-only` **[M/M · P2]** 클라이언트 인증이 `client_secret_post` 고정(node · go) — private_key_jwt · mTLS 불가
-- [ ] `node-connect-timeout-unused` **[L/S · P2]** `connectTimeoutMs` 를 검증만 하고 쓰지 않는다
+- [x] `node-connect-timeout-unused` **[L/S · 닫힘 2026-12-20 · P2]** 재판정: `connectTimeoutMs dispatcher`
 - [ ] `audit-1218-hardcoding` **[L/S · P3 · 묶음]** php provider `26.0.0` · `token_type_hint` 고정 · go 0 값이 조용히 30 s · kotlin Nimbus 대기 15 s · .NET 파사드 JWKS 간격 고정
 - [ ] `audit-1218-hidden-behaviour` **[L/S · P3 · 묶음]** rust `token_type` 의 `{:?}` · sub 없는 토큰 · java refresh 의 id_token 버림 · 재사용 연결 0 바이트에 POST 재전송(python #747 판정과 모순) · php 묵은 PKCE verifier · .NET `TargetSite` 분류
 - [ ] `audit-1218-dead-code` **[L/S · P3 · 묶음]** java `TokenStore` · 절대 비지 않는 `Optional` · .NET 안 읽는 `Issuer` · node · .NET 주입 경로의 `clientSecret` 요구 · ruby `close` · go 생성자 없는 `Validator` · php `ErrorTranslation` 의 `VersionDetectionException` 풀기(#1484 뒤 파사드에서 닿지 않음)

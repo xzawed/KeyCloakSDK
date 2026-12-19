@@ -9,6 +9,7 @@ import {
   type JWTVerifyGetKey,
   type RemoteJWKSet,
 } from 'jose'
+import type { ConnectPool } from './connect-pool.js'
 import {
   KeycloakConfigError,
   KeycloakTokenValidationError,
@@ -320,6 +321,7 @@ function remoteJwksWithRefetchWindow(
   minRefetchSeconds: number,
   seams: BackoffSeams,
   readTimeoutMs: number | undefined,
+  pool: ConnectPool | undefined,
 ): RemoteJWKSet {
   const now = seams.now ?? (() => Date.now())
   const windowMs = minRefetchSeconds * 1000
@@ -345,7 +347,8 @@ function remoteJwksWithRefetchWindow(
         throw new joseErrors.JWKSNoMatchingKey()
       }
       lastAttempt = now()
-      return fetchJwksBounded(url, options)
+      // 소유한 클라이언트의 연결 풀 — 연결 단계를 `connectTimeoutMs` 로 묶는다. 없으면(`forJwksUri` 단독) 전역 디스패처다.
+      return fetchJwksBounded(url, pool === undefined ? options : pool.init(options))
     },
   })
   return remote
@@ -441,6 +444,14 @@ export interface JwtValidatorOptions {
    * @internal
    */
   readonly readTimeoutMs?: number
+  /**
+   * Connection pool for the JWKS fetch — `AuthClient` passes its own, so the connect phase is bounded by the
+   * configuration's `connectTimeoutMs` and the pool closes with the client. When absent (a validator built with
+   * `forJwksUri` alone, which takes no configuration and has no `close`), the fetch uses Node's global dispatcher and
+   * its own connect timeout.
+   * @internal
+   */
+  readonly connectPool?: ConnectPool
 }
 
 /**
@@ -493,6 +504,10 @@ export class JwtValidator {
    *
    * ⚠️ That window applies **only once the cache is filled** — a cold or stale (past `cacheMaxAge`) cache plus an
    * IdP outage is held back by the failure backoff (measured 20 → 1 · 10 → 1).
+   *
+   * A validator built here takes no configuration, so its JWKS fetch goes through Node's global dispatcher and that
+   * dispatcher's connect timeout; the validator of an `AuthClient` fetches through the client's own connection pool,
+   * bounded by `connectTimeoutMs` and closed by `AuthClient.close`.
    */
   static forJwksUri(jwksUri: string, opts: JwtValidatorOptions): JwtValidator {
     // 공개 생성 경로라 이름을 설정과 같이 거른다. 이음매(`forJwksUriWithSeams` · `forKeySource`)는 거르지 않는다 — HS 를
@@ -520,6 +535,7 @@ export class JwtValidator {
       opts.jwksMinRefetchSeconds,
       seams,
       opts.readTimeoutMs,
+      opts.connectPool,
     )
     return new JwtValidator(withFetchFailureBackoff(remote, seams), opts)
   }

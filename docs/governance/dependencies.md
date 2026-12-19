@@ -39,6 +39,7 @@ dev(비앵커): `pytest`·`pytest-asyncio`·`pytest-cov`·`mypy`(strict)·`ruff`
 | Admin | `@keycloak/keycloak-admin-client` | `~26.8.0` |
 | 인증(OIDC/OAuth2) | `openid-client` | `^6` |
 | JWT(강화 검증) | `jose` | `^6` |
+| 연결 타임아웃 | `undici` | `^7` |
 
 dev(`devDependencies` — **앵커 있음**):
 
@@ -54,7 +55,7 @@ dev(`devDependencies` — **앵커 있음**):
 | 포맷 | `prettier` | ^3 |
 | Node 타입 | `@types/node` | ^22 |
 
-⚠️ vitest 는 v5 다 — 두 핀은 **함께** 움직인다(dependabot `vitest` 그룹). `@types/node`는 "최신 Node"가 아니라 `engines` 하한을 따라가므로 dependabot이 메이저를 못 올린다. 런타임 deps는 audit clean, devDeps 일부 moderate(`files:["dist"]`라 소비자에게 배포되지 않는다).
+⚠️ vitest 는 v5 다 — 두 핀은 **함께** 움직인다(dependabot `vitest` 그룹). `@types/node`는 "최신 Node"가 아니라 `engines` 하한을 따라가므로 dependabot이 메이저를 못 올린다. `npm audit`(런타임 · dev)은 0건 — 다시 잰다: `cd node && npm audit`.
 
 **Go 확정 의존성(go.mod, major 핀)**:
 

@@ -12,11 +12,11 @@ export interface KeycloakConfig {
   readonly clientSecret?: string
   readonly scopes: readonly string[]
   /**
-   * ⚠️ Node's fetch/undici stack (openid-client, admin-client) can express only a single total timeout per request
-   * ({@link readTimeoutMs}), so it cannot enforce a separate "connect timeout" (that would take injecting a custom
-   * undici dispatcher, which the underlying libraries do not expose). This field is kept for cross-language config
-   * symmetry but is not wired separately into the fetch path (a documented limitation — unlike sync/blocking-HTTP
-   * languages such as Java, Go and PHP). The effective timeout is readTimeoutMs.
+   * Bound on the connect phase of every request the SDK sends — the TCP connect and, for `https://`, the TLS
+   * handshake (default 10,000). Each `AuthClient` and `AdminClient` owns a connection pool built with it (grants,
+   * introspection, logout, the JWKS fetch, the admin facade and the admin-client of `raw()`), closed by its `close()`.
+   * A connect that does not complete in time fails as a `KeycloakTransportError`. {@link readTimeoutMs} still bounds
+   * the whole exchange, counted from send, so a value above it changes nothing.
    *
    * Both timeouts are in milliseconds; a fractional value is rounded up to a whole millisecond.
    */
@@ -266,8 +266,8 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
   // ⚠️ 0 이하·NaN·Infinity·2^31 이상의 타임아웃은 여기서 거부한다 — 조용히 받으면 쓸 수 없는 클라이언트가
   // 된다(실측 2026-09-26: -1 은 logout 이 항상 실패(AbortSignal.timeout 범위 오류), 0 은 즉시 abort,
   // 2^31 이상은 Node 타이머가 TimeoutOverflowWarning 과 함께 1ms 로 바꿔 즉시 abort, cc·introspect 는 1 초로
-  // 클램프). ruby·dotnet·JVM 과 같이 생성 시 KeycloakConfigError 다. connectTimeoutMs 는 fetch 경로에
-  // 배선되지 않지만(위 인터페이스 주석) 설정 대칭을 위해 같이 본다.
+  // 클램프). ruby·dotnet·JVM 과 같이 생성 시 KeycloakConfigError 다. connectTimeoutMs 는 undici Agent 의 연결
+  // 타임아웃이 된다(`connect-pool.ts`).
   for (const key of ['connectTimeoutMs', 'readTimeoutMs'] as const) {
     const v = input[key]
     if (v !== undefined && !(Number.isFinite(v) && v > 0 && v <= 2_147_483_647)) {
