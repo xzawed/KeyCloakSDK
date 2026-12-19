@@ -17,10 +17,12 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider do
   end
   let(:token_url) { "https://kc.example.com/realms/demo/protocol/openid-connect/token" }
 
+  # 클라이언트 인증은 AuthClient 와 같은 HTTP Basic 이다(본문에 client_id · client_secret 이 없다 — 등록부
+  # client-credentials-implemented-twice, `client_credentials_parity_spec.rb`). 예전에는 둘을 본문에 실었다.
   it "fetches a client-credentials token and returns the access_token string" do
     stub = stub_request(:post, token_url)
-           .with(body: hash_including("grant_type" => "client_credentials", "client_id" => "svc",
-                                      "client_secret" => "sekret", "scope" => "openid"))
+           .with(body: { "grant_type" => "client_credentials", "scope" => "openid" },
+                 headers: { "Authorization" => "Basic #{Base64.strict_encode64('svc:sekret')}" })
            .to_return(status: 200, body: { access_token: "AT1", expires_in: 300, token_type: "Bearer" }.to_json,
                       headers: { "Content-Type" => "application/json" })
     expect(provider.access_token).to eq("AT1")

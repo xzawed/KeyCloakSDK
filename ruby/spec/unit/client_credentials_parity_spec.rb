@@ -9,7 +9,7 @@ require "uri"
 # scope(빈 값이면 보내지 않는다) · 클라이언트 인증(HTTP Basic — id·secret 을 각각 form-url-encode, RFC 6749 §2.3.1 — 본문에는
 # client_id·client_secret 이 없다, nil 시크릿은 빈 값) · token_type(bearer, 대소문자 무시). 수정 전 provider 는 `scope=` 를
 # 보냈고, id·secret 을 본문에 실었고, token_type 을 보지 않았다.
-RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider, "provider matches auth" do
+RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider, "#access_token (provider matches auth)" do
   let(:token_url) { "https://kc.example.com/realms/demo/protocol/openid-connect/token" }
 
   def config(**over)
@@ -85,9 +85,8 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider, "provider matches au
   end
 
   it "provider matches auth token_type check: bearer is case-insensitive" do
-    stub_request(:post, token_url).to_return(status: 200,
-                                             body: { access_token: "AT", token_type: "bEaReR", expires_in: 300 }.to_json,
-                                             headers: { "Content-Type" => "application/json" })
+    body = { access_token: "AT", token_type: "bEaReR", expires_in: 300 }.to_json
+    stub_request(:post, token_url).to_return(status: 200, body: body, headers: { "Content-Type" => "application/json" })
     expect(described_class.new(config: config, http: http(config)).access_token).to eq("AT")
   end
 end

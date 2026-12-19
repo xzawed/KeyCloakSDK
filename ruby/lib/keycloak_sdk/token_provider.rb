@@ -184,20 +184,36 @@ module KeycloakSdk
     # 의 자기 그랜트가 auth 레인과 같은 계급을 받는 자리다(D4). 성공은 200 하나다 — 그 밖의 2xx 도 오류 상태다(등록부
     # token-success-status-range-divergent · 예전에는 `success?`, 어느 2xx 든). 200 이라도 OAuth `error` 를 실은 본문은 오류
     # 상태와 같은 실패이고, 어느 쪽이든 그 토큰은 캐시하지도 admin 요청에 싣지도 않는다(등록부 auth-2xx-error-code-divergent).
+    # 요청과 token_type 판정은 `AuthClient#client_credentials_token` 과 같다(등록부 client-credentials-implemented-twice —
+    # `client_credentials_parity_spec.rb`): 클라이언트 인증은 HTTP Basic(`TokenResponse.client_basic` — 본문에 id·secret 을
+    # 싣지 않는다), 빈 scope 는 보내지 않고(`TokenResponse.sendable_form`), token_type 이 bearer(대소문자 무시)가 아닌 객체
+    # 응답은 auth 와 같은 문구의 AuthError 다(토큰을 캐시하지 않는다). 예전에는 id·secret 을 본문에 싣고 `scope=` 를 보냈고
+    # token_type 을 보지 않았다.
     def request_token
+      form = TokenResponse.sendable_form({ grant_type: "client_credentials", scope: @config.scopes.join(" ") })
       resp = TokenResponse.decode_token(Http.read_capped(@http, :post, @token_url,
-                                                         body: { grant_type: "client_credentials",
-                                                                 client_id: @config.client_id,
-                                                                 client_secret: @config.client_secret,
-                                                                 scope: @config.scopes.join(" ") },
+                                                         body: form, headers: TokenResponse.client_basic(@config),
                                                          max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES, what: "token"))
       refuse(resp) unless resp.status == 200 && !TokenResponse.names_error?(resp.body)
+      require_bearer!(resp.body)
 
       TokenSet.from_response(resp.body, received_at: Time.now.to_f)
     rescue Error
       raise
     rescue StandardError => e # Faraday 밖 예외도 — net-http 0.10 의 응답 헤더 검증은 ArgumentError 다(어댑터 목록 밖)
       raise TransportError, "token endpoint transport error: #{RedactedCause.describe(e)}", cause: RedactedCause.new(e)
+    end
+
+    # 객체 응답의 token_type 이 bearer(ASCII 대소문자 무시)가 아니면 — 없거나 문자열이 아니어도 — AuthError 다. 조건은 auth 의
+    # 그랜트 판정(`AuthClient#oauth_token` 의 `token_type&.downcase == "bearer"`)이고 문구는 auth 가 같은 응답에 내는 그것이다
+    # (`auth_client_spec.rb` 의 token_type 칸). 코드는 싣지 않는다. 객체가 아닌 본문은 전처럼 `TokenSet.from_response` 가 본다.
+    def require_bearer!(body)
+      return unless body.is_a?(Hash)
+
+      token_type = body["token_type"]
+      return if token_type.is_a?(String) && token_type.downcase == "bearer"
+
+      raise AuthError, "client-credentials failed: unusable token response (RuntimeError)"
     end
 
     # 200 이 아니거나 OAuth `error` 를 이름한(`TokenResponse.names_error?` — 문자열이 아니어도) 토큰 응답의 거부 — 코드는
