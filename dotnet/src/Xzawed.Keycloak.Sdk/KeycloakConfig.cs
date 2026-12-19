@@ -24,7 +24,9 @@ public sealed record KeycloakConfig
     public string? ExpectedAudience { get; init; }
 
     /// <summary>JWT signature algorithms accepted during validation (default ["RS256"]). Set for
-    /// ES256/PS256-signed realms — a hardcoded RS256 would reject every otherwise-valid token there.</summary>
+    /// ES256/PS256-signed realms — a hardcoded RS256 would reject every otherwise-valid token there. Each must be a JWS name
+    /// the validator verifies with a public key, exact case (RS/PS/ES 256–512, plus ML-DSA-44/65/87 where the platform has ML-DSA); <see cref="Normalized"/>
+    /// refuses any other (<c>unsupported signature algorithm: &lt;name&gt;</c>).</summary>
     public IReadOnlyList<string> SignatureAlgorithms { get; init; } = new[] { "RS256" };
     public int ConnectTimeoutMs { get; init; } = 10_000;
     public int ReadTimeoutMs { get; init; } = 30_000;
@@ -50,6 +52,8 @@ public sealed record KeycloakConfig
             Require(ClientId, nameof(ClientId));
         if (SignatureAlgorithms.Count == 0)
             throw new KeycloakConfigException("SignatureAlgorithms must be non-empty");
+        // 검증기가 공개 JWK 로 검증하지 못하는 이름(대소문자 다름 · none · HS · 오타 · EdDSA)은 모든 토큰을 거부한다 — 여기서 거부한다.
+        JwtValidator.RequireSupportedAlgorithms(SignatureAlgorithms);
         // 타임아웃은 HttpClient.Timeout / SocketsHttpHandler.ConnectTimeout에 배선되며 ≤0이면
         // 사용 시점에 raw ArgumentOutOfRangeException을 던진다(Timeout.InfiniteTimeSpan만 예외 허용).
         // 여기서 KeycloakConfigException으로 fail-fast한다(Go의 음수 타임아웃 거부와 동형).
