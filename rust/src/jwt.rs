@@ -92,6 +92,21 @@ fn aud_to_vec(v: Option<&serde_json::Value>) -> Vec<String> {
     }
 }
 
+/// 핀이 받는 서명 알고리즘 — jsonwebtoken 의 `Algorithm` 에서 대칭 HS256/384/512 를 뺀 것이고, 각각 realm JWKS 의 공개 키로
+/// 실제 검증된다(`unsupported_signature_algorithm_check_keeps_every_verifiable_one`). HS 는 검증 키가 공개 문서(JWKS)에서만
+/// 오므로 HMAC 비밀이 될 수 있는 것이 공개된 값뿐이라 `validate` 가 늘 거부한다 — 그 핀은 모든 HS 토큰을 거부할 뿐이다.
+const SUPPORTED_SIGNATURE_ALGORITHMS: &[Algorithm] = &[
+    Algorithm::RS256,
+    Algorithm::RS384,
+    Algorithm::RS512,
+    Algorithm::PS256,
+    Algorithm::PS384,
+    Algorithm::PS512,
+    Algorithm::ES256,
+    Algorithm::ES384,
+    Algorithm::EdDSA,
+];
+
 pub struct JwtValidator {
     issuer: String,
     audience: String,
@@ -102,12 +117,24 @@ pub struct JwtValidator {
 
 impl JwtValidator {
     /// Builds the pin by parsing the config's signature-algorithm names into jsonwebtoken `Algorithm`s.
-    /// An empty set (which would disable the alg pin) or an unsupported algorithm name is rejected with
-    /// `KeycloakError::Config`.
+    /// An empty set (which would disable the alg pin) or a name outside RS256/384/512 · PS256/384/512 · ES256/384 · EdDSA
+    /// (exact case — `HS*` too: the keys come from the realm JWKS, which holds public keys only) is rejected with
+    /// `KeycloakError::Config` (`unsupported signature algorithm: <name>`).
     pub fn new(
         config: &KeycloakConfig,
         endpoints: &OidcEndpoints,
         jwks: JwksStore,
+    ) -> Result<Self> {
+        Self::build(config, endpoints, jwks, false)
+    }
+
+    /// `new` 의 몸통. `allow_symmetric` 은 시험 이음매다 — HS 를 핀에 남겨 `validate` 자신의 HS 거부(키 조회 전)와 oct 를
+    /// 버리는 키 저장소를 잰다(`hs_is_refused_before_any_key_lookup_even_when_allowed` 등). 공개 입구는 늘 `false` 다.
+    fn build(
+        config: &KeycloakConfig,
+        endpoints: &OidcEndpoints,
+        jwks: JwksStore,
+        allow_symmetric: bool,
     ) -> Result<Self> {
         if config.signature_algorithms.is_empty() {
             return Err(KeycloakError::Config(
@@ -116,9 +143,20 @@ impl JwtValidator {
         }
         let mut algorithms = Vec::with_capacity(config.signature_algorithms.len());
         for name in &config.signature_algorithms {
-            let alg = name.parse::<Algorithm>().map_err(|_| {
-                KeycloakError::Config(format!("unsupported signature algorithm: {name}"))
-            })?;
+            let alg = name
+                .parse::<Algorithm>()
+                .ok()
+                .filter(|alg| {
+                    SUPPORTED_SIGNATURE_ALGORITHMS.contains(alg)
+                        || (allow_symmetric
+                            && matches!(
+                                alg,
+                                Algorithm::HS256 | Algorithm::HS384 | Algorithm::HS512
+                            ))
+                })
+                .ok_or_else(|| {
+                    KeycloakError::Config(format!("unsupported signature algorithm: {name}"))
+                })?;
             algorithms.push(alg);
         }
         Ok(Self {
@@ -333,7 +371,9 @@ mod tests {
         let endpoints = OidcEndpoints::new(&cfg);
         let jwks_uri = format!("{}/certs", Box::leak(Box::new(server)).uri());
         let store = JwksStore::new(jwks_uri, reqwest::Client::new(), 60);
-        JwtValidator::new(&cfg, &endpoints, store).unwrap()
+        // 시험 이음매 — HS 를 둔 설정도 만든다(`build` 의 `allow_symmetric`). 공개 `new` 의 거부는
+        // `unsupported_signature_algorithm_*` 가 잰다.
+        JwtValidator::build(&cfg, &endpoints, store, true).unwrap()
     }
 
     /// `validator_for`의 변형 — 정상 JWK 대신 호출자가 지정한(악의적/기형) JWKS 바디를
@@ -391,6 +431,105 @@ mod tests {
             JwtValidator::new(&cfg, &endpoints, store),
             Err(KeycloakError::Config(_))
         ));
+    }
+
+    /// 핀은 검증기가 realm JWKS 의 공개 키로 실제 검증하는 이름만 받는다(등록부 signature-algorithms-unchecked-at-config) —
+    /// jsonwebtoken 이 읽는 이름 중 HS256/384/512 는 대칭이라(JWKS 는 공개 문서) 모든 HS 토큰이 거부되는 핀이었다. 대소문자 ·
+    /// 오타 · `none` 은 jsonwebtoken 이 읽지 못해 전부터 거부됐다. 목록 순서대로 처음 걸린 이름을 싣는다. 클라이언트 생성
+    /// (`KeycloakClient::new`)도 이 생성자를 부른다.
+    #[tokio::test]
+    async fn unsupported_signature_algorithm_is_refused_when_the_validator_is_built() {
+        for (algs, bad) in [
+            (&["HS256"][..], "HS256"),
+            (&["RS256", "HS384"], "HS384"),
+            (&["HS512", "RS256"], "HS512"),
+            (&["rs256"], "rs256"),
+            (&["none"], "none"),
+            (&["RS265"], "RS265"),
+            (&["ES512"], "ES512"),
+            (&["ES256", "none", "HS256"], "none"),
+        ] {
+            let cfg = cfg_with(algs);
+            let endpoints = OidcEndpoints::new(&cfg);
+            let store = JwksStore::new(endpoints.jwks(), reqwest::Client::new(), 60);
+            let want = format!("unsupported signature algorithm: {bad}");
+            let got = JwtValidator::new(&cfg, &endpoints, store).map(|_| ());
+            assert!(
+                matches!(&got, Err(KeycloakError::Config(m)) if *m == want),
+                "{algs:?}: want Config({want:?}), got {got:?}"
+            );
+            let got = crate::KeycloakClient::new(cfg).map(|_| ());
+            assert!(
+                matches!(&got, Err(KeycloakError::Config(m)) if *m == want),
+                "client {algs:?}: want Config({want:?}), got {got:?}"
+            );
+        }
+    }
+
+    /// 받는 이름은 모두 검증기를 만들고, 각각 그 alg 로 서명한 **진짜** 토큰이 그 이름 하나만 둔 핀에서 통과한다 — 목록은
+    /// 이름의 나열이 아니라 검증기가 검증하는 것이다(RSA 픽스처 · RFC 8032 Ed25519 · RFC 7515 P-256 · RFC 6979 P-384).
+    #[tokio::test]
+    async fn unsupported_signature_algorithm_check_keeps_every_verifiable_one() {
+        let fx = make_key();
+        let rsa = EncodingKey::from_rsa_pem(fx.priv_pem.as_bytes()).unwrap();
+        for alg in SUPPORTED_SIGNATURE_ALGORITHMS {
+            let name = format!("{alg:?}");
+            let (keys, token) = match alg {
+                Algorithm::EdDSA => (json!({"keys":[ed_jwk()]}), sign_ed(good_claims())),
+                Algorithm::ES256 => (json!({"keys":[ec_jwk()]}), sign_ec(good_claims())),
+                Algorithm::ES384 => (json!({"keys":[ec384_jwk()]}), sign_ec384(good_claims())),
+                _ => {
+                    let mut h = Header::new(*alg);
+                    h.kid = Some("test-kid".into());
+                    let mut jwk = fx.jwk.clone();
+                    jwk["alg"] = json!(name);
+                    (
+                        json!({"keys":[jwk]}),
+                        encode(&h, &good_claims(), &rsa).unwrap(),
+                    )
+                }
+            };
+            let cfg = cfg_with(&[&name]);
+            let endpoints = OidcEndpoints::new(&cfg);
+            let store = JwksStore::new(endpoints.jwks(), reqwest::Client::new(), 60);
+            JwtValidator::new(&cfg, &endpoints, store)
+                .unwrap_or_else(|e| panic!("public new refused {name}: {e}"));
+            let v = validator_with_keys(cfg, keys).await;
+            let vt = v
+                .validate(&token)
+                .await
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(vt.subject, "s1", "{name}");
+        }
+        let names: Vec<String> = SUPPORTED_SIGNATURE_ALGORITHMS
+            .iter()
+            .map(|a| format!("{a:?}"))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "EdDSA"
+            ]
+        );
+    }
+
+    /// RFC 6979 부록 A.2.6 의 P-384 키 — 공개된 시험 벡터라 비밀이 아니다.
+    const EC_P384_D: &str = "6B9D3DAD2E1B8C1C05B19875B6659F4DE23C3B667BF297BA9AA47740787137D896D5724E4C70A825F872C9EA60D2EDF5";
+    const EC_P384_X: &str = "EC3A4E415B4E19A4568618029F427FA5DA9A8BC4AE92E02E06AAE5286B300C64DEF8F0EA9055866064A254515480BC13";
+    const EC_P384_Y: &str = "8015D9B72D7D57244EA8EF9AC0C621896708A59367F9DFB9F54CA84B3F1C9DB1288B231C3AE0D4FE7344FD2533264720";
+
+    fn ec384_jwk() -> serde_json::Value {
+        json!({ "kty":"EC","crv":"P-384","kid":"ec384-kid","use":"sig","alg":"ES384",
+                "x": b64(&unhex(EC_P384_X)), "y": b64(&unhex(EC_P384_Y)) })
+    }
+
+    fn sign_ec384(claims: serde_json::Value) -> String {
+        // PKCS#8(RFC 5208) 안의 ECPrivateKey(RFC 5915, 공개키 생략) — secp384r1.
+        let mut der = unhex("304e020100301006072a8648ce3d020106052b81040022043730350201010430");
+        der.extend(unhex(EC_P384_D));
+        let mut h = Header::new(Algorithm::ES384);
+        h.kid = Some("ec384-kid".into());
+        encode(&h, &claims, &EncodingKey::from_ec_der(&der)).unwrap()
     }
 
     // ── 브리프 7개: 정상 통과 + 핵심 강화 불변식 거부 ──────────────────────────────
@@ -709,7 +848,7 @@ mod tests {
         let endpoints = OidcEndpoints::new(&cfg);
         let jwks_uri = format!("{}/certs", Box::leak(Box::new(server)).uri());
         let store = JwksStore::new(jwks_uri, reqwest::Client::new(), 60);
-        JwtValidator::new(&cfg, &endpoints, store).unwrap()
+        JwtValidator::build(&cfg, &endpoints, store, true).unwrap() // HS 를 둔 설정도(시험 이음매)
     }
 
     fn hs_only() -> KeycloakConfig {
@@ -1331,7 +1470,9 @@ mod tests {
             reqwest::Client::new(),
             60,
         );
-        (JwtValidator::new(&cfg, &endpoints, store).unwrap(), server)
+        // HS 를 둔 설정도(시험 이음매 — `build` 의 `allow_symmetric`).
+        let v = JwtValidator::build(&cfg, &endpoints, store, true).unwrap();
+        (v, server)
     }
 
     /// 픽스처 키로 서명한 **진짜** 토큰(유효 클레임) — `pad` 클레임으로 길이를 `[target-8, target]` 에 맞춘다.

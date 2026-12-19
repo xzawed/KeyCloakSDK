@@ -1,0 +1,4 @@
+langs: rust
+section: Fixed
+---
+Rust 의 JwtValidator::new(따라서 KeycloakClient::new)가 signature_algorithms 의 HS256 · HS384 · HS512 를 KeycloakError::Config("unsupported signature algorithm: <이름>") 으로 거부합니다 — 받는 이름은 검증기가 realm JWKS 의 공개 키로 검증하는 RS256/384/512 · PS256/384/512 · ES256/384 · EdDSA(대소문자 정확일치)입니다. 전에는 HS 를 둔 클라이언트가 만들어진 뒤 모든 HS 토큰이 「algorithm not allowed … (a JWKS holds public keys only)」 로 거부됐습니다. 소문자 · 오타 · none 은 전부터 거부됐고, 빈 목록의 거부도 그대로입니다.
