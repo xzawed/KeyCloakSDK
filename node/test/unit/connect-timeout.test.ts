@@ -159,6 +159,13 @@ describe('close() releases the connection pool the client owns', () => {
     await auth.close()
     await expect(auth.clientCredentialsToken()).rejects.toBeInstanceOf(KeycloakTransportError)
     await expect(auth.logout('r')).rejects.toBeInstanceOf(KeycloakTransportError)
+    await expect(auth.introspect('t')).rejects.toBeInstanceOf(KeycloakTransportError)
+    // The JWKS fetch of its validator goes through the same, closed pool (a validation error carrying undici's cause).
+    const jwks = await auth.validate(unsignedJwt()).then(
+      () => undefined,
+      (e: unknown) => e,
+    )
+    expect(codesInChain(jwks)).toContain('UND_ERR_DESTROYED')
   })
 
   it('connectTimeoutMs dispatcher — AdminClient.close closes its agent; facade and raw() reject', async () => {

@@ -26,6 +26,7 @@
  * oauth4webapi decodes it.
  */
 import { ResponseBodyError } from 'openid-client'
+import type { ConnectPool } from './connect-pool.js'
 import { JWT_MAX_BYTES } from './jwt.js'
 
 /**
@@ -594,15 +595,20 @@ export async function fetchTokenEndpointBounded(
  * ⚠️ Not `Configuration.timeout = readTimeoutMs / 1000`: openid-client 6.9.1 hands `timeout * 1000` to
  * `AbortSignal.timeout`, which on Node 22 throws `ERR_OUT_OF_RANGE` for a non-integer — `(1001 / 1000) * 1000` is
  * `1000.9999999999999`, so every grant would fail (`test/unit/auth-timeout-sub-second.test.ts`).
+ *
+ * `pool` is the owning `AuthClient`'s {@link ConnectPool}: the connect phase (TCP and TLS) is bounded by its
+ * `connectTimeoutMs` as well (`test/unit/connect-timeout.test.ts`). Without one the global dispatcher is used.
  */
 export function tokenEndpointFetch(
   readTimeoutMs: number,
+  pool?: ConnectPool,
 ): (url: string, init?: RequestInit) => Promise<Response> {
   const ms = Math.ceil(readTimeoutMs)
   return (url, init) => {
     const own = AbortSignal.timeout(ms)
     const signal = init?.signal ? AbortSignal.any([init.signal, own]) : own
-    return fetchTokenEndpointBounded(url, { ...init, signal })
+    const bounded = { ...init, signal }
+    return fetchTokenEndpointBounded(url, pool === undefined ? bounded : pool.init(bounded))
   }
 }
 

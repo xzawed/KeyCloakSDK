@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import * as oidc from 'openid-client'
 import { revalidate, type KeycloakConfig } from './config.js'
+import { ConnectPool } from './connect-pool.js'
 import { KeycloakAuthError, KeycloakTransportError } from './errors.js'
 import { JwtValidator } from './jwt.js'
 import { mask } from './masking.js'
@@ -162,6 +163,9 @@ export class AuthClient {
   #configuration?: oidc.Configuration
   readonly #cfg: KeycloakConfig
   readonly #endpoints: OidcEndpoints
+  // 이 클라이언트의 연결 풀 — 연결 단계를 `connectTimeoutMs` 로 묶는다. 그랜트 · introspection · logout · JWKS 가
+  // 쓰고 `close` 가 닫는다.
+  readonly #pool: ConnectPool
   readonly #validator: JwtValidator
   /** id_token 용 — `#validator` 에서 audience 만 clientId 로 바꿔 파생한다(키 소스 공유). */
   #idTokenValidator?: JwtValidator
@@ -174,6 +178,7 @@ export class AuthClient {
     cfg = revalidate(cfg)
     this.#cfg = cfg
     this.#endpoints = oidcEndpoints(cfg)
+    this.#pool = new ConnectPool(cfg.connectTimeoutMs)
     this.#validator =
       validator ??
       JwtValidator.forJwksUri(this.#endpoints.jwks, {
@@ -185,6 +190,7 @@ export class AuthClient {
         clockSkewSeconds: cfg.clockSkewSeconds,
         jwksMinRefetchSeconds: cfg.jwksMinRefetchSeconds,
         readTimeoutMs: cfg.readTimeoutMs,
+        connectPool: this.#pool,
       })
   }
 
@@ -350,20 +356,23 @@ export class AuthClient {
     }
     let response: Response
     try {
-      response = await globalThis.fetch(this.#endpoints.endSession, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body,
-        signal: AbortSignal.timeout(this.#cfg.readTimeoutMs),
-        // SSRF 하드닝: back-channel 요청은 3xx를 따라가지 않는다. fetch 기본값은 'follow'이고
-        // undici는 same-host 리다이렉트에서 자격증명을 재전송한다. 여기가 특히 위험한 이유는
-        // 실패 모드다 — 302를 따라가 무관한 200을 받으면 `response.ok`가 참이라 **logout이 성공을
-        // 반환**하고, 호출자는 세션이 폐기됐다고 믿지만 살아 있다(실측 확인).
-        // ⚠️ 'error'가 아니라 'manual'을 쓴다: 'error'는 `TypeError: fetch failed`로 뭉개져
-        // 네트워크 장애와 구분되지 않는다. 'manual'은 3xx를 그대로 표면화해 아래 상태 검사가
-        // 정상적으로 실패로 처리한다 — Go의 `ErrUseLastResponse`와 같은 의미론이다.
-        redirect: 'manual',
-      })
+      response = await globalThis.fetch(
+        this.#endpoints.endSession,
+        this.#pool.init({
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body,
+          signal: AbortSignal.timeout(this.#cfg.readTimeoutMs),
+          // SSRF 하드닝: back-channel 요청은 3xx를 따라가지 않는다. fetch 기본값은 'follow'이고
+          // undici는 same-host 리다이렉트에서 자격증명을 재전송한다. 여기가 특히 위험한 이유는
+          // 실패 모드다 — 302를 따라가 무관한 200을 받으면 `response.ok`가 참이라 **logout이 성공을
+          // 반환**하고, 호출자는 세션이 폐기됐다고 믿지만 살아 있다(실측 확인).
+          // ⚠️ 'error'가 아니라 'manual'을 쓴다: 'error'는 `TypeError: fetch failed`로 뭉개져
+          // 네트워크 장애와 구분되지 않는다. 'manual'은 3xx를 그대로 표면화해 아래 상태 검사가
+          // 정상적으로 실패로 처리한다 — Go의 `ErrUseLastResponse`와 같은 의미론이다.
+          redirect: 'manual',
+        }),
+      )
     } catch (e) {
       throw failure('Logout request error', e, [this.#cfg.clientSecret, refreshToken])
     }
@@ -417,12 +426,13 @@ export class AuthClient {
   }
 
   /**
-   * Releases auth resources. openid-client's functional API is built on the global `fetch` and holds no
-   * connections, so this is currently a no-op, but it is kept for symmetry with the {@link KeycloakClient} close
-   * protocol.
+   * Releases auth resources: closes the connection pool this client owns (the one grants, introspection, logout and
+   * the JWKS fetch of its own validator go through, bounded at connect by `connectTimeoutMs`). A grant, introspection
+   * or logout made through this client afterwards fails with a {@link KeycloakTransportError}; a validation that
+   * needs a JWKS fetch fails too. Calling it again does nothing more.
    */
   async close(): Promise<void> {
-    return undefined
+    await this.#pool.close()
   }
 
   /**
@@ -460,7 +470,7 @@ export class AuthClient {
       this.#cfg.clientSecret,
     )
     config.timeout = 0
-    config[oidc.customFetch] = tokenEndpointFetch(this.#cfg.readTimeoutMs)
+    config[oidc.customFetch] = tokenEndpointFetch(this.#cfg.readTimeoutMs, this.#pool)
     if (this.#cfg.serverUrl.startsWith('http://')) {
       oidc.allowInsecureRequests(config)
     }
