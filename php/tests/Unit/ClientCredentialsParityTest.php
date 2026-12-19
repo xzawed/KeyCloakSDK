@@ -7,7 +7,6 @@ namespace Xzawed\Keycloak\Tests\Unit;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -33,18 +32,21 @@ final class ClientCredentialsParityTest extends TestCase
     /**
      * The token request one lane sent: [Authorization header, body parameters without `redirect_uri`, sorted by name].
      *
-     * @return array{0: string, 1: array<string, mixed>}
+     * @return array{0: string, 1: array<int|string, mixed>}
      */
     private static function sent(KeycloakConfig $cfg, bool $provider): array
     {
-        $history = [];
-        $stack = HandlerStack::create(new MockHandler([new Response(
-            200,
-            ['Content-Type' => 'application/json'],
-            json_encode(['access_token' => 'AT', 'token_type' => 'Bearer', 'expires_in' => 300], JSON_THROW_ON_ERROR),
-        )]));
-        $stack->push(Middleware::history($history));
-        $guzzle = new Client(['handler' => $stack]);
+        $requests = [];
+        $respond = static function (RequestInterface $request) use (&$requests): Response {
+            $requests[] = $request;
+
+            return new Response(
+                200,
+                ['Content-Type' => 'application/json'],
+                json_encode(['access_token' => 'AT', 'token_type' => 'Bearer', 'expires_in' => 300], JSON_THROW_ON_ERROR),
+            );
+        };
+        $guzzle = new Client(['handler' => HandlerStack::create(new MockHandler([$respond]))]);
         $endpoints = new OidcEndpoints($cfg);
         if ($provider) {
             $factory = new HttpFactory();
@@ -53,9 +55,8 @@ final class ClientCredentialsParityTest extends TestCase
             $validator = new JwtValidator($cfg, $endpoints, new JwksStore($endpoints->jwks(), $guzzle, new HttpFactory()));
             self::assertSame('AT', (new AuthClient($cfg, $endpoints, $validator, $guzzle))->clientCredentialsToken()->accessToken);
         }
-        self::assertCount(1, $history);
-        $request = $history[0]['request'];
-        self::assertInstanceOf(RequestInterface::class, $request);
+        self::assertCount(1, $requests);
+        $request = $requests[0];
         parse_str((string) $request->getBody(), $body);
         unset($body['redirect_uri']);
         ksort($body);
