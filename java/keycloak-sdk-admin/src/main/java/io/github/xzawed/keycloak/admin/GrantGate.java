@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * 메시지 — 경계는 {@link AdminExceptions#call} 이 오늘처럼 가른다). 결과가 난 뒤에 온 요청은 새 선도다 — 캐시가 비었으면 새로 그랜트한다
  * (실패를 기억하지 않는다 · 잠들지 않는다).
  *
- * <p>⚠️ 선도가 {@code getAccessToken()} 을 따로 한 번 더 부르지 않는다 — 수명이 짧은 토큰(만료 30초 안)은 부를 때마다 갱신돼, 그렇게 하면
+ * <p>⚠️ 선도가 {@code getAccessToken()} 을 따로 한 번 더 부르지 않는다 — 캐시하지 않는 토큰(수명 0 이하 · {@link TokenLead})은 부를 때마다 갱신돼, 그렇게 하면
  * 요청 하나에 갱신이 둘이다(Kotlin 의 실측 · {@code AdminSharedGrantTest} 의 짧은 수명 행). 파사드 호출 밖({@code raw()})과 토큰 · logout
  * 엔드포인트로의 요청(그랜트 자신)은 건너뛴다 — 끝을 알릴 자리가 없거나 그랜트 안이다.
  */

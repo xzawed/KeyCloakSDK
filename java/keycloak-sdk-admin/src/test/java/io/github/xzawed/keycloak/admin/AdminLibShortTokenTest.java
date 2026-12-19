@@ -102,6 +102,18 @@ class AdminLibShortTokenTest {
     }
   }
 
+  /** 규칙 자체 — 스큐보다 길면 30, 아니면 절반(내림), 0 이하는 30(오늘처럼 캐시하지 않는다). */
+  @Test void adminLibShortTokenLeadRule() {
+    assertEquals(30, TokenLead.lead(300));
+    assertEquals(30, TokenLead.lead(31));
+    assertEquals(15, TokenLead.lead(30));
+    assertEquals(10, TokenLead.lead(20));
+    assertEquals(2, TokenLead.lead(5));
+    assertEquals(0, TokenLead.lead(1));
+    assertEquals(30, TokenLead.lead(0));
+    assertEquals(30, TokenLead.lead(-5));
+  }
+
   // ── 도구 ──
 
   private static String tokenBody(String token, String expiresIn) {

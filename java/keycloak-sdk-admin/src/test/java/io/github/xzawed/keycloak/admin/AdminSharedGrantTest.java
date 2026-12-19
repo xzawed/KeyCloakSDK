@@ -76,11 +76,11 @@ class AdminSharedGrantTest {
   }
 
   /**
-   * 수명이 짧은 토큰(TokenManager 의 최소 유효 30 초 안)은 {@code getAccessToken()} 을 부를 때마다 갱신된다 — 게이트가 그것을 따로 한 번
+   * 캐시하지 않는 토큰(expires_in 0 — {@link TokenLead})은 {@code getAccessToken()} 을 부를 때마다 다시 부여된다 — 게이트가 그것을 따로 한 번
    * 더 부르면 파사드 호출 하나에 토큰 요청이 둘이다(Kotlin 의 실측 함정). 호출 하나에 토큰 요청 하나여야 한다.
    */
   @Test void sharedGrant_shortLivedToken_oneTokenRequestPerFacadeCall() throws Exception {
-    try (Idp idp = new Idp(n -> new Reply(200, tokenBody("tok" + n, 5)));
+    try (Idp idp = new Idp(n -> new Reply(200, tokenBody("tok" + n, 0)));
          AdminClient admin = new AdminClient(idp.config())) {
       admin.users().search("a", 0, 10);
       assertEquals(1, idp.grants.get());
