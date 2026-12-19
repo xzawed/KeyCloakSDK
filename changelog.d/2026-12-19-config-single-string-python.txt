@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python: `KeycloakConfig` 는 `scopes`·`signature_algorithms` 에 문자열(또는 bytes) 하나를 주면 `KeycloakConfigError("scopes must be a sequence of strings, not a single string")`(`signature_algorithms` 도 같은 꼴)로 거부합니다. 전에는 `scopes="openid profile"` 이 글자마다 돌아 그랜트가 `scope="o p e n i d ..."` 를 보냈고, `signature_algorithms="RS256"` 은 원인을 말하지 않는 `unsupported signature algorithm: R` 이었습니다. 리스트 · 튜플은 그대로입니다.
