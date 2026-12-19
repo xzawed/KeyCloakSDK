@@ -18,15 +18,35 @@ use Xzawed\Keycloak\{KeycloakClient, KeycloakConfig};
 /**
  * PSR-16 JWKS 공유 훅(registry `php-no-psr-cache-hook`) — PHP-FPM 은 요청마다 새 프로세스라 `JwksStore` 의 메모리
  * 캐시가 요청을 넘지 못하고 첫 검증마다 JWKS 를 다시 받았다. 소비자가 주는 PSR-16 캐시에 **받은 그대로의 JWKS
- * 문서**를 두고, 다음 스토어는 그것을 네트워크와 **같은** 파싱·검증 경로로 읽는다.
+ * 문서와 받은 벽시계 시각**(`{"at":…,"doc":…}`)을 두고, 다음 스토어는 그 문서를 네트워크와 **같은** 파싱·검증
+ * 경로로 읽는다. ⚠️ 키 집합은 어느 프로세스가 받았든 IdP 에서 받은 뒤 300 초를 넘겨 쓰이지 않는다(아홉 언어 공통 수명).
  */
 final class JwksPsrCacheTest extends TestCase
 {
     private const URI = 'http://kc/realms/r/protocol/openid-connect/certs';
 
+    /** 시험의 벽시계 기준(유닉스 초) — 스토어마다 리플렉션으로 끼운다. */
+    private const T = 1_800_000_000;
+
     private static function doc(string ...$kids): string
     {
         return json_encode(['keys' => array_map(static fn (string $k): array => ['kid' => $k, 'kty' => 'RSA', 'n' => 'x', 'e' => 'AQAB'], $kids)], JSON_THROW_ON_ERROR);
+    }
+
+    /** 캐시 항목 — 받은 시각 `at` 과 받은 그대로의 문서 `doc`. */
+    private static function entry(string $doc, int $at = self::T): string
+    {
+        return json_encode(['at' => $at, 'doc' => $doc], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+    }
+
+    /** @return array<mixed> 캐시 항목을 풀어 본다 */
+    private static function decoded(mixed $entry): array
+    {
+        self::assertIsString($entry);
+        $d = json_decode($entry, true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($d);
+
+        return $d;
     }
 
     /** @param list<ResponseInterface> $responses 차례대로 돌려줄 응답 — 다 쓰면 시험이 실패한다 */
@@ -35,9 +55,15 @@ final class JwksPsrCacheTest extends TestCase
         return new CountingHttp($responses);
     }
 
-    private static function store(ClientInterface $http, ?CacheInterface $cache, int $minRefetch = 30): JwksStore
+    /** 벽시계(`wallClock`)와 단조 시계(`clock`)를 `$clocks` 로 바꿔 끼운다 — sleep 없이 수명을 넘긴다. */
+    private static function store(ClientInterface $http, ?CacheInterface $cache, int $minRefetch = 30, ?Clocks $clocks = null): JwksStore
     {
-        return new JwksStore(self::URI, $http, new HttpFactory(), $minRefetch, cache: $cache);
+        $clocks ??= new Clocks();
+        $store = new JwksStore(self::URI, $http, new HttpFactory(), $minRefetch, cache: $cache);
+        (new \ReflectionProperty($store, 'wallClock'))->setValue($store, static fn (): int => $clocks->wall);
+        (new \ReflectionProperty($store, 'clock'))->setValue($store, static fn (): float => $clocks->mono);
+
+        return $store;
     }
 
     private static function key(): string
@@ -61,9 +87,10 @@ final class JwksPsrCacheTest extends TestCase
         $first = self::http([new Response(200, [], $body)]);
         self::assertSame('k1', self::store($first, $cache)->getKeyByKid('k1')['kid']);
         self::assertSame(1, $first->calls);
-        // 받은 그대로의 문서가 그 키 아래 TTL 과 함께 들어갔다
-        self::assertSame([self::key() => $body], $cache->data);
-        self::assertSame([JwksStore::JWKS_CACHE_TTL_SECONDS], $cache->ttls);
+        // 받은 그대로의 문서가 받은 시각과 함께, 키 집합 수명(300 초)을 TTL 로 들어갔다
+        self::assertSame([self::key()], array_keys($cache->data));
+        self::assertSame(['at' => self::T, 'doc' => $body], self::decoded($cache->data[self::key()]));
+        self::assertSame([300], $cache->ttls);
 
         // 다음 FPM 요청 = 새 스토어 — 같은 캐시만 나눈다
         $second = self::http([]);
@@ -76,13 +103,13 @@ final class JwksPsrCacheTest extends TestCase
     public function testJwksPsrCacheUnknownKidInTheCachedDocumentFetchesThenUpdatesTheCache(): void
     {
         $cache = new ArrayCache();
-        $cache->data[self::key()] = self::doc('k1');
+        $cache->data[self::key()] = self::entry(self::doc('k1'), self::T - 100);
         $rotated = self::doc('k1', 'k2');
         $http = self::http([new Response(200, [], $rotated)]);
 
         self::assertSame('k2', self::store($http, $cache)->getKeyByKid('k2')['kid']);
         self::assertSame(1, $http->calls);
-        self::assertSame($rotated, $cache->data[self::key()]);
+        self::assertSame(['at' => self::T, 'doc' => $rotated], self::decoded($cache->data[self::key()]));
     }
 
     public function testJwksPsrCacheRotationAnotherStoreAlreadyFetchedResolvesWithoutHttp(): void
@@ -91,7 +118,7 @@ final class JwksPsrCacheTest extends TestCase
         $a = self::store($httpA = self::http([new Response(200, [], self::doc('k1'))]), $cache);
         self::assertSame('k1', $a->getKeyByKid('k1')['kid']);
         // 다른 워커가 회전 뒤의 문서를 받아 캐시에 썼다
-        $cache->data[self::key()] = self::doc('k1', 'k2');
+        $cache->data[self::key()] = self::entry(self::doc('k1', 'k2'));
 
         self::assertSame('k2', $a->getKeyByKid('k2')['kid']);
         self::assertSame(1, $httpA->calls);
@@ -129,13 +156,24 @@ final class JwksPsrCacheTest extends TestCase
     /** @return array<string, array{mixed}> */
     public static function unusableValues(): array
     {
+        $doc = self::doc('k1');
+
         return [
-            'not a string' => [['keys' => [['kid' => 'k1', 'kty' => 'RSA']]]],
-            'not json' => ['{"keys":'],
-            'not a key set' => ['{"nokeys":[]}'],
-            'empty key set' => ['{"keys":[]}'],
-            'only a symmetric key' => ['{"keys":[{"kid":"k1","kty":"oct","k":"c2VjcmV0"}]}'],
-            'no kid' => ['{"keys":[{"kty":"RSA"}]}'],
+            'not a string' => [['at' => self::T, 'doc' => $doc]],
+            'not json' => ['{"at":'],
+            'json but not an object' => ['[1]'],
+            // 1차 판(래퍼 없는 문서)이 남긴 항목 — 받은 시각을 모르니 수명을 잴 수 없다
+            'bare document (old format)' => [$doc],
+            'at missing' => [json_encode(['doc' => $doc], JSON_THROW_ON_ERROR)],
+            'at not an int' => [json_encode(['at' => (string) self::T, 'doc' => $doc], JSON_THROW_ON_ERROR)],
+            'at a float' => [json_encode(['at' => self::T + 0.5, 'doc' => $doc], JSON_THROW_ON_ERROR)],
+            'doc missing' => [json_encode(['at' => self::T], JSON_THROW_ON_ERROR)],
+            'doc not a string' => [json_encode(['at' => self::T, 'doc' => ['keys' => [['kid' => 'k1', 'kty' => 'RSA']]]], JSON_THROW_ON_ERROR)],
+            'doc not json' => [self::entry('{"keys":')],
+            'doc not a key set' => [self::entry('{"nokeys":[]}')],
+            'doc an empty key set' => [self::entry('{"keys":[]}')],
+            'doc only a symmetric key' => [self::entry('{"keys":[{"kid":"k1","kty":"oct","k":"c2VjcmV0"}]}')],
+            'doc keys without kid' => [self::entry('{"keys":[{"kty":"RSA"}]}')],
         ];
     }
 
@@ -150,21 +188,76 @@ final class JwksPsrCacheTest extends TestCase
         $jwk = self::store($http, $cache)->getKeyByKid('k1');
         self::assertSame('RSA', $jwk['kty']);
         self::assertSame(1, $http->calls);
-        self::assertSame($body, $cache->data[self::key()]);
+        self::assertSame(['at' => self::T, 'doc' => $body], self::decoded($cache->data[self::key()]));
     }
 
-    public function testJwksPsrCacheOversizedCachedValueIsAMiss(): void
+    /** @return array<string, array{string}> */
+    public static function oversizedEntries(): array
     {
-        $cache = new ArrayCache();
-        // 상한 바로 위 — 그 자체로는 k1 을 푸는 올바른 JSON 이다(공백 채움)
+        // 문서가 상한 바로 위 — 그 자체로는 k1 을 푸는 올바른 JSON 이다(공백 채움)
         $big = self::doc('k1');
         $big = substr($big, 0, -1) . str_repeat(' ', JwksStore::JWKS_MAX_BYTES + 1 - strlen($big)) . '}';
-        self::assertSame(JwksStore::JWKS_MAX_BYTES + 1, strlen($big));
-        self::assertIsArray(json_decode($big, true));
-        $cache->data[self::key()] = $big;
+        $entry = self::entry(self::doc('k1'));
+        // 항목 자체가 어떤 상한 안 문서의 이스케이프 판보다도 크다 — 안의 문서는 작지만 풀기 전에 거른다
+        $padded = substr($entry, 0, -1) . str_repeat(' ', 2 * JwksStore::JWKS_MAX_BYTES + 64) . '}';
+
+        return [
+            'doc over the cap' => [self::entry($big)],
+            'entry over its bound' => [$padded],
+        ];
+    }
+
+    #[DataProvider('oversizedEntries')]
+    public function testJwksPsrCacheOversizedCachedValueIsAMiss(string $entry): void
+    {
+        self::assertIsArray(json_decode($entry, true), 'the oversized entry must otherwise be usable');
+        $cache = new ArrayCache();
+        $cache->data[self::key()] = $entry;
         $http = self::http([new Response(200, [], self::doc('k1'))]);
 
         self::store($http, $cache)->getKeyByKid('k1');
+        self::assertSame(1, $http->calls);
+    }
+
+    public function testJwksPsrCacheEntryAged299IsUsedAndExpiresOneSecondLater(): void
+    {
+        $clocks = new Clocks();
+        $cache = new ArrayCache();
+        $cache->data[self::key()] = self::entry(self::doc('k1'), self::T - 299);
+        $http = self::http([new Response(200, [], self::doc('k1'))]);
+        $store = self::store($http, $cache, clocks: $clocks);
+
+        self::assertSame('k1', $store->getKeyByKid('k1')['kid']);
+        $clocks->mono = 1000.999;
+        self::assertSame('k1', $store->getKeyByKid('k1')['kid']);
+        self::assertSame(0, $http->calls, 'an entry 299 s old is used for its last second');
+
+        // 1 초 뒤 — IdP 에서 받은 지 300 초다. 메모리의 집합도 캐시의 항목도 더는 쓰이지 않는다
+        $clocks->mono = 1001.0;
+        $clocks->wall = self::T + 1;
+        self::assertSame('k1', $store->getKeyByKid('k1')['kid']);
+        self::assertSame(1, $http->calls);
+        self::assertSame(['at' => self::T + 1, 'doc' => self::doc('k1')], self::decoded($cache->data[self::key()]));
+    }
+
+    /** @return array<string, array{int}> */
+    public static function entryAgesOutsideTheLifetime(): array
+    {
+        return [
+            'aged 300 s' => [300],
+            'aged 301 s' => [301],
+            'from the future (1 s)' => [-1],
+        ];
+    }
+
+    #[DataProvider('entryAgesOutsideTheLifetime')]
+    public function testJwksPsrCacheEntryAtOrPastTheLifetimeOrFromTheFutureIsAMiss(int $age): void
+    {
+        $cache = new ArrayCache();
+        $cache->data[self::key()] = self::entry(self::doc('k1'), self::T - $age);
+        $http = self::http([new Response(200, [], self::doc('k1'))]);
+
+        self::assertSame('k1', self::store($http, $cache)->getKeyByKid('k1')['kid']);
         self::assertSame(1, $http->calls);
     }
 
@@ -220,6 +313,13 @@ final class JwksPsrCacheTest extends TestCase
         self::assertInstanceOf(JwksStore::class, $store);
         self::assertSame($cache, (new \ReflectionProperty($store, 'cache'))->getValue($store));
     }
+}
+
+/** 시험이 움직이는 두 시계 — 벽시계(유닉스 초, 캐시 항목의 나이)와 단조 시계(초, 이 프로세스의 수명). */
+final class Clocks
+{
+    public int $wall = 1_800_000_000;
+    public float $mono = 1000.0;
 }
 
 final class CountingHttp implements ClientInterface
