@@ -23,11 +23,71 @@ class ClientCredentialsTokenProviderTest {
     when(auth.clientCredentialsToken())
         .thenReturn(new TokenSet("tok1", null, null, "Bearer", null, Instant.parse("2026-07-02T00:00:10Z")))
         .thenReturn(new TokenSet("tok2", null, null, "Bearer", null, Instant.parse("2026-07-02T02:00:00Z")));
-    Clock clock = Clock.fixed(Instant.parse("2026-07-02T00:00:00Z"), ZoneOffset.UTC);
+    MovingClock clock = new MovingClock(Instant.parse("2026-07-02T00:00:00Z"));
     ClientCredentialsTokenProvider p = new ClientCredentialsTokenProvider(auth, clock, Duration.ofSeconds(30));
-    assertEquals("tok1", p.getAccessToken());  // 만료 임박(10s < now+30s)이지만 최초 로드
+    assertEquals("tok1", p.getAccessToken());  // 만료 임박(10s < skew 30s)이지만 최초 로드 — 앞당김은 그 반(5s)
+    clock.now = clock.now.plusSeconds(5);      // 받은 뒤 5s — 앞당김 안이다
     assertEquals("tok2", p.getAccessToken());  // 만료 판정 → 재요청
     verify(auth, times(2)).clientCredentialsToken();
+  }
+
+  /** 테스트가 옮기는 시계 — 받은 때(obtained_at)와 그 뒤를 따로 둔다. */
+  static final class MovingClock extends Clock {
+    Instant now;
+    MovingClock(Instant now) { this.now = now; }
+    @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+    @Override public Clock withZone(ZoneId zone) { return this; }
+    @Override public Instant instant() { return now; }
+  }
+
+  // ── short-lived token — 앞당김은 expires_in > skew 일 때만 skew 이고, 아니면 floor(expires_in / 2) 다. 예전에는 expires_in <= skew(30)
+  // 인 토큰을 캐시하지 않아 호출마다 새로 부여받았다. ──
+
+  /** 부를 때마다 받은 때(그 시계) + expiresIn 에 만료되는 tok-1, tok-2, … — AuthClient 가 그 시각에 부여받은 것처럼. */
+  private static AuthClient grantsLiving(long expiresIn, MovingClock clock, java.util.concurrent.atomic.AtomicInteger calls) {
+    AuthClient auth = mock(AuthClient.class);
+    when(auth.clientCredentialsToken()).thenAnswer(inv -> new TokenSet("tok-" + calls.incrementAndGet(), null, null, "Bearer", null,
+        clock.now.plusSeconds(expiresIn)));
+    return auth;
+  }
+
+  @Test void shortLivedTokenCachedAcrossTwoCalls() {
+    MovingClock clock = new MovingClock(Instant.parse("2026-12-19T00:00:00Z"));
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    ClientCredentialsTokenProvider p =
+        new ClientCredentialsTokenProvider(grantsLiving(20, clock, calls), clock, Duration.ofSeconds(30));
+    assertEquals("tok-1", p.getAccessToken());
+    assertEquals("tok-1", p.getAccessToken());
+    assertEquals(1, calls.get(), "expires_in 20 · skew 30 → 앞당김 10s — 캐시된다");
+  }
+
+  @Test void shortLivedTokenCachedUntilItsLeadThenRegranted() {
+    MovingClock clock = new MovingClock(Instant.parse("2026-12-19T00:00:00Z"));
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    ClientCredentialsTokenProvider p =
+        new ClientCredentialsTokenProvider(grantsLiving(20, clock, calls), clock, Duration.ofSeconds(30));
+    assertEquals("tok-1", p.getAccessToken());
+    clock.now = clock.now.plusSeconds(9);       // 받은 때 + 20 - 10 의 1s 전
+    assertEquals("tok-1", p.getAccessToken());
+    clock.now = clock.now.plusSeconds(1);       // 받은 때 + 10 — 앞당김을 지났다
+    assertEquals("tok-2", p.getAccessToken());
+    assertEquals(2, calls.get());
+  }
+
+  /** 대조군 — skew 보다 긴 토큰은 앞당김이 skew 그대로다: 60(그대로 30) · 300(반이면 150). */
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(longs = {60, 300})
+  void shortLivedTokenCachedControlLongerTokenKeepsTheSkewLead(long expiresIn) {
+    MovingClock clock = new MovingClock(Instant.parse("2026-12-19T00:00:00Z"));
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    ClientCredentialsTokenProvider p =
+        new ClientCredentialsTokenProvider(grantsLiving(expiresIn, clock, calls), clock, Duration.ofSeconds(30));
+    assertEquals("tok-1", p.getAccessToken());
+    clock.now = clock.now.plusSeconds(expiresIn - 31);   // 받은 때 + expires_in - 30 의 1s 전
+    assertEquals("tok-1", p.getAccessToken());
+    clock.now = clock.now.plusSeconds(1);
+    assertEquals("tok-2", p.getAccessToken());
+    assertEquals(2, calls.get());
   }
 
   // ⚠️ **single-flight 의 "진 쪽"이 검증된 적이 없었다.** 락 안의 `cached == null ||

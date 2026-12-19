@@ -218,17 +218,19 @@ internal class TokenProviderTest {
                     override fun instant(): Instant = now
                 }
 
-            // (1) 기본값이 **커지면** 잡는다 — 만료까지 skew+1ms 남은 토큰은 아직 캐시여야 한다.
+            // (1) 기본값이 **커지면** 잡는다 — skew 의 두 배를 사는 토큰은 받은 뒤 skew-1ms 에 아직 캐시여야 한다(skew 보다 짧게 사는
+            // 토큰은 앞당김이 그 반이라 skew 를 재지 못한다 — 그래서 skew+1ms 토큰이 아니다).
             val tightCalls = AtomicInteger(0)
             val tight =
                 ClientCredentialsTokenProvider(
                     fetch = {
                         tightCalls.incrementAndGet()
-                        tokenSet("tight", start.plus(skew).plusMillis(1))
+                        tokenSet("tight", start.plus(skew).plus(skew))
                     },
                     clock = movingClock,
                 )
             tight.accessToken()
+            now = start.plus(skew).minusMillis(1)
             tight.accessToken()
             assertEquals(1, tightCalls.get(), "기본 skew 가 config.clockSkew($skew) 보다 크다 — 너무 일찍 재발급한다")
 
@@ -247,5 +249,70 @@ internal class TokenProviderTest {
             now = start.plus(skew).plusMillis(1)
             wide.accessToken()
             assertEquals(2, wideCalls.get(), "기본 skew 가 config.clockSkew($skew) 보다 작다 — 만료 직전 토큰을 계속 쓴다")
+        }
+
+    // ── short-lived token — 앞당김은 expires_in > skew 일 때만 skew 이고, 아니면 floor(expires_in / 2) 다. 예전에는 expires_in <= skew(30)
+    // 인 토큰을 캐시하지 않아 호출마다 새로 부여받았다. ──
+
+    private class MovingClock(
+        var now: Instant = Instant.parse("2026-12-19T00:00:00Z"),
+    ) : Clock() {
+        override fun getZone() = ZoneOffset.UTC
+
+        override fun withZone(zone: java.time.ZoneId?) = this
+
+        override fun instant() = now
+    }
+
+    /** 부를 때마다 받은 때(그 시계) + [expiresIn] 초에 만료되는 token-1, token-2, … — AuthClient 가 그 시각에 부여받은 것처럼. */
+    private fun livingProvider(
+        expiresIn: Long,
+        clock: MovingClock,
+        calls: AtomicInteger,
+    ) = ClientCredentialsTokenProvider(
+        fetch = { tokenSet("token-${calls.incrementAndGet()}", clock.now.plusSeconds(expiresIn)) },
+        clock = clock,
+        skew = Duration.ofSeconds(30),
+    )
+
+    @Test
+    fun `short-lived token cached across two calls`() =
+        runTest {
+            val calls = AtomicInteger(0)
+            val provider = livingProvider(20, MovingClock(), calls)
+            assertEquals("token-1", provider.accessToken())
+            assertEquals("token-1", provider.accessToken())
+            assertEquals(1, calls.get(), "expires_in 20 · skew 30 → 앞당김 10s — 캐시된다")
+        }
+
+    @Test
+    fun `short-lived token cached until its lead then regranted`() =
+        runTest {
+            val clock = MovingClock()
+            val calls = AtomicInteger(0)
+            val provider = livingProvider(20, clock, calls)
+            assertEquals("token-1", provider.accessToken())
+            clock.now = clock.now.plusSeconds(9) // 받은 때 + 20 - 10 의 1s 전
+            assertEquals("token-1", provider.accessToken())
+            clock.now = clock.now.plusSeconds(1) // 받은 때 + 10 — 앞당김을 지났다
+            assertEquals("token-2", provider.accessToken())
+            assertEquals(2, calls.get())
+        }
+
+    /** 대조군 — skew 보다 긴 토큰은 앞당김이 skew 그대로다: 60(그대로 30) · 300(반이면 150). */
+    @Test
+    fun `short-lived token cached control - a longer token keeps the skew lead`() =
+        runTest {
+            for (expiresIn in listOf(60L, 300L)) {
+                val clock = MovingClock()
+                val calls = AtomicInteger(0)
+                val provider = livingProvider(expiresIn, clock, calls)
+                assertEquals("token-1", provider.accessToken())
+                clock.now = clock.now.plusSeconds(expiresIn - 31) // 받은 때 + expires_in - 30 의 1s 전
+                assertEquals("token-1", provider.accessToken(), "expires_in $expiresIn")
+                clock.now = clock.now.plusSeconds(1)
+                assertEquals("token-2", provider.accessToken(), "expires_in $expiresIn")
+                assertEquals(2, calls.get())
+            }
         }
 }

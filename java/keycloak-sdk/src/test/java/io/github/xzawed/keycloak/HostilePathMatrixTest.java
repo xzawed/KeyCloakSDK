@@ -281,11 +281,11 @@ class HostilePathMatrixTest {
         MalformedIdpResponseTest.Resp r;
         if (path.equals(OC + "/token")) {
           MalformedIdpResponseTest.Reply over = tokenReply.get();
-          // expires_in 을 기본 skew(30s)보다 짧게 준다 — 캐시가 늘 식어 있어 부여에 닿을 수 있는 메서드는 실제로 닿는다
-          // (Go 함정: 300 이면 캐시가 부여 경로를 가려 TOKEN_GRANT 29→3 이 됐다).
+          // expires_in 0 — 만료 시각이 없는 토큰이라 provider 가 캐시하지 않아 늘 식어 있고, 부여에 닿을 수 있는 메서드는 실제로 닿는다
+          // (Go 함정: 300 이면 캐시가 부여 경로를 가려 TOKEN_GRANT 29→3 이 됐다. skew 보다 짧은 1 은 이제 그 반 앞까지 캐시된다).
           r = over != null ? over.reply(body, ex.getRequestHeaders().getFirst("Authorization"))
               : new MalformedIdpResponseTest.Resp(200, "application/json", "{\"access_token\":\"hp-access\","
-                  + "\"token_type\":\"Bearer\",\"expires_in\":1,\"refresh_token\":\"hp-refresh\",\"id_token\":\""
+                  + "\"token_type\":\"Bearer\",\"expires_in\":0,\"refresh_token\":\"hp-refresh\",\"id_token\":\""
                   + idToken() + "\",\"scope\":\"openid\"}");
         } else if (path.equals(OC + "/token/introspect")) {
           r = new MalformedIdpResponseTest.Resp(200, "application/json",
