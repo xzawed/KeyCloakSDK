@@ -34,7 +34,8 @@ _EXPECTED = {
     "aud mismatch": "Audience not contained",
     "payload typ": "Token is not an access token (typ is not Bearer or DPoP)",
     "id_token azp": "Authorized party (azp) mismatch",
-    "malformed exp": "Malformed claim value",
+    # exp 는 수만 받는다 — 문자열은 `Invalid exp claim`(`test_jwt_non_finite.py`).
+    "malformed exp": "Invalid exp claim",
 }
 
 

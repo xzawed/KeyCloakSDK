@@ -1,0 +1,4 @@
+langs: python
+section: Security
+---
+Python: `validate`·`validate_id_token`(sync · aio)는 `exp`·`nbf`(있을 때)가 유한한 JSON 수(정수 · 실수, 불리언 아님)가 아니면 `TokenValidationError("Invalid exp claim")`·`("Invalid nbf claim")` 로 거부합니다(토큰 값은 싣지 않습니다). 전에는 `"exp": 1e400`·`Infinity`·`NaN` 과 문자열 `"9999999999"` 를 만료되지 않는 토큰으로 받았고, `nbf` 의 `NaN`·문자열도 지났습니다. 문자열 `exp` 의 `Malformed claim value` 도 이 문구가 됩니다. 없는 `exp` 는 그대로 `Missing exp claim` 입니다.

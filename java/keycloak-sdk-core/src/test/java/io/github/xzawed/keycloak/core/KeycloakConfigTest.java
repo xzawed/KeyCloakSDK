@@ -314,6 +314,28 @@ class KeycloakConfigTest {
     assertEquals(Duration.ZERO, base().jwksMinRefetch(Duration.ZERO).build().getJwksMinRefetch());
   }
 
+  // 검증기는 clockSkew 를 Nimbus 의 int 초(setMaxClockSkew)로 넘긴다 — 정수 초가 Integer.MAX_VALUE 를 넘으면 (int) 가
+  // 감겨 2^31 초는 음수가, 2^32+30 초는 30 초가 됐다(조용히 다른 허용폭). 설정이 음수 거부와 같은 모양으로 거부한다.
+  @Test void clockSkewOverflow_beyondIntegerMaxSeconds_throwsConfigException() {
+    long max = Integer.MAX_VALUE;
+    for (Duration d : List.of(Duration.ofSeconds(max + 1), Duration.ofSeconds((1L << 32) + 30),
+        Duration.ofSeconds(Long.MAX_VALUE), Duration.ofSeconds(max + 1, 1))) {
+      KeycloakConfigException e = assertThrows(KeycloakConfigException.class,
+          () -> base().clockSkew(d).build(), "clockSkew " + d);
+      assertEquals("clockSkew must be <= " + Integer.MAX_VALUE + " seconds", e.getMessage());
+      assertNull(e.getCause());
+    }
+  }
+
+  // 경계와 소수 초 — 정수 초가 Integer.MAX_VALUE 이하면 받는다. 소수 초는 예전처럼 내림이다(더 엄격하다 — 허용폭을 넓히지
+  // 않는다). 1500 ms 는 오늘 빌드되는 설정이라 계속 빌드돼야 한다.
+  @Test void clockSkewOverflow_integerMaxSecondsAndSubSecondValuesStillAccepted() {
+    for (Duration d : List.of(Duration.ofSeconds(Integer.MAX_VALUE), Duration.ofSeconds(Integer.MAX_VALUE, 999_999_999),
+        Duration.ofMillis(1500), Duration.ofMillis(1))) {
+      assertEquals(d, assertDoesNotThrow(() -> base().clockSkew(d).build(), "clockSkew " + d).getClockSkew());
+    }
+  }
+
   // 밀리초로 못 나타내는 jwksMinRefetch 는 첫 validate() 의 toMillis() 에서 ArithmeticException 으로 샜다(독립
   // 레그의 927 사례 표에서 남은 둘, 실측). 5 분 이상은 JwtValidator 가 이미 KeycloakConfigException 으로 거부한다.
   @Test void jwksMinRefetchBeyondMillis_throwsConfigException() {

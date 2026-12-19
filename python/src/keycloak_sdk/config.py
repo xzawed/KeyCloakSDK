@@ -121,6 +121,13 @@ class KeycloakConfig:
         # realm 은 관리자 경로 조각이다 — 정확히 "." / ".." 는 URL 정규화에서 다른 경로로 접힌다.
         if self.realm in (".", ".."):
             raise KeycloakConfigError('realm cannot be "." or ".."')
+        for name in ("scopes", "signature_algorithms"):
+            # 문자열 하나는 글자마다 돈다 — `scopes="openid profile"` 이면 그랜트가
+            # `scope="o p e n i d ..."` 를 보냈다. 빈 집합 검사보다 먼저다(`""` 도 문자열이다).
+            if isinstance(getattr(self, name), (str, bytes)):
+                raise KeycloakConfigError(
+                    f"{name} must be a sequence of strings, not a single string"
+                )
         if not self.signature_algorithms:
             # 빈 집합은 joserfc가 권장 기본(HS256 포함)으로 폴백해 알고리즘 혼동 방어를 무력화한다.
             raise KeycloakConfigError("signature_algorithms must be non-empty")

@@ -76,6 +76,10 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         return new AdminClient(http, cfg.Realm);
     }
 
+    /// <summary>Test seam: a facade over an already-built <paramref name="http"/> (no warm-up) — lets a test observe the
+    /// facade's disposal through the <see cref="HttpClient"/> it owns.</summary>
+    internal static AdminClient Over(HttpClient http, string realm) => new(http, realm);
+
     /// <summary>Escape hatch: the underlying typed admin client (documented hiding-exception).</summary>
     public IKeycloakClient Raw => _typed;
 

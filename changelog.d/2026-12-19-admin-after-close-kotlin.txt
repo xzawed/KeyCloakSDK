@@ -1,0 +1,4 @@
+langs: kotlin
+section: Changed
+---
+Kotlin: 동작 변경 — `KeycloakClient.close()` 뒤의 `admin` 접근은 이제 `IllegalStateException("KeycloakClient is closed")` 을 던집니다. 전에는 admin 을 쓴 적이 없으면 새 `AdminClient` 를 지어 돌려줘 아무도 닫지 않았고, 쓴 적이 있으면 이미 닫힌 것을 돌려줬으며, 다른 스레드가 admin 을 짓는 도중에 `close()` 가 돌면 그 admin 을 놓쳐 닫지 않았습니다(이제 `close()` 가 짓기를 기다렸다가 닫습니다). `close()` 는 이제 멱등이고, `auth` 는 닫은 뒤에도 그대로 쓸 수 있습니다(토큰 검증은 계속 동작).

@@ -1,0 +1,4 @@
+langs: java
+section: Fixed
+---
+`AdminClient` 의 동시 파사드 호출(users() · clients() · realms() · roles() · groups())이 진행 중인 admin 토큰 그랜트 하나에 합류해 결과를 함께 받습니다 — 성공이면 같은 토큰, 실패면 같은 종류 · 메시지의 오류(`KeycloakAuthException` 등)입니다. 전에는 keycloak-admin-client 의 TokenManager 가 그랜트 I/O 동안 모니터를 쥐어, 그랜트가 실패하면 기다리던 호출이 차례로 제 그랜트를 다시 보냈습니다(1 초 걸려 실패하는 그랜트 앞 동시 호출 5 개 → 5.3 초 · 그랜트 5 번, 이제 1.1 초 · 1 번). 그랜트가 끝난 뒤에 온 호출은 캐시가 비어 있으면 새로 그랜트하며 실패는 기억하지 않습니다. `raw()` 로 직접 부르는 요청은 그대로입니다.

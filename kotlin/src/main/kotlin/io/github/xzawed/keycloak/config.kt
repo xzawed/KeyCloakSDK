@@ -23,6 +23,11 @@ public class KeycloakConfig(
     public val signatureAlgorithms: List<String> = listOf("RS256"),
     public val connectTimeout: Duration = Duration.ofSeconds(10),
     public val readTimeout: Duration = Duration.ofSeconds(30),
+    /**
+     * Tolerance for the JWT `exp`/`nbf` checks (default 30 seconds). It is applied in **whole seconds, rounded down** —
+     * 1500 ms tolerates 1 second, never more. A negative value and one whose whole seconds exceed [Int.MAX_VALUE] are
+     * refused at construction with [KeycloakConfigException].
+     */
     public val clockSkew: Duration = Duration.ofSeconds(30),
     // 미해결 kid(키 회전)로 인한 JWKS 재조회의 최소 간격(기본 30초 = Nimbus DEFAULT_RATE_LIMIT_MIN_INTERVAL
     // 동형) — DoS 증폭 상한. 위조 kid를 연속 주입해도 이 간격보다 자주 IdP를 때리지 못한다.
@@ -56,6 +61,9 @@ public class KeycloakConfig(
         requireTimeoutMillis("readTimeout", readTimeout)
         // 음수는 의미가 없어 자매(go·dotnet·node·python·php)와 Java 처럼 생성 시 거부한다(null 은 타입이 막는다).
         if (clockSkew.isNegative) throw KeycloakConfigException("clockSkew must be >= 0")
+        // ⚠️ 검증기는 정수 초를 Nimbus 의 Int(setMaxClockSkew)로 넘긴다 — 넘치면 toInt() 가 감겨 2^31 초는 음수, 2^32+30 초는
+        // 30 초가 됐다(조용히 다른 허용폭, Java 자매 동형). 소수 초는 내림 그대로다(더 엄격할 뿐 — 1500 ms 는 계속 받는다).
+        if (clockSkew.seconds > Int.MAX_VALUE) throw KeycloakConfigException("clockSkew must be <= ${Int.MAX_VALUE} seconds")
         if (jwksMinRefetch.isNegative) throw KeycloakConfigException("jwksMinRefetch must be >= 0")
         // 밀리초로 못 나타내는 값은 첫 validate() 의 toMillis() 에서 ArithmeticException 으로 샜다(독립 레그 실측,
         // Java 자매). 5 분 이상은 JwtValidator 가 이미 거부한다 — 여기서는 표현 가능성만 본다(이 상한 이하면 안 넘친다).

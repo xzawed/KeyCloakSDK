@@ -599,8 +599,9 @@ fn to_token_set(resp: &CoreTokenResponse) -> Result<TokenSet> {
         scope: resp
             .scopes()
             .map(|s| s.iter().map(|x| x.as_str()).collect::<Vec<_>>().join(" ")),
+        // 서버 값이다 — 터무니없는 수명은 「먼 미래」로 포화한다(감겨 과거가 되거나 패닉하지 않는다).
         expires_at: if expires_in > 0 {
-            Some(now_secs() + expires_in)
+            Some(now_secs().saturating_add(expires_in))
         } else {
             None
         },
@@ -2460,6 +2461,42 @@ mod tests {
                         ts.expires_at
                     );
                 }
+            }
+        }
+    }
+
+    /// 서버가 준 `expires_in` 이 터무니없이 커도(`u64::MAX` · 받은 때와 더하면 꼭 1 넘치는 값) `받은 때 + expires_in` 은
+    /// 넘치지 않는다 — 디버그 빌드는 `attempt to add with overflow` 로 패닉했고, 릴리스 빌드는 값이 감겨 `expires_at` 이
+    /// 과거가 되어 받자마자 만료였다. 포화 덧셈이라 `expires_at` 은 `u64::MAX`(먼 미래)이고 만료가 아니다. 세 부여가 같다.
+    #[tokio::test]
+    async fn expires_in_overflow_saturates_on_every_grant() {
+        let server = MockServer::start().await;
+        let config = KeycloakConfig::new(server.uri(), "it-realm", "it-client")
+            .unwrap()
+            .with_client_secret("s");
+        let client = crate::client::KeycloakClient::new(config).unwrap();
+        let auth = client.auth();
+        for expires_in in [u64::MAX, u64::MAX - now_secs() + 1] {
+            server.reset().await;
+            Mock::given(method("POST"))
+                .and(path("/realms/it-realm/protocol/openid-connect/token"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "access_token": "AT", "token_type": "Bearer", "expires_in": expires_in
+                })))
+                .mount(&server)
+                .await;
+            for (grant, got) in [
+                ("client_credentials", auth.client_credentials_token().await),
+                ("refresh", auth.refresh("RT").await),
+                (
+                    "exchange_code",
+                    auth.exchange_code("code", "verifier", None).await,
+                ),
+            ] {
+                let ts = got.unwrap_or_else(|e| panic!("{grant} {expires_in}: {e:?}"));
+                assert_eq!(ts.expires_in, expires_in, "{grant}");
+                assert_eq!(ts.expires_at, Some(u64::MAX), "{grant} {expires_in}");
+                assert!(!ts.is_expired(now_secs(), 30), "{grant} {expires_in}");
             }
         }
     }

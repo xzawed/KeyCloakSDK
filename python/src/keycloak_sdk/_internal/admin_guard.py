@@ -24,15 +24,17 @@ raw `AttributeError` 와 반쯤 감긴 객체가 남았다(등록부 `python-adm
    메서드가 요청 직전에 읽는 자리다(모두 `self.connection.raw_*` 로 보내고 `_connection` 을
    직접 읽는 메서드는 없다, 7.1.1 실측). 읽을 때마다 **지금 살아 있는** 연결 그래프에 훅이 다
    걸렸는지 보고 빠진 것을 다시 건다.
-2. 그래프의 훅 열두 자리(전부 인스턴스 속성): 두 세션의 `resolve_redirects`(`redirects.py`),
+2. 그래프의 훅 스무 자리(전부 인스턴스 속성): 두 세션의 `resolve_redirects`(`redirects.py`),
    중첩 `KeycloakOpenID` 의 그랜트 넷(`admin_grant.py`), 그랜트 세션 둘(`_s`·`async_s`)의 `send` —
    그랜트 응답 본문의 크기 상한(`token_cap.py`), REST 세션 둘(`_s`·`async_s`)의 `send` — 보내는
    순간의 bearer 검사(아래 3)와 응답 본문의 끝(`admin_body.py` — 오류 본문은 상한까지, 파사드
    쓰기의 2xx 는 읽지 않는다), 그리고 연결의 `_refresh_if_required`·`a__refresh_if_required` —
-   그 **뒤**에서 연결의 헤더에 실린 bearer 를 같은 판정으로 본다. 그 밖에 두 sync 세션의 어댑터마다
-   `max_retries` 를 재시도 없는 정책으로 두고(`retries.py`), HTTPAdapter 마다 풀 관리자의
-   `connection_from_pool_key`·`proxy_manager_for`(와 이미 있는 프록시 관리자)를 응답 읽기의
-   마감·예산 훅으로 감싼다(`wire.py`) — 어댑터 수만큼의 자리다. 그리고 그랜트 객체의 감시(아래 4).
+   그 **뒤**에서 연결의 헤더에 실린 bearer 를 같은 판정으로 본다 — 와 연결의 `raw_*`·`a_raw_*`
+   여덟(`admin_resend.py` — 401 재전송도 401 이면 그 bearer 를 캐시에서 버린다). 그 밖에 두 sync
+   세션의 어댑터마다 `max_retries` 를 재시도 없는 정책으로 두고(`retries.py`), HTTPAdapter 마다
+   풀 관리자의 `connection_from_pool_key`·`proxy_manager_for`(와 이미 있는 프록시 관리자)를 응답
+   읽기의 마감·예산 훅으로 감싼다(`wire.py`) — 어댑터 수만큼의 자리다. 그리고 그랜트 객체의
+   감시(아래 4).
 3. **보내는 순간의 bearer 검사.** REST 세션의 `send` 는 나갈 요청의 헤더 — 세션 기본값과 요청
    헤더를 합친 것 — 에서 `Authorization` 을 이름도 scheme 도 대소문자 없이 찾아(RFC 9110 §5.1 ·
    RFC 7235 §2.1) bearer 규칙대로 둔다(`bearer.py` — 빈 것·맞지 않는 것은 거부, 다듬을 것은
@@ -102,7 +104,7 @@ python-keycloak 업로드의 보내는 동안의 헤더(6): 이 중 막히는 �
 `_connection` 쓰기를 못 본다(그랜트 객체는 세터만 본다 — 4, 비공개 쓰기는 범위 밖이다). (d) 보내는
 자리 검사만 두고 갱신 자리 뒤의 검사를 없애기 — 연결의 헤더에서 거부할 수 있는 것까지 `raw` 에서
 python-keycloak 의 `KeycloakConnectionError` 로 바뀐다. 게터가 치르는 값은 읽기마다 그 자리들(훅
-열두 자리와 어댑터)을 확인하는 것이다.
+스무 자리와 어댑터)을 확인하는 것이다.
 
 ⚠️ 목(`MagicMock(spec=KeycloakAdmin)`)은 클래스를 바꾸면 `isinstance` 가 깨진다(실측) — 그래서
 진짜 `KeycloakAdmin`·`KeycloakOpenID` 만 감시하고, 그 밖의 객체는 생성 때 한 번 건다.
@@ -128,6 +130,7 @@ from ..exceptions import KeycloakAuthError, KeycloakConfigError, KeycloakTranspo
 from ..tokens import _usable_access_token
 from .admin_body import abounded_send, bounded_send
 from .admin_grant import _ASYNC_GRANTS, _SYNC_GRANTS, _achecked, _checked
+from .admin_resend import ASYNC_SENDS, SYNC_SENDS, aresent, resent
 from .admin_upload import aupload, upload
 from .bearer import SENDING, sendable
 from .bearer import bearer_parts as _bearer_parts
@@ -185,6 +188,7 @@ _UNUSABLE = "send an unusable access token to the admin API"
 _UNBOUNDED = "read an unbounded token grant response into memory"
 _UNREAD = "read an unbounded admin error response, or a response body it never uses, into memory"
 _LATE = "keep an admin request waiting on a trickled response past its timeout"
+_REJECTED = "keep sending an access token the admin API rejected"
 
 #: (걸 객체, 속성 이름, 걸 값, 메시지에 쓸 자리). 클래스로 두지 않는다 — 공개 뿌리에서 닿지
 #: 않는 SDK 선언은 `test_facade_dump.py` 가 면제를 요구한다.
@@ -500,6 +504,14 @@ def _plan(conn: Any) -> list[_Hook]:
         "connection.a__refresh_if_required",
         lambda refresh: _abearer_checked(conn, refresh),
     )
+    # 상류의 401 재전송도 401 이면 그 bearer 를 캐시에서 버린다(`admin_resend.py`).
+    resend = "admin 401 resend"
+    for name in SYNC_SENDS:
+        at = f"connection.{name}"
+        _plan_wrap(hooks, conn, name, resend, at, lambda send: resent(conn, send), _REJECTED)
+    for name in ASYNC_SENDS:
+        at = f"connection.{name}"
+        _plan_wrap(hooks, conn, name, resend, at, lambda send: aresent(conn, send), _REJECTED)
     _plan_watch(hooks, nested)
     return hooks
 

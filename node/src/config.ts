@@ -190,15 +190,28 @@ export function defineConfig(input: KeycloakConfigInput): KeycloakConfig {
  * @internal
  */
 export function revalidateForAdmin(config: KeycloakConfig): KeycloakConfig {
-  const { scopes, signatureAlgorithms, ...rest } = config
-  return buildConfig(
-    {
-      ...rest,
-      scopes: scopes && [...scopes],
-      signatureAlgorithms: signatureAlgorithms && [...signatureAlgorithms],
-    },
-    false,
-  )
+  // 배열은 펼치지 않고 그대로 넘긴다 — buildConfig 가 모양을 보고 복사한다(펼치면 문자열 scopes 가 글자 배열로 통과한다).
+  return buildConfig(config as unknown as KeycloakConfigInput, false)
+}
+
+/**
+ * `scopes` · `signatureAlgorithms` 의 방어 복사 — 원소를 한 번씩 읽어 문자열만 담고 얼린다. 호출자가 나중에 원래 배열을
+ * 바꿔도 설정은 그대로다(전에는 참조를 보관해 `defineConfig` 뒤에 넣은 `HS256` 이 알고리즘 검사를 지나쳤다). 아래 검사는
+ * 모두 이 복사본에 한다. 메시지에는 키 이름만 싣는다 — 값을 되울리지 않는다.
+ */
+function frozenStringArray(value: unknown, key: string): readonly string[] {
+  if (!Array.isArray(value)) {
+    throw new KeycloakConfigError(`${key} must be an array of strings`)
+  }
+  const copy: string[] = []
+  for (let i = 0; i < value.length; i++) {
+    const element: unknown = value[i]
+    if (typeof element !== 'string') {
+      throw new KeycloakConfigError(`${key} must be an array of strings`)
+    }
+    copy.push(element)
+  }
+  return Object.freeze(copy)
 }
 
 function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): KeycloakConfig {
@@ -206,23 +219,38 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     ? (['serverUrl', 'realm', 'clientId'] as const)
     : (['serverUrl', 'realm'] as const)
   for (const key of required) {
-    if (!input[key] || input[key].trim().length === 0) {
+    // JS 호출자는 타입을 지키지 않는다 — 문자열이 아닌 값은 `.trim` 의 TypeError 가 공개 API 로 새기 전에 거부한다.
+    // 없음(undefined · null)과 빈·공백 문자열은 전과 같은 「Missing」 이다.
+    const value: unknown = input[key]
+    if (value === undefined || value === null) {
+      throw new KeycloakConfigError(`Missing required config: ${key}`)
+    }
+    if (typeof value !== 'string') {
+      throw new KeycloakConfigError(`${key} must be a string`)
+    }
+    if (value.trim().length === 0) {
       throw new KeycloakConfigError(`Missing required config: ${key}`)
     }
   }
+  // 없음(undefined · null)은 기본값이다.
+  const scopes = input.scopes == null ? undefined : frozenStringArray(input.scopes, 'scopes')
+  const signatureAlgorithms =
+    input.signatureAlgorithms == null
+      ? undefined
+      : frozenStringArray(input.signatureAlgorithms, 'signatureAlgorithms')
   // realm 은 경로 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 토큰 요청이 다른 경로로 갔다(realm ".." →
   // `POST /protocol/openid-connect/token`). java · kotlin · go · python · php · .NET 과 같은 메시지로 설정 단계에서 거부한다.
   if (input.realm === '.' || input.realm === '..') {
     throw new KeycloakConfigError('realm cannot be "." or ".."')
   }
   requireAbsoluteHttpUrl(input.serverUrl, stripTrailingSlashes(input.serverUrl))
-  if (input.signatureAlgorithms && input.signatureAlgorithms.length === 0) {
+  if (signatureAlgorithms && signatureAlgorithms.length === 0) {
     // 빈 집합은 알고리즘 핀을 무력화한다(핀 없이는 alg 혼동 공격에 노출).
     throw new KeycloakConfigError('signatureAlgorithms must be non-empty')
   }
   // 검증기가 공개 JWK 로 검증하는 alg 만 — `rs256` · `none` · `HS256` · 오타는 여기서 거부한다(전에는 지나고 모든 토큰이
   // 거부됐다).
-  requireSupportedSignatureAlgorithms(input.signatureAlgorithms ?? [])
+  requireSupportedSignatureAlgorithms(signatureAlgorithms ?? [])
   // ⚠️ 0 이하·NaN·Infinity·2^31 이상의 타임아웃은 여기서 거부한다 — 조용히 받으면 쓸 수 없는 클라이언트가
   // 된다(실측 2026-09-26: -1 은 logout 이 항상 실패(AbortSignal.timeout 범위 오류), 0 은 즉시 abort,
   // 2^31 이상은 Node 타이머가 TimeoutOverflowWarning 과 함께 1ms 로 바꿔 즉시 abort, cc·introspect 는 1 초로
@@ -248,13 +276,13 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     realm: input.realm,
     clientId: input.clientId,
     clientSecret: input.clientSecret,
-    scopes: input.scopes ?? [],
+    scopes: scopes ?? Object.freeze([]),
     // 올림한 정수 밀리초 — `AbortSignal.timeout` 은 정수가 아닌 지연에 RangeError 를 던진다(logout · admin 파사드 ·
     // raw() · JWKS 가 이 값을 그대로 쓴다). 위 범위 검사는 원래 입력에 하고, 2147483647 이하의 올림은 범위 안이다.
     connectTimeoutMs: Math.ceil(input.connectTimeoutMs ?? 10_000),
     readTimeoutMs: Math.ceil(input.readTimeoutMs ?? 30_000),
     clockSkewSeconds: input.clockSkewSeconds ?? 30,
-    signatureAlgorithms: input.signatureAlgorithms ?? ['RS256'],
+    signatureAlgorithms: signatureAlgorithms ?? Object.freeze(['RS256']),
     jwksMinRefetchSeconds: input.jwksMinRefetchSeconds ?? 30,
     // 정확히 "" 는 미지정과 같다(go · python 과 같이 clientId 를 기대한다). 공백만인 값은 리터럴 그대로다.
     expectedAudience: input.expectedAudience === '' ? undefined : input.expectedAudience,

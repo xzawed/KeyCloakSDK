@@ -156,7 +156,11 @@ public final class AdminClient implements AutoCloseable {
             responseBufferSize, verifier, tls), (int) config.getReadTimeout().toMillis());
       }
     }.resteasyClientBuilder(builder).build());
+    // 동시 파사드 호출이 토큰 그랜트 하나의 결과를 함께 받는다 — admin-client 의 BearerAuthFilter 를 앞뒤로 감싼다(GrantGate)
+    GrantGate gate = new GrantGate();
     return builder
+        .register(gate, GrantGate.PRIORITY)
+        .register(gate.after, GrantGate.AFTER_PRIORITY)
         .register(JacksonProvider.class, 100)
         .register(StreamMessageBodyReader.class)
         .register(new TokenResponseGuard(), Map.<Class<?>, Integer>of(

@@ -39,6 +39,7 @@ import org.keycloak.representations.idm.UserRepresentation;
 class AdminPathSegmentTest {
   private static final String DOT_SEGMENT = "admin request failed: a path segment cannot be \".\" or \"..\"";
   private static final String UNENCODABLE = "admin request failed: a path segment has no valid UTF-8 encoding";
+  private static final String NULL_SEGMENT = "admin request failed: a path segment cannot be null";
   private static final String REALM = "r";
   private static final byte[] TOKEN =
       "{\"access_token\":\"good\",\"token_type\":\"Bearer\",\"expires_in\":300}".getBytes(UTF_8);
@@ -158,6 +159,39 @@ class AdminPathSegmentTest {
       }
     }
     assertEquals(List.of(), wrong, () -> String.join("\n", wrong));
+  }
+
+  /**
+   * null id/이름 — 열다섯 메서드 모두 전송 예외(정확한 문구 · 원인 없음)이고 admin 요청이 0 이다. 예전에는 {@code CharBuffer.wrap(null)}
+   * 의 JDK {@link NullPointerException} 이 공개 API 로 샜다(§4).
+   */
+  @Test
+  void aNullAdminPathSegment_isRefusedBeforeAnyAdminRequest() {
+    List<String> wrong = new ArrayList<>();
+    try (AdminClient admin = admin()) {
+      for (Method m : METHODS) {
+        adminRequests.clear();
+        Throwable thrown = attempt(m, admin, null);
+        if (!(thrown instanceof KeycloakTransportException) || !NULL_SEGMENT.equals(thrown.getMessage())
+            || thrown.getCause() != null || !adminRequests.isEmpty()) {
+          wrong.add(m.name() + "(null) → " + describe(thrown) + " · admin requests " + adminRequests);
+        }
+      }
+    }
+    assertEquals(List.of(), wrong, () -> String.join("\n", wrong));
+  }
+
+  /** null 조각 — 조각을 만드는 자리 그 자체도 같은 전송 예외다(파사드를 거치지 않는 호출자가 생겨도 JDK NPE 가 새지 않는다). */
+  @Test
+  void aNullAdminPathSegment_segmentItselfRefusesWithTransportException() {
+    Throwable thrown;
+    try {
+      AdminPath.segment(null);
+      thrown = null;
+    } catch (Throwable t) {
+      thrown = t;
+    }
+    assertEquals("KeycloakTransportException: " + NULL_SEGMENT, describe(thrown));
   }
 
   /** 짝 없는 서로게이트 — 값은 코드 포인트(char)로 만든다. */

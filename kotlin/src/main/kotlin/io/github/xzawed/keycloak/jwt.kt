@@ -120,6 +120,7 @@ public class JwtValidator private constructor(
             // 정상 토큰이 오탐 거부된다. audience는 requiredAudience(첫 인자)로만 넘겨 "포함 검사"로 검증한다.
             val exact = JWTClaimsSet.Builder().issuer(issuer).build()
             val verifier = DefaultJWTClaimsVerifier<SecurityContext>(audience, exact, setOf("exp"))
+            // 정수 초(내림)다 — KeycloakConfig 가 Int.MAX_VALUE 초를 넘는 값을 거부하므로 공개 입구로는 감기지 않는다.
             verifier.setMaxClockSkew(skew.seconds.toInt())
             p.setJWTClaimsSetVerifier(ClaimsVerifier(verifier, issuer, audience))
         }

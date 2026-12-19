@@ -258,8 +258,9 @@ impl ClientCredentialsTokenProvider {
                 .get("scope")
                 .and_then(|v| v.as_str())
                 .map(str::to_string),
+            // 서버 값이다 — 터무니없는 수명은 「먼 미래」로 포화한다(감겨 과거가 되거나 패닉하지 않는다).
             expires_at: if expires_in > 0 {
-                Some(now_secs() + expires_in)
+                Some(now_secs().saturating_add(expires_in))
             } else {
                 None
             },
@@ -602,6 +603,36 @@ mod tests {
         let p = ClientCredentialsTokenProvider::new(cfg(&server.uri()), reqwest::Client::new());
         assert_eq!(p.access_token().await.unwrap(), "AT");
         assert_eq!(p.access_token().await.unwrap(), "AT");
+    }
+
+    /// 서버가 준 `expires_in` 이 터무니없이 커도(`u64::MAX` · 받은 때와 더하면 꼭 1 넘치는 값) 패닉하지 않고 캐시한다 —
+    /// 예전 `now + expires_in` 은 디버그에서 패닉, 릴리스에서 감겨 `expires_at` 이 과거가 되어 매 호출이 다시 부여했다.
+    /// 포화 덧셈이라 `expires_at` 은 `u64::MAX`(먼 미래)이고, 두 번 불러도 부여는 1 번이다.
+    #[tokio::test]
+    async fn expires_in_overflow_is_cached_as_far_future() {
+        for expires_in in [u64::MAX, u64::MAX - now_secs() + 1] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/realms/it-realm/protocol/openid-connect/token"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "access_token": "AT", "token_type": "Bearer", "expires_in": expires_in
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let p = ClientCredentialsTokenProvider::new(cfg(&server.uri()), reqwest::Client::new());
+            assert_eq!(p.access_token().await.unwrap(), "AT");
+            assert_eq!(p.access_token().await.unwrap(), "AT");
+            assert_eq!(
+                server.received_requests().await.unwrap().len(),
+                1,
+                "{expires_in}: two calls, one grant"
+            );
+            let state = p.state();
+            let ts = state.cache.as_ref().expect("a cached token");
+            assert_eq!(ts.expires_at, Some(u64::MAX), "{expires_in}");
+            assert!(!ts.is_expired(now_secs(), 30), "{expires_in}");
+        }
     }
 
     #[tokio::test]

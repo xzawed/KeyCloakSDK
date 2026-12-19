@@ -50,6 +50,51 @@ class KeycloakClientTest {
     verify(d).close();
   }
 
+  // admin after close — 닫힌 파사드의 admin() 은 새 AdminClient 를 짓지도(닫는 사람이 없어 누수) 닫힌 것을 돌려주지도 않는다.
+  // 시크릿 없는 설정이라 짓기를 시도하면 KeycloakConfigException 이다 — IllegalStateException 은 짓기 전에 거부했다는 뜻이다.
+  @Test void adminAfterClose_neverAccessed_throwsIllegalStateWithoutBuilding() {
+    KeycloakConfig c = KeycloakConfig.builder()
+        .serverUrl("https://kc.example.com").realm("r").clientId("public-app").build(); // no clientSecret
+    KeycloakClient kc = KeycloakClient.create(c);
+    kc.close();
+    IllegalStateException e = assertThrows(IllegalStateException.class, kc::admin);
+    assertEquals("KeycloakClient is closed", e.getMessage());
+  }
+
+  @Test void adminAfterClose_afterAdminWasBuilt_throwsIllegalStateInsteadOfReturningClosedAdmin() {
+    KeycloakConfig c = KeycloakConfig.builder()
+        .serverUrl("https://kc.example.com").realm("r").clientId("app")
+        .clientSecret("s".toCharArray()).build();
+    KeycloakClient kc = KeycloakClient.create(c);
+    assertNotNull(kc.admin());
+    kc.close();
+    IllegalStateException e = assertThrows(IllegalStateException.class, kc::admin);
+    assertEquals("KeycloakClient is closed", e.getMessage());
+  }
+
+  @Test void adminAfterClose_injectedAdmin_throwsIllegalState() {
+    AdminClient d = mock(AdminClient.class);
+    KeycloakClient kc = KeycloakClient.of(mock(AuthClient.class), d);
+    kc.close();
+    IllegalStateException e = assertThrows(IllegalStateException.class, kc::admin);
+    assertEquals("KeycloakClient is closed", e.getMessage());
+  }
+
+  @Test void adminAfterClose_closeIsIdempotent_closesAdminExactlyOnce() {
+    AdminClient d = mock(AdminClient.class);
+    KeycloakClient kc = KeycloakClient.of(mock(AuthClient.class), d);
+    kc.close();
+    kc.close();
+    verify(d, times(1)).close();
+  }
+
+  @Test void adminAfterClose_authStillAvailable() {
+    AuthClient a = mock(AuthClient.class);
+    KeycloakClient kc = KeycloakClient.of(a, mock(AdminClient.class));
+    kc.close();
+    assertSame(a, kc.auth());
+  }
+
   @Test void close_withoutAdminEverCreated_doesNotThrowAndDoesNotConstructAdmin() {
     KeycloakConfig c = KeycloakConfig.builder()
         .serverUrl("https://kc.example.com").realm("r").clientId("public-app").build(); // no clientSecret

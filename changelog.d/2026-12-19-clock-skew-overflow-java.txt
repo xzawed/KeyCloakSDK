@@ -1,0 +1,4 @@
+langs: java
+section: Fixed
+---
+Java: `KeycloakConfig.Builder.build()` 는 이제 정수 초가 `Integer.MAX_VALUE` 를 넘는 `clockSkew` 를 음수와 같은 `KeycloakConfigException`(`clockSkew must be <= 2147483647 seconds`)으로 거부합니다 — 전에는 검증기가 그 값을 int 로 감아 2^31 초는 음수, 2^32+30 초는 30 초의 허용폭이 됐습니다. 소수 초는 전처럼 내림(1500 ms 는 1 초)이며 계속 받고, 기본값 30 초와 그 이하의 모든 값은 그대로입니다.

@@ -8,15 +8,25 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
 {
     private readonly KeycloakConfig _config;
     private readonly HttpClient _httpClient;      // owned; used by Auth + JwtValidator
+    // ⚠️ Never disposed, on purpose. A builder inside AdminAsync releases it in `finally` after Dispose may already have run,
+    // and a caller may be queued on it; disposing it there made Release/WaitAsync throw the semaphore's own
+    // ObjectDisposedException at them. It holds no unmanaged resource unless AvailableWaitHandle is read (never here), so
+    // leaving it to the GC releases nothing early. Each caller that gets in checks _disposed under it instead.
     private readonly SemaphoreSlim _adminGate = new(1, 1);
-    private volatile AdminClient? _admin;
+    private AdminClient? _admin;                  // read with Volatile; stored and taken with Interlocked (see AdminAsync)
     private ITokenProvider? _adminTokenProvider;
+    private int _disposed;                        // 0 → 1 once, by the first Dispose/DisposeAsync
 
     public AuthClient Auth { get; }
+
+    /// <summary>Builds the admin facade for <see cref="AdminAsync"/> — <see cref="AdminClient.CreateAsync"/>. Test seam: a
+    /// test replaces it to hold the build open while the client is disposed.</summary>
+    internal Func<ITokenProvider, CancellationToken, Task<AdminClient>> AdminFactory { get; set; }
 
     private KeycloakClient(KeycloakConfig config, HttpClient httpClient, AuthClient auth)
     {
         _config = config; _httpClient = httpClient; Auth = auth;
+        AdminFactory = (provider, ct) => AdminClient.CreateAsync(config, provider, ct);
     }
 
     public static KeycloakClient Create(KeycloakConfig config)
@@ -51,39 +61,68 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
     };
 
     /// <summary>Lazily builds the admin facade (client-credentials). Throws before any network if clientSecret is absent.</summary>
+    /// <exception cref="ObjectDisposedException">This client was disposed — before the call, or while it was building the
+    /// facade (the facade it built is then disposed, not returned).</exception>
     public async Task<AdminClient> AdminAsync(CancellationToken ct = default)
     {
+        ThrowIfDisposed();
         if (_config.ClientSecret is null)
             throw new KeycloakConfigException("clientSecret is required to use the admin client.");
-        if (_admin is { } cached) return cached;
+        if (Volatile.Read(ref _admin) is { } cached) return cached;
 
         await _adminGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_admin is { } fresh) return fresh;      // double-check under gate
+            ThrowIfDisposed();                          // queued behind a build that Dispose overtook
+            if (Volatile.Read(ref _admin) is { } fresh) return fresh;      // double-check under gate
             _adminTokenProvider ??= new ClientCredentialsTokenProvider(Auth, _config.ClockSkewSeconds);
-            var admin = await AdminClient.CreateAsync(_config, _adminTokenProvider, ct).ConfigureAwait(false); // failure not cached
-            _admin = admin;
+            AdminClient admin;
+            try
+            {
+                admin = await AdminFactory(_adminTokenProvider, ct).ConfigureAwait(false); // failure not cached
+            }
+            catch (Exception) when (IsDisposed)
+            {
+                // Dispose tore the transport down under the build — report that, not the failure it caused.
+                throw new ObjectDisposedException(nameof(KeycloakClient));
+            }
+            // Store, then look for Dispose; Dispose marks, then takes. Both are full fences (Interlocked), so at least one
+            // side sees the other — and whichever takes the facade out of _admin first is the one that disposes it.
+            Interlocked.Exchange(ref _admin, admin);
+            if (IsDisposed)
+            {
+                Interlocked.Exchange(ref _admin, null)?.Dispose();
+                throw new ObjectDisposedException(nameof(KeycloakClient));
+            }
             return admin;
         }
         finally { _adminGate.Release(); }
     }
 
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
+    private void ThrowIfDisposed()
+    {
+        if (IsDisposed) throw new ObjectDisposedException(nameof(KeycloakClient));
+    }
+
+    /// <summary>Idempotent and safe to race with itself, <see cref="Dispose"/> and <see cref="AdminAsync"/>.</summary>
     public async ValueTask DisposeAsync()
     {
-        if (_admin is { } admin) await admin.DisposeAsync().ConfigureAwait(false);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (Interlocked.Exchange(ref _admin, null) is { } admin) await admin.DisposeAsync().ConfigureAwait(false);
         _httpClient.Dispose();
-        _adminGate.Dispose();
         GC.SuppressFinalize(this);
     }
 
     // Sync dispose so a DI container (ServiceProvider.Dispose) — which cannot sync-dispose an
     // async-only-disposable tracked singleton — can release this client without throwing.
+    /// <summary>Idempotent and safe to race with itself, <see cref="DisposeAsync"/> and <see cref="AdminAsync"/>.</summary>
     public void Dispose()
     {
-        _admin?.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Interlocked.Exchange(ref _admin, null)?.Dispose();
         _httpClient.Dispose();
-        _adminGate.Dispose();
         GC.SuppressFinalize(this);
     }
 }
