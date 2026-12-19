@@ -256,7 +256,11 @@ impl JwtValidator {
         v.set_audience(&[audience]); // 집합 정확 포함(부분문자열 아님)
         v.validate_exp = true; // exp 검증
         v.validate_nbf = true; // 기본 false → 강화(미래 nbf 거부)
-        v.leeway = self.clock_skew; // 기본 60 → config(30)
+        // 기본 60 → config(30). ⚠️ 지금(epoch 초)에서 자른다 — jsonwebtoken 은 `now - leeway`(exp) · `now + leeway`(nbf)를
+        // u64 로 계산해, now 보다 큰 스큐는 debug 에서 panic 하고 release 에서 감아 모든 토큰을 거부했다(등록부
+        // rust-clock-skew-beyond-now-panics). now 로 자르면 exp 쪽 뜻(0 보다 큰 exp 는 전부 허용 안)은 같고, nbf 상한은
+        // 2·now 로 넘치지 않는다. 같은 시계 함수를 쓴다(jsonwebtoken 이 곧 읽을 now 와 같은 출처).
+        v.leeway = self.clock_skew.min(jsonwebtoken::get_current_timestamp());
         v.set_required_spec_claims(&["exp", "iss", "aud"]); // exp/iss/aud 부재 시 거부
 
         // 전체 클레임을 serde_json::Value로 역직렬화한다(자매 SDK의 claims 맵과 동형 — nonce 등
