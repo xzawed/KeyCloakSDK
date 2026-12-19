@@ -40,7 +40,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `462`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `463`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 287건 (열림 26)
+## C. 품질 부채 — 288건 (열림 25)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -480,7 +480,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-### 2026-12-18 전체 코드 감사 — 44
+### 2026-12-18 전체 코드 감사 — 45
 
 `main` d6ccf64c 배포 코드 전수(Claude 9 · Grok 9 독립 레그 · 한쪽만 찾은 주장은 반대편이 판정 · 실서버 KC 26.6 측정). 우선순위 P1 = 다음 묶음, 나머지 P2–P3. ⚠️ 끝의 「묶음」 여덟 줄은 근본원인 여럿을 접었다 — 착수할 때 하나씩 쪼갠다. 반박된 주장(roles·groups 100 절단 · brief 갱신의 attributes 삭제 등)은 올리지 않았다.
 
@@ -498,13 +498,13 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `ruby-roles-create-encoded-name` **[M/S · 닫힘 2026-12-18 · P1]** 보낸 `name` 을 돌려준다
 - [x] `php-admin-shape-static-coroutines` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `AdminReadShapeInterleavingTest`
 - [x] `java-admin-lane-serializes-grants` **[M/M · 닫힘 2026-12-19 · P2]** java `GrantGate` · 재판정: `shared.?grant`
-- [x] `python-admin-401-retries-resend` **[L/S · 닫힘 2026-12-19 · P2]** 재시도는 둔다 · 재전송도 401 이면 값 비교로 버린다 · 재판정: `admin_401_resend`
+- [x] `python-admin-401-retries-resend` **[L/S · 닫힘 2026-12-19 · P2]** 재판정: `admin_401_resend`
 - [x] `php-facade-calls-process-global` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `FacadeCallFiber`
 - [x] `php-shape-backtrace-crosses-fiber` **[L/S · 닫힘 2026-12-20 · P3]** 재판정: `ShapeFiber`
 - [ ] `http-tls-client-injection-absent` **[M/L · P2]** 사설 CA · mTLS · HTTP 클라이언트를 주입할 수 없다(아홉) — `cross-cutting-http-capabilities` 가 빠뜨린 축
 - [x] `nonce-exchange-needs-openid-scope` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `auth.?url.?openid`
 - [x] `token-cache-margin-is-clock-skew` **[L/S · 닫힘 2026-12-19 · P2]** 공급자 여덟 · 재판정: `short.?lived.?token.?cached`
-- [ ] `admin-lib-token-min-validity-30` **[L/S · P3]** java·kotlin admin-client · php fschmtt 가 30 s 를 쥔다 — 수명 ≤ 30 s 면 admin 호출마다 그랜트
+- [x] `admin-lib-token-min-validity-30` **[L/S · 닫힘 2026-12-20 · P3]** 재판정: `admin.?lib.?short.?token`
 - [x] `python-admin-gzip-unbounded` **[M/S · 닫힘 2026-12-19 · P2]** 다섯이 풀었다(+ go · node · php · rust) · 재판정: `admin.?gzip.?success.?body`
 - [x] `signature-algorithms-unchecked-at-config` **[L/S · 닫힘 2026-12-19 · P2]** 아홉(ruby 는 대소문자 무시 → 정규 철자) · 재판정: `unsupported.?signature.?algorithm`
 - [x] `timeout-rounded-to-seconds` **[L/S · 닫힘 2026-12-19 · P2]** 재판정: `timeout.?(sub.?second|not.?rounded)`
@@ -513,8 +513,9 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `token-cache-wall-clock` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `monotonic` · `expires_in_overflow`
 - [ ] `ruby-connection-per-request` **[M/M · P2 · 재추정 2026-12-20]** 요청마다 TCP/TLS 를 새로 연다 — `faraday-net_http_persistent` 는 `BoundedTransport` prepend 를 못 받는다 · `ruby/lib/keycloak_sdk/http.rb:418`
 - [x] `ruby-jwks-fetch-holds-mutex` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `jwks_fetch_in_flight_spec`
-- [ ] `php-no-psr-cache-hook` **[M/M · P2]** PSR-6/16 훅이 없어 FPM 에서 요청마다 JWKS · 그랜트
-- [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 빌리기 = 읽기 타임아웃 · 재판정: `PoolLease`
+- [x] `php-no-psr-cache-hook` **[M/M · 닫힘 2026-12-20 · P2]** JWKS 만 · 재판정: `JwksPsrCache`
+- [ ] `php-fpm-grant-per-request` **[M/S · P3 · 사람 판정]** FPM 은 요청마다 그랜트 — 토큰 공유 캐시는 인메모리 기본선과 충돌
+- [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `PoolLease`
 - [x] `python-transport-errors-indistinct` **[M/S · 닫힘 2026-12-19 · P2]** `Can't connect to server: <종류>` · 재판정: `transport.?error.?kind`
 - [ ] `client-auth-secret-post-only` **[M/M · P2]** 클라이언트 인증이 `client_secret_post` 고정(node · go) — private_key_jwt · mTLS 불가
 - [x] `node-connect-timeout-unused` **[L/S · 닫힘 2026-12-20 · P2]** 재판정: `connectTimeoutMs dispatcher`
