@@ -284,6 +284,15 @@ OCT_SHAPES = [
 ]
 
 
+def pinned(config: Any, *algs: str) -> Any:
+    """`config` 의 알고리즘 핀을 `algs` 로 바꾼 것 — 설정 생성의 거부(HS · 소문자 등은
+    `unsupported signature algorithm`)를 건너뛰는 시험 전용 자리다. 그 거부 뒤에 남은 방어
+    (파사드의 HS 거부 · joserfc 핀)를 그대로 재려고 쓴다. frozen 이라 `object.__setattr__`
+    로만 쓴다."""
+    object.__setattr__(config, "signature_algorithms", algs)
+    return config
+
+
 def b64u(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 

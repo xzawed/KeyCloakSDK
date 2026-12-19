@@ -32,7 +32,7 @@ from keycloak_sdk.exceptions import (
 )
 from keycloak_sdk.oidc import OidcEndpoints
 from keycloak_sdk.tokens import IntrospectionResult, TokenSet, ValidatedToken
-from tests.unit.conftest import OCT_SHAPES, UNREADABLE_JWKS, b64u, hs_token
+from tests.unit.conftest import OCT_SHAPES, UNREADABLE_JWKS, b64u, hs_token, pinned
 
 
 class _FakeClock:
@@ -1291,7 +1291,7 @@ async def test_jwks_oct_key_is_never_a_verification_key(ajwks, member, kid):
     jwks-oct-key-usable-with-hs). 같은 키셋의 RSA 토큰은 그대로 통과한다(대조)."""
     secret = os.urandom(32)
     rsa = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
-    config = _config(signature_algorithms=("RS256", "HS256"))
+    config = pinned(_config(), "RS256", "HS256")
     endpoints = OidcEndpoints.for_realm(config)
     ajwks.return_value = {
         "keys": [{"kty": "oct", "k": b64u(secret), **member}, rsa.as_dict(private=False)]
@@ -1310,7 +1310,7 @@ async def test_jwks_oct_key_is_never_a_verification_key(ajwks, member, kid):
 async def test_jwks_with_only_an_oct_key_has_no_usable_keys(ajwks):
     """sync 미러와 같은 대조 — oct 만 있는 키셋은 쓸 수 있는 키가 없는 키셋이다."""
     rsa = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
-    config = _config(signature_algorithms=("RS256", "HS256"))
+    config = pinned(_config(), "RS256", "HS256")
     endpoints = OidcEndpoints.for_realm(config)
     ajwks.return_value = {"keys": [{"kty": "oct", "kid": "k1", "k": b64u(os.urandom(32))}]}
     client = _client(MagicMock(), config=config)
@@ -1327,7 +1327,7 @@ async def test_hs_is_refused_before_the_jwks_is_fetched_even_when_allowed(ajwks,
     거부한다(등록부 hs-refusal-rests-on-libraries). `validate` 와 코드 교환의 id_token 둘 다.
     kid 는 JWKS 의 RSA 키다."""
     rsa = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
-    config = _config(signature_algorithms=("RS256", "HS256", "HS384", "HS512"))
+    config = pinned(_config(), "RS256", "HS256", "HS384", "HS512")
     endpoints = OidcEndpoints.for_realm(config)
     forged = hs_token(os.urandom(64), endpoints.issuer, config.client_id, "k1", alg=alg)
     client = _client(_exchange_openid_with_id_token(rsa, forged, ajwks), config=config)
@@ -1353,7 +1353,7 @@ async def test_an_hs_token_over_the_cap_is_refused_by_the_cap_before_the_hs_refu
     문구가 아니라 상한의 문구로, JWKS 를 부르기 전에 거부된다. `validate` 와 코드 교환의 id_token
     둘 다."""
     rsa = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
-    config = _config(signature_algorithms=("RS256", "HS256"))
+    config = pinned(_config(), "RS256", "HS256")
     endpoints = OidcEndpoints.for_realm(config)
     pad = "x" * (JWT_MAX_BYTES * 3 // 4)
     over = hs_token(os.urandom(64), endpoints.issuer, config.client_id, "k1", pad=pad)
@@ -1381,7 +1381,7 @@ async def test_a_lowercase_hs_alg_the_pin_names_is_left_to_joserfc(ajwks):
     """sync 미러와 같은 계약 — 설정 핀 ("RS256", "hs256") 에서 머리 alg `hs256` 은 「HS」 접두가
     아니므로 지금의 길이다: JWKS 를 적재하고, joserfc 가 그 이름을 모른다고 거부한다."""
     rsa = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
-    config = _config(signature_algorithms=("RS256", "hs256"))
+    config = pinned(_config(), "RS256", "hs256")
     endpoints = OidcEndpoints.for_realm(config)
     ajwks.return_value = {"keys": [rsa.as_dict(private=False)]}
     forged = hs_token(os.urandom(64), endpoints.issuer, config.client_id, "k1", alg="hs256")

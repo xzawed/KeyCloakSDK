@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python: `KeycloakConfig` 가 `signature_algorithms` 의 각 이름을 생성 때 검사합니다 — 검증기가 공개 JWK 로 검증하는 JWS alg(joserfc 레지스트리에서 `none` 과 HS 를 뺀 것, 대소문자 정확히)가 아니면 `KeycloakConfigError("unsupported signature algorithm: <name>")` 입니다. 전에는 `rs256`·`none`·`HS256`·오타(`RS265`)가 생성을 지나고, 그 뒤 모든 토큰이 `validate` 에서 `TokenSignatureError` 로 거부됐습니다(예: RS256 토큰은 `algorithm not allowed`). 빈 목록의 기존 거부는 그대로이고 먼저 걸립니다.
