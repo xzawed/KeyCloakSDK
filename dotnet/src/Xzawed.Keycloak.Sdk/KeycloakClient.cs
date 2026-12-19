@@ -58,6 +58,7 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
         Audiences = new[] { cfg.ExpectedAudience ?? cfg.ClientId },
         AllowedAlgorithms = cfg.SignatureAlgorithms,
         ClockSkewSeconds = cfg.ClockSkewSeconds,
+        RefreshIntervalSeconds = cfg.JwksMinRefetchSeconds,
     };
 
     /// <summary>Lazily builds the admin facade (client-credentials). Throws before any network if clientSecret is absent.</summary>

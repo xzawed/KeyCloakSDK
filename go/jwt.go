@@ -140,6 +140,11 @@ type validatorOptions struct {
 // ASCII case), and DoS-safe JWKS refetch (a fetched key set is used for 300
 // seconds; within them a forged signature never triggers a refetch, only an
 // unresolved kid does, rate-limited).
+//
+// There is no exported constructor and no accessor returns one: New builds it
+// for the AuthClient (Client.Auth), so validate through AuthClient.Validate and
+// AuthClient.ValidateIDToken. The zero value is unusable. The type stays
+// exported until the next major.
 type Validator struct {
 	opts validatorOptions
 	*jwksState

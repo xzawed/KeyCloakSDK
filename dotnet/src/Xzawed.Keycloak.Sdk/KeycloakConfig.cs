@@ -32,6 +32,12 @@ public sealed record KeycloakConfig
     public int ReadTimeoutMs { get; init; } = 30_000;
     public int ClockSkewSeconds { get; init; } = 30;
 
+    /// <summary>The minimum interval, in seconds, between the JWKS refetches a validation asks for — a token whose key id the
+    /// cached key set lacks, or (.NET only) a bad signature (default 30, the same in all nine SDKs). It is passed to
+    /// <see cref="JwtValidatorOptions.RefreshIntervalSeconds"/>. Must be &gt; 0: <c>Microsoft.IdentityModel</c> takes no
+    /// interval under one second, so unlike some of the other SDKs an explicit 0 (no limit) cannot be expressed.</summary>
+    public int JwksMinRefetchSeconds { get; init; } = 30;
+
     /// <summary>Validates required fields and ServerUrl, and returns a normalized copy
     /// (trailing '/' stripped from ServerUrl).</summary>
     public KeycloakConfig Normalized() => NormalizedCore(requireClientId: true);
@@ -61,6 +67,9 @@ public sealed record KeycloakConfig
         RequirePositive(ReadTimeoutMs, nameof(ReadTimeoutMs));
         if (ClockSkewSeconds < 0)
             throw new KeycloakConfigException($"{nameof(ClockSkewSeconds)} must be >= 0");
+        // ≥ 1, not ≥ 0 like ClockSkewSeconds: Microsoft.IdentityModel refuses a RefreshInterval under one second with a raw
+        // ArgumentOutOfRangeException (IDX10107) when the validator is built — measured, JwksMinRefetchFacadeTests.
+        RequirePositive(JwksMinRefetchSeconds, nameof(JwksMinRefetchSeconds));
         var serverUrl = ServerUrl.TrimEnd('/');
         // 실측: 공백이 섞인 ServerUrl("http://kc example.com")은 생성을 통과한 뒤
         // ClientCredentialsTokenAsync에서 System.UriFormatException으로 공개 API를 빠져나간다.

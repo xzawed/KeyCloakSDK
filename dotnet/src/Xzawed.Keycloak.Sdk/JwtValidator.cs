@@ -8,6 +8,8 @@ namespace Xzawed.Keycloak;
 /// <summary>Options for hardened JWT validation. Defaults pin RS256 and a tight clock skew.</summary>
 public sealed class JwtValidatorOptions
 {
+    /// <remarks>Not read: the validator checks <c>iss</c> against the <c>issuer</c> argument of its constructor. Kept, and
+    /// still <c>required</c>, until the next major, where it is removed.</remarks>
     public required string Issuer { get; init; }
     public required IReadOnlyList<string> Audiences { get; init; }
     /// <summary>The algorithms a token's header may name (default <c>RS256</c>). An empty list is refused when the

@@ -134,11 +134,12 @@ describe('AdminClient.create — 생성/인증/타임아웃 주입', () => {
     expect(provider.getAccessToken).toHaveBeenCalled()
   })
 
-  it('clientSecret이 없으면 KeycloakConfigError(네트워크 접근 없음)', async () => {
+  // 주입된 provider 가 인증한다 — clientSecret 은 이 경로에서 읽히지 않는다(파사드 `admin()` 은 여전히 요구한다).
+  it('admin injected provider no secret — clientSecret 없이도 provider 로 생성된다', async () => {
     const noSecret = defineConfig({ serverUrl: 'https://kc', realm: 'r', clientId: 'c' })
-    await expect(AdminClient.create(noSecret, provider)).rejects.toBeInstanceOf(KeycloakConfigError)
-    expect(h.ctor).not.toHaveBeenCalled()
-    expect(provider.getAccessToken).not.toHaveBeenCalled()
+    await expect(AdminClient.create(noSecret, provider)).resolves.toBeInstanceOf(AdminClient)
+    expect(h.ctor).toHaveBeenCalledTimes(1)
+    expect(provider.getAccessToken).toHaveBeenCalledTimes(1)
   })
 
   it('raw()는 하위 admin-client(탈출구)를 노출한다', async () => {

@@ -104,11 +104,20 @@ describe('AdminClient.create — config checks on the injected path', () => {
     },
   )
 
-  it('clientSecret 이 없으면 여전히 그 오류가 먼저다', async () => {
-    const { error } = await refusal(fabricated({ clientSecret: undefined, realm: '..' }))
-    expect(error).toEqual(
-      new KeycloakConfigError('clientSecret is required for admin client-credentials'),
-    )
+  // 주입된 제공자가 인증하므로 clientSecret 은 이 경로에서 읽히지 않는다 — go `NewAdminClient` 와 같다.
+  // 파사드 `KeycloakClient.admin()` 은 여전히 clientSecret 을 요구한다(`client.test.ts`).
+  it('admin injected provider no secret — clientSecret 없이 생성된다', async () => {
+    const provider = countingProvider()
+    await expect(
+      AdminClient.create(fabricated({ clientSecret: undefined }), provider),
+    ).resolves.toBeInstanceOf(AdminClient)
+    expect(provider.calls).toBe(1)
+  })
+
+  it('admin injected provider no secret — 설정 검사는 그대로다(realm "..")', async () => {
+    const { error, calls } = await refusal(fabricated({ clientSecret: undefined, realm: '..' }))
+    expect(error).toEqual(new KeycloakConfigError('realm cannot be "." or ".."'))
+    expect(calls).toBe(0)
   })
 
   // 평범한 JS 객체 — 배열 · 숫자 필드가 빠져도 defineConfig 처럼 기본값을 채워 짓는다.

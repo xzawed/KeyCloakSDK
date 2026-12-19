@@ -32,13 +32,6 @@ public class AdminClientTests : IDisposable
     public void Dispose() => _mock.Dispose();
 
     [Fact]
-    public async Task Create_without_secret_throws_before_network()
-    {
-        var cfg = new KeycloakConfig { ServerUrl = _mock.Urls[0], Realm = "r", ClientId = "c" }.Normalized();
-        await Assert.ThrowsAsync<KeycloakConfigException>(() => AdminClient.CreateAsync(cfg, new FixedToken()));
-    }
-
-    [Fact]
     public async Task Clients_create_parses_location_id()
     {
         await using var admin = await BuildAsync();

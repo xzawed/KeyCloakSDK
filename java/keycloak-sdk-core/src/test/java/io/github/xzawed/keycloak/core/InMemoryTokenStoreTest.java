@@ -3,6 +3,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.time.Instant; import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
+@SuppressWarnings("removal") // 2.0 에서 지울 때까지 동작을 지킨다.
 class InMemoryTokenStoreTest {
   @Test void saveThenLoad_returnsToken() {
     InMemoryTokenStore s = new InMemoryTokenStore();

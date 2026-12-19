@@ -35,6 +35,13 @@ public final class RealmsResource {
     AdminExceptions.run(() -> delegate.create(representation));
   }
 
+  /**
+   * The realm with this name.
+   *
+   * <p>The returned {@code Optional} is <b>never empty</b>: a missing realm throws
+   * {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException} (HTTP 404). The {@code Optional} return
+   * type is kept for compatibility until 2.0.
+   */
   public Optional<RealmRepresentation> get(String realmName) {
     String segment = AdminPath.segment(realmName);
     return Optional.of(AdminExceptions.read(() -> items.apply(segment).toRepresentation()));
