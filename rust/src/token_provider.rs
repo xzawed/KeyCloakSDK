@@ -789,4 +789,111 @@ mod tests {
         let body = String::from_utf8_lossy(&reqs[0].body).to_string();
         assert!(body.contains("client_secret=s"), "본문: {body}");
     }
+
+    /// 같은 설정으로 `AuthClient::client_credentials_token` 과 이 provider 가 보낸 토큰 요청(Authorization 머리 ·
+    /// 본문)을 돌려준다 — 등록부 `client-credentials-implemented-twice`. 두 구현은 같은 그랜트다.
+    async fn auth_and_provider_token_requests(
+        config: &KeycloakConfig,
+    ) -> (wiremock::Request, wiremock::Request) {
+        let mut sent = Vec::new();
+        for use_provider in [false, true] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .and(path("/realms/it-realm/protocol/openid-connect/token"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "access_token": "AT", "token_type": "Bearer", "expires_in": 300
+                })))
+                .mount(&server)
+                .await;
+            let mut config = config.clone();
+            config.server_url = server.uri();
+            if use_provider {
+                let p = ClientCredentialsTokenProvider::new(config, reqwest::Client::new());
+                assert_eq!(p.access_token().await.unwrap(), "AT");
+            } else {
+                let endpoints = OidcEndpoints::new(&config);
+                let jwks =
+                    crate::jwks::JwksStore::new(endpoints.jwks(), reqwest::Client::new(), 60);
+                let validator = crate::jwt::JwtValidator::new(&config, &endpoints, jwks).unwrap();
+                let auth = crate::auth::AuthClient::new(
+                    config,
+                    endpoints,
+                    reqwest::Client::new(),
+                    validator,
+                )
+                .unwrap();
+                auth.client_credentials_token()
+                    .await
+                    .expect("client_credentials");
+            }
+            let mut reqs = server
+                .received_requests()
+                .await
+                .expect("received_requests available");
+            assert_eq!(reqs.len(), 1);
+            sent.push(reqs.remove(0));
+        }
+        let provider = sent.pop().unwrap();
+        (sent.pop().unwrap(), provider)
+    }
+
+    fn client_authentication(req: &wiremock::Request) -> (Option<String>, Vec<(String, String)>) {
+        let authorization = req
+            .headers
+            .get("authorization")
+            .map(|v| v.to_str().unwrap().to_string());
+        let mut body: Vec<(String, String)> = url::form_urlencoded::parse(&req.body)
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        body.sort();
+        (authorization, body)
+    }
+
+    async fn assert_provider_matches_auth(config: KeycloakConfig) {
+        let (auth, provider) = auth_and_provider_token_requests(&config).await;
+        assert_eq!(
+            client_authentication(&provider),
+            client_authentication(&auth),
+            "provider 의 토큰 요청이 AuthClient 와 다르다(client_id {:?})",
+            config.client_id
+        );
+    }
+
+    /// 기밀 클라이언트 — AuthClient(oauth2 크레이트)는 RFC 6749 §2.3.1 대로 id · secret 을 각각 form-urlencode 해
+    /// `Authorization: Basic` 에 싣고 본문에는 둘 다 싣지 않는다. provider 도 그래야 한다.
+    #[tokio::test]
+    async fn provider_matches_auth_client_authentication_basic_form_encoded() {
+        let config = KeycloakConfig::new("http://placeholder", "it-realm", "svc:a+b é")
+            .unwrap()
+            .with_client_secret("p@ss:w/rd+% é&=");
+        assert_provider_matches_auth(config).await;
+    }
+
+    /// 빈 시크릿(`Some("")`)도 AuthClient 는 Basic 으로 보낸다(auth.rs 의 `set_client_secret` 주석) — 같은 모양이어야 한다.
+    #[tokio::test]
+    async fn provider_matches_auth_empty_secret() {
+        let config = KeycloakConfig::new("http://placeholder", "it-realm", "it-client")
+            .unwrap()
+            .with_client_secret("");
+        assert_provider_matches_auth(config).await;
+    }
+
+    /// 공개 클라이언트(시크릿 없음) — 인증 머리 없이 본문의 `client_id` 만.
+    #[tokio::test]
+    async fn provider_matches_auth_public_client() {
+        let config = KeycloakConfig::new("http://placeholder", "it-realm", "it-client").unwrap();
+        assert_provider_matches_auth(config).await;
+    }
+
+    /// scope — 빈 목록은 둘 다 `openid` 폴백, 설정한 목록은 공백 조인 그대로(바뀌지 않는 축의 대조).
+    #[tokio::test]
+    async fn provider_matches_auth_scope_fallback() {
+        for scopes in [vec![], vec!["openid".to_string(), "profile".to_string()]] {
+            let mut config = KeycloakConfig::new("http://placeholder", "it-realm", "it-client")
+                .unwrap()
+                .with_client_secret("s");
+            config.scopes = scopes;
+            assert_provider_matches_auth(config).await;
+        }
+    }
 }
