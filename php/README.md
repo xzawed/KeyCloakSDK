@@ -255,7 +255,7 @@ Under PHP-FPM every request builds a new client, so by default the first validat
 $client = KeycloakClient::create($config, $psr16Cache);
 ```
 
-Only the JWKS document (public keys) goes in the cache, for up to `JwksStore::JWKS_CACHE_TTL_SECONDS` (3600); tokens never do. A cached document is checked like a fetched one, a key ID it does not hold still triggers a rate-limited fetch, and a cache that fails or holds something unusable just means a fetch. A key removed from the realm stays accepted for as long as the cached copy lives.
+Only the JWKS document (public keys) goes in the cache, with the time it was fetched; tokens never do. The 300-second key-set lifetime still counts from that fetch, whichever process made it, so a key removed from the realm stops passing within 300 seconds, as without a cache. A cached document is checked like a fetched one, a key ID it does not hold still triggers a rate-limited fetch, and a cache that fails or holds something unusable or stale just means a fetch.
 
 > [!WARNING]
 > **The cache is a trust boundary.** Anyone who can write that cache entry can plant signing keys, and the SDK will then accept tokens signed with them. Use a cache only your application writes — not one shared with other tenants or services.

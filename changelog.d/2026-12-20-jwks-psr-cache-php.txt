@@ -1,4 +1,4 @@
 langs: php
 section: Added
 ---
-PHP: `KeycloakClient::create($config, ?CacheInterface $jwksCache = null)` 와 `JwksStore` 생성자의 마지막 선택 인자 `cache:` 로 PSR-16 캐시(`psr/simple-cache` 1·2·3, 새 의존성)를 넘기면 JWKS 문서를 프로세스 사이에 나눕니다 — PHP-FPM 에서 요청마다 첫 검증이 JWKS 를 다시 받던 것을 캐시가 받습니다(`JwksStore::JWKS_CACHE_TTL_SECONDS` = 3600초). 공개 키만 들어가고 토큰은 넣지 않습니다. 캐시의 문서는 받은 문서와 같은 상한·파싱을 지나고, 그 문서에 없는 kid 는 지금처럼 rate-limit 아래 네트워크로 받으며, 캐시 오류·쓸 수 없는 값은 미스입니다. ⚠️ 그 캐시 항목을 쓸 수 있는 누구나 서명 키를 심을 수 있으니 애플리케이션만 쓰는 캐시를 쓰십시오. 캐시를 넘기지 않으면 동작은 그대로입니다.
+PHP: `KeycloakClient::create($config, ?CacheInterface $jwksCache = null)`(또는 `JwksStore` 의 마지막 선택 인자 `cache:`)로 PSR-16 캐시(`psr/simple-cache` 1·2·3)를 넘기면 JWKS 문서를 프로세스 사이에 나눠, PHP-FPM 에서 요청마다 첫 검증이 JWKS 를 다시 받지 않습니다. 공개 키만 받은 시각과 함께 들어가고 토큰은 넣지 않습니다. 키 집합의 300초 수명은 어느 프로세스가 받았든 받은 때부터 세므로 realm 에서 지운 키는 지금처럼 300초 안에 거부됩니다. 캐시의 문서는 받은 문서와 같은 상한·파싱을 지나고, 없는 kid 는 rate-limit 아래 네트워크로 받으며, 캐시 오류·쓸 수 없거나 300초 지난 항목은 미스입니다. ⚠️ 그 항목을 쓸 수 있는 누구나 서명 키를 심을 수 있으니 애플리케이션만 쓰는 캐시를 쓰십시오. 캐시를 넘기지 않으면 그대로입니다.
