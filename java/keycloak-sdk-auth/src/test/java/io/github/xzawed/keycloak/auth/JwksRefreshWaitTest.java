@@ -42,11 +42,18 @@ class JwksRefreshWaitTest {
     assertEquals(40_000L, refreshWaitOf(base().build()), "기본 connect 10초 + read 30초");
   }
 
-  /** 두 타임아웃은 각각 int 범위로 검증된다 — 합은 int 를 넘으므로 long 으로 더해야 한다(int 합은 음수로 넘친다). */
+  /**
+   * 상한 270초 — Nimbus 는 refresh-ahead(30초) + 대기 상한이 캐시 TTL(300초)을 넘으면 {@code build()} 에서
+   * IllegalArgumentException 을 던진다(경계가 잡지 않아 공개 API 로 샌다). 그래서 270초에서 자른다 — 정확히 270초는 그대로,
+   * 1 ms 넘으면 270초, 두 타임아웃이 각각 int 최대여도(합이 int 를 넘는다) 270초다.
+   */
   @Test
-  void jwksRefreshWait_largestTimeouts_doNotOverflow() {
+  void jwksRefreshWait_isCappedAt270s_belowTheCacheLifetime() {
+    assertEquals(270_000L, refreshWaitOf(
+        base().connectTimeout(Duration.ofSeconds(100)).readTimeout(Duration.ofSeconds(170)).build()));
+    assertEquals(270_000L, refreshWaitOf(
+        base().connectTimeout(Duration.ofSeconds(100)).readTimeout(Duration.ofMillis(170_001)).build()));
     Duration max = Duration.ofMillis(Integer.MAX_VALUE);
-    KeycloakConfig cfg = base().connectTimeout(max).readTimeout(max).build();
-    assertEquals(4_294_967_294L, refreshWaitOf(cfg));
+    assertEquals(270_000L, refreshWaitOf(base().connectTimeout(max).readTimeout(max).build()));
   }
 }

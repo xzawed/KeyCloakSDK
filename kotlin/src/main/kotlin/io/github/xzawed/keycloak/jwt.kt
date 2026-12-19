@@ -325,7 +325,12 @@ public class JwtValidator private constructor(
             // 새어나가므로(§4 위반) 경계에서 sealed KeycloakException 계급으로 바꾼다 — Java 동형.
             val source: JWKSource<SecurityContext> =
                 try {
-                    remoteJwkSource(jwksUrl, retriever, config.jwksMinRefetch)
+                    remoteJwkSource(
+                        jwksUrl,
+                        retriever,
+                        config.jwksMinRefetch,
+                        config.connectTimeout.toMillis() + config.readTimeout.toMillis(),
+                    )
                 } catch (e: IllegalStateException) {
                     throw KeycloakConfigException(
                         "jwksMinRefetch (${config.jwksMinRefetch.toSeconds()}s) must be shorter than " +
@@ -342,18 +347,26 @@ public class JwtValidator private constructor(
         // ⚠️ refresh-ahead 의 실행기는 프로세스 공유 [JwksRefresh.executor] 다 — Nimbus 기본(`cache(...)` 만 부르면)은 검증기마다
         // 데몬이 아닌 단일 스레드 실행기를 만들고 닫지 않아 검증기 20 개에 스레드 20 개가 남아 JVM 종료를 늦췄다(`JwksRefreshThreadTest`).
         // 공유 실행기라 닫을 때 끄지 않는다(shutdownExecutorOnClose = false). 앞당김 시간은 Nimbus 기본(30초) 그대로 · 예약 갱신 없음.
+        // refreshWaitMillis — 다른 호출의 조회 뒤에서 기다리는 호출자의 상한 = 조회 하나의 최대 시간(connect + read). Nimbus
+        // 기본 15초면 설정이 허용하는 느린 조회가 끝나기 전에 포기한다. ⚠️ 270초(TTL − refresh-ahead)에서 자른다 — 둘의 합이
+        // TTL 을 넘으면 Nimbus 가 build() 에서 IllegalArgumentException 을 던진다(JwksRefreshWaitTest). 두 타임아웃은 각각
+        // Int 범위로 검증되므로 Long 합은 넘치지 않는다.
         private fun remoteJwkSource(
             jwksUrl: java.net.URL,
             retriever: com.nimbusds.jose.util.ResourceRetriever,
             minRefetch: Duration,
-        ): JWKSource<SecurityContext> =
-            JWKSourceBuilder
+            refreshWaitMillis: Long,
+        ): JWKSource<SecurityContext> {
+            val ttl = JWKS_MAX_AGE_SECONDS * 1000L
+            val refreshWait = minOf(refreshWaitMillis, ttl - JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME)
+            return JWKSourceBuilder
                 .create<SecurityContext>(jwksUrl, retriever)
-                .cache(JWKS_MAX_AGE_SECONDS * 1000L, JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT)
+                .cache(ttl, refreshWait)
                 .refreshAheadCache(JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME, null, JwksRefresh.executor, false, null, false)
                 .outageTolerant(false)
                 .rateLimited(minRefetch.toMillis())
                 .build()
+        }
 
         /** 테스트 전용: 주어진 키 원천으로 검증기를 만든다(Java `JwtValidator.withJwkSource` 동형). */
         internal fun withJwkSource(

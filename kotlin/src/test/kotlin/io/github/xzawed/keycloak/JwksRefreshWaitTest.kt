@@ -44,10 +44,14 @@ class JwksRefreshWaitTest {
         assertEquals(40_000L, refreshWaitOf(KeycloakConfig(serverUrl = "https://kc.example.com", realm = "r", clientId = "app")))
     }
 
-    // 두 타임아웃은 각각 Int 범위로 검증된다 — 합은 Int 를 넘으므로 Long 으로 더해야 한다(Int 합은 음수로 넘친다).
+    // 상한 270초 — Nimbus 는 refresh-ahead(30초) + 대기 상한이 캐시 TTL(300초)을 넘으면 build() 에서
+    // IllegalArgumentException 을 던진다(경계가 잡지 않아 공개 API 로 샌다). 정확히 270초는 그대로, 1 ms 넘으면 270초,
+    // 두 타임아웃이 각각 Int 최대여도(합이 Int 를 넘는다) 270초다.
     @Test
-    fun `jwks refresh wait with the largest timeouts does not overflow`() {
+    fun `jwks refresh wait is capped at 270 s below the cache lifetime`() {
+        assertEquals(270_000L, refreshWaitOf(config(Duration.ofSeconds(100), Duration.ofSeconds(170))))
+        assertEquals(270_000L, refreshWaitOf(config(Duration.ofSeconds(100), Duration.ofMillis(170_001))))
         val max = Duration.ofMillis(Int.MAX_VALUE.toLong())
-        assertEquals(4_294_967_294L, refreshWaitOf(config(max, max)))
+        assertEquals(270_000L, refreshWaitOf(config(max, max)))
     }
 }

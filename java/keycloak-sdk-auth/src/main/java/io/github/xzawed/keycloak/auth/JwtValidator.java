@@ -234,7 +234,8 @@ public final class JwtValidator {
       // 그대로 두면 이 foreign 예외가 공개 API로 새어나가므로(§4 위반) 경계에서 SDK 타입으로 바꾼다.
       JWKSource<SecurityContext> src;
       try {
-        src = remoteJwkSource(md.getJwksUri().toURL(), retriever, cfg.getJwksMinRefetch());
+        src = remoteJwkSource(md.getJwksUri().toURL(), retriever, cfg.getJwksMinRefetch(),
+            cfg.getConnectTimeout().toMillis() + cfg.getReadTimeout().toMillis());
       } catch (IllegalStateException e) {
         throw new io.github.xzawed.keycloak.core.exception.KeycloakConfigException(
             "jwksMinRefetch (" + cfg.getJwksMinRefetch().toSeconds()
@@ -252,10 +253,15 @@ public final class JwtValidator {
   // 그 백그라운드 조회는 Nimbus 기본(검증기마다 비데몬 단일 스레드 executor, 닫히지 않음)이 아니라 SDK 공유 데몬 풀에서 돈다 —
   // 창 길이는 Nimbus 기본값 그대로(DEFAULT_REFRESH_AHEAD_TIME), 예약 refresh 는 끈 채(scheduled executor null), 공유 풀이라
   // 닫을 때 멈추지 않는다(false). 상세: JwksRefreshExecutor · 시험 JwksRefreshAheadThreadTest.
+  // refreshWaitMillis — 다른 호출의 조회 뒤에서 기다리는 호출자의 상한. 조회 하나의 최대 시간(connect + read)이다: Nimbus
+  // 기본 15초면 설정이 허용하는 느린 조회가 끝나기 전에 기다리던 호출자가 포기한다. ⚠️ 270초(TTL − refresh-ahead)에서 자른다 —
+  // 둘의 합이 TTL 을 넘으면 Nimbus 가 build() 에서 IllegalArgumentException 을 던진다(JwksRefreshWaitTest). 두 타임아웃은
+  // 각각 int 범위로 검증되므로 long 합은 넘치지 않는다.
   private static JWKSource<SecurityContext> remoteJwkSource(java.net.URL jwksUrl,
-      com.nimbusds.jose.util.ResourceRetriever retriever, Duration minRefetch) {
+      com.nimbusds.jose.util.ResourceRetriever retriever, Duration minRefetch, long refreshWaitMillis) {
+    long ttl = JWKS_MAX_AGE_SECONDS * 1000L;
     return JWKSourceBuilder.create(jwksUrl, retriever)
-        .cache(JWKS_MAX_AGE_SECONDS * 1000L, JWKSourceBuilder.DEFAULT_CACHE_REFRESH_TIMEOUT)
+        .cache(ttl, Math.min(refreshWaitMillis, ttl - JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME))
         .refreshAheadCache(JWKSourceBuilder.DEFAULT_REFRESH_AHEAD_TIME, null, JwksRefreshExecutor.shared(), false,
             null, false)
         .outageTolerant(false)
