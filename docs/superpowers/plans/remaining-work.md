@@ -40,7 +40,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `459`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `461`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 284건 (열림 33)
+## C. 품질 부채 — 286건 (열림 31)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -480,11 +480,11 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-### 2026-12-18 전체 코드 감사 — 41
+### 2026-12-18 전체 코드 감사 — 43
 
 `main` d6ccf64c 배포 코드 전수(Claude 9 · Grok 9 독립 레그 · 한쪽만 찾은 주장은 반대편이 판정 · 실서버 KC 26.6 측정). 우선순위 P1 = 다음 묶음, 나머지 P2–P3. ⚠️ 끝의 「묶음」 여덟 줄은 근본원인 여럿을 접었다 — 착수할 때 하나씩 쪼갠다. 반박된 주장(roles·groups 100 절단 · brief 갱신의 attributes 삭제 등)은 올리지 않았다.
 
-- [x] `php-admin-version-detection-least-privilege` **[H/S · 닫힘 2026-12-18 · P0]** fschmtt 가 `GET /admin/serverinfo` 로 버전을 감지했고 KC 26.4+ 는 manage-realm 없는 계정에 그것을 숨겨 admin 이 전부 실패 — `KeycloakConfig::$adminServerVersion`(기본 `26.6.0`) · 재판정: `AdminServerVersionTest` · `FullFlowIT` 최소 권한 칸
+- [x] `php-admin-version-detection-least-privilege` **[H/S · 닫힘 2026-12-18 · P0]** `KeycloakConfig::$adminServerVersion` · 재판정: `AdminServerVersionTest` · `FullFlowIT` 최소 권한 칸
 - [x] `admin-401-keeps-cached-token` **[M/M · 닫힘 2026-12-18 · P1]** 파사드 401 이 보낸 bearer 를 비교 후 무효화 · 재판정: `admin.?401.?invalidat`
 - [x] `token-provider-outage-serializes-callers` **[M/M · 닫힘 2026-12-18 · P1]** 진행 중 그랜트를 함께 받는다 · 재판정: `shared.?grant`
 - [x] `jvm-jwks-refresh-ahead-thread-leak` **[M/S · 닫힘 2026-12-18 · P1]** 공유 데몬 실행기 · 재판정: `JwksRefresh*ThreadTest`
@@ -497,8 +497,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `go-max-idle-conns-per-host-2` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `TestTransportKeepsIdleConnectionsPerHost`
 - [x] `ruby-roles-create-encoded-name` **[M/S · 닫힘 2026-12-18 · P1]** 보낸 `name` 을 돌려준다
 - [x] `php-admin-shape-static-coroutines` **[M/S · 닫힘 2026-12-18 · P1]** 재판정: `AdminReadShapeInterleavingTest`
-- [ ] `java-admin-lane-serializes-grants` **[M/M · P2]** admin-client `TokenManager` 가 모니터 안에서 그랜트 — 동시 5 호출 × 실패 1 s = 5.3 s(kotlin 은 `GrantGate`)
-- [ ] `python-admin-401-retries-resend` **[L/S · P2]** python-keycloak 이 401 에 재그랜트 뒤 같은 요청을 재전송 · 그것도 401 이면 거부된 토큰이 캐시에 남는다
+- [x] `java-admin-lane-serializes-grants` **[M/M · 닫힘 2026-12-19 · P2]** java `GrantGate` · 재판정: `shared.?grant`
+- [x] `python-admin-401-retries-resend` **[L/S · 닫힘 2026-12-19 · P2]** 재시도는 둔다 · 재전송도 401 이면 값 비교로 버린다 · 재판정: `admin_401_resend`
 - [ ] `php-facade-calls-process-global` **[L/S · P3]** `$facadeCalls` 가 프로세스 전역 — 코루틴이 겹치면 `raw()` 가 파사드로 취급된다
 - [ ] `http-tls-client-injection-absent` **[M/L · P2]** 사설 CA · mTLS · HTTP 클라이언트를 주입할 수 없다(아홉) — `cross-cutting-http-capabilities` 가 빠뜨린 축
 - [x] `nonce-exchange-needs-openid-scope` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `auth.?url.?openid`
@@ -521,10 +521,12 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `audit-1218-hidden-behaviour` **[L/S · P3 · 묶음]** rust `token_type` 의 `{:?}` · sub 없는 토큰 · java refresh 의 id_token 버림 · 재사용 연결 0 바이트에 POST 재전송(python #747 판정과 모순) · php 묵은 PKCE verifier · .NET `TargetSite` 분류
 - [ ] `audit-1218-dead-code` **[L/S · P3 · 묶음]** java `TokenStore` · 절대 비지 않는 `Optional` · .NET 안 읽는 `Issuer` · node · .NET 주입 경로의 `clientSecret` 요구 · ruby `close` · go 생성자 없는 `Validator` · php `ErrorTranslation` 의 `VersionDetectionException` 풀기(#1484 뒤 파사드에서 닿지 않음)
 - [ ] `audit-1218-duplication` **[L/S · P3 · 묶음]** go 인코더 2벌 · 소문자화 3벌 · kotlin · .NET · php · ruby · node · python 복제 로직
-- [ ] `audit-1218-lifecycle-races` **[L/S · P2 · 묶음]** kotlin `close()` 뒤 admin 재생성 · python lazy admin 경합 · .NET Dispose 경합 · java `close()` 뒤 `admin()`
+- [x] `audit-1218-lifecycle-races` **[L/S · 닫힘 2026-12-19 · P2]** 닫은 뒤 admin 은 예외 · 재판정: `admin.?after.?(close|dispose)`
 - [ ] `audit-1218-reparse` **[L/S · P3 · 묶음]** 검증마다 키 재파싱(php · ruby · rust · java) · 토큰 응답 다중 파싱(node · kotlin · java · .NET) · admin 본문 다중 직렬화 · kotlin 캐시 적중의 디스패처 전환
 - [ ] `audit-1218-extensibility` **[L/M · P3 · 묶음]** node 로그인 추가 파라미터 · `AbortSignal` · JVM 다른 realm 관리 · rust `#[non_exhaustive]` · `Transport(String)` · .NET IOptions · go testcontainers 직접 require
-- [ ] `audit-1218-correctness-misc` **[L/S · P2 · 묶음]** python `exp` Infinity · 문자열 scopes 글자 분해 · rust `now+expires_in` 오버플로 · java `segment(null)` NPE · `clockSkew` int 절단 · node 배열 공유 · 날것 TypeError
+- [x] `audit-1218-correctness-misc` **[L/S · 닫힘 2026-12-19 · P2]** 판정은 PR 본문 · 재판정: `non_finite` · `single_string` · `expires_in_overflow` · `admin.?path.?segment` · `clock.?skew.?overflow` · `config.?(array.?copied|non.?string)`
+- [ ] `node-authclient-direct-config-unchecked` **[L/S · P3]** `new AuthClient(객체)` 는 설정 검사를 안 거친다 — 문자열 scopes 가 TypeError
+- [ ] `rust-clock-skew-beyond-now-panics` **[L/S · P3]** `clock_skew` > 현재 시각이면 jsonwebtoken 의 `now - leeway` 가 디버그 패닉
 
 ## D. 원장 밖 — 110건 (열림 4)
 
