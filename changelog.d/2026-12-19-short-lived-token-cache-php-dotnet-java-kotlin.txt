@@ -1,4 +1,4 @@
 langs: php dotnet java kotlin
 section: Fixed
 ---
-`ClientCredentialsTokenProvider` 가 `expires_in` 이 `clockSkew`(기본 30 초) 이하인 토큰도 캐시합니다 — 만료보다 앞당겨 갈아 끼우는 몫이 `expires_in` 이 `clockSkew` 보다 길면 `clockSkew`, 아니면 `expires_in` 의 반(정수 초)입니다. 이전에는 그 몫이 늘 `clockSkew` 라 그런 토큰은 한 번도 캐시되지 않아 호출마다 새로 부여받았습니다(`expires_in` 20 · 연이은 두 호출 → 그랜트 2 회, 이제 1 회이고 받은 뒤 10 초부터 새로 부여받습니다). `expires_in` 이 `clockSkew` 보다 긴 토큰과 `expires_in` 이 없는 토큰은 예전과 같습니다. .NET 은 admin 파사드가 이 provider 를 쓰므로 admin 호출도 그렇고, java · kotlin · php 의 admin 은 하위 라이브러리가 토큰을 쥐어 바뀌지 않습니다.
+`ClientCredentialsTokenProvider` 가 `expires_in` 이 `clockSkew`(기본 30 초) 이하인 토큰도 캐시합니다 — 만료보다 앞당겨 갈아 끼우는 몫이 `expires_in` 이 `clockSkew` 보다 길면 `clockSkew`, 아니면 `expires_in` 의 반(정수 초)입니다. 이전에는 그 몫이 늘 `clockSkew` 라 그런 토큰은 한 번도 캐시되지 않아 호출마다 새로 부여받았습니다(`expires_in` 20 · 연이은 두 호출 → 그랜트 2 회, 이제 1 회이고 받은 뒤 10 초부터 새로 부여받습니다). `expires_in` 이 `clockSkew` 보다 긴 토큰과 `expires_in` 이 없는 토큰은 예전과 같습니다. .NET 은 admin 파사드가 이 provider 를 쓰므로 admin 호출도 그렇습니다(java · kotlin · php 의 admin 은 같은 규칙을 하위 라이브러리에 겁니다 — `admin-short-token-cache` 조각).

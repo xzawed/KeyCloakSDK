@@ -46,9 +46,9 @@ private const val BTG_USER = """{"id":"x","username":"alice"}"""
 // 파사드가 거부한 토큰 응답의 메시지 — 상태만 싣는다(응답을 인용하지 않는다).
 private const val BTG_REFUSED = "Admin token request failed: HTTP 200 (unusable token response)"
 
-// 갱신 길의 첫 응답 — expires_in 1 < TokenManager 최소 유효기간(30s) 이라 다음 호출이 refresh_token 으로 갱신한다.
+// 갱신 길의 첫 응답 — expires_in 0 은 캐시하지 않아(TokenLead) 다음 호출이 refresh_token 으로 갱신한다.
 private const val BTG_REFRESHABLE =
-    """{"access_token":"AT-1","token_type":"Bearer","expires_in":1,"refresh_token":"RT-1","refresh_expires_in":300}"""
+    """{"access_token":"AT-1","token_type":"Bearer","expires_in":0,"refresh_token":"RT-1","refresh_expires_in":300}"""
 
 // 행의 기대 — 그대로 보낸다 · 다듬어 보낸다(Kotlin 은 받는 자리 갈래라 거부) · 거부한다.
 private enum class BtgWant { AS_IS, TRIMMED, REJECT }

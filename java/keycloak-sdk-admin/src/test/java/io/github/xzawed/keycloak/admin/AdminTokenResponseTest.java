@@ -671,7 +671,7 @@ class AdminTokenResponseTest {
 
       // 갱신(refresh_token 그랜트) 응답도 같은 자리에서 판정한다 — 푼 바이트가 쓸 수 있으면 새 토큰으로 나아간다.
       String first = tokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300")
-          .replace("\"expires_in\":300", "\"expires_in\":1");
+          .replace("\"expires_in\":300", "\"expires_in\":0");
       reset(new Reply(200, first), new Reply(200, gzip(tokenBody("\"AT-2\"", "")), "gzip"));
       try (AdminClient admin = admin()) {
         admin.users().get("x");
@@ -827,11 +827,11 @@ class AdminTokenResponseTest {
   /** TokenManager 의 갱신(refresh_token 그랜트) 응답도 같은 검사를 받는다 — 쓸 수 있으면 새 토큰으로 나아간다. */
   @Test void refreshedStringAccessToken_isUsed() {
     String first = tokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300")
-        .replace("\"expires_in\":300", "\"expires_in\":1");
+        .replace("\"expires_in\":300", "\"expires_in\":0");
     reset(new Reply(200, first), new Reply(200, tokenBody("\"AT-2\"", "")));
     try (AdminClient admin = admin()) {
       admin.users().get("x");
-      admin.users().get("x"); // expires_in 1 < TokenManager 최소 유효기간(30s) — 갱신한다
+      admin.users().get("x"); // expires_in 0 — 캐시하지 않는다(TokenLead) · 갱신한다
     }
     assertEquals(List.of("client_credentials", "refresh_token"), grants());
     assertEquals(List.of("GET /admin/realms/r/users/x · Bearer AT-1", "GET /admin/realms/r/users/x · Bearer AT-2"),
@@ -840,7 +840,7 @@ class AdminTokenResponseTest {
 
   @Test void refreshedUnusableAccessToken_sendsNoAdminRequest() {
     String first = tokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300")
-        .replace("\"expires_in\":300", "\"expires_in\":1");
+        .replace("\"expires_in\":300", "\"expires_in\":0");
     reset(new Reply(200, first), new Reply(200, tokenBody("12345", "")));
     try (AdminClient admin = admin()) {
       admin.users().get("x");
@@ -858,7 +858,7 @@ class AdminTokenResponseTest {
    */
   @Test void tokenErrorStatus_isLeftToTokenManager() {
     String first = tokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300")
-        .replace("\"expires_in\":300", "\"expires_in\":1");
+        .replace("\"expires_in\":300", "\"expires_in\":0");
     reset(new Reply(200, first), new Reply(400, "{\"error\":\"invalid_grant\"}"), new Reply(200, tokenBody("\"AT-3\"", "")));
     try (AdminClient admin = admin()) {
       admin.users().get("x");
@@ -878,7 +878,7 @@ class AdminTokenResponseTest {
   @Test void tokenErrorStatus_isReadUpToTheCapOnly() {
     int cap = 1_048_576;
     String first = tokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300")
-        .replace("\"expires_in\":300", "\"expires_in\":1");
+        .replace("\"expires_in\":300", "\"expires_in\":0");
     String error = "{\"error\":\"invalid_grant\",\"error_description\":\"" + RT_CANARY + "\"}";
     reset(new Reply(200, first), new Reply(400, padTo(error, cap), null), new Reply(200, tokenBody("\"AT-3\"", "")));
     try (AdminClient admin = admin()) {
@@ -917,7 +917,7 @@ class AdminTokenResponseTest {
     List<String> table = new ArrayList<>();
     List<String> wrong = new ArrayList<>();
     String first = tokenBody("\"AT-1\"", ",\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300")
-        .replace("\"expires_in\":300", "\"expires_in\":1");
+        .replace("\"expires_in\":300", "\"expires_in\":0");
     String error = "{\"error\":\"invalid_grant\",\"error_description\":\"" + RT_CANARY + "\"}";
     byte[] decodesAboveTheCap = gzip(padTo(error, cap + 1));
     byte[] storedAtTheCap = gzipStored(padTo(error, cap));

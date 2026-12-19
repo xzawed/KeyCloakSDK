@@ -1,6 +1,11 @@
 {
   "kotlin": {
-    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClient.Companion.buildTimeoutClient": {
+    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/TokenLead.kt:TokenLead.aroundReadFrom": {
+      "lines": 0,
+      "branches": 1,
+      "why": "defensive: manager 가 아직 null 인 갈래 — bind 는 Keycloak 을 지은 바로 뒤이고 첫 토큰 응답은 첫 admin 호출에서야 온다. 그 사이 응답이 오면 앞당김을 걸 TokenManager 가 없어 라이브러리 기본(30 초)이 남는다"
+    },
+    "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClient.Companion.timeoutClient": {
       "lines": 0,
       "branches": 5,
       "why": "unreachable: 사용자 TLS 갈래(trustStore · keyStore · 신뢰 관리자 끄기 · SNI → customTls) — 파사드는 그 설정을 RESTEasy 빌더에 주지 않아 공개 API 로 못 닿는다(#1125)"
@@ -111,7 +116,7 @@
     }
   },
   "java": {
-    "java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/AdminClient.java:AdminClient.buildTimeoutClient": {
+    "java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/AdminClient.java:AdminClient.buildTimeoutClient(KeycloakConfig, TokenLead)": {
       "lines": 0,
       "branches": 4,
       "why": "unreachable: 사용자 TLS 갈래 넷(신뢰 저장소 · 키 저장소 · 신뢰 관리자 끄기 · SNI 이름 → customTls 의 참 쪽) — 이 메서드가 지은 RESTEasy 빌더에는 TLS 설정이 없고, 파사드도 패키지 시임(KeycloakConfig 만 받는다)도 그것을 줄 길이 없다. 그 식은 엔진 훅(익명 ClientHttpEngineBuilder43 의 createEngine)의 것이라 이 메서드로 접힌다"

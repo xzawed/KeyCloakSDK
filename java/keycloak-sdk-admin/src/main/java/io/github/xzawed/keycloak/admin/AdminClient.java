@@ -75,14 +75,19 @@ public final class AdminClient implements AutoCloseable {
    * TokenManager of the returned {@link Keycloak} obtains and refreshes tokens automatically.
    */
   public AdminClient(KeycloakConfig config) {
-    this(config, KeycloakBuilder.builder()
+    this(config, new TokenLead());
+  }
+
+  /** 토큰 응답마다 TokenManager 의 앞당김을 다시 정한다({@link TokenLead}) — 클라이언트에 걸고, 지은 Keycloak 의 TokenManager 에 단다. */
+  private AdminClient(KeycloakConfig config, TokenLead lead) {
+    this(config, lead.bind(KeycloakBuilder.builder()
         .serverUrl(config.getServerUrl())
         .realm(config.getRealm())
         .clientId(config.getClientId())
         .clientSecret(new String(requireClientSecret(config)))
         .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
-        .resteasyClient(buildTimeoutClient(config))
-        .build());
+        .resteasyClient(buildTimeoutClient(config, lead))
+        .build()));
   }
 
   private static char[] requireClientSecret(KeycloakConfig config) {
@@ -134,9 +139,16 @@ public final class AdminClient implements AutoCloseable {
    * 읽지 않고 끊을 손잡이를 달아, 가드가 거부한 응답과 결과를 얻은 자원 응답의 나머지를 HttpCore 가 비우지 않게 하고 오류 본문은
    * 상한까지만 쥐며, 응답을 요청을 보낸 때부터 읽기 타임아웃 안에 다 읽는다(읽기 타임아웃이 그 마감의 길이다). 풀은 같은 설정으로 다시
    * 짓는다({@link #deadlinedPool}) — 그 소켓 읽기마다 마감을 봐야 응답 머리·틀·TLS 레코드까지 닿는다.
+   *
+   * <p>{@link TokenLead} 도 등록한다 — 토큰 응답마다 그 수명으로 TokenManager 의 앞당김을 정한다(수명 30 초 이하의 토큰이 호출마다
+   * 다시 부여되지 않게). 이 시임으로 지은 클라이언트의 것은 어느 TokenManager 에도 달리지 않는다(아무것도 바꾸지 않는다).
    */
-  @SuppressWarnings("removal")
   static Client buildTimeoutClient(KeycloakConfig config) { // 패키지 전용 — 프로바이더 등록 회귀테스트 시임
+    return buildTimeoutClient(config, new TokenLead());
+  }
+
+  @SuppressWarnings("removal")
+  private static Client buildTimeoutClient(KeycloakConfig config, TokenLead lead) {
     ResteasyClientBuilder builder = (ResteasyClientBuilder) ClientBuilder.newBuilder()
         .connectTimeout(config.getConnectTimeout().toMillis(), TimeUnit.MILLISECONDS)
         .readTimeout(config.getReadTimeout().toMillis(), TimeUnit.MILLISECONDS);
@@ -170,6 +182,7 @@ public final class AdminClient implements AutoCloseable {
         .register(new AdminJsonBody(), Map.<Class<?>, Integer>of(
             ClientResponseFilter.class, Priorities.USER,
             ReaderInterceptor.class, AdminJsonBody.READ_PRIORITY))
+        .register(lead, Priorities.USER)
         .build();
   }
 

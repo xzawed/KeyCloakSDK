@@ -144,15 +144,19 @@ public class AdminClient internal constructor(
             val secret =
                 config.clientSecret
                     ?: throw KeycloakConfigException("clientSecret is required for admin client-credentials")
-            return KeycloakBuilder
-                .builder()
-                .serverUrl(config.serverUrl)
-                .realm(config.realm)
-                .clientId(config.clientId)
-                .clientSecret(String(secret))
-                .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
-                .resteasyClient(buildTimeoutClient(config))
-                .build()
+            // 토큰 응답마다 TokenManager 의 앞당김을 다시 정한다([TokenLead]) — 클라이언트에 걸고, 지은 Keycloak 의 TokenManager 에 단다
+            val lead = TokenLead()
+            return lead.bind(
+                KeycloakBuilder
+                    .builder()
+                    .serverUrl(config.serverUrl)
+                    .realm(config.realm)
+                    .clientId(config.clientId)
+                    .clientSecret(String(secret))
+                    .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
+                    .resteasyClient(timeoutClient(config, lead))
+                    .build(),
+            )
         }
 
         /**
@@ -185,8 +189,16 @@ public class AdminClient internal constructor(
          * 한도만 더한다(줄 [RESPONSE_MAX_LINE_LENGTH] · 헤더 [RESPONSE_MAX_HEADER_COUNT] — auth 레인과 같은 값). HttpCore 의 기본은
          * 한도가 없어(-1) 짧은 청크 본문 뒤 4 KiB 트레일러 줄 32 MiB 를 담았다 — 토큰 수락 · 호출 하나 74 MB(실측
          * `AdminResponseFramingTest`). Java `AdminClient.buildTimeoutClient` 와 동형.
+         *
+         * [TokenLead] 도 등록한다 — 토큰 응답마다 그 수명으로 TokenManager 의 앞당김을 정한다(수명 30 초 이하의 토큰이 호출마다 다시
+         * 부여되지 않게). 이 시임으로 지은 클라이언트의 것은 어느 TokenManager 에도 달리지 않는다(아무것도 바꾸지 않는다).
          */
-        internal fun buildTimeoutClient(config: KeycloakConfig): Client {
+        internal fun buildTimeoutClient(config: KeycloakConfig): Client = timeoutClient(config, TokenLead())
+
+        private fun timeoutClient(
+            config: KeycloakConfig,
+            lead: TokenLead,
+        ): Client {
             // 동시 파사드 호출이 토큰 부여 하나의 결과를 함께 받는다 — admin-client 의 BearerAuthFilter 를 앞뒤로 감싼다([GrantGate])
             val gate = GrantGate()
             val builder =
@@ -226,7 +238,8 @@ public class AdminClient internal constructor(
                         ClientResponseFilter::class.java to Priorities.USER,
                         ReaderInterceptor::class.java to AdminJsonBody.READ_PRIORITY,
                     ),
-                ).build()
+                ).register(lead, Priorities.USER)
+                .build()
         }
     }
 }

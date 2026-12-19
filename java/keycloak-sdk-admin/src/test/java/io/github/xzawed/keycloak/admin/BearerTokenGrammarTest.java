@@ -127,9 +127,9 @@ class BearerTokenGrammarTest {
   /** 파사드가 거부한 토큰 응답의 메시지 — 상태만 싣는다(응답을 인용하지 않는다). */
   private static final String REFUSED = "admin token request failed: HTTP 200 (unusable token response)";
 
-  /** 갱신 길의 첫 응답 — expires_in 1 < TokenManager 최소 유효기간(30s) 이라 다음 호출이 refresh_token 으로 갱신한다. */
+  /** 갱신 길의 첫 응답 — expires_in 0 은 캐시하지 않아({@link TokenLead}) 다음 호출이 refresh_token 으로 갱신한다. */
   private static final String REFRESHABLE =
-      "{\"access_token\":\"AT-1\",\"token_type\":\"Bearer\",\"expires_in\":1,\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300}";
+      "{\"access_token\":\"AT-1\",\"token_type\":\"Bearer\",\"expires_in\":0,\"refresh_token\":\"RT-1\",\"refresh_expires_in\":300}";
 
   @Test void theCanonicalTable_throughTheFacade_raw_andBothGrants() throws GeneralSecurityException {
     List<String> table = new ArrayList<>();

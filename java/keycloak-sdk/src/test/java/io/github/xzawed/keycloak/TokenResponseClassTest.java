@@ -551,8 +551,8 @@ class TokenResponseClassTest {
     if (!(rest404.thrown() instanceof KeycloakNotFoundException)) wrong.add("S5 좋은 그랜트 뒤 REST 404: " + rest404);
     adminReply = json(200, "{\"id\":\"x\",\"username\":\"alice\"}");
 
-    // 갱신 400 → TokenManager 가 BadRequestException 을 받아 client_credentials 로 다시 부여한다
-    String first = "{\"access_token\":\"AT-1\",\"token_type\":\"Bearer\",\"expires_in\":1,\"refresh_token\":\"RT-1\","
+    // 갱신 400 → TokenManager 가 BadRequestException 을 받아 client_credentials 로 다시 부여한다(expires_in 0 — 캐시하지 않아 다음 호출이 갱신한다)
+    String first = "{\"access_token\":\"AT-1\",\"token_type\":\"Bearer\",\"expires_in\":0,\"refresh_token\":\"RT-1\","
         + "\"refresh_expires_in\":300}";
     tokens(json(200, first), json(400, "{\"error\":\"invalid_grant\"}"), json(200, token("AT-3")));
     List<Outcome> twice = new ArrayList<>();
