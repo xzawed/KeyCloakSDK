@@ -15,7 +15,8 @@ sync(requests)는 헤더 이름을 실었다. 연결에 철자가 다른 `conten
 **어떻게.** 상류와 같은 경로 · 같은 필드를 연결의 세션으로 보내되 헤더는 그 요청 하나의 것이다 —
 연결의 헤더 사본에서 `Content-Type` 을 이름의 대소문자 없이 다 빼고 인코더의 것을 싣는다. 쿼리는
 없다. 순서는 상류 `raw_post` · `a_raw_post` 그대로다 — 갱신 자리를 지나 보내고, 401 이면 토큰을 새로
-받아 **새 인코더**로 한 번 더 보낸다. 보내기의 실패는 `KeycloakConnectionError` 가 같은 문구로
+받아 **새 인코더**로 한 번 더 보내고, 그것도 401 이면 그 bearer 를 캐시에서 버린다
+(`admin_resend.py`). 보내기의 실패는 `KeycloakConnectionError` 가 같은 문구로
 감싸고(상류 `raw_post` 의 계약 — `raw` 는 그대로 받는다), 결과는 상류처럼
 `raise_error_from_response` 와 dict 검사다. aio 는 상류 `_prepare_httpx_request_content` 처럼
 인코더를 다 읽어(`to_string`) 싣는다.
@@ -41,6 +42,8 @@ from keycloak.exceptions import (
 )
 from keycloak.urls_patterns import URL_ADMIN_CLIENT_CERT_UPLOAD
 from requests_toolbelt import MultipartEncoder  # type: ignore[import-untyped]
+
+from .admin_resend import drop_rejected
 
 #: 상류 `raw_post` 가 보내기의 실패를 감싸는 문구.
 _UNREACHABLE = "Can't connect to server"
@@ -116,6 +119,7 @@ def upload(conn: Any, client_id: str, certcont: str) -> dict[Any, Any]:
     if response.status_code == HTTP_UNAUTHORIZED:
         conn.refresh_token()
         response = _post(conn, path, certcont)  # 새 인코더 — 앞의 것은 읽혀 비었다
+        drop_rejected(conn, response)  # 재전송도 401 이면 그 bearer 를 캐시에서 버린다
     return _result(response)
 
 
@@ -127,4 +131,5 @@ async def aupload(conn: Any, client_id: str, certcont: str) -> dict[Any, Any]:
     if response.status_code == HTTP_UNAUTHORIZED:
         await conn.a_refresh_token()
         response = await _apost(conn, path, certcont)  # 새 인코더
+        drop_rejected(conn, response)
     return _result(response)

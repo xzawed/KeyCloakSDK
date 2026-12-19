@@ -26,10 +26,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
+import requests
 from keycloak.exceptions import KeycloakAuthenticationError
 
 from keycloak_sdk import KeycloakConfig
+from keycloak_sdk._internal.admin_resend import drop_rejected
 from keycloak_sdk.admin import AdminClient
 from keycloak_sdk.aio.admin import AsyncAdminClient
 from keycloak_sdk.exceptions import KeycloakAdminError
@@ -220,3 +223,69 @@ async def test_admin_401_resend_that_succeeds_keeps_its_token(lane: str, route: 
 
     assert first == second == ({"id": "u1"}, None)
     assert (idp.sent, idp.granted) == ([T1, T2, T2], 2)
+
+
+# --- 판정 자체(`drop_rejected`) — 요청을 모르는 응답 · 캐시가 비었거나 다른 값 -----------------
+
+
+class _Conn:
+    """토큰 캐시만 가진 연결 — 비우기는 상류 세터처럼 `token = None` 이다."""
+
+    def __init__(self, token: object) -> None:
+        self.token = token
+
+
+def _requests_401(authorization: str | None) -> requests.Response:
+    response = requests.Response()
+    response.status_code = 401
+    if authorization is not None:
+        prepared = requests.PreparedRequest()
+        prepared.prepare(method="GET", url="http://kc.test/admin/realms/r/users/u1")
+        prepared.headers["Authorization"] = authorization
+        response.request = prepared
+    return response
+
+
+def _httpx_401(authorization: str | None) -> httpx.Response:
+    if authorization is None:
+        return httpx.Response(401)
+    request = httpx.Request("GET", "http://kc.test/", headers={"Authorization": authorization})
+    return httpx.Response(401, request=request)
+
+
+@pytest.mark.parametrize("respond", [_requests_401, _httpx_401])
+def test_admin_401_resend_judge_drops_only_the_bearer_it_carried(
+    respond: Callable[[str | None], Any],
+) -> None:
+    same = _Conn({"access_token": f" {T2}\t", "expires_in": 300})  # 다듬어 견준다
+    other = _Conn({"access_token": T9, "expires_in": 300})
+    unknown = _Conn({"access_token": T2, "expires_in": 300})
+
+    drop_rejected(same, respond(f"Bearer {T2}"))
+    drop_rejected(other, respond(f"Bearer {T2}"))
+    drop_rejected(unknown, respond(None))  # 요청을 모르면 버리지 않는다
+
+    assert (same.token, other.token["access_token"], unknown.token["access_token"]) == (
+        None,
+        T9,
+        T2,
+    )
+
+
+@pytest.mark.parametrize("cached", [None, {}, {"access_token": None}, "not a dict"])
+def test_admin_401_resend_judge_leaves_an_empty_or_odd_cache(cached: object) -> None:
+    conn = _Conn(cached)
+
+    drop_rejected(conn, _requests_401(f"Bearer {T2}"))
+
+    assert conn.token == cached
+
+
+def test_admin_401_resend_judge_ignores_other_statuses() -> None:
+    conn = _Conn({"access_token": T2, "expires_in": 300})
+    response = _requests_401(f"Bearer {T2}")
+    response.status_code = 403
+
+    drop_rejected(conn, response)
+
+    assert conn.token == {"access_token": T2, "expires_in": 300}
