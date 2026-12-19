@@ -46,7 +46,8 @@ public class KeycloakConfig(
         ConfigRules.requireServerUrlPresent(serverUrl)
         ConfigRules.requireRealm(realm)
         if (clientId.isBlank()) throw KeycloakConfigException("Missing required config: clientId")
-        if (signatureAlgorithms.isEmpty()) throw KeycloakConfigException("signatureAlgorithms must be non-empty")
+        // 빈 목록이 먼저(그 문구 그대로), 그다음 검증기가 실제로 검증하는 목록 밖의 이름(jwt.kt SUPPORTED_SIGNATURE_ALGORITHMS).
+        requireSupportedSignatureAlgorithms(signatureAlgorithms)
         this.serverUrl = ConfigRules.canonicalServerUrl(serverUrl)
         // ⚠️ 음수·Int 초과는 Nimbus HTTPRequest 가 IllegalArgumentException, long 을 넘는 Duration 은
         // toMillis() 가 ArithmeticException 으로 샌다(실측). 1ms 미만은 0(=무한 대기)이 되므로 구성 시점에

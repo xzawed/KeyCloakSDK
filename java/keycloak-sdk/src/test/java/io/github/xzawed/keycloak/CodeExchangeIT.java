@@ -240,9 +240,11 @@ class CodeExchangeIT {
    * 같은 {@code BadJOSEException} "Another algorithm expected, or no matching key(s) found" 로 낸다, 실측). 그래서 두 번째
    * 변형은 「핀을 열어도 거부된다」만 보이고, 핀이 정말 열렸는지는 이 층에서 안 보인다 — 설정 → 알고리즘 집합 배선은 단위
    * {@code AuthClientNonceTest.allowedAlgorithms_mapsConfiguredStringsToNimbusAlgorithms} 가 잡는다(Grok 4, 변이 실측).
+   * ⚠️ 「RS256,HS256」 변형은 뺐다 — 설정이 HS 를 받지 않는다({@code unsupported signature algorithm: HS256},
+   * {@code UnsupportedSignatureAlgorithmTest}). HS 를 연 검증기의 거부는 단위 {@code JwksOctKeyTest} 가 잰다.
    */
   @ParameterizedTest
-  @ValueSource(strings = {"RS256", "RS256,HS256"})
+  @ValueSource(strings = {"RS256"})
   void idTokenSignedByAKeyOutsideTheJwks_isRefused(String algorithms) {
     try (KeycloakClient kc = KeycloakClient.create(webConfig("it-web-hs256", algorithms.split(",")))) {
       AuthClient auth = kc.auth();

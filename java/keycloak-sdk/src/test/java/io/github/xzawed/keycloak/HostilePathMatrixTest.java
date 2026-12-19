@@ -514,6 +514,9 @@ class HostilePathMatrixTest {
         return Optional.empty();
       }
       if (e.isEnum()) return Optional.of(e.getEnumConstants()[0]);
+      // JWSAlgorithm 의 첫 공개 상수는 HS256 이다 — 설정과 폐기된 forRealm(Set) 이 받지 않는다(unsupported signature algorithm).
+      // 받는 것(설정 기본값 RS256)을 준다.
+      if (e == JWSAlgorithm.class) return Optional.of(JWSAlgorithm.RS256);
       for (Field f : e.getFields()) {
         if (Modifier.isStatic(f.getModifiers()) && f.getType() == e) return Optional.ofNullable(f.get(null));
       }

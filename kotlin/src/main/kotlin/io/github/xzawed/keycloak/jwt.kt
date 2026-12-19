@@ -68,6 +68,24 @@ private val NON_ACCESS_TOKEN_TYPES: Set<String> = setOf("ID", "Refresh", "Offlin
 // 싣는다(실서버 통합 실측도 "ID"). id_token 검증기는 이것과 정확히 같은 문자열만 받는다(허용 목록 — Java 자매 `ID_TOKEN_TYPE`).
 private const val ID_TOKEN_TYPE: String = "ID"
 
+// 이 검증기가 공개 JWK 로 실제 검증하는 JWS alg — 설정([KeycloakConfig.signatureAlgorithms])과 폐기된 forRealm(allowedAlgs)이 이
+// 목록 밖의 이름을 `unsupported signature algorithm: <name>` 으로 거부한다(등록부 signature-algorithms-unchecked-at-config — 그 전에는
+// 소문자 · 오타 · none · HS 가 지나가 모든 토큰이 「algorithm not allowed」 로 거부됐다). Nimbus 의 Family.RSA ∪ Family.EC 에서
+// ES256K(JDK 의 SunEC 에 secp256k1 이 없다)를 뺀다. Family.ED(EdDSA · Ed25519 · Ed448)는 Nimbus 의 키 선택이 OKP 키를 java 키로
+// 바꾸지 못해 검증되지 않고, HS 는 JWKS 가 공개 키만 담는다. 실측은 SupportedSignatureAlgorithmsTest(Java 의 core 상수와 같은 목록).
+// @JvmField — 접근자 메서드가 생기지 않는다(HostilePathMatrixTest 는 파일 수준 접근자의 가시성을 kotlin-reflect 로 읽지 못한다).
+@JvmField
+internal val SUPPORTED_SIGNATURE_ALGORITHMS: List<String> =
+    (JWSAlgorithm.Family.RSA + JWSAlgorithm.Family.EC).filter { it != JWSAlgorithm.ES256K }.map { it.name }
+
+// 이름 목록을 위 목록에 대어 본다 — 빈 목록이 먼저(그 문구 그대로), 그다음 목록 순서대로 처음 걸린 이름을 싣는다.
+internal fun requireSupportedSignatureAlgorithms(names: Collection<String?>) {
+    if (names.isEmpty()) throw KeycloakConfigException("signatureAlgorithms must be non-empty")
+    for (name in names) {
+        if (name !in SUPPORTED_SIGNATURE_ALGORITHMS) throw KeycloakConfigException("unsupported signature algorithm: $name")
+    }
+}
+
 // jwt.kt — JwtValidator: Java SDK의 JwtValidator(io.github.xzawed.keycloak.auth.JwtValidator)와 100%
 // 동형인 하드닝 불변식(§jwt)을 지킨다: RS256 alg 핀 · alg=none/미서명 명시 거부 · iss 정확일치
 // (exactMatchClaims엔 issuer만 — aud를 넣으면 다중값 정상 토큰이 오탐 거부된다) · aud 포함검사 ·
@@ -257,13 +275,20 @@ public class JwtValidator private constructor(
             config: KeycloakConfig,
             audience: String,
             allowedAlgs: Set<JWSAlgorithm> = algorithmsOf(config),
-        ): JwtValidator = forRealmWith(endpoints, config, audience, allowedAlgs)
+        ): JwtValidator {
+            // 설정을 거치지 않는 공개 입구라 설정과 같은 목록 · 같은 문구로 거부한다. 빈 집합은 그대로 두면 Nimbus 의
+            // IllegalArgumentException(JWSVerificationKeySelector 생성자)이 공개 API 로 샜다(§4 — Java 자매 실측).
+            requireSupportedSignatureAlgorithms(allowedAlgs.map { it.name })
+            return forRealmWith(endpoints, config, audience, allowedAlgs)
+        }
 
         // §4: config는 String으로 서명 알고리즘을 보유하고(Nimbus 타입 미노출) 경계에서만 변환한다.
         private fun algorithmsOf(config: KeycloakConfig): Set<JWSAlgorithm> =
             config.signatureAlgorithms.map { JWSAlgorithm.parse(it) }.toSet()
 
-        private fun forRealmWith(
+        // internal — 시험이 이 원격 체인을 핀 검사 없이(HS 를 허용한 채) 만들어 validate 의 HS 거부 · oct 를 버리는 키 저장소를
+        // 잰다(JwksOctKeyTest). 공개 입구 둘은 이미 걸러진 집합만 넘긴다(Java 자매의 패키지 전용 forRealmWith).
+        internal fun forRealmWith(
             endpoints: OidcEndpoints,
             config: KeycloakConfig,
             audience: String,

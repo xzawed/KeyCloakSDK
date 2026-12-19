@@ -54,9 +54,9 @@ internal class JwksOctKeyTest {
             val oct = "{\"kty\":\"oct\",\"k\":\"${Base64URL.encode(secret)}\",$members}"
             val server = serve("{\"keys\":[$oct,${k1.toPublicJWK().toJSONString()}]}")
             try {
-                val config = hsAllowed(server)
+                val config = localConfig(server)
                 val endpoints = OidcEndpoints.forRealm(config)
-                val validator = JwtValidator.forRealm(endpoints, config, "app")
+                val validator = hsAllowedValidator(endpoints, config)
 
                 assertFailsWith<TokenValidationException>("$name: JWKS 의 oct 키로 서명한 위조 토큰이 통과했다") {
                     validator.validate(hsToken(endpoints, secret, kid))
@@ -90,9 +90,9 @@ internal class JwksOctKeyTest {
             val k1 = RSAKeyGenerator(2048).keyID("k1").generate()
             val server = serve("{\"keys\":[${k1.toPublicJWK().toJSONString()}]}")
             try {
-                val config = hsAllowed(server)
+                val config = localConfig(server)
                 val endpoints = OidcEndpoints.forRealm(config)
-                val validator = JwtValidator.forRealm(endpoints, config, "app")
+                val validator = hsAllowedValidator(endpoints, config)
                 val der = k1.toRSAPublicKey().encoded
                 val pem =
                     (
@@ -203,14 +203,20 @@ internal class JwksOctKeyTest {
         return server
     }
 
-    private fun hsAllowed(server: HttpServer) =
+    private fun localConfig(server: HttpServer) =
         KeycloakConfig(
             serverUrl = "http://127.0.0.1:${server.address.port}",
             realm = "r",
             clientId = "app",
-            signatureAlgorithms = listOf("RS256", "HS256"),
             jwksMinRefetch = Duration.ZERO,
         )
+
+    // HS 를 연 원격 검증기 — 설정과 공개 forRealm 은 이제 HS 를 받지 않는다(unsupported signature algorithm). 이 방어(validate 의
+    // HS 거부 · oct 를 버리는 키 저장소)는 겹침 방어라 핀 검사 없는 internal forRealmWith 로 잰다(Java 자매와 같다).
+    private fun hsAllowedValidator(
+        endpoints: OidcEndpoints,
+        config: KeycloakConfig,
+    ) = JwtValidator.forRealmWith(endpoints, config, "app", setOf(JWSAlgorithm.RS256, JWSAlgorithm.HS256))
 
     private fun claims(
         endpoints: OidcEndpoints,

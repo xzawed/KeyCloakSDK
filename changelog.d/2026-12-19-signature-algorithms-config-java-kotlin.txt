@@ -1,0 +1,4 @@
+langs: java kotlin
+section: Fixed
+---
+Java · Kotlin: `signatureAlgorithms` 에 검증기가 공개 JWK 로 실제 검증하는 이름(RS256/384/512 · PS256/384/512 · ES256/384/512, 대소문자 그대로) 밖의 값이 있으면 설정 생성이 `KeycloakConfigException("unsupported signature algorithm: <이름>")` 으로 거부합니다 — 폐기된 `JwtValidator.forRealm(…, Set<JWSAlgorithm>)` 도 같고, 그 빈 집합은 Nimbus 예외 대신 `signatureAlgorithms must be non-empty` 입니다. 전에는 소문자 `rs256` · `none` · `HS256` · 오타 · `EdDSA` · `ES256K` 가 그대로 받아들여진 뒤 모든 토큰이 「algorithm not allowed」 로 거부됐습니다. Java 는 그 목록을 `KeycloakConfig.SUPPORTED_SIGNATURE_ALGORITHMS` 로 냅니다.

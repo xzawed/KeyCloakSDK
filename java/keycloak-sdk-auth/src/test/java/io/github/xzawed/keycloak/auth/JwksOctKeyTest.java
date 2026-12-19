@@ -35,7 +35,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * ⚠️ JWKS 의 대칭({@code oct}) 키는 검증 키가 아니다 — JWKS 는 공개 문서라 그 안의 대칭 키는 비밀이 아니다. HS256 을 허용한
  * 설정에서 그 키로 서명한 위조 토큰이 통과했다 — Nimbus 의 {@code JWSVerificationKeySelector} 는 HS 에 {@code OctetSequenceKey}
  * 를 고르고, kid 가 없는 토큰도 그렇다(등록부 jwks-oct-key-usable-with-hs · 아홉 언어 실측은 PR 본문). Keycloak 은 oct 를 내지
- * 않는다. Kotlin 자매 시험과 같은 모양이다.
+ * 않는다. Kotlin 자매 시험과 같은 모양이다. ⚠️ 설정과 공개 forRealm 은 이제 HS 를 받지 않는다(unsupported signature algorithm) —
+ * 이 방어(validate 의 HS 거부 · oct 를 버리는 키 저장소)는 겹침 방어라, 핀 검사 없는 패키지 전용 {@code forRealmWith} 로 잰다.
  */
 class JwksOctKeyTest {
   private static final SecureRandom RANDOM = new SecureRandom();
@@ -59,7 +60,7 @@ class JwksOctKeyTest {
     try {
       KeycloakConfig cfg = config(s);
       OidcMetadata md = OidcMetadata.forRealm(cfg);
-      JwtValidator v = JwtValidator.forRealm(md, cfg, Set.of(JWSAlgorithm.RS256, JWSAlgorithm.HS256), "app");
+      JwtValidator v = JwtValidator.forRealmWith(md, cfg, Set.of(JWSAlgorithm.RS256, JWSAlgorithm.HS256), "app");
 
       assertThrows(TokenValidationException.class, () -> v.validate(hsToken(md, secret, kid)),
           name + ": JWKS 의 oct 키로 서명한 위조 토큰이 통과했다");
@@ -92,7 +93,7 @@ class JwksOctKeyTest {
     try {
       KeycloakConfig cfg = config(s);
       OidcMetadata md = OidcMetadata.forRealm(cfg);
-      JwtValidator v = JwtValidator.forRealm(md, cfg, Set.of(JWSAlgorithm.RS256, JWSAlgorithm.HS256), "app");
+      JwtValidator v = JwtValidator.forRealmWith(md, cfg, Set.of(JWSAlgorithm.RS256, JWSAlgorithm.HS256), "app");
       byte[] der = k1.toRSAPublicKey().getEncoded();
       byte[] pem = ("-----BEGIN PUBLIC KEY-----\n" + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
           .encodeToString(der) + "\n-----END PUBLIC KEY-----\n").getBytes(StandardCharsets.US_ASCII);

@@ -178,10 +178,28 @@ public final class JwtValidator {
    * @deprecated puts a Nimbus type on the public surface (§4) — set
    *     {@link io.github.xzawed.keycloak.core.KeycloakConfig.Builder#signatureAlgorithms} and call
    *     {@link #forRealm(OidcMetadata, io.github.xzawed.keycloak.core.KeycloakConfig, String)}. Removed in 2.0.
+   * @throws io.github.xzawed.keycloak.core.exception.KeycloakConfigException an algorithm outside
+   *     {@link io.github.xzawed.keycloak.core.KeycloakConfig#SUPPORTED_SIGNATURE_ALGORITHMS} — the same refusal the config
+   *     builder makes.
    */
   @Deprecated
   public static JwtValidator forRealm(OidcMetadata md, io.github.xzawed.keycloak.core.KeycloakConfig cfg,
                                       Set<JWSAlgorithm> allowedAlgs, String audience) {
+    // 설정을 거치지 않는 공개 입구라 설정과 같은 목록 · 같은 문구로 거부한다 — 그대로 두면 none · HS · 오타가 이 길로 들어와
+    // 모든 토큰이 「algorithm not allowed」 로 거부된다(HS 는 validate 가 키 조회 전에 거부한다). null · 빈 집합은 설정의 빈 목록과
+    // 같은 문구다 — 그대로 두면 Nimbus 의 NPE · IAE(JWSVerificationKeySelector 생성자)가 공개 API 로 샜다(§4, 실측).
+    if (allowedAlgs == null || allowedAlgs.isEmpty()) {
+      throw new io.github.xzawed.keycloak.core.exception.KeycloakConfigException(
+          "signatureAlgorithms must be non-empty", null);
+    }
+    for (JWSAlgorithm alg : allowedAlgs) {
+      // ⚠️ List.of 의 contains(null) 은 NPE 다 — null 원소는 먼저 거른다.
+      String name = alg == null ? null : alg.getName();
+      if (name == null || !io.github.xzawed.keycloak.core.KeycloakConfig.SUPPORTED_SIGNATURE_ALGORITHMS.contains(name)) {
+        throw new io.github.xzawed.keycloak.core.exception.KeycloakConfigException(
+            "unsupported signature algorithm: " + name, null);
+      }
+    }
     return forRealmWith(md, cfg, allowedAlgs, audience);
   }
 
@@ -195,7 +213,9 @@ public final class JwtValidator {
     return algs;
   }
 
-  private static JwtValidator forRealmWith(OidcMetadata md, io.github.xzawed.keycloak.core.KeycloakConfig cfg,
+  // 패키지 전용 — 시험이 이 원격 체인을 핀 검사 없이(HS 를 허용한 채) 만들어 validate 의 HS 거부 · oct 를 버리는 키 저장소를 잰다
+  // (JwksOctKeyTest). 공개 입구 둘은 이미 걸러진 집합만 넘긴다.
+  static JwtValidator forRealmWith(OidcMetadata md, io.github.xzawed.keycloak.core.KeycloakConfig cfg,
                                            Set<JWSAlgorithm> allowedAlgs, String audience) {
     try {
       // JWKS fetch도 KeycloakConfig의 connect/read 타임아웃을 따른다 (M.7): 기본
