@@ -346,7 +346,8 @@ public class AuthClient {
   // 인가 요청의 scope — 정확한 "openid" 를 맨 앞에 한 번, 이어서 설정값을 공백으로 나눈 토큰을 순서대로(빈 토큰과 "openid" 는
   // 뺀다). 아홉 언어가 같은 문자열을 낸다(Rust 는 openidconnect 가 openid 를 맨 앞에 붙인다). openid 가 없으면 Keycloak 이
   // id_token 을 주지 않아 nonce 를 넘긴 exchangeCode 가 늘 실패했다(AuthClientScopeFallbackTest#authUrlOpenidScope…).
-  // ⚠️ Nimbus Scope 는 LinkedHashSet 이라 같은 토큰 둘은 하나로 준다 — 자매 일곱은 그대로 보낸다. client_credentials 는
+  // ⚠️ Nimbus Scope 는 LinkedHashSet 이라 같은 토큰 둘은 하나로 준다 — 자매 일곱은 그대로 보낸다. 탭 같은 공백류만인 토큰도
+  // 뺀다(Nimbus 가 IAE 로 거부 · RFC 6749 scope-token 밖) — 자매는 싣는다. 둘 다 Keycloak 이 집합으로 읽어(distinct) 결과는 같다. client_credentials 는
   // configuredScope 그대로다.
   private Scope authorizationScope() {
     Scope scope = new Scope("openid");
