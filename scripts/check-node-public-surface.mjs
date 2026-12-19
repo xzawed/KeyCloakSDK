@@ -18,7 +18,12 @@ const ROOT = process.argv[2] ?? '.'
 const DIST = join(ROOT, 'node/dist')
 
 // 공개 표면에 올라와서는 안 되는 하위 라이브러리.
-const FOREIGN = [/from ['"]jose['"]/, /from ['"]@keycloak\/keycloak-admin-client['"]/, /from ['"]openid-client['"]/]
+const FOREIGN = [
+  /from ['"]jose['"]/,
+  /from ['"]@keycloak\/keycloak-admin-client['"]/,
+  /from ['"]openid-client['"]/,
+  /from ['"]undici['"]/,
+]
 // 문서화된 예외: representation 타입 경로, 그리고 `raw()`가 돌려주는 하위 클라이언트.
 const ALLOWED_IMPORT = /keycloak-admin-client\/lib\/defs\//
 const RAW_ESCAPE = /\braw\(\)\s*:/
