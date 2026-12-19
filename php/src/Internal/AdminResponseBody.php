@@ -69,10 +69,10 @@ use Psr\Http\Message\StreamInterface;
  * anyway reaches fschmtt as its raw bytes, which no JSON reader takes — the `not json` error. An error body is kept raw too,
  * capped on the bytes received (before, the cap counted decoded bytes). Token grants are not touched.
  * ⚠️ A `raw()` call is not a facade call: it keeps fschmtt's reading of a 3xx (and of any 2xx media type). The count of running
- * facade calls is kept per PHP Fiber (`\Fiber::getCurrent()`, the main stack as its own) — registry
- * php-facade-calls-process-global. A process-wide count made a `raw()` request sent by one coroutine (ReactPHP · Revolt —
- * Fiber based) while another coroutine's facade call was suspended mid-request a facade request, its 3xx refused
- * (`AdminFacadeCallFiberTest`). Coroutines that are not PHP Fibers (Swoole's own) all count as the main stack.
+ * facade calls is kept per PHP Fiber (`\Fiber::getCurrent()`); outside any Fiber the sending call stack decides — registry
+ * php-facade-calls-process-global. A process-wide count made a `raw()` request sent by one coroutine (ReactPHP · Revolt ·
+ * Swoole) while another coroutine's facade call was suspended mid-request a facade request, its 3xx refused
+ * (`AdminFacadeCallFiberTest`).
  *
  * @internal
  */
@@ -83,9 +83,6 @@ final class AdminResponseBody
 
     /** A get read's shape — its 2xx body's top-level JSON value is an object (`shaped()`). */
     public const OBJECT = '{';
-
-    /** 메인 스택(파이버 밖)에서 지금 도는 파사드 호출의 수 — `facadeCall()` 이 세고, 미들웨어가 요청을 보낼 때 읽는다(클래스 docblock). */
-    private static int $mainFacadeCalls = 0;
 
     /**
      * 파이버마다 지금 도는 파사드 호출의 수(0 이면 항목이 없다) — 약한 키라 끝난 파이버의 항목은 파이버와 함께 사라진다.
@@ -115,12 +112,23 @@ final class AdminResponseBody
         }
     }
 
-    /** Is a facade call running in this Fiber (or on the main stack) — the count `facadeCall()` keeps (class docblock). `AdminTokenStorage` reads it. */
+    /**
+     * Is a facade call running in this Fiber, or — outside any Fiber — on this call stack (class docblock).
+     * `AdminTokenStorage` reads it. Outside a Fiber the stack decides: a Swoole coroutine is not a PHP Fiber and sees only
+     * its own stack. Inside a Fiber the per-Fiber count decides: a Fiber's backtrace runs on into the frames of whatever
+     * started or resumed it (measured — a Fiber started inside a main-stack facade call saw its `facadeCall` frame).
+     */
     public static function inFacadeCall(): bool
     {
         $fiber = \Fiber::getCurrent();
         if ($fiber === null) {
-            return self::$mainFacadeCalls > 0;
+            foreach (debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+                if (($frame['class'] ?? null) === self::class && $frame['function'] === 'facadeCall') {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         return self::$fiberFacadeCalls !== null && isset(self::$fiberFacadeCalls[$fiber]);
@@ -130,9 +138,7 @@ final class AdminResponseBody
     private static function countFacadeCall(?\Fiber $fiber, int $by): void
     {
         if ($fiber === null) {
-            self::$mainFacadeCalls += $by;
-
-            return;
+            return;   // 파이버 밖은 호출 스택이 판정한다(`inFacadeCall`)
         }
         $calls = self::$fiberFacadeCalls ??= new \WeakMap();
         $count = ($calls[$fiber] ?? 0) + $by;
