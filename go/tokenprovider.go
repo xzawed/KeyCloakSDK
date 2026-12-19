@@ -3,6 +3,7 @@ package keycloak
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"sync"
@@ -142,7 +143,7 @@ func (p *clientCredentialsProvider) Token(ctx context.Context) (string, error) {
 		}
 		p.mu.Lock()
 		p.token = tok
-		p.deadline = p.now().Add(time.Duration(cacheLifetime(ts.ExpiresIn, p.skewSec)) * time.Second)
+		p.deadline = p.now().Add(lifetimeDuration(cacheLifetime(ts.ExpiresIn, p.skewSec)))
 		p.mu.Unlock()
 		return tok, nil
 	})
@@ -239,6 +240,18 @@ func cacheLifetime(expiresIn, skewSec int64) int64 {
 		lead = expiresIn / 2
 	}
 	return max64(0, expiresIn-lead)
+}
+
+// lifetimeDuration is sec seconds (>= 0) as a Duration, saturating at the largest one (about 292 years): sec *
+// time.Second overflowed int64 nanoseconds into a negative Duration — a deadline in the past, so a token with an absurd
+// expires_in was granted again on every call. Adding the saturated Duration takes the deadline past the range a
+// monotonic reading covers, so time.Time.Add drops that reading and Before compares the far-future wall clock (measured:
+// TestProviderCache_expires_in_overflow_SaturatesTheDeadline).
+func lifetimeDuration(sec int64) time.Duration {
+	if sec > int64(math.MaxInt64/time.Second) {
+		return math.MaxInt64
+	}
+	return time.Duration(sec) * time.Second
 }
 
 func max64(a, b int64) int64 {

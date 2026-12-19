@@ -143,8 +143,7 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
             // A token the admin facade could not send fails the grant and is not cached — the next call asks the source
             // again. One it can send is cached as it goes out, trimmed.
             token = BearerToken.Sendable(ts.AccessToken) ?? throw new KeycloakAuthException(BearerToken.GrantRefused);
-            var lifetime = Math.Max(0, ts.ExpiresIn - Lead(ts.ExpiresIn));
-            _cache = new Cached(token, checked(_clock.GetTimestamp() + lifetime * _clock.TimestampFrequency));
+            _cache = new Cached(token, Deadline(Math.Max(0, ts.ExpiresIn - Lead(ts.ExpiresIn))));
         }
         catch (Exception ex)
         {
@@ -161,6 +160,16 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
     /// granted anew. No usable expiry (<c>expires_in</c> &lt;= 0) keeps the skew: such a token is never cached.</summary>
     private long Lead(long expiresIn) =>
         expiresIn <= 0 || expiresIn > _skewSeconds ? _skewSeconds : expiresIn / 2;
+
+    /// <summary>The monotonic timestamp <paramref name="lifetimeSeconds"/> (&gt;= 0) from now, saturating at
+    /// <see cref="long.MaxValue"/> — an absurd <c>expires_in</c> is cached until the far future instead of overflowing into
+    /// an exception the admin caller would get.</summary>
+    private long Deadline(long lifetimeSeconds)
+    {
+        var now = _clock.GetTimestamp();
+        var frequency = _clock.TimestampFrequency;
+        return lifetimeSeconds > (long.MaxValue - now) / frequency ? long.MaxValue : now + lifetimeSeconds * frequency;
+    }
 
     private void EndFlight()
     {
