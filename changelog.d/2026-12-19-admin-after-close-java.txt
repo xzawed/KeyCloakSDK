@@ -1,0 +1,4 @@
+langs: java
+section: Changed
+---
+Java: 동작 변경 — `KeycloakClient.close()` 뒤의 `admin()` 은 이제 `IllegalStateException("KeycloakClient is closed")` 을 던집니다. 전에는 admin 을 쓴 적이 없으면 새 `AdminClient` 를 지어 돌려줘 아무도 닫지 않는 연결 풀이 남았고, 쓴 적이 있으면 이미 닫힌 것을 돌려줬습니다. `close()` 는 이제 멱등이라 두 번째 호출은 아무것도 하지 않으며(admin 을 두 번 닫지 않음), 닫기 전의 `admin()` 과 `auth()`(닫은 뒤에도 같은 `AuthClient`)는 그대로입니다.

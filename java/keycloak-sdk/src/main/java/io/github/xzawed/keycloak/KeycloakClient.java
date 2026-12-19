@@ -14,6 +14,7 @@ public final class KeycloakClient implements AutoCloseable {
   private final AuthClient auth;
   private final KeycloakConfig config; // admin 지연 생성용, of(auth, admin) 경로에서는 미사용(null)
   private AdminClient admin;
+  private boolean closed; // this 잠금 아래에서만 읽고 쓴다(admin() · close())
 
   private KeycloakClient(AuthClient auth, KeycloakConfig config, AdminClient admin) {
     this.auth = auth;
@@ -37,15 +38,31 @@ public final class KeycloakClient implements AutoCloseable {
    * safety). If {@link #create(KeycloakConfig)} was given a configuration without a clientSecret,
    * {@link io.github.xzawed.keycloak.core.exception.KeycloakConfigException} is thrown here —
    * public/PKCE clients that only use {@link #auth()} never take this path.
+   *
+   * @throws IllegalStateException after {@link #close()} — a closed client neither builds a new admin client (nothing
+   *     would close it) nor hands out the one it closed.
    */
   public synchronized AdminClient admin() {
+    // 닫힌 뒤에는 짓지도(닫을 사람이 없어 누수) 닫힌 것을 돌려주지도 않는다. admin() 과 close() 가 같은 잠금이라 짓는 중인
+    // admin 은 close() 가 기다렸다가 닫는다.
+    if (closed) {
+      throw new IllegalStateException("KeycloakClient is closed");
+    }
     if (admin == null) {
       admin = new AdminClient(config);
     }
     return admin;
   }
 
+  /**
+   * Closes the admin client if one was created. Idempotent — a second call does nothing. After it, {@link #admin()}
+   * throws {@link IllegalStateException}; {@link #auth()} keeps returning the same {@link AuthClient}.
+   */
   @Override public synchronized void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
     if (admin != null) {
       admin.close();
     }

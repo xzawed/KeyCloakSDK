@@ -93,6 +93,11 @@ public final class KeycloakConfig {
     }
     public Builder connectTimeout(Duration v) { this.connectTimeout = v; return this; }
     public Builder readTimeout(Duration v) { this.readTimeout = v; return this; }
+    /**
+     * Tolerance for the JWT {@code exp}/{@code nbf} checks (default 30 seconds). It is applied in <b>whole seconds,
+     * rounded down</b> — 1500 ms tolerates 1 second, never more. {@link #build()} refuses a negative value and one whose
+     * whole seconds exceed {@link Integer#MAX_VALUE} with {@link KeycloakConfigException}.
+     */
     public Builder clockSkew(Duration v) { this.clockSkew = v; return this; }
     public Builder jwksMinRefetch(Duration v) { this.jwksMinRefetch = v; return this; }
 
@@ -109,6 +114,10 @@ public final class KeycloakConfig {
       requireTimeout(connectTimeout, "connectTimeout");
       requireTimeout(readTimeout, "readTimeout");
       requireNonNegative(clockSkew, "clockSkew");
+      // ⚠️ 검증기는 정수 초를 Nimbus 의 int(setMaxClockSkew)로 넘긴다 — 넘치면 (int) 가 감겨 2^31 초는 음수, 2^32+30 초는
+      // 30 초가 됐다(조용히 다른 허용폭). 소수 초는 내림 그대로다(더 엄격할 뿐 넓히지 않는다 — 1500 ms 는 계속 받는다).
+      if (clockSkew.getSeconds() > Integer.MAX_VALUE)
+        throw new KeycloakConfigException("clockSkew must be <= " + Integer.MAX_VALUE + " seconds", null);
       requireNonNegative(jwksMinRefetch, "jwksMinRefetch");
       requireMillis(jwksMinRefetch, "jwksMinRefetch");
       return new KeycloakConfig(this);

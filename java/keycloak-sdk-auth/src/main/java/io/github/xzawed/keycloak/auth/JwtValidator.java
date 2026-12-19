@@ -58,6 +58,7 @@ public final class JwtValidator {
     JWTClaimsSet exact = new JWTClaimsSet.Builder().issuer(issuer).build();
     DefaultJWTClaimsVerifier<SecurityContext> v =
         new DefaultJWTClaimsVerifier<>(audience, exact, Set.of("exp"));
+    // 정수 초(내림)다 — KeycloakConfig 가 Integer.MAX_VALUE 초를 넘는 값을 거부하므로 공개 입구로는 감기지 않는다.
     v.setMaxClockSkew((int) skew.getSeconds());
     p.setJWTClaimsSetVerifier(new ClaimsVerifier(v, issuer, audience));
     this.processor = p;

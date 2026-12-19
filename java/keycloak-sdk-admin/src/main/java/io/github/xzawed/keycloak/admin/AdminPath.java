@@ -33,6 +33,7 @@ import org.keycloak.admin.client.Keycloak;
 final class AdminPath {
   static final String DOT_SEGMENT = "admin request failed: a path segment cannot be \".\" or \"..\"";
   static final String UNENCODABLE_SEGMENT = "admin request failed: a path segment has no valid UTF-8 encoding";
+  static final String NULL_SEGMENT = "admin request failed: a path segment cannot be null";
 
   /** RFC 3986 unreserved — 그대로 나가는 바이트는 이것뿐이다. */
   private static final String UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
@@ -43,10 +44,14 @@ final class AdminPath {
 
   /**
    * {@code value} 를 경로 조각 하나로 — {@code .} · {@code ..} 와 UTF-8 로 인코딩할 수 없는 값(짝 없는 서로게이트)은
-   * {@link KeycloakTransportException}. 요청은 아무것도 나가지 않는다. ({@code getBytes} 는 짝 없는 서로게이트를 {@code ?} 로 바꿔
+   * {@link KeycloakTransportException}이고 null 도 같은 예외({@link #NULL_SEGMENT})다. 요청은 아무것도 나가지 않는다. ({@code getBytes} 는 짝 없는 서로게이트를 {@code ?} 로 바꿔
    * {@code %3F} 로 나갔다.)
    */
   static String segment(String value) {
+    // null 은 CharBuffer.wrap 의 JDK NullPointerException 으로 공개 API 에 샜다(§4) — 다른 거부와 같은 레인 · 같은 모양이다.
+    if (value == null) {
+      throw new KeycloakTransportException(NULL_SEGMENT, null);
+    }
     if (".".equals(value) || "..".equals(value)) {
       throw new KeycloakTransportException(DOT_SEGMENT, null);
     }
