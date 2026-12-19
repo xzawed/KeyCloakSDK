@@ -82,6 +82,7 @@ from keycloak_sdk import (
     KeycloakConflictError,
     KeycloakForbiddenError,
     KeycloakNotFoundError,
+    KeycloakSdkError,
     KeycloakTransportError,
     TokenKeyError,
     TokenSignatureError,
@@ -304,6 +305,13 @@ def _cached_admin_token(admin: AdminClient | AsyncAdminClient) -> str:
     return str(token["access_token"])
 
 
+def _closed(cfg: KeycloakConfig) -> KeycloakClient:
+    """닫힌 클라이언트 — 그 `admin` 은 `KeycloakSdkError` 다(실패 뿌리)."""
+    kc = KeycloakClient.create(cfg)
+    kc.close()
+    return kc
+
+
 def _user_with_password() -> dict[str, Any]:
     return {"username": "svc", "credentials": [{"type": "password", "value": PASSWORD}]}
 
@@ -366,6 +374,7 @@ def _sync_roots(
         ),
         ("admin 403", _caught(lambda: admin.roles.get("forbidden")), KeycloakForbiddenError),
         ("admin 500", _caught(lambda: admin.groups.get("broken")), KeycloakAdminError),
+        ("admin after close", _caught(lambda: _closed(cfg).admin), KeycloakSdkError),
     ]
     _expect_errors(errors)
 
@@ -404,6 +413,8 @@ async def _aio_roots(
     assert (vt.subject, ir.active) == ("u1", True)
 
     bad = await stack.enter_async_context(AsyncKeycloakClient.create(replace(cfg, realm="bad")))
+    closed = AsyncKeycloakClient.create(cfg)
+    await closed.aclose()  # 닫힌 뒤의 `admin` — 실패 뿌리 `KeycloakSdkError`
     errors: list[tuple[str, Exception, type[Exception]]] = [
         ("aio auth 401", await _acaught(bad.auth.client_credentials_token()), KeycloakAuthError),
         ("aio validate garbage", await _acaught(akc.auth.validate(GARBAGE)), TokenSignatureError),
@@ -419,6 +430,7 @@ async def _aio_roots(
             await _acaught(admin.users.create(_user_with_password())),
             KeycloakConflictError,
         ),
+        ("aio admin after close", _caught(lambda: closed.admin), KeycloakSdkError),
     ]
     _expect_errors(errors)
 

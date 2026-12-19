@@ -13,12 +13,13 @@ calls `close()` — the cleanup hook is delegated to `admin` only if `admin` was
 
 from __future__ import annotations
 
+import threading
 from types import TracebackType
 
 from .admin import AdminClient
 from .auth import AuthClient
 from .config import KeycloakConfig
-from .exceptions import KeycloakConfigError
+from .exceptions import KeycloakConfigError, KeycloakSdkError
 from .oidc import OidcEndpoints
 
 
@@ -35,6 +36,10 @@ class KeycloakClient:
         self._config = config
         self._auth = auth
         self._admin = admin
+        # 지연 admin 의 생성 · 닫기를 한 줄로 세운다 — 두 스레드가 각자 만들면 하나가 정리에서
+        # 빠졌고, `close()` 와 동시에 만든 admin 도 빠졌다(만드는 쪽이 잠금 아래에서 닫힘을 본다).
+        self._lock = threading.Lock()
+        self._closed = False
 
     @classmethod
     def create(cls, config: KeycloakConfig) -> KeycloakClient:
@@ -61,14 +66,19 @@ class KeycloakClient:
 
     @property
     def admin(self) -> AdminClient:
-        """The lazily created `AdminClient`. Built on first access, then reused from the cache."""
-        if self._admin is None:
-            if self._config is None:
-                raise KeycloakConfigError(
-                    "admin access requires config (use KeycloakClient.create(config))"
-                )
-            self._admin = AdminClient(self._config)
-        return self._admin
+        """The lazily created `AdminClient`. Built once on first access (thread-safe), then reused
+        from the cache. After `close()` it raises `KeycloakSdkError` instead of building a new
+        one."""
+        with self._lock:
+            if self._closed:
+                raise KeycloakSdkError("KeycloakClient is closed")
+            if self._admin is None:
+                if self._config is None:
+                    raise KeycloakConfigError(
+                        "admin access requires config (use KeycloakClient.create(config))"
+                    )
+                self._admin = AdminClient(self._config)
+            return self._admin
 
     def close(self) -> None:
         """Releases the underlying resources that were created — the auth session always, admin
@@ -83,12 +93,19 @@ class KeycloakClient:
         A failed auth release does not skip the admin release (`finally`) — the contract
         `AdminClient.close` keeps for its own two sessions. If only auth's release fails, its error
         propagates; if both fail, admin's propagates with auth's as its `__context__`.
+
+        Idempotent — a second call does nothing. After it, `admin` raises `KeycloakSdkError`.
         """
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            admin = self._admin
         try:
             self._auth.close()
         finally:
-            if self._admin is not None:
-                close = getattr(self._admin, "close", None)
+            if admin is not None:
+                close = getattr(admin, "close", None)
                 if callable(close):
                     close()
 

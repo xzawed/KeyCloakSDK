@@ -14,6 +14,8 @@ WBS 4.2 through 4.4.
 
 from __future__ import annotations
 
+import threading
+
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_guard import arm_admin, unarmed_connection
@@ -22,7 +24,7 @@ from .._internal.realm_segment import realm_segment
 from .._internal.sdk_keycloak_admin import SdkKeycloakAdmin
 from .._internal.upstream_url import upstream_server_url
 from ..config import KeycloakConfig
-from ..exceptions import KeycloakConfigError
+from ..exceptions import KeycloakConfigError, KeycloakSdkError
 from .clients import ClientsResource
 from .groups import GroupsResource
 from .realms import RealmsResource
@@ -39,13 +41,23 @@ class AdminClient:
         if admin is not None:
             arm_admin(admin)  # 주입도 생성과 같은 하드닝 — `_internal/admin_guard.py`
         self._admin = admin
+        # 지연 생성은 한 번 — 두 스레드가 각자 만들면 하나가 `close()` 에서 빠졌다. 닫힌 뒤에는 새로
+        # 만들지 않는다(만든 것은 그대로 돌려준다 — `close()` 는 캐시를 버리지 않는다).
+        self._lock = threading.Lock()
+        self._closed = False
 
     @property
     @scrub_frames  # 생성 실패 시 `KeycloakAdmin` 프레임이 client secret 을 쥔다(`_internal/frames`)
     def raw(self) -> KeycloakAdmin:
         """The inner `KeycloakAdmin` instance (escape hatch). If it has not been created yet, it
-        is created now."""
+        is created now (once, thread-safe) — after `close()` that raises `KeycloakSdkError`."""
+        with self._lock:
+            return self._raw()
+
+    def _raw(self) -> KeycloakAdmin:
         if self._admin is None:
+            if self._closed:
+                raise KeycloakSdkError("AdminClient is closed")
             if self._config.client_secret is None:
                 raise KeycloakConfigError(
                     "admin API access requires client_secret (client-credentials grant)"
@@ -129,7 +141,10 @@ class AdminClient:
         request, so even a connection that has changed so that it can no longer be protected is
         not prevented from being closed.
         """
-        conn = unarmed_connection(self._admin)
+        with self._lock:  # 동시에 만들어지는 `raw` 를 기다려 그것도 닫는다
+            self._closed = True
+            admin = self._admin
+        conn = unarmed_connection(admin)
         if conn is None:
             return
         nested = getattr(conn, "keycloak_openid", None)

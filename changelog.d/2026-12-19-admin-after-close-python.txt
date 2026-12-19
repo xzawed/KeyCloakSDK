@@ -1,0 +1,4 @@
+langs: python
+section: Changed
+---
+Python 동작 변경: `close()`·`aclose()` 뒤에 `KeycloakClient.admin`·`AsyncKeycloakClient.admin` 에 접근하면 새 admin 클라이언트를 만드는 대신 `KeycloakSdkError("KeycloakClient is closed")` 를 던집니다(닫힌 `AdminClient`·`AsyncAdminClient` 의 `raw` 도 아직 만들지 않았으면 `"AdminClient is closed"`). 지연 생성은 잠금 아래 한 번이라 여러 스레드가 동시에 읽어도 하나만 만들고, 닫기와 동시에 만든 admin 도 정리됩니다. 전에는 스레드마다 하나씩 만들어 하나가 정리에서 빠질 수 있었습니다. 닫기는 두 번째부터 아무것도 하지 않고, `auth` 는 그대로입니다.

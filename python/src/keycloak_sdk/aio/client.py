@@ -16,10 +16,11 @@ directly here), so it is not excluded from the coverage gate.
 
 from __future__ import annotations
 
+import threading
 from types import TracebackType
 
 from ..config import KeycloakConfig
-from ..exceptions import KeycloakConfigError
+from ..exceptions import KeycloakConfigError, KeycloakSdkError
 from ..oidc import OidcEndpoints
 from .admin import AsyncAdminClient
 from .auth import AsyncAuthClient
@@ -40,6 +41,10 @@ class AsyncKeycloakClient:
         self._config = config
         self._auth = auth
         self._admin = admin
+        # sync 미러와 같다 — 스레드가 함께 쓸 수 있으므로 `threading.Lock` 이다. 쥔 채 await 하지
+        # 않는다(생성 · 닫힘 표시만 한다).
+        self._lock = threading.Lock()
+        self._closed = False
 
     @classmethod
     def create(cls, config: KeycloakConfig) -> AsyncKeycloakClient:
@@ -66,15 +71,19 @@ class AsyncKeycloakClient:
 
     @property
     def admin(self) -> AsyncAdminClient:
-        """The lazily created `AsyncAdminClient`. Built on first access, then reused from the
-        cache."""
-        if self._admin is None:
-            if self._config is None:
-                raise KeycloakConfigError(
-                    "admin access requires config (use AsyncKeycloakClient.create(config))"
-                )
-            self._admin = AsyncAdminClient(self._config)
-        return self._admin
+        """The lazily created `AsyncAdminClient`. Built once on first access (thread-safe), then
+        reused from the cache. After `aclose()` it raises `KeycloakSdkError` instead of building
+        a new one."""
+        with self._lock:
+            if self._closed:
+                raise KeycloakSdkError("KeycloakClient is closed")
+            if self._admin is None:
+                if self._config is None:
+                    raise KeycloakConfigError(
+                        "admin access requires config (use AsyncKeycloakClient.create(config))"
+                    )
+                self._admin = AsyncAdminClient(self._config)
+            return self._admin
 
     async def aclose(self) -> None:
         """Releases the underlying resources that were created — auth always, admin only if it
@@ -88,12 +97,19 @@ class AsyncKeycloakClient:
         A failed auth release does not skip the admin release (`finally`) — the contract
         `AsyncAdminClient.aclose` keeps for its own two connections. If only auth's release fails,
         its error propagates; if both fail, admin's propagates with auth's as its `__context__`.
+
+        Idempotent — a second call does nothing. After it, `admin` raises `KeycloakSdkError`.
         """
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            admin = self._admin
         try:
             await self._auth.aclose()
         finally:
-            if self._admin is not None:
-                await self._admin.aclose()
+            if admin is not None:
+                await admin.aclose()
 
     async def __aenter__(self) -> AsyncKeycloakClient:
         return self
