@@ -58,11 +58,21 @@ func (a *AuthClient) oauthCtx(ctx context.Context) (context.Context, *atomic.Boo
 	return context.WithValue(ctx, oauth2.HTTPClient, a.client), capped, refused, below
 }
 
+// scope is the authorization request's scope: exact "openid" first, once,
+// then the configured scopes split on spaces in their order (empty tokens and
+// "openid" dropped) — the string all nine SDKs send. Without "openid" Keycloak
+// issues no id_token, so an exchange with the nonce always failed
+// (TestAuthURLOpenidScope). client_credentials sends cfg.Scopes unchanged.
 func (a *AuthClient) scope() string {
-	if len(a.cfg.Scopes) > 0 {
-		return strings.Join(a.cfg.Scopes, " ")
+	out := []string{"openid"}
+	for _, s := range a.cfg.Scopes {
+		for _, t := range strings.Split(s, " ") {
+			if t != "" && t != "openid" {
+				out = append(out, t)
+			}
+		}
 	}
-	return "openid"
+	return strings.Join(out, " ")
 }
 
 func (a *AuthClient) codeConfig(redirectURI string) *oauth2.Config {

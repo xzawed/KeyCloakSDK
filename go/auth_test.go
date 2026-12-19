@@ -119,6 +119,47 @@ func TestCreateAuthorizationRequestJoinsConfiguredScopes(t *testing.T) {
 	}
 }
 
+// TestAuthURLOpenidScope pins the authorization URL's scope: exact "openid"
+// first, once, then the configured scopes split on spaces in their order
+// (empty tokens and "openid" dropped) — the string all nine SDKs send (Rust's
+// openidconnect puts "openid" first). Without "openid" Keycloak issues no
+// id_token, so an exchange with the nonce this SDK always sends failed.
+func TestAuthURLOpenidScope(t *testing.T) {
+	cases := []struct {
+		scopes []string
+		want   string
+	}{
+		{nil, "openid"},
+		{[]string{}, "openid"},
+		{[]string{"profile"}, "openid profile"},
+		{[]string{"openid", "profile"}, "openid profile"},
+		{[]string{"profile", "openid", "email"}, "openid profile email"},
+		{[]string{"openid profile"}, "openid profile"},
+		{[]string{"OPENID"}, "openid OPENID"},
+	}
+	var wrong []string
+	for _, tc := range cases {
+		cfg := Config{ServerURL: "https://kc.example.com", Realm: "demo", ClientID: "app", Scopes: tc.scopes}.withDefaults()
+		a := newAuthClient(cfg, nil)
+		built, err := a.BuildAuthorizationRequest("https://app/cb")
+		if err != nil {
+			t.Fatalf("build: %v", err)
+		}
+		for _, raw := range []string{a.CreateAuthorizationRequest("https://app/cb").URL, built.URL} {
+			u, err := url.Parse(raw)
+			if err != nil {
+				t.Fatalf("bad URL: %v", err)
+			}
+			if got := u.Query()["scope"]; len(got) != 1 || got[0] != tc.want {
+				wrong = append(wrong, fmt.Sprintf("%q → %q, want %q", tc.scopes, got, tc.want))
+			}
+		}
+	}
+	if len(wrong) > 0 {
+		t.Fatalf("scope parameter:\n%s", strings.Join(wrong, "\n"))
+	}
+}
+
 func TestClientCredentialsToken(t *testing.T) {
 	f := newAuthFixture(t, "sekret")
 	ts, err := f.auth.ClientCredentialsToken(context.Background())

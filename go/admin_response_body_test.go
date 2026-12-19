@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strconv"
 	"strings"
@@ -530,21 +531,25 @@ func TestAdminGzipTheCallerAskedFor_isDecodedAndSaysSo(t *testing.T) {
 	}
 }
 
-// 대조 — gzip 이라 하고 gzip 이 아닌 본문은 전처럼 *TransportError(gzip: invalid header)이고 오류가 본문을 인용하지 않는다: 오류 상태(전송이
-// 미리 읽는다)와 성공 상태(resty 가 읽는다) 둘 다. 전에는 resty 가 같은 오류로 실패했다.
+// 대조 — gzip 이라 하고 gzip 이 아닌 본문은 *TransportError 이고 오류가 본문을 인용하지 않는다. 오류 상태는 전처럼 전송이 미리 풀어
+// 읽다 실패한다(gzip: invalid header). 파사드 읽기의 성공 상태는 압축된 2xx 라 풀지 않고 거부된다 — not json 대조의 오류다(2d). 그 행은
+// 전에 resty 가 풀다 같은 gzip: invalid header 로 실패했다.
 func TestAdminGzipThatIsNotGzip_failsAsBefore(t *testing.T) {
-	for _, status := range []string{"404 Not Found", "200 OK"} {
-		t.Run(status, func(t *testing.T) {
+	for _, c := range []struct{ status, want string }{
+		{"404 Not Found", "gzip: invalid header"},
+		{"200 OK", errAdminBodyNotUTF8.Error()},
+	} {
+		t.Run(c.status, func(t *testing.T) {
 			s := newRBServer(t, nil, func(string, string) rbReply {
-				return rbBytes(status, rbTyped+"Content-Encoding: gzip\r\n", []byte("plain-not-gzip-QUOTEME"))
+				return rbBytes(c.status, rbTyped+"Content-Encoding: gzip\r\n", []byte("plain-not-gzip-QUOTEME"))
 			})
 			a := rbAdmin(t, s, nil, 20*time.Second)
 			a.Raw().RestyClient().SetHeader("Accept-Encoding", "gzip")
 			_, err := a.Users.Get(context.Background(), "x")
-			t.Logf("[AdminResponseBody] %s + gzip 아닌 본문 → %T %v", status, err, err)
+			t.Logf("[AdminResponseBody] %s + gzip 아닌 본문 → %T %v", c.status, err, err)
 			var te *TransportError
-			if !errors.As(err, &te) || !strings.Contains(err.Error(), "gzip: invalid header") || strings.Contains(err.Error(), "QUOTEME") {
-				t.Fatalf("gzip 이 아닌 본문 → 본문을 인용하지 않는 *TransportError(gzip: invalid header)가 아니다: %T %v", err, err)
+			if !errors.As(err, &te) || !strings.Contains(err.Error(), c.want) || strings.Contains(err.Error(), "QUOTEME") {
+				t.Fatalf("gzip 이 아닌 본문 → 본문을 인용하지 않는 *TransportError(%s)가 아니다: %T %v", c.want, err, err)
 			}
 		})
 	}
@@ -575,6 +580,162 @@ func TestAdminGzipEmptyBody_isEmpty(t *testing.T) {
 	t.Logf("[AdminResponseBody] Users.Delete · 200 · gzip · 빈 청크 → err=%v", err)
 	if err != nil {
 		t.Fatalf("빈 gzip 청크 답의 Delete 가 실패했다: %v", err)
+	}
+}
+
+// (2c) 파사드 요청은 Accept-Encoding: identity 를 싣는다 — net/http 가 gzip 을 스스로 청하지도, 몰래 풀지도 않는다. resty 클라이언트에
+// Accept-Encoding 을 건 소비자(Raw() 로 닿는 손잡이 — 파사드 호출에도 실린다)의 값도 파사드 요청에서는 identity 로 바뀐다. Raw() 로 보낸
+// 요청은 건드리지 않는다(호출자가 건 값 그대로 · 없으면 net/http 가 다는 gzip). 수정 전(origin/main 44847300 실측): 파사드 요청이
+// net/http 가 단 Accept-Encoding: gzip 으로 나갔다.
+func TestAdminGzipSuccessBodySendsIdentity(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Accept-Encoding"))
+		mu.Unlock()
+		switch {
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/users"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, "["+rbUser+"]")
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, rbUser)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	last := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(seen) == 0 {
+			return "<no request>"
+		}
+		return seen[len(seen)-1]
+	}
+	ctx := context.Background()
+	facade := []struct {
+		name string
+		call func(*AdminClient) error
+	}{
+		{"Users.Search", func(a *AdminClient) error { _, err := a.Users.Search(ctx, "alice", 0, 10); return err }},
+		{"Users.Get", func(a *AdminClient) error { _, err := a.Users.Get(ctx, "x"); return err }},
+		{"Users.Delete", func(a *AdminClient) error { return a.Users.Delete(ctx, "x") }},
+	}
+	for _, callerGzip := range []bool{false, true} {
+		for _, c := range facade {
+			t.Run(c.name+"/caller gzip="+strconv.FormatBool(callerGzip), func(t *testing.T) {
+				a, err := NewAdminClient(ctx, Config{ServerURL: srv.URL, Realm: "r", ClientID: "app"}, rbToken("good"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = a.Close() })
+				if callerGzip {
+					a.Raw().RestyClient().SetHeader("Accept-Encoding", "gzip")
+				}
+				err = c.call(a)
+				t.Logf("[AdminResponseBody] %s · 호출자 gzip=%v → 서버가 본 Accept-Encoding=%q err=%v", c.name, callerGzip, last(), err)
+				if err != nil {
+					t.Fatalf("호출이 실패했다: %v", err)
+				}
+				if got := last(); got != "identity" {
+					t.Fatalf("파사드 요청의 Accept-Encoding=%q (기대 identity)", got)
+				}
+			})
+		}
+	}
+	// 대조 — Raw() 는 손대지 않는다.
+	for _, c := range []struct{ name, set, want string }{{"Raw() · 호출자 gzip", "gzip", "gzip"}, {"Raw() · 호출자 없음", "", "gzip"}} {
+		t.Run(c.name, func(t *testing.T) {
+			a, err := NewAdminClient(ctx, Config{ServerURL: srv.URL, Realm: "r", ClientID: "app"}, rbToken("good"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = a.Close() })
+			req := a.Raw().RestyClient().R()
+			if c.set != "" {
+				req.SetHeader("Accept-Encoding", c.set)
+			}
+			if _, err := req.Get(srv.URL + "/admin/realms/r/users/x"); err != nil {
+				t.Fatal(err)
+			}
+			if got := last(); got != c.want {
+				t.Fatalf("Raw() 요청의 Accept-Encoding=%q (기대 %q)", got, c.want)
+			}
+		})
+	}
+}
+
+// (2d) 파사드 읽기의 2xx 본문은 압축을 풀지 않는다 — Content-Encoding 이 있고 identity 가 아니면 본문을 읽지 않고 닫아 not json 대조와 같은
+// 오류(*TransportError · errAdminBodyNotUTF8)다. 크기의 문제가 아니라 압축의 문제라 작은 gzip 객체도, 아무도 풀지 않는 라벨(deflate · br)이
+// 붙은 평문 JSON 도 같다. 성공 본문의 바이트 상한은 그대로 없다(TestAdminSuccessBodyPastTheCap_isReadWhole). 수정 전(origin/main 44847300
+// 실측 — 실서버): Users.Search 가 회선 65,268 B 의 gzip 2xx 를 67,108,876 B 로 풀어 돌려줬다(호출 하나 TotalAlloc +331 MB).
+func TestAdminGzipSuccessBodyIsNotInflated(t *testing.T) {
+	bomb := rbGzip(t, "["+rbUser, rbHuge, "]") // 스트리밍 gzip.Writer — 푼 64 MiB 를 쥐지 않는다
+	if len(bomb) >= 128<<10 {
+		t.Fatalf("행이 성립하지 않는다 — 압축 %d B (128 KiB 안이어야 한다)", len(bomb))
+	}
+	ctx := context.Background()
+	search := func(a *AdminClient) (int, error) {
+		users, err := a.Users.Search(ctx, "alice", 0, 10)
+		return len(users), err
+	}
+	get := func(a *AdminClient) (int, error) {
+		user, err := a.Users.Get(ctx, "x")
+		if user == nil {
+			return 0, err
+		}
+		return 1, err
+	}
+	cases := []struct {
+		name, encoding string
+		body           []byte
+		read           func(*AdminClient) (int, error)
+		used           bool
+	}{
+		{"Users.Search · gzip 64 KiB → 64 MiB 배열", "gzip", bomb, search, false},
+		{"Users.Get · 작은 gzip 객체", "gzip", rbGzip(t, rbUser, 0, ""), get, false},
+		{"Users.Search · 대문자 GZIP", "GZIP", rbGzip(t, "["+rbUser+"]", 0, ""), search, false},
+		{"Users.Search · deflate 라벨 + 평문 JSON", "deflate", []byte("[" + rbUser + "]"), search, false},
+		{"Users.Get · br 라벨 + 평문 JSON", "br", []byte(rbUser), get, false},
+		{"대조 · Users.Search · identity 라벨", "identity", []byte("[" + rbUser + "]"), search, true},
+		{"대조 · Users.Get · 라벨 없음", "", []byte(rbUser), get, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if c.encoding != "" {
+					w.Header().Set("Content-Encoding", c.encoding)
+				}
+				w.Header().Set("Content-Length", strconv.Itoa(len(c.body)))
+				_, _ = w.Write(c.body)
+			}))
+			t.Cleanup(srv.Close)
+			a, err := NewAdminClient(ctx, Config{ServerURL: srv.URL, Realm: "r", ClientID: "app"}, rbToken("good"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = a.Close() })
+			var n int
+			allocated := rbAllocated(func() { n, err = c.read(a) })
+			t.Logf("[AdminResponseBody] %s · 회선 %d B → %d 건 err=%T %v · allocated %d B", c.name, len(c.body), n, err, err, allocated)
+			if c.used {
+				if err != nil || n != 1 {
+					t.Fatalf("압축 없는 본문이 쓰이지 않았다 — %d 건 err=%v", n, err)
+				}
+				return
+			}
+			var te *TransportError
+			if !errors.As(err, &te) {
+				t.Fatalf("압축된 2xx 가 거부되지 않았다 — %d 건 err=%T %v (기대 not json 의 *TransportError)", n, err, err)
+			}
+			adminMediaFixedText(t, err)
+			if allocated > rbErrorAllocationBound {
+				t.Fatalf("할당이 한도를 넘었다 — %d B (한도 %d) — 본문을 풀었다", allocated, rbErrorAllocationBound)
+			}
+		})
 	}
 }
 

@@ -618,9 +618,9 @@ def _gzip_tail_trickle(status: bytes, body: bytes) -> list[Piece]:
 
 
 async def test_a_compressed_admin_body_trickled_past_its_output_fails_at_the_deadline() -> None:
-    """admin 성공 본문은 urllib3 가 푼다(`read1(decode_content=True)`) — 풀린 것이 없으면 그
-    호출 안에서 다시 읽는다. 등록부의 「gzip 성공 본문이 빈 값으로 풀리는 동안 urllib3 가 계속
-    읽는 길(미측정)」이다. 원문 읽기마다 보는 마감이 그 안에서도 선다."""
+    """gzip 성공 본문의 꼬리를 흘리는 서버 앞에서도 원문 읽기마다 보는 마감이 선다. 예전에는
+    urllib3 가 풀었고(`read1(decode_content=True)` — 풀린 것이 없으면 그 호출 안에서 다시 읽는다),
+    지금은 성공 본문을 풀지 않고 원문으로 읽는다(`admin_body._loaded`)."""
     with _idp() as idp:
         _serve(idp, "admin", _gzip_tail_trickle)
         result, err, elapsed = await _call("sync", "admin", idp.url)

@@ -37,6 +37,42 @@ class AuthClientScopeFallbackTest {
         .toString();
   }
 
+  private static String scopeParam(String url) {
+    for (String pair : URI.create(url).getRawQuery().split("&")) {
+      if (pair.startsWith("scope=")) {
+        return java.net.URLDecoder.decode(pair.substring(6), java.nio.charset.StandardCharsets.UTF_8);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 인가 URL 의 scope 는 늘 정확한 {@code openid} 를 맨 앞에 한 번 싣고, 나머지는 공백으로 나눈 순서 그대로 둔다 — Rust
+   * openidconnect 가 내는 문자열과 같다. 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패한다.
+   */
+  @Test
+  void authUrlOpenidScope_isSentFirstExactlyOnce() {
+    KeycloakConfig defaults =
+        KeycloakConfig.builder().serverUrl("https://kc.example.com").realm("r").clientId("app").build();
+    String byDefault = new AuthClient(defaults, OidcMetadata.forRealm(defaults))
+        .createAuthorizationRequest(URI.create("https://app/cb")).getAuthorizationUrl().toString();
+    java.util.List<String> wrong = new java.util.ArrayList<>();
+    if (!"openid".equals(scopeParam(byDefault))) wrong.add("default → " + scopeParam(byDefault));
+    String[][] inputs = {
+      {}, {"profile"}, {"openid", "profile"}, {"profile", "openid", "email"}, {"openid profile"}, {"OPENID"},
+      {" profile  email "}
+    };
+    String[] wants = {
+      "openid", "openid profile", "openid profile", "openid profile email", "openid profile", "openid OPENID",
+      "openid profile email"
+    };
+    for (int i = 0; i < inputs.length; i++) {
+      String got = scopeParam(urlFor(inputs[i]));
+      if (!wants[i].equals(got)) wrong.add(java.util.Arrays.toString(inputs[i]) + " → " + got + ", want " + wants[i]);
+    }
+    assertTrue(wrong.isEmpty(), "scope parameter: " + wrong);
+  }
+
   /** 대조군 — 원소가 아예 없으면 폴백이 이미 걸렸다(이 동작을 깨지 않는다). */
   @Test
   void noScopesAtAll_fallsBackToOpenid() {

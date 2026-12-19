@@ -33,16 +33,18 @@ RSpec.describe KeycloakSdk::AuthClient, "#create_authorization_request URL bytes
     )
   end
 
-  it "drops a blank state, a blank nonce and empty scopes, as before" do
+  # 빈 scopes 는 이제 openid 하나다 — 인가 요청은 늘 openid 를 싣는다(auth_client_spec 의 「auth url openid scope …」).
+  it "drops a blank state and a blank nonce, as before, and sends openid for empty scopes" do
     req = auth.create_authorization_request(redirect_uri: "https://app/cb", scopes: [], state: "", nonce: " \t")
     expect(req.url).to eq("#{endpoint}?client_id=app&code_challenge=#{challenge(req)}&code_challenge_method=S256" \
-                          "&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code")
+                          "&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid")
   end
 
   it "sends a state or nonce that is not a String as its text, as before" do
     req = auth.create_authorization_request(redirect_uri: "https://app/cb", scopes: ["a b"], state: 42, nonce: :sym)
     expect(req.url).to eq("#{endpoint}?client_id=app&code_challenge=#{challenge(req)}&code_challenge_method=S256" \
-                          "&nonce=sym&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=a%20b&state=42")
+                          "&nonce=sym&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid%20a%20b" \
+                          "&state=42")
   end
 
   it "sends an Array state as repeated state[] pairs, as before" do

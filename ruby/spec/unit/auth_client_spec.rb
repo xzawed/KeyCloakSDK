@@ -65,6 +65,28 @@ RSpec.describe KeycloakSdk::AuthClient do
       b = auth.create_authorization_request(redirect_uri: "https://app/cb")
       expect(a.nonce).not_to eq(b.nonce)
     end
+
+    # 등록부 nonce-exchange-needs-openid-scope — openid 가 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패했다.
+    # 아홉 언어가 같은 문자열: 정확한 openid 를 맨 앞에 한 번, 이어서 공백으로 나눈 토큰을 순서대로(빈 토큰·openid 제외).
+    # 설정 scopes 와 호출당 scopes: 둘 다 같은 규칙이다.
+    it "auth url openid scope is sent first exactly once" do
+      cases = [
+        [nil, "openid"], [[], "openid"], [%w[profile], "openid profile"], [%w[openid profile], "openid profile"],
+        [%w[profile openid email], "openid profile email"], [["openid profile"], "openid profile"],
+        [%w[OPENID], "openid OPENID"]
+      ]
+      wrong = cases.flat_map do |scopes, want|
+        cfg_args = { server_url: "https://kc.example.com", realm: "demo", client_id: "app" }
+        cfg_args[:scopes] = scopes unless scopes.nil?
+        by_config = described_class.new(config: KeycloakSdk::Config.new(**cfg_args), http: http,
+                                        jwt_validator: jwt_validator)
+        urls = [by_config.create_authorization_request(redirect_uri: "https://app/cb").url]
+        urls << auth.create_authorization_request(redirect_uri: "https://app/cb", scopes: scopes).url unless scopes.nil?
+        urls.map { |u| query_params(u)["scope"] }.reject { |got| got == [want] }
+            .map { |got| "#{scopes.inspect} → #{got.inspect}, want #{want}" }
+      end
+      expect(wrong).to eq([])
+    end
   end
 
   describe "#introspect" do

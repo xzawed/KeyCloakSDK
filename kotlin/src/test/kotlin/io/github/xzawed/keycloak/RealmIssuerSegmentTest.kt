@@ -70,7 +70,7 @@ class RealmIssuerSegmentTest {
         assertEquals(emptyList(), wrong)
     }
 
-    // 인가 URL 은 OIDC 경로(scope 에 openid)와 플레인 OAuth2 경로(openid 없음) 둘 다 같은 조각이어야 한다.
+    // 인가 URL 은 scope 에 openid 가 있는 설정과 없는 설정(SDK 가 openid 를 더한다) 둘 다 같은 조각이어야 한다.
     @Test
     fun realmIssuerSegment_authorizationUrlKeepsTheSegment_bothScopeBranches() {
         val wrong = mutableListOf<String>()

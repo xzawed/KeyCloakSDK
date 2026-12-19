@@ -197,14 +197,34 @@ internal class CodeExchangeIT {
         }
 
     /**
-     * `openid` 없는 인가 요청(SDK 의 플레인 OAuth2 분기) — 서버는 id_token 을 내지 않는다. nonce 를 기대했다면
-     * 부재가 곧 거부다(무검증 통과가 아니라).
+     * 설정 scopes 에 `openid` 가 없어도 SDK 가 인가 요청 맨 앞에 더한다 — 서버가 id_token 을 내고 nonce 교환이 통과한다
+     * (등록부 nonce-exchange-needs-openid-scope: 예전에는 늘 「missing id_token」으로 거부됐다).
+     */
+    @Test
+    fun `exchangeCode with the nonce succeeds when the configured scopes lack openid`(): Unit =
+        runBlocking {
+            KeycloakClient.create(webConfig(scopes = listOf("profile"))).use { kc ->
+                val request = kc.auth.createAuthorizationRequest(REDIRECT_URI)
+                val scope = parseQuery(URI.create(request.authorizationUrl).rawQuery)["scope"]
+                assertEquals(listOf("openid profile"), scope, "the SDK puts openid first")
+                val code = browserLogin(request, REDIRECT_URI, ALICE_USERNAME, ALICE_PASSWORD)
+                val tokens = kc.auth.exchangeCode(code, request.codeVerifier, REDIRECT_URI, expectedNonce = request.nonce)
+                assertNotNull(tokens.idToken)
+            }
+        }
+
+    /**
+     * `openid` 없는 인가 요청 — 서버는 id_token 을 내지 않는다. nonce 를 기대했다면 부재가 곧 거부다(무검증 통과가 아니라).
+     * SDK 는 이제 늘 openid 를 싣으므로 URL 의 scope 를 손으로 바꿔 그 응답을 만든다(Rust `strip_openid_scope` 와 같은 방법).
      */
     @Test
     fun `exchangeCode refuses a nonce check when the server issued no id_token`(): Unit =
         runBlocking {
             KeycloakClient.create(webConfig(scopes = listOf("profile"))).use { kc ->
-                val request = kc.auth.createAuthorizationRequest(REDIRECT_URI)
+                val built = kc.auth.createAuthorizationRequest(REDIRECT_URI)
+                val (base, rawQuery) = built.authorizationUrl.split('?', limit = 2)
+                val stripped = rawQuery.split('&').joinToString("&") { if (it.startsWith("scope=")) "scope=profile" else it }
+                val request = built.copy(authorizationUrl = "$base?$stripped")
                 val scope = parseQuery(URI.create(request.authorizationUrl).rawQuery)["scope"]
                 assertEquals(listOf("profile"), scope, "premise: the authorization request asks for no openid scope")
                 // 전제: 서버가 정말 id_token 을 내지 않는다(아니면 아래는 부재가 아니라 다른 것을 잰다).

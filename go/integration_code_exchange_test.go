@@ -93,6 +93,24 @@ func stripNonce(t *testing.T, req AuthorizationRequest) AuthorizationRequest {
 	return req
 }
 
+// stripOpenidScope sets the authorization URL's scope to "profile", so the request is plain OAuth2 and the
+// server issues no id_token — the SDK itself always sends "openid" first.
+func stripOpenidScope(t *testing.T, req AuthorizationRequest) AuthorizationRequest {
+	t.Helper()
+	u, err := url.Parse(req.URL)
+	if err != nil {
+		t.Fatalf("authorization URL: %v", err)
+	}
+	q := u.Query()
+	if q.Get("scope") != "openid profile" {
+		t.Fatalf("want the SDK's scope %q, got %q", "openid profile", q.Get("scope"))
+	}
+	q.Set("scope", "profile")
+	u.RawQuery = q.Encode()
+	req.URL = u.String()
+	return req
+}
+
 // aliceID reads alice's user id from a source independent of the token (the admin API, as it-client),
 // to compare with the id_token's sub.
 func aliceID(ctx context.Context, t *testing.T, serverURL string) string {
@@ -460,16 +478,32 @@ func TestE2ECodeExchange(t *testing.T) {
 		}
 	})
 
-	// Without the openid scope Keycloak issues no id_token at all — with a nonce expected, that fails closed.
-	t.Run("RefusesAnExchangeThatReturnsNoIDToken", func(t *testing.T) {
+	// Scopes without openid still get it first, so the server issues an id_token and the nonce exchange
+	// passes (registry nonce-exchange-needs-openid-scope: it used to fail with "no id_token" every time).
+	t.Run("ExchangeWithNonceSucceedsWhenScopesLackOpenid", func(t *testing.T) {
 		plain := webClient(t, serverURL, "it-web", func(c *Config) { c.Scopes = []string{"profile"} })
 		req, code := aliceLogin(t, plain)
+		tokens, err := plain.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, req.Nonce)
+		if err != nil || tokens.IDToken == "" {
+			t.Fatalf("want an id_token from a nonce exchange, got %v %v", tokens, err)
+		}
+	})
+
+	// Without the openid scope Keycloak issues no id_token at all — with a nonce expected, that fails closed.
+	// The SDK always sends openid, so the URL's scope is rewritten by hand (as Rust's strip_openid_scope does).
+	t.Run("RefusesAnExchangeThatReturnsNoIDToken", func(t *testing.T) {
+		plain := webClient(t, serverURL, "it-web", func(c *Config) { c.Scopes = []string{"profile"} })
+		withoutOpenid := func() (AuthorizationRequest, string) {
+			req := stripOpenidScope(t, authzRequest(t, plain))
+			return req, browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
+		}
+		req, code := withoutOpenid()
 		// Precondition: the server really omits the id_token (else the refusal below measures something else).
 		unchecked, err := plain.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, "")
 		if err != nil || unchecked.AccessToken == "" || unchecked.IDToken != "" {
 			t.Fatalf("precondition: want an access token and no id_token, got %v %v", unchecked, err)
 		}
-		req, code = aliceLogin(t, plain)
+		req, code = withoutOpenid()
 		_, err = plain.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, req.Nonce)
 		if ae := requireAuthError(t, err, "no id_token"); ae.Msg != msgNoIDToken {
 			t.Fatalf("no id_token: got Msg=%q", ae.Msg)

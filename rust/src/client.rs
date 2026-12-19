@@ -1,4 +1,5 @@
-//! Unified entry point — injects one shared reqwest client (SSRF, timeouts, TLS) into auth, jwks and admin.
+//! Unified entry point — injects one shared reqwest client (SSRF, timeouts, TLS) into auth, jwks and the token
+//! provider, and gives admin its own client with the same settings and decompression off.
 use crate::admin::AdminClient;
 use crate::auth::AuthClient;
 use crate::config::KeycloakConfig;
@@ -15,12 +16,39 @@ pub struct KeycloakClient {
     admin: AdminClient,
 }
 
-fn build_http(config: &KeycloakConfig) -> Result<reqwest::Client> {
-    // 공유 reqwest — SSRF 하드닝(redirect none) + 타임아웃 + rustls(TLS on).
-    reqwest::Client::builder()
+/// SDK 가 짓는 reqwest 의 응답 압축 — 어느 레인의 클라이언트인가.
+#[derive(Clone, Copy)]
+enum Decompress {
+    /// 공유 클라이언트 — auth · JWKS · 토큰 공급자(admin 의 부여 포함). 소비자 빌드가 압축 기능을 켜면 푼다 — 그 레인의
+    /// 상한은 푼 바이트를 센다(`tests/gzip_consumer/tests/decoded_cap.rs`).
+    AsBuilt,
+    /// admin 레인(파사드 · `raw()`) — 기능이 통합돼도 **풀지 않는다**. admin 2xx 본문에는 상한이 없어(목록은 정당하게 크다)
+    /// 켜진 gzip 이 65 KB 를 64 MiB 로 풀어 그대로 해석했다. `no_*` 는 기능이 없어도 있는 메서드다(reqwest 0.12 — 기능이
+    /// 꺼져 있으면 아무것도 하지 않는다). 기본 머리 `Accept-Encoding: identity` 는 `raw()` 의 crate 요청에도 실린다(파사드는
+    /// 요청마다 싣는다 — `AdminClient::send`). 그래도 온 gzip 2xx 는 날 바이트로 파사드의 엄격한 JSON 읽기에 닿아 `not json`
+    /// 오류다(`tests/gzip_consumer/tests/admin_gzip_success_body.rs`).
+    Never,
+}
+
+fn build_http(config: &KeycloakConfig, decompress: Decompress) -> Result<reqwest::Client> {
+    // SSRF 하드닝(redirect none) + 타임아웃 + rustls(TLS on).
+    let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(config.connect_timeout)
-        .timeout(config.read_timeout)
+        .timeout(config.read_timeout);
+    let builder = match decompress {
+        Decompress::AsBuilt => builder,
+        Decompress::Never => builder
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
+            .default_headers(reqwest::header::HeaderMap::from_iter([(
+                reqwest::header::ACCEPT_ENCODING,
+                reqwest::header::HeaderValue::from_static("identity"),
+            )])),
+    };
+    builder
         .build()
         .map_err(|e| KeycloakError::Config(format!("http client: {e}")))
 }
@@ -33,7 +61,7 @@ impl KeycloakClient {
         config.server_url = crate::config::canonical_server_url(&config.server_url);
         crate::config::check_read_timeout(&config)?;
         let endpoints = OidcEndpoints::new(&config);
-        let http = build_http(&config)?;
+        let http = build_http(&config, Decompress::AsBuilt)?;
 
         let jwks = JwksStore::new(endpoints.jwks(), http.clone(), config.jwks_min_refetch_secs);
         let validator = JwtValidator::new(&config, &endpoints, jwks)?;
@@ -45,11 +73,13 @@ impl KeycloakClient {
         )?);
         // admin은 캐싱 client-credentials TokenProvider를 쓴다(§4 캐시 불변식 — 만료 전 재사용·
         // single-flight). 우회 없이 AuthClient를 주입하면 admin 호출마다 토큰을 재발급(무캐시)한다.
-        // 공유 `http`를 그대로 써 커넥션 풀은 유지한다.
+        // 부여는 공유 `http` 로(토큰 레인 — 상한이 푼 바이트를 센다), admin 요청은 압축을 풀지 않는 자기 클라이언트로
+        // 보낸다([`Decompress::Never`]).
         let admin_token_provider: Arc<dyn TokenProvider> = Arc::new(
             ClientCredentialsTokenProvider::new(config.clone(), http.clone()),
         );
-        let admin = AdminClient::new(&config, http.clone(), admin_token_provider);
+        let admin_http = build_http(&config, Decompress::Never)?;
+        let admin = AdminClient::new(&config, admin_http, admin_token_provider);
         Ok(Self { auth, admin })
     }
 
@@ -128,7 +158,7 @@ mod tests {
                 ResponseTemplate::new(302)
                     .insert_header("location", format!("{}/redirect-target", server.uri())),
             )
-            .expect(1)
+            .expect(2)
             .mount(&server)
             .await;
 
@@ -142,18 +172,20 @@ mod tests {
         let cfg = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client")
             .unwrap()
             .with_client_secret("s");
-        let http = build_http(&cfg).unwrap();
-
-        let resp = http
-            .get(format!("{}/start", server.uri()))
-            .send()
-            .await
-            .expect("request should complete without following the redirect");
-        assert_eq!(
-            resp.status().as_u16(),
-            302,
-            "redirect must surface to the caller, not be followed"
-        );
+        // 두 레인의 클라이언트 모두(admin 은 자기 클라이언트다).
+        for decompress in [Decompress::AsBuilt, Decompress::Never] {
+            let http = build_http(&cfg, decompress).unwrap();
+            let resp = http
+                .get(format!("{}/start", server.uri()))
+                .send()
+                .await
+                .expect("request should complete without following the redirect");
+            assert_eq!(
+                resp.status().as_u16(),
+                302,
+                "redirect must surface to the caller, not be followed"
+            );
+        }
 
         // drop-time expect(0) 외에 명시적으로 경로 부재를 확인한다.
         let received = server

@@ -189,28 +189,26 @@ internal class AuthClientInputBoundaryTest {
 
     /**
      * scope 에 정확한 "openid" 가 없으면 Nimbus AuthenticationRequest.Builder 가 IllegalArgumentException
-     * 으로 샌다(실측). 자매 SDK 처럼 그 값은 그대로 두고 플레인 OAuth2 인가 요청을 만든다. 경로의
-     * `openid-connect` 와 구분하려고 쿼리만 본다.
+     * 으로 샜다(실측). 이제 인가 요청은 openid 를 늘 맨 앞에 더하므로(`AuthClientScopeFallbackTest` 의
+     * authUrlOpenidScope…) 그 설정도 예외 없이 OIDC 요청이 된다. 경로의 `openid-connect` 와 구분하려고 쿼리만 본다.
      */
     @Test
-    fun `scope without openid is passed through on the authorization url`() {
+    fun `scope without openid gets openid first on the authorization url`() {
         val auth = serving(400, """{"error":"invalid_request"}""", listOf("profile"))
         val req = auth.createAuthorizationRequest("http://localhost/cb")
         val query = req.authorizationUrl.substringAfter('?')
-        assertTrue(query.contains("scope=profile"), req.authorizationUrl)
+        assertTrue(query.contains("scope=openid+profile"), req.authorizationUrl)
         assertTrue(query.contains("nonce=${req.nonce}"), req.authorizationUrl)
         assertTrue(query.contains("code_challenge_method=S256"), req.authorizationUrl)
         assertTrue(query.contains("state=${req.state}"), req.authorizationUrl)
-        assertFalse(query.contains("openid"), query)
         assertTrue(req.codeVerifier.isNotEmpty())
     }
 
     @Test
-    fun `OPENID scope is passed through unchanged`() {
+    fun `OPENID scope is kept after openid`() {
         val auth = serving(400, """{"error":"invalid_request"}""", listOf("OPENID"))
         val query = auth.createAuthorizationRequest("http://localhost/cb").authorizationUrl.substringAfter('?')
-        assertTrue(query.contains("scope=OPENID"), query)
-        assertFalse(query.contains("scope=openid"), query)
+        assertTrue(query.contains("scope=openid+OPENID"), query)
     }
 
     /** 대조군 — 기본(빈) scopes 는 여전히 openid 폴백이다. */

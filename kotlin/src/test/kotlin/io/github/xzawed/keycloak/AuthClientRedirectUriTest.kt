@@ -40,7 +40,7 @@ internal class AuthClientRedirectUriTest {
         server.stop()
     }
 
-    // OIDC 경로(scope 에 openid)와 플레인 OAuth2 경로 — build() 가 둘이라 둘 다 본다.
+    // scope 에 openid 가 있는 설정과 없는 설정(SDK 가 openid 를 더한다) — 둘 다 본다.
     private fun clients(): List<AuthClient> = listOf(client(listOf("openid")), client(listOf("profile")))
 
     private fun client(scopes: List<String>): AuthClient =

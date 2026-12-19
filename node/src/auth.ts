@@ -188,7 +188,8 @@ export class AuthClient {
    * Builds the start URL of a PKCE (S256) authorization-code flow (synchronous, no network). The PKCE challenge is
    * computed directly with `node:crypto`, without relying on openid-client's async helpers (isomorphic with the
    * Python SDK). `redirectUri` must be a URL without a query or a fragment (a `KeycloakConfigError` otherwise); it is
-   * sent normalized, as the same string `exchangeCode` sends for the same value.
+   * sent normalized, as the same string `exchangeCode` sends for the same value. `scope` is always `openid` once, first,
+   * then the configured scopes in order.
    */
   createAuthorizationRequest(redirectUri: string): AuthorizationRequest {
     const redirect = redirectUrl(redirectUri)
@@ -196,7 +197,12 @@ export class AuthClient {
     const codeChallenge = base64url(createHash('sha256').update(codeVerifier).digest())
     const state = base64url(randomBytes(16))
     const nonce = base64url(randomBytes(16))
-    const scope = this.#cfg.scopes.length > 0 ? this.#cfg.scopes.join(' ') : 'openid'
+    // openid 가 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패한다 — 정확한 openid 를 맨 앞에 한 번, 이어서
+    // 공백으로 나눈 토큰을 순서대로(빈 토큰·openid 제외). 아홉 언어가 같은 문자열을 낸다(Rust 는 openidconnect 가 맨 앞에 붙인다).
+    const rest = this.#cfg.scopes
+      .flatMap((s) => s.split(' '))
+      .filter((t) => t !== '' && t !== 'openid')
+    const scope = ['openid', ...rest].join(' ')
     const url = new URL(this.#endpoints.authorization)
     url.searchParams.set('response_type', 'code')
     url.searchParams.set('client_id', this.#cfg.clientId)

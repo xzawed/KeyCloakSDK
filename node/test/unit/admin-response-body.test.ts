@@ -13,7 +13,8 @@
  * - 쓰기의 2xx 본문은 읽지 않고 그 연결을 끊는다 — 본문 없는 2xx 는 연결을 다시 쓴다.
  * - ⚠️ `raw()` 는 admin-client 그대로 오류 본문을 끝까지 읽는다 — 남긴 자리다.
  * - 전송 실패의 모양은 전과 같다. `raw().setConfig()` 는 파사드의 목적지와 리다이렉트 금지를 바꾸지 않는다.
- * - 파사드가 admin-client 와 **같은 요청**(메서드 · 요청 대상 · 머리 줄 전부와 그 순서 · 본문 바이트)을 보내고 **같은
+ * - 파사드가 admin-client 와 **같은 요청**(메서드 · 요청 대상 · 머리 줄 전부와 그 순서 — `accept-encoding` 만 일부러 다르다
+ *   ({@link identityWireOf}) · 본문 바이트)을 보내고 **같은
  *   결과**(값 · 오류 클래스 · 메시지 · 원인)를 낸다 — 기준은 고치기 전 파사드 코드(main 6a3f8bc 의 `src/admin/*.ts`,
  *   admin-client 위임)를 그대로 옮긴 쌍둥이다.
  *
@@ -1128,6 +1129,23 @@ const PATH_ARG_PAIRS: ReadonlySet<string> = new Set(
   ),
 )
 
+/**
+ * 파사드가 **일부러** 쌍둥이와 다른 와이어 — 파사드는 `accept-encoding: identity` 를 `accept` 바로 뒤에 보낸다(2xx 본문을
+ * 풀지 않는다 · `admin-rest-charset.test.ts` 의 `admin gzip success body`). 쌍둥이(admin-client)는 그 머리를 달지 않아
+ * undici 의 fetch 가 자기 `accept-encoding: gzip, deflate` 를 뒤쪽에 붙인다. 쌍둥이 요청 하나에서 그 줄이 정확히 하나이고
+ * `accept` 줄이 정확히 하나일 때만, 그 줄을 빼고 `accept` 뒤에 `accept-encoding: identity` 를 넣은 것을 파사드가 보내야 할
+ * 와이어로 삼는다 — 그 밖의 차이는 그대로 diff 다. 바꾸지 못하면 `undefined`.
+ */
+const UNDICI_ACCEPT_ENCODING = 'accept-encoding: gzip, deflate'
+function identityWireOf(r: Seen): Seen | undefined {
+  const ours = r.head.filter((line) => line === UNDICI_ACCEPT_ENCODING)
+  const accepts = r.head.filter((line) => line.startsWith('accept: '))
+  if (ours.length !== 1 || accepts.length !== 1) return undefined
+  const head = r.head.filter((line) => line !== UNDICI_ACCEPT_ENCODING)
+  head.splice(head.indexOf(accepts[0] as string) + 1, 0, 'accept-encoding: identity')
+  return { ...r, head }
+}
+
 describe('파사드 ↔ admin-client 동등성', () => {
   /**
    * 파사드 호출(다섯 리소스 × 다섯 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
@@ -1146,6 +1164,8 @@ describe('파사드 ↔ admin-client 동등성', () => {
     let notJson = 0
     let notShape = 0
     let dotRefused = 0
+    let twinRequests = 0
+    let identityWires = 0
     for (const [scriptName, s] of SCRIPTS) {
       script = s
       for (const [label, args, facade, twin] of PAIRS) {
@@ -1156,6 +1176,13 @@ describe('파사드 ↔ admin-client 동등성', () => {
           const theirs = await settle(twin(kc, EVERY, arg))
           const theirsSeen = srv.seen.splice(0)
           const theirsWire = theirsSeen.map(wire)
+          // 파사드가 보내야 할 와이어 — 쌍둥이 요청마다 다섯째 변환(accept-encoding)을 거친다. 못 거친 요청은 그대로 둬 diff 가 된다.
+          const expectedWire = theirsSeen.map((r) => {
+            const converted = identityWireOf(r)
+            if (converted !== undefined) identityWires += 1
+            return wire(converted ?? r)
+          })
+          twinRequests += theirsSeen.length
           pairs += 1
           const where = `${scriptName} · ${label}(${JSON.stringify(arg)})`
           if (PATH_ARG_PAIRS.has(label) && (arg === '.' || arg === '..')) {
@@ -1176,7 +1203,7 @@ describe('파사드 ↔ admin-client 동등성', () => {
             notShape += 1
           else if (mine !== theirs && mine !== sdkConversionOf(theirs))
             diffs.push(`${where}: result\n  facade ${mine}\n  twin   ${theirs}`)
-          if (JSON.stringify(mineWire) !== JSON.stringify(theirsWire))
+          if (JSON.stringify(mineWire) !== JSON.stringify(expectedWire))
             diffs.push(
               `${where}: wire\n  facade ${JSON.stringify(mineWire)}\n  twin   ${JSON.stringify(theirsWire)}`,
             )
@@ -1189,7 +1216,7 @@ describe('파사드 ↔ admin-client 동등성', () => {
     }
     await srv.close()
     note(
-      `[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson} · not-shape 2xx conversions ${notShape} · dot segments refused ${dotRefused}`,
+      `[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson} · not-shape 2xx conversions ${notShape} · dot segments refused ${dotRefused} · accept-encoding identity ${identityWires}/${twinRequests}`,
     )
     expect(diffs, diffs.slice(0, 12).join('\n\n')).toEqual([])
     // 둘째 변환을 탄 쌍의 수 — GET 쌍 15 × 대본 5. 넓어지거나 좁아지면(파사드가 다시 문자열을 주면 0) 여기서 보인다.
@@ -1199,5 +1226,9 @@ describe('파사드 ↔ admin-client 동등성', () => {
     expect(notShape).toBe(32)
     // 넷째 — 경로 쌍 15 × 점 인자 2(성공 대본에서만 돈다). 파사드가 다시 점 조각을 보내면 0 이다.
     expect(dotRefused).toBe(30)
+    // 다섯째 — 쌍둥이 요청 전부가 undici 의 기본 accept-encoding 을 실었고 모두 바꿨다(admin-client 가 제 머리를 달기
+    // 시작하면 여기서 보인다).
+    expect(twinRequests).toBeGreaterThan(0)
+    expect(identityWires).toBe(twinRequests)
   }, 120_000)
 })

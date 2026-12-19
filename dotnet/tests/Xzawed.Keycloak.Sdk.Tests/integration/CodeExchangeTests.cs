@@ -65,6 +65,17 @@ public sealed class CodeExchangeTests
         return (request, await BrowserLogin.LoginAsync(request, RedirectUri, AliceName, AlicePassword));
     }
 
+    /// <summary><see cref="LoginAsync"/> 와 같되 인가 URL 의 scope 를 <c>profile</c> 로 바꿔 보낸다 — openid 없는 요청이다.</summary>
+    private static async Task<(AuthorizationRequest Request, string Code)> LoginWithoutOpenidAsync(KeycloakClient kc)
+    {
+        var built = kc.Auth.CreateAuthorizationRequest(RedirectUri);
+        var parts = built.Url.Split('?', 2);
+        var query = string.Join('&', parts[1].Split('&')
+            .Select(p => p.StartsWith("scope=", StringComparison.Ordinal) ? "scope=profile" : p));
+        var request = built with { Url = parts[0] + "?" + query };
+        return (request, await BrowserLogin.LoginAsync(request, RedirectUri, AliceName, AlicePassword));
+    }
+
     /// <summary>alice 의 사용자 id — 토큰의 <c>sub</c> 와 대조할 <b>독립 원천</b>(admin API)에서 읽는다.</summary>
     private async Task<string> AliceIdAsync()
     {
@@ -181,19 +192,32 @@ public sealed class CodeExchangeTests
         Assert.Null(refused.InnerException);
     }
 
+    /// <summary>설정 scopes 에 <c>openid</c> 가 없어도 SDK 가 인가 요청 맨 앞에 더한다 — 서버가 id_token 을 내고 nonce 교환이
+    /// 통과한다(등록부 nonce-exchange-needs-openid-scope: 예전에는 늘 「id_token missing」 으로 거부됐다).</summary>
+    [Fact]
+    public async Task Exchange_code_with_the_nonce_succeeds_when_the_configured_scopes_lack_openid()
+    {
+        await using var kc = WebClient(scopes: new[] { "profile" });
+        var (request, code) = await LoginAsync(kc);
+        Assert.Equal("openid profile", HttpUtility.ParseQueryString(new Uri(request.Url).Query)["scope"]);
+        var tokens = await kc.Auth.ExchangeCodeAsync(code, RedirectUri, request.CodeVerifier, request.Nonce);
+        Assert.NotNull(tokens.IdToken);
+    }
+
     /// <summary><c>openid</c> 없이 인가받은 코드 — 서버는 id_token 을 내지 않는다. nonce 를 기대했으면 그 부재도 거부다
-    /// (id_token 을 벗겨 nonce 대조를 건너뛰게 하는 공격의 모양).</summary>
+    /// (id_token 을 벗겨 nonce 대조를 건너뛰게 하는 공격의 모양). SDK 는 이제 늘 openid 를 싣으므로 URL 의 scope 를 손으로
+    /// 바꿔 그 응답을 만든다(Rust <c>strip_openid_scope</c> 와 같은 방법).</summary>
     [Fact]
     public async Task Exchange_code_refuses_a_response_without_an_id_token_when_a_nonce_is_expected()
     {
         await using var kc = WebClient(scopes: new[] { "profile" });
-        var (request, code) = await LoginAsync(kc);
+        var (request, code) = await LoginWithoutOpenidAsync(kc);
         Assert.Equal("profile", HttpUtility.ParseQueryString(new Uri(request.Url).Query)["scope"]);
         // 전제: 서버가 정말 id_token 을 빼고 답한다(아니면 아래는 부재가 아니라 다른 것을 잰다).
         var plain = await kc.Auth.ExchangeCodeAsync(code, RedirectUri, request.CodeVerifier);
         Assert.Null(plain.IdToken);
 
-        (request, code) = await LoginAsync(kc);
+        (request, code) = await LoginWithoutOpenidAsync(kc);
         var refused = await Assert.ThrowsAsync<KeycloakAuthException>(
             () => kc.Auth.ExchangeCodeAsync(code, RedirectUri, request.CodeVerifier, request.Nonce));
         Assert.Equal("id_token missing for nonce validation", refused.Message);

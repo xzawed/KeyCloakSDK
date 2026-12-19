@@ -92,25 +92,14 @@ public class AuthClient {
     RedirectUri.requireAbsolute(redirectUri);   // 상대 참조는 Nimbus build() 가 통과시킨다 — 검사만 한다(RedirectUri.java)
     Pkce pkce = Pkce.generate();
     State state = new State(); Nonce nonce = new Nonce();
-    Scope scope = configuredScope();
-    if (scope.isEmpty()) scope = new Scope("openid");
-    // ⚠️ scope 에 정확한 "openid" 가 없으면 Nimbus AuthenticationRequest.Builder 가 IAE 로 공개 API 에 샜다(실측).
-    // 자매 일곱은 scope 를 그대로 보내므로(실측 2026-09-25) 그 경우만 플레인 OAuth2 인가 요청으로 만든다 —
-    // nonce 는 파라미터로 싣는다. openid 가 있으면 지금까지의 OIDC 경로 그대로다. Kotlin 자매와 동형.
+    // scope 는 늘 정확한 "openid" 를 담는다(authorizationScope) — 그래서 언제나 OIDC 인가 요청이다. Kotlin 자매와 동형.
     URI built;
     try {
-      built = scope.contains("openid")
-          ? new com.nimbusds.openid.connect.sdk.AuthenticationRequest.Builder(
-                new ResponseType(ResponseType.Value.CODE), scope,
+      built = new com.nimbusds.openid.connect.sdk.AuthenticationRequest.Builder(
+                new ResponseType(ResponseType.Value.CODE), authorizationScope(),
                 new ClientID(config.getClientId()), redirectUri)
               .endpointURI(metadata.getAuthorizationEndpoint())
               .state(state).nonce(nonce)
-              .codeChallenge(pkce.nimbusVerifier(), CodeChallengeMethod.S256)
-              .build().toURI()
-          : new AuthorizationRequest.Builder(new ResponseType(ResponseType.Value.CODE), new ClientID(config.getClientId()))
-              .redirectionURI(redirectUri).scope(scope)
-              .endpointURI(metadata.getAuthorizationEndpoint())
-              .state(state).customParameter("nonce", nonce.getValue())
               .codeChallenge(pkce.nimbusVerifier(), CodeChallengeMethod.S256)
               .build().toURI();
     } catch (IllegalStateException e) {
@@ -345,13 +334,29 @@ public class AuthClient {
   // 문자열이든 폴백이 발동하지 않고, Nimbus 가 `IllegalArgumentException("The value must not be
   // null or empty string")` 을 던져 §4 경계를 넘어 공개 API 로 샌다. `KeycloakConfig.Builder`
   // 는 scope 값을 검증하지 않으므로(그 클래스에 scope 검증 0건) 도달 가능하다.
-  // 그래서 **생성 전에** 공백 원소를 거른다 — 인가 요청과 client_credentials 가 이 한 곳을 지난다
-  // (한때 인가 요청만 걸러 client_credentials 가 같은 설정으로 샜다). Kotlin 자매도 같은 모양이다.
+  // 그래서 **생성 전에** 공백 원소를 거른다 — client_credentials 가 이것을 지나고, 인가 요청은 같은 거름을 하는
+  // authorizationScope 를 지난다(한때 인가 요청만 걸러 client_credentials 가 같은 설정으로 샜다). Kotlin 자매도 같은 모양이다.
   private Scope configuredScope() {
     return new Scope(
         config.getScopes().stream()
             .filter(s -> s != null && !s.isBlank())
             .toArray(String[]::new));
+  }
+
+  // 인가 요청의 scope — 정확한 "openid" 를 맨 앞에 한 번, 이어서 설정값을 공백으로 나눈 토큰을 순서대로(빈 토큰과 "openid" 는
+  // 뺀다). 아홉 언어가 같은 문자열을 낸다(Rust 는 openidconnect 가 openid 를 맨 앞에 붙인다). openid 가 없으면 Keycloak 이
+  // id_token 을 주지 않아 nonce 를 넘긴 exchangeCode 가 늘 실패했다(AuthClientScopeFallbackTest#authUrlOpenidScope…).
+  // ⚠️ Nimbus Scope 는 LinkedHashSet 이라 같은 토큰 둘은 하나로 준다 — 자매 일곱은 그대로 보낸다. 탭 같은 공백류만인 토큰도
+  // 뺀다(Nimbus 가 IAE 로 거부 · RFC 6749 scope-token 밖) — 자매는 싣는다. 둘 다 Keycloak 이 집합으로 읽어(distinct) 결과는 같다. client_credentials 는
+  // configuredScope 그대로다.
+  private Scope authorizationScope() {
+    Scope scope = new Scope("openid");
+    for (String s : config.getScopes()) { // 원소는 null 이 아니다 — KeycloakConfig 가 requireNoNulls · List.copyOf
+      for (String token : s.split(" ")) {
+        if (!token.isBlank() && !token.equals("openid")) scope.add(token);
+      }
+    }
+    return scope;
   }
 
   // ⚠️ Nimbus 값 타입(AuthorizationCode·CodeVerifier·RefreshToken·TypelessAccessToken)은 생성자에서

@@ -140,7 +140,8 @@ fn last_segments(path: &str) -> (Option<&str>, &str) {
 /// 본문은 HTTP/1.1 연결을 다음 요청이 다시 쓰도록 [`TOKEN_RESPONSE_MAX_BYTES`] 까지만 비워 버린다 — 그보다 길다고 알린
 /// 본문은 읽지 않고, 길이를 알리지 않은 본문은 상한을 넘는 순간 버린다(그 연결은 닫힌다). 비우다 난 오류는 삼킨다 —
 /// 머리가 왔으니 상태가 답이다. ⚠️ 받은 바이트를 모으지 않는다 — 청크마다 세고 버린다.
-/// ⚠️ reqwest 가 압축을 풀면(이 crate 는 그 기능을 켜지 않는다 — 소비자 빌드의 기능 통합) 푼 본문의 길이를 미리 알 수
+/// ⚠️ reqwest 가 압축을 풀면(이 crate 는 그 기능을 켜지 않고 SDK 가 짓는 admin 클라이언트는 기능이 통합돼도 풀지 않는다 —
+/// 주입된 클라이언트에서 소비자 빌드의 기능 통합) 푼 본문의 길이를 미리 알 수
 /// 없어 `content_length()` 가 `None` 이다(`size_hint` 가 정확하지 않다) — 그 본문은 푼 바이트로 상한까지 비우고, 그
 /// 안에서 멈추면 기한까지 기다린다(gzip 을 켠 소비자 빌드로 잰다 — `tests/gzip_consumer`).
 async fn reject(mut resp: reqwest::Response) -> KeycloakError {
@@ -169,6 +170,12 @@ impl AdminClient {
     /// default policy a 307/308 to another origin re-sends the Admin API request body (the JSON you send, such as
     /// a user or client representation). reqwest strips `Authorization` on a cross-host redirect, not the body.
     /// `raw()` is built from the same `http`, so it inherits the same policy.
+    ///
+    /// Also build it with `.no_gzip().no_brotli().no_deflate().no_zstd()`, as [`crate::KeycloakClient::new`] does for
+    /// admin. Success bodies are not capped, and if any crate in your build turns on a reqwest compression feature, a
+    /// client that decompresses inflates a compressed 2xx body without limit. The facade sends
+    /// `Accept-Encoding: identity`, but reqwest decides whether to decompress from the client's configuration and the
+    /// response's `Content-Encoding`, not from the request header.
     pub fn new(
         config: &KeycloakConfig,
         http: reqwest::Client,
@@ -206,10 +213,21 @@ impl AdminClient {
     /// D4). 예전에는 무엇이든 `Admin(Other { status: 401 })` 이라 연결 실패까지 「401」로 읽혔다(`tests/token_response_class.rs`
     /// 의 admin 열). Bearer 는 [`sendable_bearer`] 가 돌려준 값이고, 보낼 수 없는 토큰이면 요청 없이 [`unsendable`]
     /// 이다(`tests/bearer_grammar.rs`).
+    ///
+    /// 요청마다 `Accept-Encoding: identity` 를 싣는다 — 2xx 본문(상한 없음)을 압축으로 받지 않겠다는 뜻이다. 머리는 뜻을
+    /// 알릴 뿐이고 푸는지는 클라이언트 구성이 정한다(reqwest 0.12 는 tower-http 가 응답의 `Content-Encoding` 과 기능
+    /// 구성으로 푼다 — 요청 머리는 보지 않는다): SDK 가 짓는 admin 클라이언트는 풀지 않는다([`crate::KeycloakClient::new`]).
+    /// ⚠️ 주입된 클라이언트는 다시 구성할 수 없다 — 소비자 빌드가 `gzip` 을 켰으면 그래도 온 gzip 본문은 풀리고, 풀면
+    /// `Content-Encoding` 이 지워져 알아볼 수 없다(`tests/gzip_consumer` 의 `admin_gzip_success_body_injected_client_residual`).
     async fn send(&self, req: reqwest::RequestBuilder) -> Result<reqwest::Response> {
         let token = self.token_provider.access_token().await?;
         let bearer = sendable_bearer(&token).ok_or_else(unsendable)?;
-        let resp = req.bearer_auth(bearer).send().await.map_err(transport)?;
+        let resp = req
+            .header(reqwest::header::ACCEPT_ENCODING, "identity")
+            .bearer_auth(bearer)
+            .send()
+            .await
+            .map_err(transport)?;
         if resp.status().is_success() {
             Ok(resp)
         } else {
@@ -229,7 +247,8 @@ impl AdminClient {
     /// `jvm-admin-rest-utf16-accepted` 의 부류). 쓸 수 없는 본문([`utf8_json_text`] 밖이거나 JSON 이 아닌 것 — 빈 본문 · 공백만인
     /// 본문 포함)은 어디에 그 바이트가 있든 [`UNDECODABLE_BODY`] 의 `Transport` 하나다 — `not json` 본문과 같은
     /// 오류(`tests/admin_rest_charset.rs`). 본문을 받다 난 오류는 전처럼 [`transport`] 다. `raw()` 는 crate 그대로라 이 규칙
-    /// 밖이다. 상한은 없다(정책 — `tests/token_response_cap.rs` 의 `admin_rest_response_is_not_capped`).
+    /// 밖이다. 상한은 없다(정책 — `tests/token_response_cap.rs` 의 `admin_rest_response_is_not_capped`) — 그래서 압축을 풀지
+    /// 않는다([`Self::send`]): 그래도 온 gzip 본문은 날 바이트로 여기 닿아 같은 오류다.
     async fn fetch<T: DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> Result<T> {
         let resp = self.send(req).await?;
         if !token_content_type_is_json(resp.headers()) {

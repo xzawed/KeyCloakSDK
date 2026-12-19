@@ -42,6 +42,38 @@ module KeycloakSdk
     # abort).
     JWKS_MAX_BYTES = 51_200
 
+    # 도는 적재 하나 — 붙은 호출들이 그 결과(집합 Hash 또는 예외)를 기다린다. 결과 없이 끝나면(적재하던 스레드가
+    # kill 됐다) ABANDONED 이고, 기다리던 호출은 처음부터 다시 한다(`ClientCredentialsTokenProvider` 의 부여와 같은 꼴).
+    # `forced` — 게이트를 찍고 연 강제 재조회인가(콜드·만료 적재는 아니다).
+    class Flight
+      ABANDONED = Object.new.freeze
+
+      attr_reader :forced
+
+      def initialize(forced:)
+        @forced = forced
+        @lock = Mutex.new
+        @done = ConditionVariable.new
+        @settled = false
+      end
+
+      def settle(outcome)
+        @lock.synchronize do
+          @outcome = outcome
+          @settled = true
+          @done.broadcast
+        end
+      end
+
+      def wait
+        @lock.synchronize do
+          @done.wait(@lock) until @settled
+          @outcome
+        end
+      end
+    end
+    private_constant :Flight
+
     # ⚠️ Do not write the default here as a number — `Config` is its single definition site. This class is an
     # ordinary public class, so a consumer can construct it directly without going through the facade, and that path
     # used to get 10 seconds instead of the documented 30 and hit the IdP 3 times as often (2026-08-13 Task D1).
@@ -58,30 +90,116 @@ module KeycloakSdk
       # Length (seconds) of the window the last failure opened. jitter is drawn once, when that failure is recorded,
       # and fixed here.
       @backoff_window = 0.0
+      @flight = nil # the in-flight fetch (Flight), if any — at most one
     end
 
     # Called by the ruby-jwt jwks: loader. force=true requests a refetch for an unresolved kid.
+    # ⚠️ `@mutex` guards state only — the HTTP fetch runs outside it, one at a time (single flight). A `force: false`
+    # caller with a live set never waits for an in-flight fetch, so while a forced refetch is in flight a token whose
+    # kid is in the still-live set validates against it. A `force: true` caller joins an in-flight fetch whether or not
+    # the 30-second gate is open, except that with the gate open it only waits out a non-forced (cold or expiry) load —
+    # that set may predate a rotation — and then decides again; with the gate closed and nothing in flight it gets the
+    # cache (possibly nil).
+    # ⚠️ Once opened, a fetch is always settled and cleared: the decision and the lead run with asynchronous
+    # exceptions (Thread#kill · Thread#raise — Timeout.timeout, Rack::Timeout) deferred, admitted only around the HTTP
+    # fetch, and delivered once the flight is settled. Otherwise every joiner and later caller waits forever.
     def key_set(force: false)
-      @mutex.synchronize do
-        cache = live_cache # nil for a set past its lifetime — everything below flows exactly as with a cold cache
-        return cache if cache && !force
-        return cache if force && !refetch_allowed?
-
-        # ⚠️ The backoff check comes **right before** the fetch and **after** the 30-second gate. On a cold cache both
-        # returns above fall through, so without this line every validation goes out to the IdP (that was the
-        # original defect).
-        if backing_off?
-          raise TransportError,
-                "JWKS fetch backing off after #{@failures} consecutive failures " \
-                "(retry in #{backoff_remaining.round(2)}s)"
+      loop do
+        step, value = Thread.handle_interrupt(Object => :never) do
+          step, value = cached_or_flight(force)
+          step == :lead ? [:done, lead(value)] : [step, value]
         end
+        return value if step == :done
 
-        @last_refetch = monotonic if force # stamp at decision time (a cold load spends no budget)
-        @cache = fetch_recording_failure
+        outcome = value.wait
+        next if step == :await || outcome.equal?(Flight::ABANDONED)
+        raise rethrown(outcome), cause: outcome.cause if outcome.is_a?(Exception)
+
+        return outcome
       end
     end
 
     private
+
+    # 잠금 안에서 넷 중 하나를 고른다 — [:done, 캐시(집합 또는 nil)], [:join, 도는 적재 — 그 결과를 받는다],
+    # [:await, 도는 적재 — 끝나기만 기다리고 다시 판정한다], [:lead, 새 적재]. 게이트 · 백오프 판정과 게이트 도장은 이 결정
+    # 자리에서만 한다.
+    def cached_or_flight(force)
+      @mutex.synchronize do
+        cache = live_cache # nil for a set past its lifetime — everything below flows exactly as with a cold cache
+        next [:done, cache] if answered_by_cache?(cache, force)
+        next [takes_flight_result?(force) ? :join : :await, @flight] if @flight
+
+        open_flight(force)
+      end
+    end
+
+    # 게이트가 열린 강제 호출은 강제가 아닌 적재(도장 없음 — 회전 전 집합일 수 있다)의 결과를 받지 않는다.
+    # 게이트가 닫힌 강제 호출은 무엇이 돌든 그 결과를 받는다. ⚠️ ABANDONED 된 강제 재조회에 붙었던 호출은 다시 판정해
+    # 옛 집합을 받는다 — 도장은 되돌리지 않는다(origin 과 같은 동작).
+    def takes_flight_result?(force)
+      !force || @flight.forced || !refetch_allowed?
+    end
+
+    # 게이트가 닫힌 강제 호출은 도는 적재가 있으면 그것에 붙고(회전 직후 새 kid 의 정상 토큰들이 새 집합을 받는다), 없을
+    # 때만 캐시(nil 일 수 있다)를 받는다 — nil 캐시에도 게이트가 먼저다.
+    def answered_by_cache?(cache, force)
+      return !cache.nil? unless force
+
+      !refetch_allowed? && @flight.nil?
+    end
+
+    def open_flight(force)
+      # ⚠️ The backoff check comes **right before** opening a fetch and **after** the 30-second gate. On a cold cache
+      # the cache answers nobody, so without this line every validation goes out to the IdP (that was the original
+      # defect).
+      if backing_off?
+        raise TransportError,
+              "JWKS fetch backing off after #{@failures} consecutive failures " \
+              "(retry in #{backoff_remaining.round(2)}s)"
+      end
+
+      @last_refetch = monotonic if force # stamp at decision time (a cold load spends no budget), never rolled back
+      [:lead, @flight = Flight.new(forced: force)]
+    end
+
+    # 적재를 잠금 밖에서 이끈다 — 결과를 잠금 안에서 상태에 적고 그 적재를 내린 뒤 붙은 호출들에게 넘긴다. 결과 없이
+    # 끝나면(Thread#kill 같은 StandardError 밖) 실패로 세지 않고 ABANDONED 를 넘긴다 — 붙은 호출은 처음부터 다시 한다.
+    # ⚠️ 비동기 예외는 HTTP 동안에만 받는다(호출자는 `:never` 안에서 부른다) — ensure 의 정산은 끊기지 않는다. `fetch` 는
+    # 제 실패를 전부 SDK 오류로 바꾸므로 그 밖의 예외는 바깥에서 온 것이다 — 실패로 세지 않고 ABANDONED 다.
+    def lead(flight)
+      outcome = Flight::ABANDONED
+      outcome = Thread.handle_interrupt(Object => :immediate) do
+        Thread.pass if Thread.pending_interrupt? # 미뤄 둔 예외는 여기서 — `fetch` 의 rescue 가 SDK 오류로 바꾸기 전에
+        fetch
+      end
+    rescue Error => e
+      outcome = e
+      raise
+    ensure
+      @mutex.synchronize do
+        record(outcome)
+        @flight = nil
+      end
+      flight.settle(outcome)
+    end
+
+    def record(outcome)
+      if outcome.is_a?(Exception)
+        @failures += 1
+        @last_failure = monotonic
+        @backoff_window = backoff_delay
+      elsif !outcome.equal?(Flight::ABANDONED)
+        @cache = outcome
+        @fetched_at = monotonic # 수명은 적재가 끝난 이 시각부터다
+        @failures = 0
+        @last_failure = nil
+      end
+    end
+
+    # 붙은 호출이 받는 오류 — 이끈 호출의 것과 같은 클래스 · 메시지이되 그 호출의 자리에서 난 사본이다(한 예외 객체를
+    # 여러 스레드가 올리지 않는다).
+    def rethrown(error) = error.dup.tap { |copy| copy.set_backtrace(caller) }
 
     # 수명 안의 집합, 아니면 nil. 수명 판정은 이 한 자리다.
     def live_cache
@@ -92,9 +210,7 @@ module KeycloakSdk
       @last_refetch.nil? || (monotonic - @last_refetch) >= @min_refetch
     end
 
-    def backing_off?
-      backoff_remaining.positive?
-    end
+    def backing_off? = backoff_remaining.positive?
 
     def backoff_remaining
       return 0.0 if @last_failure.nil?
@@ -116,19 +232,6 @@ module KeycloakSdk
 
     def jitter
       0.5 + ((Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) % 1_000_000) / 2_000_000.0)
-    end
-
-    def fetch_recording_failure
-      body = fetch
-      @fetched_at = monotonic # 수명은 적재가 끝난 이 시각부터다
-      @failures = 0
-      @last_failure = nil
-      body
-    rescue StandardError
-      @failures += 1
-      @last_failure = monotonic
-      @backoff_window = backoff_delay
-      raise
     end
 
     def fetch
@@ -199,8 +302,6 @@ module KeycloakSdk
       false
     end
 
-    def monotonic
-      Process.clock_gettime(Process::CLOCK_MONOTONIC)
-    end
+    def monotonic = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   end
 end

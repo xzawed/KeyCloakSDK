@@ -1336,10 +1336,11 @@ mod tests {
     }
 
     /// 기본(설정을 건드리지 않음) · 빈 목록 · `openid` 가 든 목록은 `openid` 한 번, `openid` 가 없는 목록은 그 앞에
-    /// `openid` — 두 인가요청 메서드 모두.
+    /// `openid` — 두 인가요청 메서드 모두. 값은 공백으로 나눠 본다(`"openid profile"` 한 원소도 openid 한 번) — 아홉 언어가
+    /// 같은 문자열을 낸다(등록부 nonce-exchange-needs-openid-scope).
     #[tokio::test]
-    async fn authorization_request_sends_openid_once() {
-        let cases: [(Option<&[&str]>, &str); 5] = [
+    async fn auth_url_openid_scope_is_sent_first_exactly_once() {
+        let cases: [(Option<&[&str]>, &str); 8] = [
             (None, "openid"),
             (Some(&[]), "openid"),
             (Some(&["openid", "profile"]), "openid profile"),
@@ -1348,6 +1349,9 @@ mod tests {
                 Some(&["profile", "openid", "email"]),
                 "openid profile email",
             ),
+            (Some(&["openid profile"]), "openid profile"),
+            (Some(&["OPENID"]), "openid OPENID"),
+            (Some(&["", "profile  email"]), "openid profile email"),
         ];
         let mut wrong = Vec::new();
         for (scopes, want) in cases {

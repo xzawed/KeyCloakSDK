@@ -21,8 +21,10 @@ requests 가 `r.content` 로, aio 는 httpx `send` 가 `aread()` 로 본문 전�
 - 파사드 쓰기가 표시한(`no_body`) 요청의 2xx: 읽지 않고 닫는다. 본문이 이미 끝난 응답
   (길이 0 · 204 · 304)은 읽어서 연결을 풀에 돌려준다 — 닫으면 다시 쓸 연결을 버린다
   (urllib3·httpcore 는 끝을 읽어야 연결을 돌려준다).
-- 그 밖(성공 본문 · `raw` 로 부른 메서드의 2xx): 지금처럼 다 읽는다 — 성공 본문에는
-  상한이 없다(목록은 정당하게 크다).
+- 그 밖(성공 본문 · `raw` 로 부른 메서드의 2xx): 원문 그대로 다 읽고 **풀지 않는다** — 성공
+  본문에는 상한이 없으므로(목록은 정당하게 크다) 압축을 풀면 증폭이 묶이지 않는다(gzip 65 KB →
+  64 MiB, 호출 하나 최대 137~148 MB — 등록부 python-admin-gzip-unbounded). 그래도 압축되어 온
+  2xx 는 파사드에서 `_utf8_json` 의 거부(`not json`)이고 `raw` 호출자는 원문 바이트를 받는다.
 - 파사드 호출(`facade` — `admin/_translate.call`·`aio/admin/_translate.acall` 이 건다)이 받은
   3xx 는 결과가 아니다: 오류 응답과 똑같이 정리한 뒤 python-keycloak 에 넘기지 않고
   `RedirectionStatus` 를 던진다 — 경계가 그 상태의 `KeycloakAdminError` 로 새로 만든다
@@ -36,9 +38,9 @@ requests 가 `r.content` 로, aio 는 httpx `send` 가 `aread()` 로 본문 전�
   같은 호출의 뒤 2xx(`get_group` 이 읽는 하위 그룹 페이지)는 목록이다. 아니면(쓸 수 없는 본문까지)
   `UnusableBody` 다(등록부 admin-list-element-shape-divergent · python-admin-get-not-json-wording).
 
-요청의 `Accept-Encoding` 은 `token_cap` 처럼 `gzip, deflate` 로 둔다 — 여기서 상한 안에
-풀 수 있는 것만 청한다. ⚠️ `stream=True` 로 온 요청(호출자가 스스로 읽는다)은 손대지
-않는다. 셋 다 요청을 보낸 때부터 그 요청의 타임아웃 안에 읽는다(`deadline.py`).
+요청의 `Accept-Encoding` 은 `identity` 다(ruby · .NET 처럼 압축을 청하지 않는다 — 성공 본문을
+풀지 않으므로). ⚠️ `stream=True` 로 온 요청(호출자가 스스로 읽는다)은 손대지 않는다. 셋 다
+요청을 보낸 때부터 그 요청의 타임아웃 안에 읽는다(`deadline.py`).
 
 sync 는 응답이 소켓에서 읽히는 바이트도 묶는다(`wire.py`) — 오류 본문 상한 + 틀 몫을
 요청 전에 걸고, 상태가 「상한 없는 성공 본문」이면 그 예산을 푼다(`exchange` 의
@@ -62,7 +64,6 @@ from .bearer import sent_tokens
 from .deadline import reader, request_seconds, seconds, within
 from .json_text import is_json_media_type
 from .token_cap import (
-    _ACCEPT_ENCODING,
     _CHUNK,
     TOKEN_RESPONSE_MAX_BYTES,
     ResponseRefused,
@@ -76,6 +77,8 @@ ADMIN_ERROR_BODY_MAX_BYTES = TOKEN_RESPONSE_MAX_BYTES
 #: sync 응답 하나가 소켓에서 읽혀도 되는 바이트 — 상태를 보기 전과 오류 응답(`wire.py`). 상한 없는
 #: 성공 본문이면 풀린다.
 _WIRE_BUDGET = ADMIN_ERROR_BODY_MAX_BYTES + FRAMING_ALLOWANCE_BYTES
+#: admin 요청이 청하는 content-coding — 없다. 성공 본문은 풀지 않는다(위 모듈 설명).
+_IDENTITY = "identity"
 
 #: 파사드의 쓰기 호출이 성공 본문을 읽지 않음을 표시한다 — `no_body` 만 건다. ⚠️ 응답
 #: 모양(201 · PUT 의 답)으로 가르지 않는다: `raw` 로 부르는 python-keycloak 메서드가 그
@@ -336,7 +339,7 @@ def bounded_send(send: _SyncSend) -> _SyncSend:
     def bounded(request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
         if kwargs.get("stream"):
             return send(request, **kwargs)
-        request.headers["Accept-Encoding"] = _ACCEPT_ENCODING
+        request.headers["Accept-Encoding"] = _IDENTITY
         with exchange(seconds(kwargs.get("timeout")), _WIRE_BUDGET) as (check, lift):
             response = send(request, **{**kwargs, "stream": True})
             try:
@@ -365,11 +368,11 @@ def bounded_send(send: _SyncSend) -> _SyncSend:
 
 
 def _loaded(response: requests.Response, check: Callable[[], None]) -> bytes:
-    """끝까지 읽는다 — 하위 디코더 그대로(`stream` 없이 보냈을 때와 같다), 와 있는 만큼씩
-    읽기마다 앞뒤로 마감(`check`)을 본다. 성공 본문에는 상한이 없다(목록은 정당하게 크다)."""
+    """끝까지 원문 그대로 읽는다 — 풀지 않는다(상한 없는 본문의 압축은 증폭이다), 와 있는
+    만큼씩 읽기마다 앞뒤로 마감(`check`)을 본다. 성공 본문에는 상한이 없다(목록은 정당하게 크다)."""
     read = reader(response, check)
     body = bytearray()
-    while data := read(_CHUNK, decode_content=True):
+    while data := read(_CHUNK, decode_content=False):
         body += data
     return bytes(body)
 
@@ -396,7 +399,7 @@ def abounded_send(send: _AsyncSend) -> Callable[..., Coroutine[Any, Any, httpx.R
     ) -> httpx.Response:
         if stream:
             return await send(request, stream=True, **kwargs)
-        request.headers["Accept-Encoding"] = _ACCEPT_ENCODING
+        request.headers["Accept-Encoding"] = _IDENTITY
 
         async def exchange() -> httpx.Response:
             response = await send(request, stream=True, **kwargs)
@@ -408,8 +411,11 @@ def abounded_send(send: _AsyncSend) -> Callable[..., Coroutine[Any, Any, httpx.R
                 ):
                     body = b""  # 쓰지 않는 본문 — 아래 닫기가 읽지 않고 연결째 버린다
                 else:
-                    await response.aread()
-                    return response
+                    # 성공 본문: 원문 그대로 끝까지(`aread()` 는 푼다 — sync `_loaded` 와 같다).
+                    raw = bytearray()
+                    async for data in response.aiter_raw():
+                        raw += data
+                    body = bytes(raw)
             except BaseException:
                 await response.aclose()
                 raise

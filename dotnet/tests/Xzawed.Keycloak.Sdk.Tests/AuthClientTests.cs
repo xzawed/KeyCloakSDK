@@ -66,6 +66,42 @@ public class AuthClientTests : IDisposable
         Assert.NotEmpty(req.CodeVerifier);
     }
 
+    // 등록부 nonce-exchange-needs-openid-scope — openid 가 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패했다.
+    // 아홉 언어가 같은 문자열: 정확한 openid 를 맨 앞에 한 번, 이어서 공백으로 나눈 토큰을 순서대로(빈 토큰·openid 제외).
+    [Fact]
+    public void CreateAuthorizationRequest_auth_url_openid_scope_is_sent_first_exactly_once()
+    {
+        var cases = new (string[]? Scopes, string Want)[]
+        {
+            (null, "openid"),
+            (Array.Empty<string>(), "openid"),
+            (new[] { "profile" }, "openid profile"),
+            (new[] { "openid", "profile" }, "openid profile"),
+            (new[] { "profile", "openid", "email" }, "openid profile email"),
+            (new[] { "openid profile" }, "openid profile"),
+            (new[] { "OPENID" }, "openid OPENID"),
+            (new[] { " profile  email " }, "openid profile email"),
+        };
+        var wrong = new List<string>();
+        foreach (var (scopes, want) in cases)
+        {
+            var cfg = new KeycloakConfig { ServerUrl = _mock.Urls[0], Realm = "r", ClientId = "c" };
+            if (scopes is not null) cfg = cfg with { Scopes = scopes };
+            cfg = cfg.Normalized();
+            var ep = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm);
+            var validator = new JwtValidator(JwtValidator.BuildParameters(ep.Issuer,
+                new JwtValidatorOptions { Issuer = ep.Issuer, Audiences = new[] { "c" } }));
+            var url = new AuthClient(cfg, ep, validator, _http).CreateAuthorizationRequest("https://app/cb").Url;
+            var got = new Uri(url).Query.TrimStart('?').Split('&')
+                .Where(p => p.StartsWith("scope=", StringComparison.Ordinal))
+                .Select(p => Uri.UnescapeDataString(p["scope=".Length..].Replace('+', ' ')))
+                .ToList();
+            if (got.Count != 1 || got[0] != want)
+                wrong.Add($"[{string.Join(",", scopes ?? Array.Empty<string>())}] → [{string.Join(",", got)}], want {want}");
+        }
+        Assert.Empty(wrong);
+    }
+
     [Fact]
     public void CreateAuthorizationRequest_values_differ_per_call()
     {

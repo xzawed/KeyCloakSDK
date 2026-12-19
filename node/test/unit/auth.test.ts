@@ -228,6 +228,35 @@ describe('createAuthorizationRequest (동기·네트워크 없음)', () => {
     expect(new URL(req.url).searchParams.get('scope')).toBe('openid profile')
   })
 
+  // 등록부 nonce-exchange-needs-openid-scope — openid 가 없으면 Keycloak 이 id_token 을 주지 않아 nonce 교환이 늘 실패했다.
+  // 아홉 언어가 같은 문자열: 정확한 openid 를 맨 앞에 한 번, 이어서 공백으로 나눈 토큰을 순서대로(빈 토큰·openid 제외).
+  it('authUrlOpenidScope: openid 를 맨 앞에 한 번 싣는다', () => {
+    const cases: [string[] | undefined, string][] = [
+      [undefined, 'openid'],
+      [[], 'openid'],
+      [['profile'], 'openid profile'],
+      [['openid', 'profile'], 'openid profile'],
+      [['profile', 'openid', 'email'], 'openid profile email'],
+      [['openid profile'], 'openid profile'],
+      [['OPENID'], 'openid OPENID'],
+    ]
+    const wrong: string[] = []
+    for (const [scopes, want] of cases) {
+      const c = defineConfig({
+        serverUrl: 'https://kc',
+        realm: 'r',
+        clientId: 'c',
+        ...(scopes === undefined ? {} : { scopes }),
+      })
+      const got = new URL(
+        new AuthClient(c).createAuthorizationRequest('https://x/cb').url,
+      ).searchParams.getAll('scope')
+      if (got.length !== 1 || got[0] !== want)
+        wrong.push(`${JSON.stringify(scopes)} → ${JSON.stringify(got)}, want ${want}`)
+    }
+    expect(wrong).toEqual([])
+  })
+
   it('호출마다 verifier/state/nonce가 서로 다르다(재사용 금지)', () => {
     const auth = new AuthClient(cfg)
     const a = auth.createAuthorizationRequest('https://x/cb')

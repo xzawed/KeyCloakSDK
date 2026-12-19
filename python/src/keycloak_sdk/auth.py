@@ -21,6 +21,7 @@ from urllib.parse import urlencode
 from joserfc.jwk import KeySet
 from keycloak import KeycloakOpenID
 
+from ._internal.authorization_scope import authorization_scope
 from ._internal.backoff import JwksFailureBackoff
 from ._internal.frames import scrub_frames
 from ._internal.jwks_cache import JwksKeyCache
@@ -230,7 +231,7 @@ class AuthClient:
 
         `code_verifier` has to be passed to `exchange_code` later, so the caller keeps it in the
         session (the SDK is stateless). `state`/`nonce` are random values that defend against
-        CSRF/replay attacks.
+        CSRF/replay attacks. `scope` is always `openid` once, first, then the configured scopes.
 
         ⚠️ **It does not delegate to `openid.auth_url()` — that helper does no percent-encoding.**
         python-keycloak 7.1.1's `auth_url` is a single `URL_AUTH.format(...)` line, so it
@@ -257,7 +258,7 @@ class AuthClient:
                 "response_type": "code",
                 "client_id": self._config.client_id,
                 "redirect_uri": redirect_uri,
-                "scope": " ".join(self._config.scopes),
+                "scope": authorization_scope(self._config.scopes),
                 "state": state,
                 "nonce": nonce,
                 "code_challenge": code_challenge,
