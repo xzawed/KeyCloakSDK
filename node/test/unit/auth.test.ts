@@ -99,8 +99,9 @@ describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', (
       realm: 'demo',
       clientId: 'app',
       clientSecret: 'sekret',
-      // 목록 밖의 alg 하나 — 핀은 openid-client 의 목록에 더해진다(라이브러리가 핀의 alg 를 먼저 막지 않는다).
-      signatureAlgorithms: ['ES256', 'X-PINNED'],
+      // 설정이 받는 핀(SIGNATURE_ALGORITHMS)은 모두 통과 목록 안이다 — 목록 밖 이름은 defineConfig 가 이미 거부한다
+      // (unsupported-signature-algorithm.test.ts). 그래서 목록은 핀과 무관하게 같다.
+      signatureAlgorithms: ['ES256', 'EdDSA'],
     })
     vi.mocked(oidc.clientCredentialsGrant).mockResolvedValue({
       access_token: 'x',
@@ -119,7 +120,6 @@ describe('Configuration — 조립한 엔드포인트 · 네트워크 없음', (
       'HS256',
       'HS384',
       'HS512',
-      'X-PINNED',
     ]
     expect(vi.mocked(oidc.Configuration).mock.calls).toEqual([
       [

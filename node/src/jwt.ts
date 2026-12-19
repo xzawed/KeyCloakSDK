@@ -9,8 +9,50 @@ import {
   type JWTVerifyGetKey,
   type RemoteJWKSet,
 } from 'jose'
-import { KeycloakTokenValidationError, KeycloakTransportError } from './errors.js'
+import {
+  KeycloakConfigError,
+  KeycloakTokenValidationError,
+  KeycloakTransportError,
+} from './errors.js'
 import type { ValidatedToken } from './tokens.js'
+
+/**
+ * 이 검증기가 공개 JWK 로 실제 검증하는 JWS `alg` — 설정(`defineConfig`)과 공개 생성 경로(`JwtValidator.forJwksUri`)가 이
+ * 목록 하나로 이름을 거른다. jose 는 자기 alg 표(`lib/jws_algorithms.js` 의 `JWS`)를 공개하지 않아 여기 한 번 적는다: 그
+ * 표에서 대칭 HS256/384/512 를 빼고(JWKS 는 공개 문서라 HMAC 비밀이 될 수 없다 — 검증기도 거부한다), 엔진 하한(Node 22)에서
+ * 검증하지 못하는 ML-DSA-44/65/87 을 뺀 것이다(실측 Node 22.18: WebCrypto `NotSupportedError`). `none` 은 표에 없다.
+ * 대소문자는 정확히 — jose 의 표가 그렇다. 시험: `test/unit/unsupported-signature-algorithm.test.ts`(각 alg 로 서명한 실제
+ * 토큰이 검증기를 지난다).
+ *
+ * @internal
+ */
+export const SIGNATURE_ALGORITHMS: readonly string[] = [
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
+  'EdDSA',
+  'Ed25519',
+]
+
+/**
+ * 설정한 알고리즘 이름 중 처음으로 {@link SIGNATURE_ALGORITHMS} 밖인 것을 `KeycloakConfigError` 로 거부한다 — 그대로 두면
+ * 설정은 지나고 그 뒤 모든 토큰이 alg 핀에서 거부됐다(rust `jwt.rs` 와 같은 문구).
+ *
+ * @internal
+ */
+export function requireSupportedSignatureAlgorithms(names: readonly string[]): void {
+  for (const name of names) {
+    if (!SIGNATURE_ALGORITHMS.includes(name)) {
+      throw new KeycloakConfigError(`unsupported signature algorithm: ${name}`)
+    }
+  }
+}
 
 /**
  * Byte cap on the JWKS response body. 51200 is Nimbus's `JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT`, and
@@ -453,6 +495,9 @@ export class JwtValidator {
    * IdP outage is held back by the failure backoff (measured 20 → 1 · 10 → 1).
    */
   static forJwksUri(jwksUri: string, opts: JwtValidatorOptions): JwtValidator {
+    // 공개 생성 경로라 이름을 설정과 같이 거른다. 이음매(`forJwksUriWithSeams` · `forKeySource`)는 거르지 않는다 — HS 를
+    // 허용한 핀에서 검증기 자신의 거부를 재는 심층방어 시험이 그 길을 쓴다.
+    requireSupportedSignatureAlgorithms(opts.allowedAlgs)
     return JwtValidator.forJwksUriWithSeams(jwksUri, opts, {})
   }
 

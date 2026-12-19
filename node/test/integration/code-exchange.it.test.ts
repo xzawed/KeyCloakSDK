@@ -7,6 +7,10 @@ import {
   type AuthorizationRequest,
   type KeycloakConfigInput,
 } from '../../src/index.js'
+import { AuthClient } from '../../src/auth.js'
+import { defineConfig } from '../../src/config.js'
+import { JwtValidator } from '../../src/jwt.js'
+import { oidcEndpoints } from '../../src/oidc-metadata.js'
 import { browserLogin, stripNonce } from './browser-login.js'
 import { startKeycloak, type KeycloakHarness } from './support.js'
 
@@ -57,7 +61,33 @@ function unverifiedPayload(token: string): Record<string, unknown> {
   >
 }
 
-async function login(kc: KeycloakClient): Promise<{ request: AuthorizationRequest; code: string }> {
+/** 이 파일이 쓰는 클라이언트의 몫 — `KeycloakClient` 또는 검증기를 주입한 `AuthClient` 하나. */
+type AuthHolder = Pick<KeycloakClient, 'auth' | 'close'>
+
+/**
+ * HS 를 연 핀의 클라이언트 — 공개 설정은 HS 를 거부하므로(`unsupported-signature-algorithm.test.ts`) 핀은 `AuthClient` 의
+ * 시험 주입 검증기(`forJwksUriWithSeams` — `forJwksUri` 와 같은 체인)로 연다. 검증기 자신의 HS 거부를 재는 심층방어다.
+ */
+function hsOpenClient(serverUrl: string, clientId: WebClientId, algorithms: string[]): AuthHolder {
+  const config = defineConfig(webConfig(serverUrl, clientId))
+  const ep = oidcEndpoints(config)
+  const validator = JwtValidator.forJwksUriWithSeams(
+    ep.jwks,
+    {
+      issuer: ep.issuer,
+      audience: config.clientId,
+      allowedAlgs: algorithms,
+      clockSkewSeconds: config.clockSkewSeconds,
+      jwksMinRefetchSeconds: config.jwksMinRefetchSeconds,
+      readTimeoutMs: config.readTimeoutMs,
+    },
+    {},
+  )
+  const auth = new AuthClient(config, validator)
+  return { auth, close: () => auth.close() }
+}
+
+async function login(kc: AuthHolder): Promise<{ request: AuthorizationRequest; code: string }> {
   const request = kc.auth.createAuthorizationRequest(REDIRECT_URI)
   return { request, code: await browserLogin(request, REDIRECT_URI, ...ALICE) }
 }
@@ -374,11 +404,13 @@ describe('인가 코드 교환 E2E (실제 Keycloak 26.6 · 브라우저 없는 
   describe.each([[['RS256']], [['RS256', 'HS256']]])(
     'JWKS 밖 키(HS256)로 서명된 id_token — signatureAlgorithms=%j',
     (algorithms: string[]) => {
-      let hs: KeycloakClient
+      let hs: AuthHolder
       let pending: { request: AuthorizationRequest; code: string }
 
       beforeAll(async () => {
-        hs = KeycloakClient.create(webConfig(harness.url, 'it-web-hs256', algorithms))
+        hs = algorithms.includes('HS256')
+          ? hsOpenClient(harness.url, 'it-web-hs256', algorithms)
+          : KeycloakClient.create(webConfig(harness.url, 'it-web-hs256', algorithms))
         // 전제: 이 클라이언트의 id_token 은 HS256 이다 — SDK 밖(토큰 엔드포인트 직접)에서 잰다.
         const probe = await login(hs)
         const raw = await fetch(`${harness.url}/realms/it-realm/protocol/openid-connect/token`, {
