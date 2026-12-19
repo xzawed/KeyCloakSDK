@@ -20,7 +20,12 @@ const BASE = { serverUrl: 'https://kc.example.com', realm: 'r', clientId: 'c' }
  * 필드만 잰다(빈 배열 필드는 `omitted optional fields` 가 따로 잰다).
  */
 function direct(over: Record<string, unknown>): KeycloakConfig {
-  return { ...BASE, scopes: [], signatureAlgorithms: ['RS256'], ...over } as unknown as KeycloakConfig
+  return {
+    ...BASE,
+    scopes: [],
+    signatureAlgorithms: ['RS256'],
+    ...over,
+  } as unknown as KeycloakConfig
 }
 
 function errorOf(fn: () => unknown): unknown {
@@ -33,9 +38,9 @@ function errorOf(fn: () => unknown): unknown {
 }
 
 function scopeOf(client: AuthClient): string | null {
-  return new URL(client.createAuthorizationRequest('https://app.example.com/cb').url).searchParams.get(
-    'scope',
-  )
+  return new URL(
+    client.createAuthorizationRequest('https://app.example.com/cb').url,
+  ).searchParams.get('scope')
 }
 
 describe('AuthClient direct config', () => {

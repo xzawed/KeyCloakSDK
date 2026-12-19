@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import * as oidc from 'openid-client'
-import type { KeycloakConfig } from './config.js'
+import { revalidate, type KeycloakConfig } from './config.js'
 import { KeycloakAuthError, KeycloakTransportError } from './errors.js'
 import { JwtValidator } from './jwt.js'
 import { mask } from './masking.js'
@@ -168,6 +168,10 @@ export class AuthClient {
 
   /** `validator` is for test injection (when omitted, a hardened validator is built on the realm JWKS). */
   constructor(cfg: KeycloakConfig, validator?: JwtValidator) {
+    // 공개 생성자다 — defineConfig 를 거치지 않은 객체도 같은 검사 · 같은 KeycloakConfigError · 얼린 배열 복사본을 지난다
+    // (등록부 node-authclient-direct-config-unchecked). defineConfig 가 만든 설정은 같은 값으로 돌아온다. 매개변수 이름은
+    // 공개 .d.ts 의 서명이라 그대로 두고 다시 묶는다(api-extractor 기준선).
+    cfg = revalidate(cfg)
     this.#cfg = cfg
     this.#endpoints = oidcEndpoints(cfg)
     this.#validator =
