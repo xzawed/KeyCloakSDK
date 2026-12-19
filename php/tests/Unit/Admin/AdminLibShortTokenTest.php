@@ -8,6 +8,7 @@ use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Token;
 use Lcobucci\JWT\Token\Parser;
 use PHPUnit\Framework\TestCase;
+use Xzawed\Keycloak\Internal\AdminLeadToken;
 use Xzawed\Keycloak\Internal\AdminTokenStorage;
 
 /**
@@ -95,6 +96,43 @@ final class AdminLibShortTokenTest extends TestCase
         $storage->storeAccessToken(self::parse($jwt));
 
         self::assertSame($jwt, $storage->retrieveAccessToken()?->toString());
+    }
+
+    /** The rule itself — 30 above the skew, else half rounded down; at or below 0 it is 30 (not cached, as before). */
+    public function testAdminLibShortTokenLeadRule(): void
+    {
+        self::assertSame(
+            [30, 30, 15, 10, 2, 0, 30, 30],
+            array_map(AdminLeadToken::lead(...), [300, 31, 30, 20, 5, 1, 0, -5]),
+        );
+    }
+
+    /** A short token's wrapper answers the other token questions as the token does, and its dump prints no token. */
+    public function testAdminLibShortTokenDumpPrintsNoToken(): void
+    {
+        $jwt = self::jwt('a', time() + 20);
+        $token = self::parse($jwt);
+        $stored = self::store(time() + 20);
+        self::assertInstanceOf(AdminLeadToken::class, $stored);
+
+        self::assertStringNotContainsString($jwt, print_r($stored, true));
+        self::assertStringContainsString('***', print_r($stored, true));
+        $at = new \DateTimeImmutable();
+        self::assertSame($token->headers()->all(), $stored->headers()->all());
+        self::assertSame($token->isPermittedFor('x'), $stored->isPermittedFor('x'));
+        self::assertTrue($stored->isIdentifiedBy('a'));
+        self::assertSame($token->isRelatedTo('x'), $stored->isRelatedTo('x'));
+        self::assertSame($token->hasBeenIssuedBy('x'), $stored->hasBeenIssuedBy('x'));
+        self::assertSame($token->hasBeenIssuedBefore($at), $stored->hasBeenIssuedBefore($at));
+        self::assertSame($token->isMinimumTimeBefore($at), $stored->isMinimumTimeBefore($at));
+    }
+
+    /** A token that is not an `UnencryptedToken` (fschmtt's parser never makes one) is stored as it is. */
+    public function testAdminLibShortTokenLeavesOtherTokenKindsAlone(): void
+    {
+        $token = self::createStub(Token::class);
+
+        self::assertSame($token, AdminLeadToken::wrap($token, time()));
     }
 
     // ── tools ──
