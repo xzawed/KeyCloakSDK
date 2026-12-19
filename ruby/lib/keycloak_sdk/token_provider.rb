@@ -162,7 +162,16 @@ module KeycloakSdk
         raise AuthError, "token response has no usable access_token: it is not an RFC 6750 bearer token (b64token)"
       end
 
-      [token, ts.expires_at ? (ts.expires_at - @config.clock_skew) : now]
+      [token, ts.expires_at ? (ts.expires_at - cache_lead(ts.expires_in)) : now]
+    end
+
+    # How long before its expiry a token stops being served from the cache: the clock skew when `expires_in` is longer
+    # than it, else floor(expires_in / 2). With the skew as every token's lead, one that lived no longer than the skew
+    # was never cached and every admin call made a grant (registry token-cache-margin-is-clock-skew). An `expires_in`
+    # of 0 or less keeps the skew — such a token is already expired, as before.
+    def cache_lead(expires_in)
+      skew = @config.clock_skew
+      expires_in.positive? && expires_in <= skew ? expires_in / 2 : skew
     end
 
     # 본문은 `Http::TOKEN_RESPONSE_MAX_BYTES` 까지만 읽는다 — 넘으면 `TransportError` 이고 admin 요청은 나가지 않는다.

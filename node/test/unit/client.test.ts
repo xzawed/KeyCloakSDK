@@ -132,19 +132,30 @@ describe('close / asyncDispose', () => {
   // 그 값이 실제로 쓰이는지는 여전히 안 보인다.
   it('설정된 clockSkewSeconds가 admin token provider까지 전달된다', async () => {
     const skew = 120
-    const token = vi.fn().mockResolvedValue({ accessToken: 'at', expiresIn: skew })
+    const token = vi.fn().mockResolvedValue({ accessToken: 'at', expiresIn: 300 })
     ;(h.authInstance as { clientCredentialsToken?: unknown }).clientCredentialsToken = token
 
-    const client = KeycloakClient.create({ ...input, clockSkewSeconds: skew })
-    await client.admin()
+    // 가짜 Date — 유효기간 300 > skew 이므로 캐시 수명은 300 - 120 = 180 초다. 배선이 빠져 기본값 30 이 쓰이면 수명이
+    // 270 초라 180 초에도 캐시되어 1회로 끝난다. (예전에는 유효기간 == skew 로 「수명 0」을 쟀다 — 짧은 토큰도 이제
+    // floor(expiresIn / 2) 앞당김으로 캐시된다, 등록부 token-cache-margin-is-clock-skew.)
+    const t0 = Date.UTC(2026, 11, 19)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(t0)
+      const client = KeycloakClient.create({ ...input, clockSkewSeconds: skew })
+      await client.admin()
 
-    const provider = h.adminCreate.mock.calls[0]?.[1] as { getAccessToken(): Promise<string> }
-    // 유효기간 == skew 이므로 캐시 수명은 0 — 두 번째 호출은 반드시 재발급이다.
-    // 배선이 빠져 기본값 30 이 쓰이면 수명이 90초라 캐시되어 1회로 끝난다.
-    await provider.getAccessToken()
-    await provider.getAccessToken()
-    expect(token).toHaveBeenCalledTimes(2)
-
-    delete (h.authInstance as { clientCredentialsToken?: unknown }).clientCredentialsToken
+      const provider = h.adminCreate.mock.calls[0]?.[1] as { getAccessToken(): Promise<string> }
+      await provider.getAccessToken()
+      vi.setSystemTime(t0 + (300 - skew) * 1000 - 1)
+      await provider.getAccessToken()
+      expect(token).toHaveBeenCalledTimes(1)
+      vi.setSystemTime(t0 + (300 - skew) * 1000)
+      await provider.getAccessToken()
+      expect(token).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+      delete (h.authInstance as { clientCredentialsToken?: unknown }).clientCredentialsToken
+    }
   })
 })

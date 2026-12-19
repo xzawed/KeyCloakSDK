@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestProviderCachesBeforeExpiry(t *testing.T) {
@@ -151,6 +152,60 @@ func TestSuccessStatusOAuthErrorProviderCachesNothing(t *testing.T) {
 			}
 			if n := p.tokenHits.Load(); n != 2 {
 				t.Errorf("the token endpoint got %d requests, want 2 — the refused answer was cached", n)
+			}
+		})
+	}
+}
+
+// TestProviderShortLivedTokenCachedUntilHalfItsLifetime — a token whose expires_in was at most the clock skew was cached
+// until expires_in - skew, i.e. never: every admin call made a grant (registry token-cache-margin-is-clock-skew). Its
+// lead is now floor(expires_in / 2): expires_in 20 at skew 30 is cached for 10 s. A token longer than the skew keeps the
+// skew as its lead (control: expires_in 60 is cached 30 s, not 60). The provider reads time.Now, so "k seconds later"
+// is the stored expiry moved k seconds back — cached() compares now < expireAt, the same comparison. Each offset stays a
+// whole second clear of its boundary, so a second ticking during the test changes no outcome.
+func TestProviderShortLivedTokenCachedUntilHalfItsLifetime(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		expiresIn, lifetime     int64
+		inside, pastTheBoundary int64 // seconds after the grant: still cached · a new grant
+	}{
+		{"expires_in 20 · lead 10", 20, 10, 5, 11},
+		{"expires_in 60 · lead stays 30 (control)", 60, 30, 25, 31},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			p := NewClientCredentialsTokenProvider(func(context.Context) (*TokenSet, error) {
+				n := calls.Add(1)
+				return &TokenSet{AccessToken: "AT" + strconv.Itoa(int(n)), ExpiresIn: tc.expiresIn}, nil
+			}, 30).(*clientCredentialsProvider)
+			token := func(want, when string) {
+				t.Helper()
+				if tok, err := p.Token(context.Background()); err != nil || tok != want {
+					t.Fatalf("%s: Token() = %q, %v — want %q (grants so far: %d)", when, tok, err, want, calls.Load())
+				}
+			}
+			later := func(sec int64) {
+				p.mu.Lock()
+				p.expireAt -= sec
+				p.mu.Unlock()
+			}
+
+			before := time.Now().Unix()
+			token("AT1", "the first call")
+			after := time.Now().Unix()
+			p.mu.Lock()
+			expireAt := p.expireAt
+			p.mu.Unlock()
+			if expireAt < before+tc.lifetime || expireAt > after+tc.lifetime {
+				t.Fatalf("cached until %d, want the grant time (%d..%d) + %d s", expireAt, before, after, tc.lifetime)
+			}
+			token("AT1", "the second call")
+			later(tc.inside)
+			token("AT1", strconv.FormatInt(tc.inside, 10)+" s after the grant")
+			later(tc.pastTheBoundary - tc.inside)
+			token("AT2", strconv.FormatInt(tc.pastTheBoundary, 10)+" s after the grant")
+			if n := calls.Load(); n != 2 {
+				t.Fatalf("source called %d times, want 2", n)
 			}
 		})
 	}

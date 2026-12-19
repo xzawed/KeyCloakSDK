@@ -254,12 +254,12 @@ func TestAdminFirst3xxOfACall_isNotHiddenByALaterSuccess(t *testing.T) {
 }
 
 // 토큰 요청의 3xx 는 admin 호출의 3xx 가 아니다. SDK 자신의 공급자(client-credentials)는 만료된 토큰을 파사드 호출 안에서 다시
-// 받는다(expires_in 1 초 < 시계 오차 30 초 — 받자마자 만료다). 그 토큰 요청은 판정 자리(call 의 슬롯)가 생기기 전에 끝나고 로그인은
+// 받는다(expires_in 0 — 캐시하지 않는 토큰이다). 그 토큰 요청은 판정 자리(call 의 슬롯)가 생기기 전에 끝나고 로그인은
 // 제 슬롯을 쓰므로, 토큰 엔드포인트의 Location 없는 302 는 *AuthError 이고 admin 요청은 나가지 않는다(본문에 access_token 이 있어도 —
 // gocloak 은 3xx 에 결과를 결합하지 않는다). 대조: 토큰이 200, admin 이 Location 없는 302 면 *AdminError{302} 다 — 기본 생성
 // 경로(newAdminClient)의 칸이다(수정 전 실측: 첫 칸은 이미 *AuthError, 둘째 칸은 빈 *gocloak.User 와 nil).
 func TestAdminTokenRequest3xx_isNotBlamedOnTheAdminCall(t *testing.T) {
-	const token = `{"access_token":"tok","token_type":"Bearer","expires_in":1}`
+	const token = `{"access_token":"tok","token_type":"Bearer","expires_in":0}`
 	for _, tc := range []struct {
 		name, tokenLine, adminLine, want string
 		adminRequests                    int32

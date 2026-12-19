@@ -33,7 +33,7 @@
  *   - **패닉은 없다** — 「크래시」는 `Error` 가 아닌 값이 던져진 것이다. SDK 오류는 `errors.ts` 가 선언한 클래스다.
  *
  * ⚠️ 잴 때 함정(go 와 같다): 문자열 인자는 가짜 IdP 키로 **서명한 JWS** 다(평문이면 `validate` 가 요청 전에 실패해
- * JWKS_FETCH 가 빈다). 토큰 응답의 `expires_in` 은 skew(30s)보다 짧다(길면 provider 캐시가 부여 경로를 가려 admin
+ * JWKS_FETCH 가 빈다). 토큰 응답의 `expires_in` 은 0 이다(캐시되면 provider 캐시가 부여 경로를 가려 admin
  * 자원 메서드가 OTHER 로 읽힌다).
  *
  * ⚠️ 한계: 요청도 오류도 없이 끝나는 경로는 NONE 이다(합성 인자가 요청 앞에서 갈라 세우는 것 · 이 IdP 가 아닌 호스트로
@@ -262,7 +262,7 @@ async function startServer(keys: Keys): Promise<IdpServer> {
     if (method === 'POST' && (path.endsWith(TOKEN_SUFFIX) || grant !== '')) {
       const override = cell?.tokenResp
       if (override !== undefined) return send(res, override.status, override.body)
-      // expires_in 을 기본 skew(30s)보다 짧게 준다 — provider 캐시가 늘 식어 있어, 부여에 **닿을 수 있는**
+      // expires_in 0 — provider 가 캐시하지 않아 캐시가 늘 식어 있고, 부여에 **닿을 수 있는**
       // 메서드는 실제로 닿는다(admin 자원 메서드가 생성 때 데운 토큰에 가려 OTHER 로 읽히지 않게).
       // ⚠️ 300 으로 올리면 TOKEN_GRANT 30 → 5 이고 W3a 가 403 → 78 칸으로 **조용히** 준다(실측) — (2b) 의 캐시
       // 단언이 그것을 잡는다.
@@ -272,7 +272,7 @@ async function startServer(keys: Keys): Promise<IdpServer> {
         JSON.stringify({
           access_token: ISSUED_AT,
           token_type: 'Bearer',
-          expires_in: 1,
+          expires_in: 0,
           refresh_token: 'hp-refresh',
           id_token: cell?.idToken,
           scope: 'openid',
@@ -2036,7 +2036,7 @@ describe('적대 경로 행렬 — 공개 호출 경로를 파생해 요청으�
     })
     expect(
       hidden,
-      `캐시된 토큰이 부여를 가렸다(토큰 응답의 expires_in 이 skew 보다 짧은가?): ${hidden.join(', ')}`,
+      `캐시된 토큰이 부여를 가렸다(토큰 응답의 expires_in 이 0 인가?): ${hidden.join(', ')}`,
     ).toEqual([])
   })
 

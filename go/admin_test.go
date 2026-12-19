@@ -47,8 +47,8 @@ func TestSuccessStatusOAuthErrorAdminSendsNothing(t *testing.T) {
 				t.Fatalf("%d admin request(s) went out after the refused token answer", n)
 			}
 
-			// expires_in 1 is under the clock skew, so every admin call fetches its token again.
-			p.token.Store(`{"access_token":"` + successStatusFresh + `","token_type":"Bearer","expires_in":1}`)
+			// expires_in 0 is not cached, so every admin call fetches its token again.
+			p.token.Store(`{"access_token":"` + successStatusFresh + `","token_type":"Bearer","expires_in":0}`)
 			if a, err = c.Admin(ctx); err != nil {
 				t.Fatalf("construction with a usable answer: %v", err)
 			}

@@ -282,10 +282,10 @@ impl Idp {
         let iss = format!("{}/realms/{REALM}", server.uri());
         let (universal, id_token) = keys.universal(&iss);
         let switch = Arc::new(Mutex::new(Switch::default()));
-        // ⚠️ expires_in 을 skew(30s) 보다 짧게 준다 — provider 캐시가 늘 식어 있어, 부여에 **닿을 수 있는** fn 은
+        // ⚠️ expires_in 0 — provider 가 캐시하지 않아 캐시가 늘 식어 있고, 부여에 **닿을 수 있는** fn 은
         // 실제로 닿는다(go 레그 실측: 300 이면 캐시가 부여 경로를 가려 TOKEN_GRANT 29→3).
         let normal_token = Resp::json(json!({
-            "access_token": "hp-access", "token_type": "Bearer", "expires_in": 1,
+            "access_token": "hp-access", "token_type": "Bearer", "expires_in": 0,
             "refresh_token": "hp-refresh", "id_token": id_token, "scope": "openid",
         }));
         Mock::given(wiremock::matchers::any())

@@ -65,7 +65,7 @@ type clientCredentialsProvider struct {
 
 	mu       sync.Mutex
 	token    string
-	expireAt int64 // epoch sec, skew-adjusted
+	expireAt int64 // epoch sec, lead-adjusted (cacheLifetime)
 }
 
 // String keeps the cached access token out of fmt — NewClientCredentialsTokenProvider hands this type
@@ -138,7 +138,7 @@ func (p *clientCredentialsProvider) Token(ctx context.Context) (string, error) {
 		}
 		p.mu.Lock()
 		p.token = tok
-		p.expireAt = time.Now().Unix() + max64(0, ts.ExpiresIn-p.skewSec)
+		p.expireAt = time.Now().Unix() + cacheLifetime(ts.ExpiresIn, p.skewSec)
 		p.mu.Unlock()
 		return tok, nil
 	})
@@ -220,6 +220,21 @@ func awaitShared[T any](ctx context.Context, ch <-chan T) (T, error) {
 // wrapping the context's error so that errors.Is(err, context.Canceled) and errors.Is(err, context.DeadlineExceeded) hold.
 func abandoned(ctxErr error) error {
 	return &TransportError{Msg: "could not get token: " + ctxErr.Error(), Cause: ctxErr}
+}
+
+// cacheLifetime is how many seconds a token with expiresIn stays cached: expiresIn less a lead, the clock skew when
+// expiresIn is longer than it, else floor(expiresIn / 2). With the skew as every token's lead, one that lived no longer
+// than the skew was never cached and every admin call made a grant (registry token-cache-margin-is-clock-skew). An
+// expiresIn of 0 or less (unknown) is not cached, as before.
+func cacheLifetime(expiresIn, skewSec int64) int64 {
+	if expiresIn <= 0 {
+		return 0
+	}
+	lead := skewSec
+	if expiresIn <= skewSec {
+		lead = expiresIn / 2
+	}
+	return max64(0, expiresIn-lead)
 }
 
 func max64(a, b int64) int64 {

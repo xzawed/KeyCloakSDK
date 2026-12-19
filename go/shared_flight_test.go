@@ -626,7 +626,7 @@ func TestAdminLeaderCancellationDoesNotFailWaiter(t *testing.T) {
 	t.Run("token refresh on an admin call", func(t *testing.T) {
 		p := newFlightIdP(t)
 		p.mu.Lock()
-		p.expires = 1 // 기본 skew 30초 안 — 공급자가 즉시 만료로 보고 admin 호출마다 다시 받는다
+		p.expires = 0 // 캐시하지 않는 토큰 — 공급자가 admin 호출마다 다시 받는다
 		p.mu.Unlock()
 		c := p.client(t)
 		a, err := c.Admin(context.Background())

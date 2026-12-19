@@ -82,6 +82,18 @@ fn duplicate(e: &KeycloakError) -> KeycloakError {
     }
 }
 
+/// How long before its expiry a cached token stops being served: the clock skew when `expires_in` is longer than it,
+/// else `expires_in / 2` (floor). With the skew as every token's lead, one that lived no longer than the skew was never
+/// cached and every admin call made a grant (registry `token-cache-margin-is-clock-skew`). An `expires_in` of 0 has no
+/// `expires_at`, so [`TokenSet::is_expired`] calls it expired whatever the lead, as before.
+fn cache_lead(expires_in: u64, clock_skew: u64) -> u64 {
+    if expires_in > clock_skew {
+        clock_skew
+    } else {
+        expires_in / 2
+    }
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -262,7 +274,10 @@ impl TokenProvider for ClientCredentialsTokenProvider {
         let cell = {
             let mut state = self.state();
             if let Some(ts) = state.cache.as_ref()
-                && !ts.is_expired(now_secs(), self.config.clock_skew)
+                && !ts.is_expired(
+                    now_secs(),
+                    cache_lead(ts.expires_in, self.config.clock_skew),
+                )
             {
                 return Ok(ts.access_token.clone());
             }
@@ -321,21 +336,55 @@ mod tests {
     }
 
     /// 캐시 계약(등록부 tokenprovider-cache-contract-untested) — 위 시험은 「다시 받는다」를 보지 않는다(만료를 안 보는 변이에도
-    /// 초록이었다). expires_in 이 clock_skew(30)보다 짧으면 받자마자 만료다 — 둘째 호출이 새로 받는다. 스큐를 안 쓰면 1 번이다.
-    #[tokio::test]
-    async fn refetches_once_the_cached_token_is_within_the_skew_of_expiry() {
+    /// 초록이었다). 앞당김(lead)은 expires_in > clock_skew 면 clock_skew, 아니면 floor(expires_in / 2) 다(등록부
+    /// token-cache-margin-is-clock-skew — 예전에는 늘 clock_skew 라 expires_in ≤ 30 인 토큰은 받자마자 만료였고 admin 호출마다
+    /// 부여했다). 공급자는 `SystemTime` 을 읽으므로 「k 초 뒤」는 캐시된 `expires_at` 을 k 초 당기는 것이다 — 판정
+    /// `now + lead < expires_at` 에서 같은 비교다. 각 시점은 경계에서 1 초 넘게 떨어져 있어, 시험 중 초가 바뀌어도 결과가 같다.
+    async fn short_lived_token_cached_case(expires_in: u64, inside: u64, past_the_boundary: u64) {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/realms/it-realm/protocol/openid-connect/token"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "access_token": "AT", "token_type": "Bearer", "expires_in": 20
+                "access_token": "AT", "token_type": "Bearer", "expires_in": expires_in
             })))
-            .expect(2)
             .mount(&server)
             .await;
+        let grants = || async { server.received_requests().await.unwrap().len() };
         let p = ClientCredentialsTokenProvider::new(cfg(&server.uri()), reqwest::Client::new());
+        let later = |secs: u64| {
+            let mut state = p.state();
+            let ts = state.cache.as_mut().expect("a cached token");
+            ts.expires_at = ts.expires_at.map(|at| at - secs);
+        };
         assert_eq!(p.access_token().await.unwrap(), "AT");
         assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(grants().await, 1, "two sequential calls: one grant");
+        later(inside);
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(
+            grants().await,
+            1,
+            "{inside} s after the grant: still cached"
+        );
+        later(past_the_boundary - inside);
+        assert_eq!(p.access_token().await.unwrap(), "AT");
+        assert_eq!(
+            grants().await,
+            2,
+            "{past_the_boundary} s after the grant: a new grant"
+        );
+    }
+
+    /// expires_in 20 · skew 30 → lead 10: 두 번 연달아 불러도 부여 1 번, 10 초 경계를 넘으면 새 부여.
+    #[tokio::test]
+    async fn short_lived_token_cached_until_its_lifetime_less_half() {
+        short_lived_token_cached_case(20, 5, 11).await;
+    }
+
+    /// 대조군 — expires_in 60 · skew 30 → lead 는 30 그대로다(30 초 캐시, 60 초가 아니다).
+    #[tokio::test]
+    async fn short_lived_token_cached_control_keeps_the_skew_lead_above_it() {
+        short_lived_token_cached_case(60, 25, 31).await;
     }
 
     /// 동시 호출은 한 번의 부여로 합쳐진다(single-flight — 진행 중인 부여에 합류한다). 느린 IdP(200ms) 앞에서 여덟이 함께
