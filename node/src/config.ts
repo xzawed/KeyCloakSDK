@@ -21,7 +21,6 @@ export interface KeycloakConfig {
    * Both timeouts are in milliseconds; a fractional value is rounded up to a whole millisecond.
    */
   readonly connectTimeoutMs: number
-  /** The per-request deadline in milliseconds; a fractional value is rounded up to a whole millisecond. */
   readonly readTimeoutMs: number
   readonly clockSkewSeconds: number
   /** Algorithm pin accepted when verifying JWT signatures (default ['RS256']). Configurable for ES256/PS256 realms. */
