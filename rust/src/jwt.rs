@@ -1343,6 +1343,71 @@ mod tests {
         );
     }
 
+    // ── 지금(epoch 초)보다 큰 clock_skew 가 검증을 죽이지 않는다 (rust-clock-skew-beyond-now-panics) ──
+    //
+    // jsonwebtoken 11.1.0 `validation.rs` 는 `now - leeway` · `now + leeway` 를 u64 로 계산한다 — leeway 가 now 보다
+    // 크면 debug 는 「attempt to subtract with overflow」로 panic 하고 release 는 감아 돌아 모든 토큰을 거부한다.
+    // 그런 스큐의 뜻은 「0 보다 큰 exp 는 전부 허용 안」이다 — 검증은 그 뜻대로 끝나야 한다.
+
+    fn cfg_with_skew(clock_skew: u64) -> KeycloakConfig {
+        let mut cfg = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+        cfg.clock_skew = clock_skew;
+        cfg
+    }
+
+    #[tokio::test]
+    async fn clock_skew_beyond_now_accepts_a_long_expired_token_as_the_skew_says() {
+        let fx = make_key();
+        let v = validator_for_config(&fx, cfg_with_skew(now() * 2)).await;
+        let mut c = good_claims();
+        c["exp"] = json!(1); // 1970 — 스큐(now 의 두 배) 안이다
+        let got = v.validate(&sign(&fx, c, "test-kid")).await;
+        assert!(
+            got.is_ok(),
+            "an exp within a clock_skew larger than now must pass: {got:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn clock_skew_beyond_now_at_u64_max_validates_without_overflow() {
+        let fx = make_key();
+        let v = validator_for_config(&fx, cfg_with_skew(u64::MAX)).await;
+        let mut c = good_claims();
+        c["nbf"] = json!(now()); // `now + leeway` 도 넘치지 않아야 한다
+        let got = v.validate(&sign(&fx, c, "test-kid")).await;
+        assert!(got.is_ok(), "a current token must pass: {got:?}");
+    }
+
+    #[tokio::test]
+    async fn clock_skew_beyond_now_keeps_every_other_check() {
+        let fx = make_key();
+        let v = validator_for_config(&fx, cfg_with_skew(u64::MAX)).await;
+        for (claim, value) in [
+            ("iss", json!("http://kc:8080/realms/other")),
+            ("aud", json!(["someone-else"])),
+            ("typ", json!("Refresh")),
+        ] {
+            let mut c = good_claims();
+            c[claim] = value;
+            assert!(
+                matches!(
+                    v.validate(&sign(&fx, c, "test-kid")).await,
+                    Err(KeycloakError::TokenValidation(_))
+                ),
+                "{claim} must still be checked under a clock_skew beyond now"
+            );
+        }
+        let mut c = good_claims();
+        c.as_object_mut().unwrap().remove("exp");
+        assert!(
+            matches!(
+                v.validate(&sign(&fx, c, "test-kid")).await,
+                Err(KeycloakError::TokenValidation(_))
+            ),
+            "exp stays required under a clock_skew beyond now"
+        );
+    }
+
     // ── 키 회전 직후 시간 초과로 끊긴 검증이 강제 재조회 창을 버리지 않는다 (jwks-forced-refetch-window-burned) ──
     //
     // 소비자가 실제로 쓰는 취소(`tokio::time::timeout`)로 본다 — 저장소 수준의 두 취소 지점(첫 poll · 비행 중)은
