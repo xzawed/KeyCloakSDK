@@ -65,6 +65,34 @@ RSpec.describe KeycloakSdk::JwtValidator do
     expect { validator.validate(tok) }.to raise_error(KeycloakSdk::TokenValidationError)
   end
 
+  # Config 가 받는 서명 알고리즘 전부(unsupported signature algorithm 판정의 허용 쪽)는 이 검증기가 공개 JWK 로 실제로
+  # 검증한다 — 각 알고리즘으로 서명한 토큰이 그 하나만 허용한 설정에서 통과한다. 목록이 넓어져 검증하지 못하는 이름이
+  # 들어오면 여기가 빨개진다.
+  {
+    "RS256" => -> { OpenSSL::PKey::RSA.generate(2048) }, "RS384" => -> { OpenSSL::PKey::RSA.generate(2048) },
+    "RS512" => -> { OpenSSL::PKey::RSA.generate(2048) }, "PS256" => -> { OpenSSL::PKey::RSA.generate(2048) },
+    "PS384" => -> { OpenSSL::PKey::RSA.generate(2048) }, "PS512" => -> { OpenSSL::PKey::RSA.generate(2048) },
+    "ES256" => -> { OpenSSL::PKey::EC.generate("prime256v1") },
+    "ES384" => -> { OpenSSL::PKey::EC.generate("secp384r1") },
+    "ES512" => -> { OpenSSL::PKey::EC.generate("secp521r1") },
+    "ES256K" => -> { OpenSSL::PKey::EC.generate("secp256k1") }
+  }.each do |alg, make_key|
+    it "unsupported signature algorithm set: #{alg} is accepted by Config and verifies a #{alg} token" do
+      key = make_key.call
+      stub_request(:get, jwks_url).to_return(status: 200, body: { keys: [JWT::JWK.new(key, kid: kid).export] }.to_json,
+                                             headers: { "Content-Type" => "application/json" })
+      only = KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: audience,
+                                     signature_algorithms: [alg])
+      expect(described_class.from_config(config: only, jwks_store: jwks_store)
+               .validate(sign(base_claims, key: key, alg: alg)).subject).to eq("user-1")
+    end
+  end
+
+  it "unsupported signature algorithm set: the Config set is exactly the measured one" do
+    expect(KeycloakSdk.const_get(:SIGNATURE_ALGORITHMS))
+      .to eq(%w[RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K])
+  end
+
   it "rejects alg-confusion (HS256 with public modulus as secret is impossible)" do
     tok = JWT.encode(base_claims, "secret", "HS256", { kid: kid })
     expect { validator.validate(tok) }.to raise_error(KeycloakSdk::TokenValidationError)
@@ -438,13 +466,13 @@ RSpec.describe KeycloakSdk::JwtValidator do
   # ⚠️ **JWKS 의 대칭(`oct`) 키는 검증 키가 아니다** — JWKS 는 공개 문서라 그 안의 대칭 키는 비밀이 아니다. HS256 을 허용한
   # 설정에서 그 키로 서명한 위조 토큰이 통과했다(등록부 jwks-oct-key-usable-with-hs · 아홉 언어 실측은 PR 본문). Keycloak 은
   # oct 를 내지 않는다. kid 없는 칸은 수정 전에도 거부됐다(ruby-jwt 는 kid 로 키를 고른다) — 아홉 언어가 같은 세 모양을 잰다.
-  describe "JWKS 의 대칭(oct) 키 — HS256 을 허용한 설정" do
-    subject(:hs_validator) { described_class.from_config(config: hs_config, jwks_store: jwks_store) }
-
-    let(:hs_config) do
-      KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: audience,
-                              clock_skew: 30, signature_algorithms: %w[RS256 HS256])
+  # Config 는 HS 를 받지 않는다(unsupported signature algorithm) — 이 겹친 방어는 핀을 그대로 두는 공개 생성자로 연다.
+  describe "JWKS 의 대칭(oct) 키 — HS256 을 허용한 핀" do
+    subject(:hs_validator) do
+      described_class.new(issuer: issuer, audience: audience, jwks_store: jwks_store, algorithms: %w[RS256 HS256],
+                          clock_skew: 30)
     end
+
     let(:secret) { OpenSSL::Random.random_bytes(32) }
 
     {
@@ -485,11 +513,10 @@ RSpec.describe KeycloakSdk::JwtValidator do
   # 콜드라 키 조회는 곧 JWKS 요청이다. ruby-jwt 의 핀은 헤더 alg 를 대소문자 없이 견주므로(`valid_alg?` 의 `casecmp`)
   # `hs256` 도 허용된 HS 다. 허용 목록 밖의 HS 는 지금의 길과 문구(ruby-jwt 의 핀)에 남는다.
   describe "허용된 HS — 키를 찾기 전에 거부" do
-    subject(:hs_validator) { described_class.from_config(config: hs_config, jwks_store: jwks_store) }
-
-    let(:hs_config) do
-      KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: audience,
-                              clock_skew: 30, signature_algorithms: %w[RS256 HS256 HS384 HS512])
+    # Config 는 HS 를 받지 않는다(unsupported signature algorithm) — 핀을 그대로 두는 공개 생성자로 연다.
+    subject(:hs_validator) do
+      described_class.new(issuer: issuer, audience: audience, jwks_store: jwks_store,
+                          algorithms: %w[RS256 HS256 HS384 HS512], clock_skew: 30)
     end
 
     # 그 alg 로 HMAC 서명한 위조 토큰 — 헤더 alg 를 적힌 그대로 두려고 직접 조립한다(ruby-jwt 는 정규 이름으로 고친다).
@@ -524,13 +551,12 @@ RSpec.describe KeycloakSdk::JwtValidator do
       expect(a_request(:get, jwks_url)).not_to have_been_made
     end
 
-    # 허용 목록 원소가 Symbol 이어도 — Config 는 `Array(...)` 만 해 Symbol 을 그대로 두고(실측 [:RS256, :HS256]), ruby-jwt
-    # 도 그 목록을 받는다 — 문자열로 견준다.
+    # 허용 목록 원소가 Symbol 이어도 — 생성자는 받은 그대로 두고 ruby-jwt 도 그 목록을 받는다 — 문자열로 견준다. (Config 는
+    # Symbol 을 그대로 두지만 :HS256 은 이름으로 거부한다 — config_spec 의 unsupported signature algorithm.)
     it "허용 목록이 Symbol(%i[RS256 HS256])이어도 HS256 을 JWKS 를 부르지 않고 거부한다" do
-      symbols = KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: audience,
-                                        clock_skew: 30, signature_algorithms: %i[RS256 HS256])
-      expect(symbols.signature_algorithms).to eq(%i[RS256 HS256])
-      expect { described_class.from_config(config: symbols, jwks_store: jwks_store).validate(forged_hs("HS256")) }
+      symbols = described_class.new(issuer: issuer, audience: audience, jwks_store: jwks_store,
+                                    algorithms: %i[RS256 HS256], clock_skew: 30)
+      expect { symbols.validate(forged_hs("HS256")) }
         .to raise_error(KeycloakSdk::TokenValidationError,
                         "JWT validation failed: algorithm not allowed: HS256 (a JWKS holds public keys only)")
       expect(a_request(:get, jwks_url)).not_to have_been_made

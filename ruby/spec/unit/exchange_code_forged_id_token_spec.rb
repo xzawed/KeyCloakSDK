@@ -70,18 +70,38 @@ RSpec.describe KeycloakSdk::AuthClient, "#exchange_code with a forged RS256 id_t
 
   # 허용된 HS 도 같은 문이다 — 키를 찾기 전에 거부한다(등록부 hs-refusal-rests-on-libraries). kid 는 realm 키다.
   # SDK 가 거부했으므로 하위 원인이 없다(`spec/integration/code_exchange_spec.rb` 의 HS 변형이 기대는 사슬).
+  # Config 는 HS 를 받지 않으므로(unsupported signature algorithm) 이 겹친 방어는 핀을 그대로 두는 공개 생성자로 연다 —
+  # 파사드가 조립하는 그 셋(JwksStore · JwtValidator · AuthClient)을 같은 모양으로 조립한다.
+  def hs_opened(config, https)
+    store = KeycloakSdk::JwksStore.new(jwks_url: "https://kc.example.com/realms/demo/protocol/openid-connect/certs",
+                                       http: https[0])
+    validator = KeycloakSdk::JwtValidator.new(issuer: "https://kc.example.com/realms/demo", audience: "app",
+                                              jwks_store: store, algorithms: %w[RS256 HS256])
+    Struct.new(:auth).new(described_class.new(config: config, http: https[1], jwt_validator: validator))
+  end
+
   it "rejects an allowed HS256 id_token without a JWKS request" do
-    hs_client = KeycloakSdk::KeycloakClient.new(
-      KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: "app",
-                              client_secret: "sekret", signature_algorithms: %w[RS256 HS256])
-    )
+    config = KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: "app",
+                                     client_secret: "sekret")
+    https = [KeycloakSdk::Http.build(config) { |f| f.response :json, content_type: /\bjson$/ },
+             KeycloakSdk::Http.build(config) do |f|
+               f.request :url_encoded
+               f.response :json, content_type: /\bjson$/
+             end]
     forged = id_token(OpenSSL::Random.random_bytes(64), "realm-key", alg: "HS256")
-    expect { exchange_with_id_token(forged, via: hs_client) }
+    expect { exchange_with_id_token(forged, via: hs_opened(config, https)) }
       .to raise_error(KeycloakSdk::AuthError, "authorization_code exchange failed: invalid id_token: " \
                                               "JWT validation failed: algorithm not allowed: HS256 " \
                                               "(a JWKS holds public keys only)") { |e| expect(e.cause.cause).to be_nil }
     expect(a_request(:get, "https://kc.example.com/realms/demo/protocol/openid-connect/certs")).not_to have_been_made
   ensure
-    hs_client&.close
+    https&.each(&:close)
+  end
+
+  it "refuses HS256 in signature_algorithms at construction (unsupported signature algorithm)" do
+    expect do
+      KeycloakSdk::Config.new(server_url: "https://kc.example.com", realm: "demo", client_id: "app",
+                              client_secret: "sekret", signature_algorithms: %w[RS256 HS256])
+    end.to raise_error(KeycloakSdk::ConfigError, "unsupported signature algorithm: HS256")
   end
 end

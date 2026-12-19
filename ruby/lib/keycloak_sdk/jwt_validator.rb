@@ -3,6 +3,14 @@
 require "jwt"
 
 module KeycloakSdk
+  # The signature algorithms `Config` accepts in `signature_algorithms` — the JWS `alg` names (exact case) this
+  # validator verifies with a public JWK. It is ruby-jwt 3.x's signing registry (`JWT::JWA.find(name).alg`) without
+  # `none` and HS256/384/512 (the keys come only from the realm JWKS — a public document), each measured end to end
+  # (jwt_validator_spec: a token signed with it validates under it alone). ruby-jwt has no EdDSA and no OKP JWK
+  # without the `jwt-eddsa` gem, so EdDSA is not here. Anything else used to construct and then fail every token.
+  SIGNATURE_ALGORITHMS = %w[RS256 RS384 RS512 PS256 PS384 PS512 ES256 ES384 ES512 ES256K].freeze
+  private_constant :SIGNATURE_ALGORITHMS
+
   # Self-hardened JWT validator. It overrides every unsafe ruby-jwt default:
   # RS256 pin (none/confusion rejected structurally) · exact iss · aud membership · exp required · nbf · clock skew.
   # Keys are looked up through the DoS-safe JwksStore (a forged signature triggers no refetch). The header alg is

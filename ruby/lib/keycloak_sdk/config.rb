@@ -52,8 +52,9 @@ module KeycloakSdk
       @client_secret = client_secret
       @scopes = Array(scopes).freeze
       # Pin of the algorithms allowed for JWT signature verification (default RS256). Configurable for ES256/PS256
-      # realms, but an empty set would disable the alg pin, so it is rejected.
-      @signature_algorithms = non_empty_array("signature_algorithms", signature_algorithms).freeze
+      # realms, but an empty set would disable the alg pin, so it is rejected — and so is any name the validator does
+      # not verify (`SIGNATURE_ALGORITHMS`, exact case), which used to construct and then reject every token.
+      @signature_algorithms = supported_algorithms(non_empty_array("signature_algorithms", signature_algorithms)).freeze
       @connect_timeout = positive("connect_timeout", connect_timeout)
       @read_timeout = positive("read_timeout", read_timeout)
       @clock_skew = non_negative("clock_skew", clock_skew)
@@ -184,6 +185,15 @@ module KeycloakSdk
       raise ConfigError, "#{name} must be non-empty" if arr.empty?
 
       arr
+    end
+
+    # Each name must be one the validator verifies, exact case (a Symbol by its name) — the first that is not, in
+    # list order, is the error.
+    def supported_algorithms(names)
+      at = names.index { |name| !SIGNATURE_ALGORITHMS.include?(name.to_s) } # an index: a nil element is refused too
+      raise ConfigError, "unsupported signature algorithm: #{names[at]}" unless at.nil?
+
+      names
     end
   end
 end

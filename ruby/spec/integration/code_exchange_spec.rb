@@ -78,6 +78,17 @@ RSpec.describe "Authorization code exchange against a real Keycloak", :integrati
     @clients.last
   end
 
+  # 파사드의 검증기를 같은 키 저장소 · issuer · audience 에 `algorithms` 핀을 그대로 둔 것으로 바꾼다 — Config 가 받지 않는
+  # 핀(HS)을 실서버 앞에서 여는 유일한 길이다.
+  def open_pin(client, algorithms)
+    current = client.auth.instance_variable_get(:@jwt_validator)
+    opened = KeycloakSdk::JwtValidator.new(
+      issuer: current.instance_variable_get(:@issuer), audience: current.instance_variable_get(:@audience),
+      jwks_store: current.instance_variable_get(:@jwks_store), algorithms: algorithms
+    )
+    client.auth.instance_variable_set(:@jwt_validator, opened)
+  end
+
   # `hidden` 중 어느 것도 `error` 의 표현(`CodeExchangeIT.renderings`)에 나오지 않는다.
   def expect_no_secret_in(error, hidden)
     texts = CodeExchangeIT.renderings(error)
@@ -250,7 +261,10 @@ RSpec.describe "Authorization code exchange against a real Keycloak", :integrati
     %w[RS256 HS256] => [nil, /algorithm not allowed: HS256 \(a JWKS holds public keys only\)\z/] # 핀을 열어도 거부한다
   }.each do |algorithms, (lower, reason)|
     it "refuses an id_token signed by a key outside the JWKS (algorithms #{algorithms&.join('+') || 'default'})" do
-      kc = algorithms ? new_client("it-web-hs256", signature_algorithms: algorithms) : new_client("it-web-hs256")
+      kc = new_client("it-web-hs256")
+      # Config 는 HS 를 받지 않는다(unsupported signature algorithm) — 핀을 연 변형은 핀을 그대로 두는 공개 생성자로
+      # 검증기를 바꿔 끼운다(같은 JwksStore · issuer · audience).
+      open_pin(kc, algorithms) if algorithms
       request, code = login(kc)
       expect { exchange(kc, request, code) }
         .to raise_error(KeycloakSdk::AuthError, /\Aauthorization_code exchange failed: invalid id_token: /) { |e|
