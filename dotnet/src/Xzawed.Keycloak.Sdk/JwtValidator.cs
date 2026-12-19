@@ -8,12 +8,9 @@ namespace Xzawed.Keycloak;
 /// <summary>Options for hardened JWT validation. Defaults pin RS256 and a tight clock skew.</summary>
 public sealed class JwtValidatorOptions
 {
-    /// <summary>Not read: the validator checks <c>iss</c> against the <c>issuer</c> argument of its constructor. Still
-    /// <c>required</c> so existing initializers compile unchanged; removed in the next major.</summary>
-    [Obsolete("Not read: the validator uses its issuer argument. Removed in the next major.")]
-#pragma warning disable CS9042 // obsolete yet required: dropping `required` would let new code omit it — kept until the major removes it
+    /// <remarks>Not read: the validator checks <c>iss</c> against the <c>issuer</c> argument of its constructor. Kept, and
+    /// still <c>required</c>, until the next major, where it is removed.</remarks>
     public required string Issuer { get; init; }
-#pragma warning restore CS9042
     public required IReadOnlyList<string> Audiences { get; init; }
     /// <summary>The algorithms a token's header may name (default <c>RS256</c>). An empty list is refused when the
     /// validator is built (<see cref="KeycloakConfigException"/>) — IdentityModel would read it as no pin at all — and so is a

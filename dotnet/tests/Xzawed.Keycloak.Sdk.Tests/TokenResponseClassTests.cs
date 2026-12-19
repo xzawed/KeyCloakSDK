@@ -1,4 +1,3 @@
-#pragma warning disable CS0618 // JwtValidatorOptions.Issuer: obsolete (never read) yet required — every initializer sets it
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;

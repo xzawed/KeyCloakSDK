@@ -1,4 +1,0 @@
-langs: dotnet
-section: Deprecated
----
-.NET: `JwtValidatorOptions.Issuer` 에 `[Obsolete]` 를 붙였습니다 — 검증기는 그 값을 읽지 않고 생성자의 `issuer` 인자와 `iss` 를 대조합니다. 다음 major 에서 뺍니다. 지금은 `required` 그대로라 기존 초기화 코드는 바뀌지 않지만 그 대입에서 CS0618 경고가 납니다(경고를 오류로 다루는 빌드는 `#pragma warning disable CS0618` 로 그 대입만 감싸세요). 검증 동작은 그대로입니다.
