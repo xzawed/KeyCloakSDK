@@ -357,6 +357,16 @@ def test_transport_error_kind_precedence() -> None:
     assert transport_kind(_chained(httpx.ReadTimeout("x"), ssl.SSLError(1, "x"))) == "timed out"
     assert transport_kind(refused) == "connection refused"
     assert transport_kind(RuntimeError("x")) is None
+    # urllib3 2.x 의 `NewConnectionError` 는 `ConnectTimeoutError` 의 하위 클래스다 — 거부다.
+    new_connection = urllib3.exceptions.NewConnectionError(None, "refused")  # type: ignore[arg-type]
+    assert isinstance(new_connection, urllib3.exceptions.ConnectTimeoutError)
+    assert transport_kind(_chained(new_connection, refused)) == "connection refused"
+    assert (
+        transport_kind(
+            _chained(urllib3.exceptions.ReadTimeoutError(None, "u", "x"), TimeoutError())
+        )
+        == "timed out"
+    )  # type: ignore[arg-type]
 
 
 _NAME_RESOLUTION = urllib3.exceptions.NameResolutionError(
@@ -372,7 +382,6 @@ _NAME_RESOLUTION = urllib3.exceptions.NameResolutionError(
         (TimeoutError("timed out"), "timed out"),
         (asyncio.TimeoutError(), "timed out"),
         (requests.ReadTimeout("x"), "timed out"),
-        (urllib3.exceptions.ReadTimeoutError(None, "u", "x"), "timed out"),  # type: ignore[arg-type]
         (httpx.ConnectTimeout("x"), "timed out"),
         (socket.gaierror(-2, "x"), "DNS resolution failed"),
         (_NAME_RESOLUTION, "DNS resolution failed"),

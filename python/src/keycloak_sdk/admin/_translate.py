@@ -21,7 +21,13 @@ from keycloak.exceptions import KeycloakError
 
 from .._internal.admin_body import Answer, RedirectionStatus, UnusableBody, facade, no_body
 from .._internal.admin_grant import grant_code, is_grant_failure
-from .._internal.lower import grant_failure, is_lower_failure, refused_body, summarize
+from .._internal.lower import (
+    grant_failure,
+    is_lower_failure,
+    refused_body,
+    summarize,
+    transport_failure,
+)
 from ..exceptions import (
     KeycloakAdminError,
     KeycloakAuthError,
@@ -99,7 +105,7 @@ def translate(
     """
     status = getattr(exc, "response_code", None)
     if status is None:
-        return KeycloakTransportError(str(exc))
+        return transport_failure(exc)
     return by_status(status, getattr(exc, "response_body", None), sent)
 
 
