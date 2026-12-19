@@ -1,6 +1,7 @@
 package keycloak
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -38,6 +39,63 @@ func TestConfigSignatureAlgorithms(t *testing.T) {
 	algs := custom.signatureAlgorithms()
 	if len(algs) != 2 || algs[0] != jose.ES256 || algs[1] != jose.RS256 {
 		t.Fatalf("conversion to jose types: %v", algs)
+	}
+}
+
+// A name the validator cannot verify with a JWKS key used to construct and then fail every token ("parse: algorithm not
+// allowed"): a lowercase or mistyped name, none, an HS algorithm (a JWKS holds public keys only). Config refuses it now,
+// the first such name in order, exact case — New and NewAdminClient alike (one check).
+func TestUnsupportedSignatureAlgorithmRefusedAtConfig(t *testing.T) {
+	base := Config{ServerURL: "https://kc", Realm: "r", ClientID: "c"}
+	for _, tc := range []struct {
+		algs []string
+		bad  string
+	}{
+		{[]string{"rs256"}, "rs256"},
+		{[]string{"none"}, "none"},
+		{[]string{"HS256"}, "HS256"},
+		{[]string{"HS384"}, "HS384"},
+		{[]string{"HS512"}, "HS512"},
+		{[]string{"RS265"}, "RS265"},
+		{[]string{"ES256K"}, "ES256K"},
+		{[]string{"eddsa"}, "eddsa"},
+		{[]string{""}, ""},
+		{[]string{"RS256", "Rs256", "none"}, "Rs256"},
+	} {
+		cfg := base
+		cfg.SignatureAlgorithms = tc.algs
+		want := "keycloak: unsupported signature algorithm: " + tc.bad
+		_, err := New(cfg)
+		var ce *ConfigError
+		if !errors.As(err, &ce) || err.Error() != want {
+			t.Fatalf("New %q: want *ConfigError %q, got %v", tc.algs, want, err)
+		}
+		_, err = NewAdminClient(context.Background(), cfg, staticProvider{"tok"})
+		if !errors.As(err, &ce) || err.Error() != want {
+			t.Fatalf("NewAdminClient %q: want *ConfigError %q, got %v", tc.algs, want, err)
+		}
+	}
+}
+
+// Every algorithm the validator verifies with a public JWK still constructs (each one signs a token that validates —
+// TestUnsupportedSignatureAlgorithmSetEveryMemberVerifies), one by one and all together, and so does an unset list
+// (default RS256). ML-DSA (go-jose: Go 1.27+) is outside the Go 1.26 floor.
+func TestUnsupportedSignatureAlgorithmSetMembersAccepted(t *testing.T) {
+	base := Config{ServerURL: "https://kc", Realm: "r", ClientID: "c"}
+	all := []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
+	for _, alg := range all {
+		cfg := base
+		cfg.SignatureAlgorithms = []string{alg}
+		if _, err := New(cfg); err != nil {
+			t.Fatalf("%s must be accepted: %v", alg, err)
+		}
+	}
+	for _, algs := range [][]string{all, nil, {}} {
+		cfg := base
+		cfg.SignatureAlgorithms = algs
+		if _, err := New(cfg); err != nil {
+			t.Fatalf("%q must be accepted: %v", algs, err)
+		}
 	}
 }
 

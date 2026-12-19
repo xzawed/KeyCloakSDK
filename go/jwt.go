@@ -41,6 +41,15 @@ const jwtMaxBytes = 256000
 // ⚠️ A plain decimal literal on purpose — the nine SDKs share this value and a cross-language guard reads it.
 const jwksMaxAgeSeconds = 300
 
+// verifiableSignatureAlgorithms is every JWS alg the Validator verifies with a public JWKS key — go-jose's signature
+// algorithms (it exports no list) minus HS* (a JWKS is public, so fetch drops oct keys and Validate refuses HS) and minus
+// ML-DSA (go-jose needs Go 1.27; the module floor is 1.26). go-jose has no "none". Config.check refuses a configured
+// name outside it, exact case — otherwise the client constructed and then rejected every token
+// (TestUnsupportedSignatureAlgorithmSetEveryMemberVerifies signs a token with each one).
+var verifiableSignatureAlgorithms = []jose.SignatureAlgorithm{
+	jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA,
+}
+
 // errSymmetricJWK is why a JWKS oct element is skipped — see fetch.
 var errSymmetricJWK = errors.New("symmetric (oct) key: a JWKS is public, so it is never a verification key")
 
