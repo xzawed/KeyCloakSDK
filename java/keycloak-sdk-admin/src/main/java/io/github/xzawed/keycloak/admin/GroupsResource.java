@@ -49,6 +49,13 @@ public final class GroupsResource {
     });
   }
 
+  /**
+   * The group with this id.
+   *
+   * <p>The returned {@code Optional} is <b>never empty</b>: a missing id throws
+   * {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException} (HTTP 404). The {@code Optional} return
+   * type is kept for compatibility until 2.0.
+   */
   public Optional<GroupRepresentation> get(String id) {
     String segment = AdminPath.segment(id);
     return Optional.of(AdminExceptions.read(() -> items.apply(segment).toRepresentation()));

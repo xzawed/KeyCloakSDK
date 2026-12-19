@@ -1,0 +1,4 @@
+langs: java
+section: Changed
+---
+Java: admin 파사드의 `users()` · `clients()` · `realms()` · `roles()` · `groups()` 의 `get` 이 돌려주는 `Optional` 은 비는 일이 없고 없는 id · 이름은 `KeycloakNotFoundException`(HTTP 404)을 던진다는 사실을 Javadoc 에 적었습니다. 동작은 그대로이고, `Optional` 반환형은 호환을 위해 2.0 까지 둡니다.

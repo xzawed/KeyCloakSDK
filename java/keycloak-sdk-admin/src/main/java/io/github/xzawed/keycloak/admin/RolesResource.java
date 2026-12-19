@@ -34,6 +34,13 @@ public final class RolesResource {
     AdminExceptions.run(() -> delegate.create(representation));
   }
 
+  /**
+   * The realm role with this name.
+   *
+   * <p>The returned {@code Optional} is <b>never empty</b>: a missing role throws
+   * {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException} (HTTP 404). The {@code Optional} return
+   * type is kept for compatibility until 2.0.
+   */
   public Optional<RoleRepresentation> get(String name) {
     String segment = AdminPath.segment(name);
     return Optional.of(AdminExceptions.read(() -> items.apply(segment).toRepresentation()));
