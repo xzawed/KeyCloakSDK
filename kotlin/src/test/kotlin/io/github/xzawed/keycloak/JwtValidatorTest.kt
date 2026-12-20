@@ -114,6 +114,20 @@ internal class JwtValidatorTest {
             assertTrue(result.audience.contains(audience))
         }
 
+    // sub 없는 토큰도 통과하고 subject 는 null 이다 — 부재 표현은 언어마다 갈린다(통일은 cross-language-surface-divergence).
+    @Test
+    fun `sub absent token validates with a null subject`() =
+        runTest {
+            val key = rsaKey()
+            val token = signedRs256(key, JWTClaimsSet.Builder(claims()).subject(null).build())
+            val validator = JwtValidator.withStaticJwks(JWKSet(key.toPublicJWK()), issuer, audience)
+
+            val result = validator.validate(token)
+
+            assertTrue("sub" !in result.claims)
+            assertEquals(null, result.subject)
+        }
+
     // ⚠️ **`iat`이 있는 토큰이 한 번도 검증된 적이 없었다.** 실제 Keycloak 토큰에는 `iat`이 늘
     // 붙지만, 이 파일의 `claims()` 헬퍼가 `issueTime`을 한 번도 세팅하지 않아 `validatedTokenFrom`
     // 의 `issueTime?.toInstant()` 는 **null 쪽만** 밟히고 있었다(실측: kover `jwt.kt:136` mb=1 cb=1).

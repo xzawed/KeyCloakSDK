@@ -86,7 +86,7 @@ def _expires_at(expires_in: Any, issued_at: float) -> float | None:
 
 @dataclass(frozen=True)
 class ValidatedToken:
-    subject: str | None
+    subject: str | None  # the `sub` claim; None when the token carries none
     issuer: str | None
     audience: tuple[str, ...]
     expires_at: float | None

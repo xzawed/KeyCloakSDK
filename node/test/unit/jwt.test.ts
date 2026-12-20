@@ -58,6 +58,15 @@ describe('JwtValidator (강화 검증)', () => {
   const access = (payload: Record<string, unknown>, iss = ISS, expMinutes = '5m') =>
     sign({ typ: 'Bearer', ...payload }, iss, expMinutes)
 
+  // sub 없는 토큰도 통과하고 subject 는 '' 이다 — 부재 표현은 언어마다 갈린다(java · kotlin · python · ruby 는
+  // null/None/nil, 나머지 다섯은 ""). 통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다.
+  it('sub absent 토큰도 통과하고 subject 는 빈 문자열', async () => {
+    const t = await access({ aud: 'my-client' })
+    const v = await JwtValidator.forKeySource(keys, OPTS).validate(t)
+    expect(v.claims).not.toHaveProperty('sub')
+    expect(v.subject).toBe('')
+  })
+
   it('정상 RS256 토큰 통과 + subject/audience/issuer/expiresAt/issuedAt 반환', async () => {
     const t = await access({ sub: 'user1', aud: 'my-client' })
     const v = await JwtValidator.forKeySource(keys, OPTS).validate(t)

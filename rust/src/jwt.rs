@@ -551,6 +551,19 @@ mod tests {
         assert_eq!(vt.issuer, "http://kc:8080/realms/it-realm");
     }
 
+    // sub 없는 토큰도 통과하고 subject 는 "" 이다 — 부재 표현은 언어마다 갈린다(java · kotlin · python · ruby 는
+    // null/None/nil, 나머지 다섯은 ""). 통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다.
+    #[tokio::test]
+    async fn sub_absent_token_validates_with_empty_subject() {
+        let fx = make_key();
+        let v = validator_for(&fx).await;
+        let mut c = good_claims();
+        c.as_object_mut().unwrap().remove("sub");
+        let vt = v.validate(&sign(&fx, c, "test-kid")).await.unwrap();
+        assert!(!vt.claims.contains_key("sub"));
+        assert_eq!(vt.subject, "");
+    }
+
     #[tokio::test]
     async fn rejects_wrong_issuer() {
         let fx = make_key();

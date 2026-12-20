@@ -80,6 +80,19 @@ public class JwtValidatorTests
             () => v.ValidateAsync(Sign(PayloadJson("\"it-client\"", iss: issuer), Key)));
     }
 
+    // sub 없는 토큰도 통과하고 Subject 는 "" 이다 — 부재 표현은 언어마다 갈린다(java · kotlin · python · ruby 는
+    // null/None/nil, 나머지 다섯은 ""). 통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다.
+    [Fact]
+    public async Task Sub_absent_token_validates_with_empty_subject()
+    {
+        var v = ValidatorWith(new JwtValidatorOptions { Issuer = Issuer, Audiences = new[] { "it-client" } });
+        var payload = PayloadJson("\"it-client\"").Replace("\"sub\":\"user-1\",", "", StringComparison.Ordinal);
+        Assert.DoesNotContain("\"sub\"", payload, StringComparison.Ordinal);
+        var vt = await v.ValidateAsync(Sign(payload, Key));
+        Assert.False(vt.Claims.ContainsKey("sub"));
+        Assert.Equal("", vt.Subject);
+    }
+
     [Fact]
     public async Task Valid_RS256_returns_claims()
     {

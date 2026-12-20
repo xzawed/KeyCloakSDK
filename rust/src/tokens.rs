@@ -37,6 +37,7 @@ impl std::fmt::Debug for TokenSet {
 
 #[derive(Clone, Debug)]
 pub struct ValidatedToken {
+    /// The `sub` claim; empty when the token carries none.
     pub subject: String,
     pub audience: Vec<String>,
     pub issuer: String,

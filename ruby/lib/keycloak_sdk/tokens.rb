@@ -71,7 +71,7 @@ module KeycloakSdk
     end
   end
 
-  # The claims of interest of a validated access token.
+  # The claims of interest of a validated access token. `subject` is the `sub` claim, nil when the token carries none.
   ValidatedToken = Data.define(:subject, :audience, :issuer, :expires_at, :issued_at, :claims)
 
   # RFC 7662 introspection result.

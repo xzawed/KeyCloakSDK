@@ -81,6 +81,7 @@ export function tokenSetFromResponse(
  * exposes `expiresAt` (`exp`) and `issuedAt` (`iat`) in epoch seconds (the original claims are also in `claims`).
  */
 export interface ValidatedToken {
+  /** The `sub` claim; empty when the token carries none. */
   readonly subject: string
   readonly audience: readonly string[]
   readonly issuer: string
