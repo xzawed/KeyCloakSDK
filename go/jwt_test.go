@@ -374,6 +374,21 @@ func TestValidateRefetchAllowedAgainAfterRateLimitWindowElapses(t *testing.T) {
 	}
 }
 
+// sub 없는 토큰도 통과하고 Subject 는 "" 이다 — 부재 표현은 언어마다 갈린다(java · kotlin · python · ruby 는
+// null/None/nil, 나머지 다섯은 ""). 통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다.
+func TestValidateSubAbsentGivesEmptySubject(t *testing.T) {
+	f := newJWTFixture(t)
+	cl := claims(jwt.Audience{"my-client"}, testISS, time.Now().Add(5*time.Minute))
+	cl.Subject = "" // omitempty — the token carries no sub
+	vt, err := f.validator(t, time.Minute).Validate(context.Background(), f.sign(t, f.priv, "k1", cl))
+	if err != nil {
+		t.Fatalf("sub-absent token rejected: %v", err)
+	}
+	if _, ok := vt.Claims["sub"]; ok || vt.Subject != "" {
+		t.Fatalf("subject = %q, claims[sub] present = %v", vt.Subject, ok)
+	}
+}
+
 func TestValidateRejectsMissingExp(t *testing.T) {
 	f := newJWTFixture(t)
 	// A validly-signed token with no exp claim must be rejected (not treated as non-expiring).

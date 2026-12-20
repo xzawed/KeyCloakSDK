@@ -23,6 +23,7 @@ public data class TokenSet(
 }
 
 public data class ValidatedToken(
+    /** The `sub` claim, or `null` when the token carries none. */
     public val subject: String?,
     public val issuer: String?,
     public val audience: List<String>,

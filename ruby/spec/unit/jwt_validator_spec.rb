@@ -55,6 +55,14 @@ RSpec.describe KeycloakSdk::JwtValidator do
     expect(vt.audience).to include(audience)
   end
 
+  # sub 없는 토큰도 통과하고 subject 는 nil 이다 — 부재 표현은 언어마다 갈린다(java · kotlin · python · ruby 는
+  # null/None/nil, 나머지 다섯은 ""). 통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다.
+  it "accepts a sub absent token with a nil subject" do
+    vt = validator.validate(sign(base_claims.except("sub")))
+    expect(vt.claims).not_to have_key("sub")
+    expect(vt.subject).to be_nil
+  end
+
   it "accepts an array aud containing our client_id" do
     vt = validator.validate(sign(base_claims("aud" => ["other-svc", audience])))
     expect(vt.audience).to include(audience)

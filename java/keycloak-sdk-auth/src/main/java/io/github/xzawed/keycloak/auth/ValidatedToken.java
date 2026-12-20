@@ -49,6 +49,7 @@ public final class ValidatedToken {
         audience, expiresAt, issuedAt, claims);
   }
 
+  /** The {@code sub} claim, or {@code null} when the token carries none. */
   public String getSubject() { return subject; }
   public String getIssuer() { return issuer; }
   public List<String> getAudience() { return audience; }

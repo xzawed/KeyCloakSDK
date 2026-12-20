@@ -68,6 +68,19 @@ def test_valid_single_aud_token_accepted():
     assert "app" in result.audience
 
 
+def test_sub_absent_token_validates_with_none_subject():
+    """sub 없는 토큰도 통과하고 subject 는 None 이다 — 부재 표현은 언어마다 갈린다
+    (java · kotlin · python · ruby 는 null/None/nil, 나머지 다섯은 "").
+    통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다."""
+    key = _rsa_key()
+    tok = _sign(key, {"iss": ISSUER, "aud": "app", "exp": int(time.time()) + 60})
+
+    result = JwtValidator(issuer=ISSUER, audience="app").validate(tok, KeySet([key]))
+
+    assert "sub" not in result.claims
+    assert result.subject is None
+
+
 def test_valid_multi_aud_containing_expected_accepted():
     """실제 Keycloak client-credentials 토큰은 aud가 다중값이다 — 포함검사여야 한다."""
     key = _rsa_key()

@@ -52,7 +52,8 @@ public sealed record TokenSet
         $"AccessToken = {Masking.Mask(AccessToken)}, RefreshToken = {Masking.Mask(RefreshToken)} }}";
 }
 
-/// <summary>Trusted claim set of an access token that passed hardened validation.</summary>
+/// <summary>Trusted claim set of an access token that passed hardened validation. <c>Subject</c> is the <c>sub</c> claim,
+/// empty when the token carries none.</summary>
 public sealed record ValidatedToken(
     string Subject,
     IReadOnlyList<string> Audience,

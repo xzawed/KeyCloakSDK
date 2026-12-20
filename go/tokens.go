@@ -89,7 +89,7 @@ func tokenSetFromToken(tok *oauth2.Token) *TokenSet {
 // ValidatedToken is the trusted claim set of an access token that passed
 // hardened verification.
 type ValidatedToken struct {
-	Subject   string
+	Subject   string // the sub claim; empty when the token carries none
 	Audience  []string
 	Issuer    string
 	ExpiresAt int64 // exp

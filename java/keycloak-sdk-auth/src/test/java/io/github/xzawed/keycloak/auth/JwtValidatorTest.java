@@ -31,6 +31,24 @@ class JwtValidatorTest {
         Set.of(JWSAlgorithm.RS256), java.time.Duration.ofSeconds(30));
     assertEquals(issuer, v.validate(jwt.serialize()).getIssuer());
   }
+  // sub 없는 토큰도 통과하고 getSubject() 는 null 이다 — 부재 표현은 언어마다 갈린다(java · kotlin · python · ruby 는
+  // null/None/nil, 나머지 다섯은 ""). 통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다.
+  @Test void subAbsent_validates_withNullSubject() throws Exception {
+    RSAKey key = new RSAKeyGenerator(2048).keyID("k1").generate();
+    String issuer = "https://kc.example.com/realms/r";
+    SignedJWT jwt = new SignedJWT(
+        new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("k1").build(),
+        new JWTClaimsSet.Builder().claim("typ", "Bearer").issuer(issuer).audience("app")
+            .expirationTime(new Date(System.currentTimeMillis()+60000)).build());
+    jwt.sign(new RSASSASigner(key));
+    JwtValidator v = JwtValidator.withStaticJwks(
+        new JWKSet(key.toPublicJWK()), issuer, "app",
+        Set.of(JWSAlgorithm.RS256), java.time.Duration.ofSeconds(30));
+    ValidatedToken vt = v.validate(jwt.serialize());
+    assertFalse(vt.getClaims().containsKey("sub"));
+    assertNull(vt.getSubject());
+  }
+
   @Test void forRealmBuildsRemoteValidatorWithConfiguredJwksRefetch() {
     // JWKSourceBuilder는 지연(lazy) — 구성만으로 네트워크 I/O가 없다. forRealm 전체 경로
     // (retriever + rateLimited(jwksMinRefetch) 배선 + JwtValidator 생성)를 네트워크 없이 커버한다.
