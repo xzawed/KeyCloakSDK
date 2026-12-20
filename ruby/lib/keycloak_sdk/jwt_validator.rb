@@ -56,7 +56,7 @@ module KeycloakSdk
       @jwks_store = jwks_store
       @algorithms = algorithms
       @clock_skew = clock_skew
-      @parsed_key_set = nil # [집합, JWT::JWK::Set] — parsed_key_set
+      @parsed_key_set = nil # [key set, JWT::JWK::Set] — see parsed_key_set
     end
 
     # The expected aud is config.expected_audience (when set) — when unset, client_id as before.
