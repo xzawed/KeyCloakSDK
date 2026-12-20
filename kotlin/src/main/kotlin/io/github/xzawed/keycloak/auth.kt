@@ -130,7 +130,7 @@ public class AuthClient internal constructor(
         expectedNonce: String? = null,
     ): TokenSet {
         val issuedAt = Instant.now().epochSecond
-        // oidc=true: id_token을 실제로 담아 오는 유일한 그랜트라 OIDC 인지 파서로 파싱해야 id_token이 보존된다
+        // oidc=true: id_token을 담아 오는 그랜트(코드 교환 · refresh)라 OIDC 인지 파서로 파싱해야 id_token이 보존된다
         // (플레인 TokenResponse.parse는 Tokens만 만들고 OIDCTokens/id_token을 인지하지 못한다).
         val req = buildExchangeCodeRequest(code, codeVerifier, redirectUri)
         val failed = "Authorization code exchange failed"
@@ -152,7 +152,8 @@ public class AuthClient internal constructor(
         val issuedAt = Instant.now().epochSecond
         val req = buildRefreshRequest(refreshToken)
         val failed = "Token refresh failed"
-        return mapTokenResponse(authSend(req, failed), issuedAt, failed, sentSecrets(req, refreshToken))
+        // oidc=true — Keycloak 은 openid 세션의 refresh 에 새 id_token 을 준다(플레인 파서는 그것을 버렸다 · AuthClientTest)
+        return mapTokenResponse(authSend(req, failed, oidc = true), issuedAt, failed, sentSecrets(req, refreshToken))
     }
 
     /** RFC 7662 token introspection. For an inactive token, claims other than active may be omitted. */
@@ -323,8 +324,7 @@ public class AuthClient internal constructor(
     ): List<String?> = listOf(config.clientSecret?.let { String(it) }, req.authorization?.substringAfter(' ', "")) + inputs
 
     // Nimbus Tokens → SDK 소유 TokenSet 매핑(Java toTokenSet 동형). tokens가 OIDCTokens(=id_token 포함
-    // 가능)이면 id_token도 실어 나른다 — Java는 id_token을 아예 캡처하지 않지만, TokenSet.idToken 필드가
-    // 이미 존재하므로(tokens.kt) exchangeCode의 nonce 검증을 위해 값을 채운다.
+    // 가능)이면 id_token도 실어 나른다 — 코드 교환은 nonce 검증에, refresh 는 소비자(로그아웃 힌트)에게.
     private fun toTokenSet(
         tokens: Tokens,
         issuedAtEpoch: Long,

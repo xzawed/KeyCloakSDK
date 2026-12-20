@@ -3,6 +3,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.nimbusds.oauth2.sdk.ParseException;
 import com.sun.net.httpserver.HttpServer;
 import io.github.xzawed.keycloak.core.KeycloakConfig;
+import io.github.xzawed.keycloak.core.TokenSet;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -95,6 +96,27 @@ class AuthClientTokenTypeTest {
     // 계약 C-I. 전: introspection 은 「Introspection request error」 · 코드 없음)
     assertError("Client credentials failed: HTTP 200", "invalid_grant", plain::clientCredentialsToken);
     assertError("Introspection failed: HTTP 200", "invalid_token", () -> plain.introspect("opaque-1"));
+  }
+
+  // refresh 응답의 id_token 을 TokenSet 에 싣는다 — Keycloak 은 openid 스코프 세션의 refresh 에 새 id_token 을 준다(자매 일곱은
+  // 그것을 돌려준다). 예전에는 플레인 TokenResponse.parse 가 OIDCTokens 를 만들지 않아 getIdToken() 이 null 이었다(등록부
+  // audit-1218-hidden-behaviour). 대조 — id_token 이 없는 refresh 는 지금처럼 null 이다.
+  @Test void refreshKeepsIdToken() throws Exception {
+    String idToken = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXZhbHVl";
+    AuthClient client = clientServingToken("{\"access_token\":\"AT\",\"token_type\":\"Bearer\",\"expires_in\":300,"
+        + "\"refresh_token\":\"RT2\",\"id_token\":\"" + idToken + "\"}");
+    TokenSet refreshed = client.refresh("rt-1");
+    assertEquals(idToken, refreshed.getIdToken());
+    assertEquals("RT2", refreshed.getRefreshToken());
+    server.stop(0);
+    AuthClient without = clientServingToken("{\"access_token\":\"AT\",\"token_type\":\"Bearer\",\"expires_in\":300}");
+    assertNull(without.refresh("rt-1").getIdToken());
+    server.stop(0);
+    // 코드 교환과 같은 OIDC 파서다 — JWT 로 풀리지 않는 id_token 을 실은 refresh 응답은 실패다(예전에는 버려서 성공이었다)
+    AuthClient garbled = clientServingToken(
+        "{\"access_token\":\"AT\",\"token_type\":\"Bearer\",\"expires_in\":300,\"id_token\":\"not-a-jwt\"}");
+    assertEquals("Token refresh request error",
+        assertThrows(KeycloakAuthException.class, () -> garbled.refresh("rt-1")).getMessage());
   }
 
   private static final String VERIFIER = "ZttVERIFIER-0123456789abcdefghijklmnopqrstuvwxyz";

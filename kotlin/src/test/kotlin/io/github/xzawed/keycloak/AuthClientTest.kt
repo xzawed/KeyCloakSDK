@@ -26,6 +26,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // 교차언어 가드 토큰 타입 축(test-security-defaults.sh 1c)의 kotlin 앵커 테스트가 거부를 단언하는 access_token 값들.
@@ -264,6 +265,43 @@ internal class AuthClientTest {
 
             assertEquals("AT2", tokenSet.accessToken)
             assertEquals("RT2", tokenSet.refreshToken)
+            assertNull(tokenSet.idToken) // 대조 — id_token 이 없는 refresh 는 null 이다(아래 칸이 「읽는 법이 틀렸다」가 아니다)
+            auth.close()
+        }
+
+    // refresh 응답의 id_token 을 TokenSet 에 싣는다 — Keycloak 은 openid 세션의 refresh 에 새 id_token 을 준다(자매 일곱은 그것을
+    // 돌려준다). 예전에는 플레인 TokenResponse.parse 가 OIDCTokens 를 만들지 않아 null 이었다(등록부 audit-1218-hidden-behaviour · Java 동형).
+    @Test
+    fun `refresh keeps the id_token`() =
+        runTest {
+            val idToken = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXZhbHVl"
+            server.stubFor(
+                post(urlEqualTo(tokenPath))
+                    .withRequestBody(containing("grant_type=refresh_token"))
+                    .willReturn(
+                        aResponse()
+                            .withStatus(200)
+                            .withHeader("Content-Type", "application/json")
+                            .withBody(
+                                """{"access_token":"AT2","refresh_token":"RT2","token_type":"Bearer","expires_in":60,"id_token":"$idToken"}""",
+                            ),
+                    ),
+            )
+            val auth = AuthClient(config())
+
+            assertEquals(idToken, auth.refresh("old-refresh-token").idToken)
+            // 코드 교환과 같은 OIDC 파서다 — JWT 로 풀리지 않는 id_token 을 실은 refresh 응답은 실패다(예전에는 버려서 성공이었다)
+            server.resetAll()
+            server.stubFor(
+                post(urlEqualTo(tokenPath)).willReturn(
+                    aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""{"access_token":"AT2","token_type":"Bearer","expires_in":60,"id_token":"not-a-jwt"}"""),
+                ),
+            )
+            val e = assertFailsWith<KeycloakAuthException> { auth.refresh("old-refresh-token") }
+            assertEquals("Malformed auth response", e.message)
             auth.close()
         }
 
