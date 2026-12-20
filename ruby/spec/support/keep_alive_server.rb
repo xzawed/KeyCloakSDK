@@ -12,12 +12,14 @@ require "json"
 #   닫는다 — 클라이언트에게는 「다시 쓴 연결이 0 바이트로 끊겼다」다.
 # - `close_after_reply:` 참이면 응답마다 쓴 뒤 그 연결을 닫는다(머리로 알리지 않는다) — 클라이언트에게는 「놀던 연결을
 #   상대가 닫았다」다.
+# - `stray_after_bodyless:` 문자열이면 본문이 없는 응답(204) 뒤에 그 바이트를 덧붙인다 — 고장 난 서버 · 프록시.
 class KeepAliveServer
   ACCESS = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzIn0.c2ln"
 
-  def initialize(drop_reused_post: false, close_after_reply: false)
+  def initialize(drop_reused_post: false, close_after_reply: false, stray_after_bodyless: nil)
     @drop_reused_post = drop_reused_post
     @close_after_reply = close_after_reply
+    @stray = stray_after_bodyless
     @lock = Mutex.new
     @log = []
     @accepted = 0
@@ -117,6 +119,7 @@ class KeepAliveServer
     head << "Location: #{url}#{path}/new-id\r\n" if status.start_with?("201")
     head << "Content-Length: #{body.bytesize}\r\n\r\n"
     sock.write(head, body)
+    sock.write(@stray) if @stray && status.start_with?("204")
   end
 
   def reply_for(verb, path)

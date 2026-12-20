@@ -81,6 +81,21 @@ RSpec.describe KeycloakSdk::KeycloakClient do
     end
   end
 
+  context "when the server writes stray bytes after a response with no body" do
+    let(:server) { KeepAliveServer.new(stray_after_bodyless: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}") }
+
+    # 204 뒤의 바이트는 net-http 가 읽지 않는다 — 그 연결을 다시 쓰면 다음 요청이 그것을 제 응답으로 읽었다(Grok 레그).
+    it "does not reuse the connection that answered a bodyless response" do
+      kc = client(server.url)
+      expect(kc.auth.logout(refresh_token: "r")).to be_nil
+      expect(kc.auth.introspect("t").active).to be(true)
+
+      expect(server.log).to eq(["1 POST /realms/r/protocol/openid-connect/logout", "2 #{introspect}"])
+    ensure
+      kc&.close
+    end
+  end
+
   it "gives concurrent requests their own connections, all answered" do
     kc = client(server.url)
     threads = Array.new(6) { Thread.new { Array.new(4) { kc.auth.introspect("t").active } } }

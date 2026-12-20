@@ -418,11 +418,14 @@ module KeycloakSdk
     # 돌려놓는다. 꺼내고 돌려놓는 것만 잠근다(한 `Net::HTTP` 는 한 번에 한 스레드). 유휴는 대상마다 `IDLE_PER_TARGET` 까지,
     # `close` 가 닫고, fork 한 자식은 부모의 풀을 닫지 않고 버린다(TLS 종료 바이트를 부모의 연결에 쓰지 않게).
     # 다시 쓰기 전 판정은 net-http 의 `begin_transport` 다 — `keep_alive_timeout`(2 초) 넘게 놀았거나 상대가 닫았으면(EOF)
-    # 보내기 전에 새로 연다. 보낸 뒤 끊기면 net-http 는 멱등 메서드만 한 번 다시 보내고 POST 는 다시 보내지 않는다(아홉
-    # 공통 · `reused.?conn.*post`). 오류로 끝난 요청의 연결은 돌려놓지 않는다(net-http 가 이미 소켓을 닫았다).
+    # 보내기 전에 새로 연다. 보낸 뒤 끊기면 어떤 메서드도 다시 보내지 않는다 — 원판 `configure_request` 가 요청마다
+    # `max_retries = 0` 이다(POST 는 아홉 공통 · `reused.?conn.*post`). 오류로 끝난 요청의 연결은 돌려놓지 않는다.
+    # ⚠️ 본문이 없는 응답(1xx · 204 · 205 · 304 · HEAD)의 연결도 돌려놓지 않는다 — net-http 는 그 뒤 바이트를 읽지 않아,
+    # 서버 · 프록시가 덧붙인 바이트를 다음 요청이 제 응답으로 읽었다(`connection_reuse_spec`).
     # ⚠️ `Net::HTTP` 의 하위 클래스가 아니다(위 `BoundedTransport` 주석) — 어댑터의 하위 클래스다.
     class ReusingAdapter < Faraday::Adapter::NetHttp
       IDLE_PER_TARGET = 16
+      BODYLESS = [204, 205, 304].freeze
 
       def initialize(...)
         super
@@ -438,7 +441,9 @@ module KeycloakSdk
         http = kcsdk_checkout(target)
         http ? configure_request(http, env[:request]) : (http = build_connection(env))
         result = yield http
-        kcsdk_checkin(target, http)
+        status = env.status.to_i
+        bodyless = env[:method] == :head || status < 200 || BODYLESS.include?(status)
+        bodyless ? kcsdk_finish(http) : kcsdk_checkin(target, http)
         result
       rescue Exception # rubocop:disable Lint/RescueException -- 어떤 실패든 그 연결은 풀로 돌아가지 않는다
         kcsdk_finish(http)
