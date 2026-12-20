@@ -45,7 +45,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * 연결 재사용 — {@link BoundedTransport} 의 프로세스 풀은 HttpURLConnection 의 keep-alive 처럼 연결을 다시 쓰되, 한도 안에서다:
  * EOF 까지 읽은 응답의 연결만 풀로 돌아가고(재사용), 넘침·거부·실패의 연결은 읽지 않고 끊겨 돌아가지 않으며, 같은 TLS 근원의 교환만
- * 연결을 함께 쓰고, 쉬는 동안 서버가 닫은 연결은 빌려줄 때 걸러지거나 한 번 다시 보내진다. 백그라운드 스레드가 없고, 거부하며 닫는
+ * 연결을 함께 쓰고, 쉬는 동안 서버가 닫은 연결은 빌려줄 때 걸러진다(GET 만 한 번 다시 보낸다). 백그라운드 스레드가 없고, 거부하며 닫는
  * TLS 연결은 조용한 서버 앞에서 기다리지 않는다.
  *
  * <p>⚠️ 풀은 프로세스에 하나다 — 시험마다 새 서버(새 포트 = 새 경로)를 써서 서로의 연결을 다시 쓰지 않는다. 연결 수는 서버가 받아들인
@@ -581,10 +581,10 @@ class ConnectionReuseTest {
   // ───────────── 쉬는 동안 닫힌 연결 ─────────────
 
   /**
-   * 쉬는 동안 서버가 닫은 연결(Connection: close 없이)을 곧바로 다시 쓰면 응답 바이트 하나 없이 끊긴다 — 그때만 새 연결로 한 번 다시
-   * 보낸다. 서버는 그 요청을 한 번 받는다.
+   * 쉬는 동안 서버가 닫은 연결(Connection: close 없이)은 곧바로(빌려줄 때 보는 예전 창 2 초 안에) 다시 써도 빌려줄 때의 생존 확인이
+   * 거르고 새 연결로 간다 — 다시 보내기가 아니다(POST 는 다시 보내지 않는다). 서버는 그 요청을 한 번 받는다.
    */
-  @Test void aConnectionTheServerClosedWhileIdle_isSentAgainOnce() throws Exception {
+  @Test void aConnectionTheServerClosedWhileIdle_isReplacedWhenLeased() throws Exception {
     try (RawServer server = new RawServer(null, p -> {
       if (p.index == 1) {
         p.readRequest();
@@ -595,7 +595,7 @@ class ConnectionReuseTest {
     })) {
       AuthClient auth = authClient("http://127.0.0.1:" + server.port());
       assertTrue(auth.introspect("tok").isActive());
-      Thread.sleep(200); // 서버의 FIN 이 닿을 시간 — 빌려줄 때 보는 시간(2 초)보다 짧다
+      Thread.sleep(200); // 서버의 FIN 이 닿을 시간 — 예전 생존 확인 창(2 초)보다 짧다
       assertTrue(auth.introspect("tok").isActive());
       assertEquals(2, server.accepted.get());
       assertEquals(List.of("1 POST", "2 POST"),
@@ -614,28 +614,31 @@ class ConnectionReuseTest {
     }
   }
 
-  /** 다시 보낸 시도도 응답 없이 끊기면 거기서 끝난다 — 한 번만 다시 보낸다(서버는 그 요청을 두 번까지만 받는다). */
+  /** GET 의 다시 보낸 시도도 응답 없이 끊기면 거기서 끝난다 — 한 번만 다시 보낸다(서버는 그 GET 을 두 번까지만 받는다). */
   @Test void theStaleRetry_isMadeOnlyOnce() throws Exception {
+    byte[] keys = ok(utf8("{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"k1\",\"n\":\"AQAB\",\"e\":\"AQAB\"}]}"));
     try (RawServer server = new RawServer(null, p -> {
       p.readRequest();
-      if (p.index == 1) p.write(ok(ACTIVE)); // 첫 연결만 답하고 닫는다 · 다음 연결은 받고 답하지 않고 닫는다
+      if (p.index == 1) {
+        p.write(keys);
+        p.readRequest(); // 다시 쓴 연결 — 다 읽고 답 없이 닫는다
+      } // 다음 연결은 받고 답하지 않고 닫는다
     })) {
-      AuthClient auth = authClient("http://127.0.0.1:" + server.port());
-      assertTrue(auth.introspect("tok").isActive());
-      Thread.sleep(200);
-      KeycloakTransportException e = assertThrows(KeycloakTransportException.class, () -> auth.introspect("tok"));
-      assertEquals(BoundedTransport.INVALID_RESPONSE, e.getCause().getMessage());
+      URL certs = URI.create("http://127.0.0.1:" + server.port() + "/certs").toURL();
+      NoRedirectResourceRetriever jwks = new NoRedirectResourceRetriever(2_000, 5_000);
+      assertNotNull(jwks.fetch(certs));
+      assertThrows(IOException.class, () -> jwks.fetch(certs));
       assertEquals(2, server.accepted.get());
-      assertEquals(2, server.requests.size(), () -> server.requests.toString());
+      assertEquals(List.of("1 GET", "1 GET", "2 GET"),
+          server.requests.stream().map(r -> r.substring(0, r.indexOf(' ', 2))).collect(Collectors.toList()));
     }
   }
 
   /**
-   * 다시 보내기는 새 연결로 간다 — 함께 쉬던 연결 둘이 모두 죽었으면(서버가 둘 다 닫았다) 첫 시도가 하나를 빌려 끊기고, 다시 보내기는 다른
-   * 죽은 연결이 아니라 새 연결을 맺는다(다시 보내기 전에 쉬는 연결을 닫는다). 그 호출은 성공한다 — 다시 보내기가 남은 죽은 연결을
-   * 빌렸다면 두 시도 모두 끊겨 실패했을 것이다.
+   * 함께 쉬던 연결 둘이 모두 죽었으면(서버가 둘 다 닫았다) 빌려줄 때의 생존 확인이 둘 다 거르고 새 연결을 맺는다 — 그 호출은 성공한다.
+   * 남은 죽은 연결을 빌렸다면 POST 는 다시 보내지 않으므로 실패했을 것이다.
    */
-  @Test void theStaleRetry_goesOutOnAFreshConnection_evenWhenOtherPooledConnectionsAreStale() throws Exception {
+  @Test void stalePooledConnections_areAllSkippedWhenLeased() throws Exception {
     java.util.concurrent.CountDownLatch both = new java.util.concurrent.CountDownLatch(2);
     try (RawServer server = new RawServer(null, p -> {
       if (p.index <= 2) {
@@ -655,14 +658,14 @@ class ConnectionReuseTest {
       } finally {
         cancelAll(pair);
       }
-      Thread.sleep(300); // 두 연결의 FIN 이 닿을 시간 — 빌려줄 때 보는 시간(2 초)보다 짧다
+      Thread.sleep(300); // 두 연결의 FIN 이 닿을 시간 — 예전 생존 확인 창(2 초)보다 짧다
       assertTrue(auth.introspect("c").isActive());
       assertEquals(3, server.accepted.get(), () -> server.requests.toString());
     }
   }
 
-  /** 쉬는 동안 RST 로 끊긴 연결 — 다시 쓰면 연결 재설정(SocketException)이고, 응답 바이트 없이 끊긴 것이라 한 번 다시 보낸다. */
-  @Test void aConnectionTheServerResetWhileIdle_isSentAgainOnce() throws Exception {
+  /** 쉬는 동안 RST 로 끊긴 연결 — 빌려줄 때의 생존 확인이 거르고 새 연결로 간다(다시 보내기가 아니다). */
+  @Test void aConnectionTheServerResetWhileIdle_isReplacedWhenLeased() throws Exception {
     try (RawServer server = new RawServer(null, p -> {
       if (p.index == 1) {
         p.readRequest();
@@ -683,10 +686,11 @@ class ConnectionReuseTest {
   }
 
   /**
-   * 다시 쓴 연결에서 서버가 요청을 다 읽고 답 없이 닫으면(응답 바이트 0 — NoHttpResponseException) 한 번 다시 보낸다. ⚠️ 그래서 서버는
-   * 그 요청을 두 번 받는다 — 응답 바이트가 없으면 처리됐는지 알 수 없다. HttpURLConnection 도 이때 다시 보냈다(새 연결이어도).
+   * 다시 쓴 연결에서 서버가 POST 를 다 읽고 답 없이 닫으면(응답 바이트 0 — NoHttpResponseException) 다시 보내지 않는다 — 응답 바이트가
+   * 없으면 처리됐는지 알 수 없고, 처리된 코드 교환 · 회전하는 refresh · 로그아웃을 되풀이하면 결과가 바뀐다(등록부 reused-conn-post-resend ·
+   * python #747 과 같은 판정 — 자매 여섯도 전송 오류다, 실측 2026-12-20). 예전에는 한 번 다시 보내 서버가 그 POST 를 두 번 받았다.
    */
-  @Test void aReusedConnectionClosedAfterReadingTheRequest_isSentAgainOnce() throws Exception {
+  @Test void aReusedConnectionClosedAfterReadingAPost_isNotSentAgain() throws Exception {
     try (RawServer server = new RawServer(null, p -> {
       if (p.index == 1) {
         p.readRequest();
@@ -698,9 +702,38 @@ class ConnectionReuseTest {
     })) {
       AuthClient auth = authClient("http://127.0.0.1:" + server.port());
       assertTrue(auth.introspect("tok").isActive());
-      assertTrue(auth.introspect("tok").isActive());
-      assertEquals(2, server.accepted.get());
-      assertEquals(List.of("1 POST", "1 POST", "2 POST"),
+      KeycloakTransportException e = assertThrows(KeycloakTransportException.class, () -> auth.introspect("tok"));
+      assertEquals(BoundedTransport.INVALID_RESPONSE, e.getCause().getMessage());
+      assertEquals(1, server.accepted.get());
+      assertEquals(List.of("1 POST", "1 POST"),
+          server.requests.stream().map(r -> r.substring(0, r.indexOf(' ', 2))).collect(Collectors.toList()));
+    }
+  }
+
+  /**
+   * GET(JWKS)은 다시 쓴 연결이 응답 바이트 없이 끊기면 새 연결로 한 번 다시 보낸다 — 되풀이해도 결과가 같다(RFC 9110 §9.2.2). 다시 보낸
+   * 시도도 답이 없으면 거기서 끝난다(서버는 그 GET 을 두 번까지만 받는다).
+   */
+  @Test void aReusedConnectionClosedAfterReadingAGet_isSentAgainOnce() throws Exception {
+    byte[] keys = ok(utf8("{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"k1\",\"n\":\"AQAB\",\"e\":\"AQAB\"}]}"));
+    try (RawServer server = new RawServer(null, p -> {
+      if (p.index == 1) {
+        p.readRequest();
+        p.write(keys);
+        p.readRequest(); // 다 읽고 답 없이 닫는다
+        return;
+      }
+      if (p.index == 2) {
+        p.serveAll(keys);
+        return;
+      }
+      p.readRequest(); // 셋째 연결 — 받고 답하지 않는다
+    })) {
+      URL certs = URI.create("http://127.0.0.1:" + server.port() + "/certs").toURL();
+      NoRedirectResourceRetriever jwks = new NoRedirectResourceRetriever(2_000, 5_000);
+      assertNotNull(jwks.fetch(certs));
+      assertNotNull(jwks.fetch(certs));
+      assertEquals(List.of("1 GET", "1 GET", "2 GET"),
           server.requests.stream().map(r -> r.substring(0, r.indexOf(' ', 2))).collect(Collectors.toList()));
     }
   }

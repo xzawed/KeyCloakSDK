@@ -1,0 +1,4 @@
+langs: php
+section: Fixed
+---
+PHP: SDK 가 만드는 Guzzle 클라이언트(auth · admin)가 POST 마다 새 연결을 맺습니다 — libcurl 은 다시 쓴 연결이 응답 바이트 없이 끊기면 POST 도 다시 보내, 처리된 코드 교환 · refresh · 로그아웃 · admin 생성이 서버에 두 번 닿았습니다. 이제 그 경우는 전송 오류입니다(다른 SDK 와 같습니다). GET · PUT · DELETE 는 연결을 계속 다시 씁니다. 직접 만든 Guzzle 클라이언트를 `AuthClient` 에 넘긴다면 그 클라이언트도 POST 에 `CURLOPT_FRESH_CONNECT` 를 달아야 합니다.

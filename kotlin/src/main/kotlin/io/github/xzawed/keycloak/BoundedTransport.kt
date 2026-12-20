@@ -96,8 +96,8 @@ import javax.net.ssl.SSLSocketFactory
  * 소비자에게 소켓이 클라이언트 수만큼 쌓인다(AuthClient.close 는 아무것도 닫지 않는다 — 소유하는 풀이 없다). 경로(호스트·포트·프록시)마다
  * [MAX_PER_ROUTE] 개까지 — admin 레인의 RESTEasy 풀과 같은 수이고, 넘는 동시 호출은 읽기 타임아웃만큼 연결을 기다린다([MAX_PER_ROUTE]). 백그라운드 스레드가
  * 없다: 쉰 지 [IDLE_MILLIS] ms(서버의 `Keep-Alive: timeout` 이 더 짧으면 그것 — [idleMillis])가 지난 연결은 다음 교환이 닫고,
- * [VALIDATE_AFTER_MILLIS] ms 넘게 쉰 연결은 빌려줄 때 살아 있는지 본다. 다시 쓴 연결이 응답 바이트 하나 없이 끊기면(쉬는 동안 서버가
- * 닫았다) 쉬는 연결을 닫고 새 연결로 한 번 다시 보낸다. 연결에는 맺을 때의 TLS 근원([TlsKey])을 달아 같은 근원의 교환만 다시 쓴다.
+ * [VALIDATE_AFTER_MILLIS] ms 넘게 쉰 연결은 빌려줄 때 살아 있는지 본다. 다시 쓴 연결이 응답 바이트 하나 없이 끊기면 GET(JWKS)만
+ * 쉬는 연결을 닫고 새 연결로 한 번 다시 보낸다 — POST 는 다시 보내지 않는다([STALE_ONCE]). 연결에는 맺을 때의 TLS 근원([TlsKey])을 달아 같은 근원의 교환만 다시 쓴다.
  *
  * ⚠️ Kotlin 에서만: 코루틴 취소([onIo] 의 `runInterruptible`)는 이 운송에서 **풀의 기다림만** 끊는다 — 플랫폼 스레드의 소켓 읽기는
  * 인터럽트를 무시한다. 기다림이 끊긴 호출은 연결을 빌리지 않았으므로 남기는 것이 없다(`ConnectionReuseTest` 의 취소 사례들).
@@ -131,8 +131,12 @@ internal object BoundedTransport {
     /** 쉬는 연결의 수명 — HttpURLConnection 의 기본(KeepAliveCache 5 초). */
     const val IDLE_MILLIS: Long = 5_000
 
-    /** 이보다 오래 쉰 연결은 빌려줄 때 1 ms 읽기로 살아 있는지 본다(HttpClient 의 기본값). */
-    const val VALIDATE_AFTER_MILLIS: Int = 2_000
+    /**
+     * 이보다 오래 쉰 연결은 빌려줄 때 1 ms 읽기로 살아 있는지 본다 — 사실상 빌릴 때마다다. 쉬는 동안 서버가 닫은 연결을 거르는 자리가
+     * 여기뿐이다: POST 는 응답 없이 끊겨도 다시 보내지 않는다([STALE_ONCE]). HttpClient 의 기본값 2,000 ms 에서는 그보다 짧게 쉰 닫힌
+     * 연결에 POST 가 실려 전송 오류였다(ConnectionReuseTest 의 쉬는 동안 닫힌 칸들). 값은 살아 있는 연결의 호출마다 최대 1 ms 다.
+     */
+    const val VALIDATE_AFTER_MILLIS: Int = 1
 
     /** 하위 운송이 응답을 해석하지 못했다 — HttpURLConnection 이 같은 경우에 쓰는 말 그대로. 응답을 인용하지 않는다. */
     const val INVALID_RESPONSE: String = "Invalid Http response"
@@ -256,17 +260,21 @@ internal object BoundedTransport {
         }
 
     /**
-     * 한 번만 다시 보낸다 — 풀에서 꺼낸(다시 쓰는) 연결이 응답 바이트 하나 없이 끊겼을 때만(쉬는 동안 서버가 닫은 연결). 새 연결의 실패와
-     * 응답이 오다 끊긴 것은 다시 보내지 않는다 — 서버가 처리한 요청(인가 코드·회전하는 refresh 토큰)을 두 번 보내지 않게. 다시 보내기 전에
-     * 쉬는 연결을 모두 닫는다 — 하나가 죽었으면 함께 쉬던 것들도 그럴 수 있어(서버가 다시 떴다) 다시 보내기가 또 죽은 연결을 빌리지 않게, 새
-     * 연결로 간다. 시도 수의 한도는 그 사이 다른 교환이 죽은 연결을 돌려준 경우를 묶는다.
+     * GET 만, 한 번만 다시 보낸다 — 풀에서 꺼낸(다시 쓰는) 연결이 응답 바이트 하나 없이 끊겼을 때만. 응답 바이트가 없으면 서버가 요청을 다
+     * 읽고 처리했는지 알 수 없어, 되풀이하면 결과가 바뀌는 POST(코드 교환 · 회전하는 refresh · 로그아웃 · introspection · client_credentials)는
+     * 다시 보내지 않는다 — 그 실패는 전송 오류다(등록부 reused-conn-post-resend · python #747 · 자매 여섯과 같다 · Java 동형). 쉬는 동안
+     * 서버가 닫은 연결은 다시 보내기가 아니라 빌려줄 때의 생존 확인이 거른다([VALIDATE_AFTER_MILLIS]). 새 연결의 실패와 응답이 오다 끊긴
+     * 것은 GET 도 다시 보내지 않는다. 다시 보내기 전에 쉬는 연결을 모두 닫는다 — 하나가 죽었으면 함께 쉬던 것들도 그럴 수 있어(서버가 다시
+     * 떴다) 다시 보내기가 또 죽은 연결을 빌리지 않게, 새 연결로 간다. 시도 수의 한도는 그 사이 다른 교환이 죽은 연결을 돌려준 경우를 묶는다.
      */
     private val STALE_ONCE =
         HttpRequestRetryHandler { failure, attempt, context ->
+            val request: HttpRequest? = HttpClientContext.adapt(context).request
             val stale =
                 attempt == 1 &&
                     context.getAttribute(FRESH) == null &&
                     context.getAttribute(UNANSWERED) != null &&
+                    request?.requestLine?.method == "GET" &&
                     (failure is NoHttpResponseException || failure is SocketException)
             if (stale) POOL.closeIdleConnections(0, TimeUnit.MILLISECONDS)
             stale

@@ -109,8 +109,8 @@ import org.apache.http.util.CharArrayBuffer;
  * 쌓인다. 경로(호스트·포트·프록시)마다 {@value #MAX_PER_ROUTE} 개까지 — admin 레인의 RESTEasy 풀과 같은 수이고, 넘는 동시 호출은 읽기
  * 타임아웃만큼 연결을 기다린다({@link #MAX_PER_ROUTE}). 백그라운드 스레드가 없다: 쉰 지 {@value #IDLE_MILLIS} ms(서버의 {@code Keep-Alive: timeout} 이 더
  * 짧으면 그것 — {@link #idleMillis})가 지난 연결은 다음 교환이 닫고, {@value #VALIDATE_AFTER_MILLIS} ms 넘게 쉰 연결은 빌려줄 때 살아
- * 있는지 본다. 다시 쓴 연결이 응답 바이트 하나 없이 끊기면(쉬는 동안 서버가 닫았다) 한 번 다시 보낸다 — HttpURLConnection 도
- * 그랬다(그쪽은 새 연결의 실패도 다시 보낸다). 연결에는 맺을 때의 TLS 근원({@link TlsKey})을 달아 같은 근원의 교환만 다시 쓴다 —
+ * 있는지 본다. 다시 쓴 연결이 응답 바이트 하나 없이 끊기면 GET(JWKS)만 한 번 다시 보낸다 — POST 는 서버가 처리했을지 몰라 다시 보내지
+ * 않는다({@link #STALE_ONCE} — HttpURLConnection 은 POST 도 다시 보냈다). 연결에는 맺을 때의 TLS 근원({@link TlsKey})을 달아 같은 근원의 교환만 다시 쓴다 —
  * HttpURLConnection 은 소켓 팩토리만 가려 검증기가 다른 교환도 검증 없이 다시 썼다.
  *
  * <p>⚠️ <b>HttpURLConnection 과 같아야 하는 것</b>(실측 대조 — {@code TransportParityTest}): 요청 머리(User-Agent ·
@@ -139,8 +139,12 @@ final class BoundedTransport {
   static final int MAX_PER_ROUTE = 50;
   /** 쉬는 연결의 수명 — HttpURLConnection 의 기본(KeepAliveCache 5 초). */
   static final long IDLE_MILLIS = 5_000;
-  /** 이보다 오래 쉰 연결은 빌려줄 때 1 ms 읽기로 살아 있는지 본다(HttpClient 의 기본값). */
-  static final int VALIDATE_AFTER_MILLIS = 2_000;
+  /**
+   * 이보다 오래 쉰 연결은 빌려줄 때 1 ms 읽기로 살아 있는지 본다 — 사실상 빌릴 때마다다. 쉬는 동안 서버가 닫은 연결을 거르는 자리가
+   * 여기뿐이다: POST 는 응답 없이 끊겨도 다시 보내지 않는다({@link #STALE_ONCE}). HttpClient 의 기본값 2,000 ms 에서는 그보다 짧게
+   * 쉰 닫힌 연결에 POST 가 실려 전송 오류였다(ConnectionReuseTest 의 쉬는 동안 닫힌 칸들). 값은 살아 있는 연결의 호출마다 최대 1 ms 다.
+   */
+  static final int VALIDATE_AFTER_MILLIS = 1;
   /** 하위 운송이 응답을 해석하지 못했다 — HttpURLConnection 이 같은 경우에 쓰는 말 그대로. 응답을 인용하지 않는다. */
   static final String INVALID_RESPONSE = "Invalid Http response";
   /** 응답 머리·청크 줄·트레일러가 한도를 넘었다. 응답을 인용하지 않는다. */
@@ -309,14 +313,17 @@ final class BoundedTransport {
       (response, context) -> idleMillis(DefaultConnectionKeepAliveStrategy.INSTANCE.getKeepAliveDuration(response, context));
 
   /**
-   * 한 번만 다시 보낸다 — 풀에서 꺼낸(다시 쓰는) 연결이 응답 바이트 하나 없이 끊겼을 때만(쉬는 동안 서버가 닫은 연결). 새 연결의 실패와
-   * 응답이 오다 끊긴 것은 다시 보내지 않는다 — 서버가 처리한 요청(인가 코드·회전하는 refresh 토큰)을 두 번 보내지 않게. 다시 보내기
-   * 전에 쉬는 연결을 모두 닫는다 — 하나가 죽었으면 함께 쉬던 것들도 그럴 수 있어(서버가 다시 떴다) 다시 보내기가 또 죽은 연결을 빌리지
-   * 않게, 새 연결로 간다(HttpURLConnection 도 다시 보낼 때 새 연결을 열었다). 시도 수의 한도는 그 사이 다른 교환이 죽은 연결을 돌려준
-   * 경우를 묶는다.
+   * GET 만, 한 번만 다시 보낸다 — 풀에서 꺼낸(다시 쓰는) 연결이 응답 바이트 하나 없이 끊겼을 때만. 응답 바이트가 없으면 서버가 요청을 다
+   * 읽고 처리했는지 알 수 없어, 되풀이하면 결과가 바뀌는 POST(코드 교환 · 회전하는 refresh · 로그아웃 · introspection · client_credentials)는
+   * 다시 보내지 않는다 — 그 실패는 전송 오류다(등록부 reused-conn-post-resend · python #747 · 자매 여섯과 같다). 쉬는 동안 서버가 닫은
+   * 연결은 다시 보내기가 아니라 빌려줄 때의 생존 확인이 거른다({@link #VALIDATE_AFTER_MILLIS}). 새 연결의 실패와 응답이 오다 끊긴 것은
+   * GET 도 다시 보내지 않는다. 다시 보내기 전에 쉬는 연결을 모두 닫는다 — 하나가 죽었으면 함께 쉬던 것들도 그럴 수 있어(서버가 다시 떴다)
+   * 다시 보내기가 또 죽은 연결을 빌리지 않게, 새 연결로 간다. 시도 수의 한도는 그 사이 다른 교환이 죽은 연결을 돌려준 경우를 묶는다.
    */
   private static final HttpRequestRetryHandler STALE_ONCE = (failure, attempt, context) -> {
+    HttpRequest request = HttpClientContext.adapt(context).getRequest();
     boolean stale = attempt == 1 && context.getAttribute(FRESH) == null && context.getAttribute(UNANSWERED) != null
+        && request != null && "GET".equals(request.getRequestLine().getMethod())
         && (failure instanceof NoHttpResponseException || failure instanceof SocketException);
     if (stale) BoundedTransport.POOL.closeIdleConnections(0, TimeUnit.MILLISECONDS);
     return stale;
