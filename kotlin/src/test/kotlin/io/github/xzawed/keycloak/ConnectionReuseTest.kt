@@ -591,10 +591,10 @@ internal class ConnectionReuseTest {
 
     // ───────────── 쉬는 동안 닫힌 연결 ─────────────
 
-    // 쉬는 동안 서버가 닫은 연결(Connection: close 없이)을 곧바로 다시 쓰면 응답 바이트 하나 없이 끊긴다 — 그때만 새 연결로 한 번 다시
-    // 보낸다. 서버는 그 요청을 한 번 받는다.
+    // 쉬는 동안 서버가 닫은 연결(Connection: close 없이)은 곧바로(빌려줄 때 보는 예전 창 2 초 안에) 다시 써도 빌려줄 때의 생존 확인이
+    // 거르고 새 연결로 간다 — 다시 보내기가 아니다(POST 는 다시 보내지 않는다). 서버는 그 요청을 한 번 받는다.
     @Test
-    fun `a connection the server closed while idle is sent again once`() {
+    fun `a connection the server closed while idle is replaced when leased`() {
         CrtRawServer(null) { p ->
             if (p.index == 1) {
                 p.readRequest()
@@ -605,7 +605,7 @@ internal class ConnectionReuseTest {
         }.use { server ->
             val auth = crtAuth("http://127.0.0.1:${server.port}")
             runBlocking { assertTrue(auth.introspect("tok").active) }
-            Thread.sleep(200) // 서버의 FIN 이 닿을 시간 — 빌려줄 때 보는 시간(2 초)보다 짧다
+            Thread.sleep(200) // 서버의 FIN 이 닿을 시간 — 예전 생존 확인 창(2 초)보다 짧다
             runBlocking { assertTrue(auth.introspect("tok").active) }
             assertEquals(2, server.accepted.get())
             assertEquals(listOf("1 POST", "2 POST"), server.connectionsAndMethods())
@@ -624,28 +624,30 @@ internal class ConnectionReuseTest {
         }
     }
 
-    // 다시 보낸 시도도 응답 없이 끊기면 거기서 끝난다 — 한 번만 다시 보낸다(서버는 그 요청을 두 번까지만 받는다).
+    // GET 의 다시 보낸 시도도 응답 없이 끊기면 거기서 끝난다 — 한 번만 다시 보낸다(서버는 그 GET 을 두 번까지만 받는다).
     @Test
     fun `the stale retry is made only once`() {
+        val keys = crtOk("""{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}""".toByteArray())
         CrtRawServer(null) { p ->
             p.readRequest()
-            if (p.index == 1) p.write(crtOk(CRT_ACTIVE)) // 첫 연결만 답하고 닫는다 · 다음 연결은 받고 답하지 않고 닫는다
+            if (p.index == 1) {
+                p.write(keys)
+                p.readRequest() // 다시 쓴 연결 — 다 읽고 답 없이 닫는다
+            } // 다음 연결은 받고 답하지 않고 닫는다
         }.use { server ->
-            val auth = crtAuth("http://127.0.0.1:${server.port}")
-            runBlocking { assertTrue(auth.introspect("tok").active) }
-            Thread.sleep(200)
-            val e = assertFailsWith<KeycloakTransportException> { runBlocking { auth.introspect("tok") } }
-            assertEquals(CRT_INVALID_RESPONSE, e.cause?.message)
+            val certs = URI("http://127.0.0.1:${server.port}/certs").toURL()
+            val jwks = NoRedirectResourceRetriever(2_000, 5_000)
+            assertNotNull(jwks.retrieveResource(certs))
+            assertFailsWith<IOException> { jwks.retrieveResource(certs) }
             assertEquals(2, server.accepted.get())
-            assertEquals(2, server.requests.size, server.requests.toString())
+            assertEquals(listOf("1 GET", "1 GET", "2 GET"), server.connectionsAndMethods())
         }
     }
 
-    // 다시 보내기는 새 연결로 간다 — 함께 쉬던 연결 둘이 모두 죽었으면(서버가 둘 다 닫았다) 첫 시도가 하나를 빌려 끊기고, 다시 보내기는
-    // 다른 죽은 연결이 아니라 새 연결을 맺는다(다시 보내기 전에 쉬는 연결을 닫는다). 그 호출은 성공한다 — 다시 보내기가 남은 죽은 연결을
-    // 빌렸다면 두 시도 모두 끊겨 실패했을 것이다.
+    // 함께 쉬던 연결 둘이 모두 죽었으면(서버가 둘 다 닫았다) 빌려줄 때의 생존 확인이 둘 다 거르고 새 연결을 맺는다 — 그 호출은 성공한다.
+    // 남은 죽은 연결을 빌렸다면 POST 는 다시 보내지 않으므로 실패했을 것이다.
     @Test
-    fun `the stale retry goes out on a fresh connection even when other pooled connections are stale`() {
+    fun `stale pooled connections are all skipped when leased`() {
         val both = CountDownLatch(2)
         CrtRawServer(null) { p ->
             if (p.index <= 2) {
@@ -665,15 +667,15 @@ internal class ConnectionReuseTest {
                 assertTrue(a.await())
                 assertTrue(b.await())
             }
-            Thread.sleep(300) // 두 연결의 FIN 이 닿을 시간 — 빌려줄 때 보는 시간(2 초)보다 짧다
+            Thread.sleep(300) // 두 연결의 FIN 이 닿을 시간 — 예전 생존 확인 창(2 초)보다 짧다
             runBlocking { assertTrue(auth.introspect("c").active) }
             assertEquals(3, server.accepted.get(), server.requests.toString())
         }
     }
 
-    // 쉬는 동안 RST 로 끊긴 연결 — 다시 쓰면 연결 재설정(SocketException)이고, 응답 바이트 없이 끊긴 것이라 한 번 다시 보낸다.
+    // 쉬는 동안 RST 로 끊긴 연결 — 빌려줄 때의 생존 확인이 거르고 새 연결로 간다(다시 보내기가 아니다).
     @Test
-    fun `a connection the server reset while idle is sent again once`() {
+    fun `a connection the server reset while idle is replaced when leased`() {
         CrtRawServer(null) { p ->
             if (p.index == 1) {
                 p.readRequest()
@@ -692,10 +694,11 @@ internal class ConnectionReuseTest {
         }
     }
 
-    // 다시 쓴 연결에서 서버가 요청을 다 읽고 답 없이 닫으면(응답 바이트 0 — NoHttpResponseException) 한 번 다시 보낸다. ⚠️ 그래서 서버는
-    // 그 요청을 두 번 받는다 — 응답 바이트가 없으면 처리됐는지 알 수 없다. HttpURLConnection 도 이때 다시 보냈다(새 연결이어도).
+    // 다시 쓴 연결에서 서버가 POST 를 다 읽고 답 없이 닫으면(응답 바이트 0 — NoHttpResponseException) 다시 보내지 않는다 — 응답 바이트가
+    // 없으면 처리됐는지 알 수 없고, 처리된 코드 교환 · 회전하는 refresh · 로그아웃을 되풀이하면 결과가 바뀐다(등록부 reused-conn-post-resend ·
+    // python #747 과 같은 판정 — 자매 여섯도 전송 오류다, 실측 2026-12-20). 예전에는 한 번 다시 보내 서버가 그 POST 를 두 번 받았다.
     @Test
-    fun `a reused connection closed after reading the request is sent again once`() {
+    fun `a reused connection closed after reading a POST is not sent again`() {
         CrtRawServer(null) { p ->
             if (p.index == 1) {
                 p.readRequest()
@@ -706,12 +709,32 @@ internal class ConnectionReuseTest {
             p.serveAll(crtOk(CRT_ACTIVE))
         }.use { server ->
             val auth = crtAuth("http://127.0.0.1:${server.port}")
-            runBlocking {
-                assertTrue(auth.introspect("tok").active)
-                assertTrue(auth.introspect("tok").active)
+            runBlocking { assertTrue(auth.introspect("tok").active) }
+            val e = assertFailsWith<KeycloakTransportException> { runBlocking { auth.introspect("tok") } }
+            assertEquals(CRT_INVALID_RESPONSE, e.cause?.message)
+            assertEquals(1, server.accepted.get())
+            assertEquals(listOf("1 POST", "1 POST"), server.connectionsAndMethods())
+        }
+    }
+
+    // GET(JWKS)은 다시 쓴 연결이 응답 바이트 없이 끊기면 새 연결로 한 번 다시 보낸다 — 되풀이해도 결과가 같다(RFC 9110 §9.2.2).
+    @Test
+    fun `a reused connection closed after reading a GET is sent again once`() {
+        val keys = crtOk("""{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}""".toByteArray())
+        CrtRawServer(null) { p ->
+            if (p.index == 1) {
+                p.readRequest()
+                p.write(keys)
+                p.readRequest() // 다 읽고 답 없이 닫는다
+                return@CrtRawServer
             }
-            assertEquals(2, server.accepted.get())
-            assertEquals(listOf("1 POST", "1 POST", "2 POST"), server.connectionsAndMethods())
+            p.serveAll(keys)
+        }.use { server ->
+            val certs = URI("http://127.0.0.1:${server.port}/certs").toURL()
+            val jwks = NoRedirectResourceRetriever(2_000, 5_000)
+            assertNotNull(jwks.retrieveResource(certs))
+            assertNotNull(jwks.retrieveResource(certs))
+            assertEquals(listOf("1 GET", "1 GET", "2 GET"), server.connectionsAndMethods())
         }
     }
 
