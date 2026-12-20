@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 290건 (열림 22)
+## C. 품질 부채 — 290건 (열림 21)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -511,13 +511,13 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `public-internal-url-split-absent` **[M/L · P2]** issuer · 브라우저 · 백채널 URL 이 `serverUrl` 하나에서 나온다
 - [x] `client-credentials-implemented-twice` **[L/S · 닫힘 2026-12-20 · P3]** 공급자가 제 언어 AuthClient 를 따른다 · 재판정: `provider.?matches.?auth`
 - [x] `token-cache-wall-clock` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `monotonic` · `expires_in_overflow`
-- [ ] `ruby-connection-per-request` **[M/M · P2 · 재추정 2026-12-20]** 요청마다 TCP/TLS 를 새로 연다 — `faraday-net_http_persistent` 는 `BoundedTransport` prepend 를 못 받는다 · `ruby/lib/keycloak_sdk/http.rb:418`
+- [x] `ruby-connection-per-request` **[M/M · 닫힘 2026-12-20 · P2]** `Http::ReusingAdapter` · 재판정: `connection_reuse_spec`
 - [x] `ruby-jwks-fetch-holds-mutex` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `jwks_fetch_in_flight_spec`
 - [x] `php-no-psr-cache-hook` **[M/M · 닫힘 2026-12-20 · P2]** JWKS 만 · 재판정: `JwksPsrCache`
 - [ ] `php-fpm-grant-per-request` **[M/S · P3 · 사람 판정]** FPM 은 요청마다 그랜트 — 토큰 공유 캐시는 인메모리 기본선과 충돌
 - [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `PoolLease`
 - [x] `python-transport-errors-indistinct` **[M/S · 닫힘 2026-12-19 · P2]** `Can't connect to server: <종류>` · 재판정: `transport.?error.?kind`
-- [ ] `client-auth-secret-post-only` **[M/M · P2]** 클라이언트 인증이 `client_secret_post` 고정(node · go) — private_key_jwt · mTLS 불가
+- [ ] `client-auth-secret-post-only` **[M/L · P2 · 전제 정정 2026-12-20]** 아홉 모두 클라이언트 인증이 시크릿뿐(basic · post 는 갈린다) — private_key_jwt · mTLS 불가
 - [x] `node-connect-timeout-unused` **[L/S · 닫힘 2026-12-20 · P2]** 재판정: `connectTimeoutMs dispatcher`
 - [x] `audit-1218-hardcoding` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `introspect.?no.?hint` · `jwks.?refresh.?wait` · `jwks.?min.?refetch.?facade`
 - [x] `audit-1218-hidden-behaviour` **[L/S · 닫힘 2026-12-20 · P3]** 재판정: `sub.?absent` · `stale.?pkce` · `served_value` · `refresh.?keeps`
