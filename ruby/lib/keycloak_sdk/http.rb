@@ -332,7 +332,11 @@ module KeycloakSdk
         @socket.io.extend(ReadDeadline)
       end
 
+      # ⚠️ **지난 요청의 마감을 먼저 푼다** — 다시 쓰는 연결이면 `super` 가 보내기 전에 상대의 EOF 를 살피고, net-http
+      # 0.11.1 부터 그 검사가 `read_nonblock` 이라(0.11.0 은 `eof?` 라 거치지 않았다) 지난 마감에 걸려 `Net::ReadTimeout`
+      # 이 났다(`connection_reuse_spec` 의 놀던 연결 시험 · CI 최신 의존 레인 실측).
       def begin_transport(req)
+        @socket.io.kcsdk_arm_deadline!(nil) if @socket&.io.respond_to?(:kcsdk_arm_deadline!)
         super
         @socket.kcsdk_reset_framing! if @socket.respond_to?(:kcsdk_reset_framing!)
         @socket.io.kcsdk_arm_deadline!(read_timeout) if @socket.io.respond_to?(:kcsdk_arm_deadline!)
