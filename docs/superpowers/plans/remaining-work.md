@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 290건 (열림 23)
+## C. 품질 부채 — 290건 (열림 22)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -520,7 +520,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `client-auth-secret-post-only` **[M/M · P2]** 클라이언트 인증이 `client_secret_post` 고정(node · go) — private_key_jwt · mTLS 불가
 - [x] `node-connect-timeout-unused` **[L/S · 닫힘 2026-12-20 · P2]** 재판정: `connectTimeoutMs dispatcher`
 - [x] `audit-1218-hardcoding` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `introspect.?no.?hint` · `jwks.?refresh.?wait` · `jwks.?min.?refetch.?facade`
-- [ ] `audit-1218-hidden-behaviour` **[L/S · P3 · 묶음]** `sub` 부재 · .NET `TargetSite` · 닫힘: `stale.?pkce` · `served_value` · `refresh.?keeps`
+- [x] `audit-1218-hidden-behaviour` **[L/S · 닫힘 2026-12-20 · P3]** 재판정: `sub.?absent` · `stale.?pkce` · `served_value` · `refresh.?keeps`
 - [x] `reused-conn-post-resend` **[M/S · 닫힘 2026-12-20 · P2]** GET 만 재전송 · 재판정: `reused.?conn.*post`
 - [x] `audit-1218-dead-code` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `admin.?injected.?provider.?no.?secret` · 남은 것 아래 줄
 - [ ] `audit-1218-major-removals` **[L/S · 유예 — 다음 메이저]** java `TokenStore`(폐기 표시) · 비지 않는 `Optional` · .NET `Issuer` · go `Validator` 비공개화 · go 0 값 표현 · php `read()` 의 `$detectVersion`
