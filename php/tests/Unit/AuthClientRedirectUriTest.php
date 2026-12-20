@@ -166,6 +166,17 @@ final class AuthClientRedirectUriTest extends TestCase
         self::assertSame('the-verifier', $this->bodyParam('code_verifier'));
     }
 
+    /** 빈 verifier 는 싣지 않는다 — provider 에 둘 때의 league 규칙(`!empty`) 그대로다(Grok 레그 지목 · 옵션으로 옮기며 바뀌지 않게). */
+    public function testStalePkceVerifierEmptyIsNotSent(): void
+    {
+        $this->auth()->exchangeCode('the-code', '');
+
+        self::assertInstanceOf(RequestInterface::class, $this->sent, '토큰 요청이 나가지 않았다');
+        parse_str((string) $this->sent->getBody(), $params);
+        self::assertSame('authorization_code', $params['grant_type'] ?? null);
+        self::assertArrayNotHasKey('code_verifier', $params);
+    }
+
     private function queryParam(string $url, string $name): string
     {
         $qs = parse_url($url, PHP_URL_QUERY);

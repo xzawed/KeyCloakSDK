@@ -125,7 +125,8 @@ final class AuthClient
         ?string $redirectUri = null,
     ): TokenSet {
         // verifier 는 이 요청의 옵션이다 — provider 에 두면 league 가 뒤따르는 모든 그랜트에 싣는다(`PkceKeycloakProvider::takePkceCode`).
-        $options = ['code' => $code, 'code_verifier' => $codeVerifier];
+        // 빈 값은 싣지 않는다 — provider 에 둘 때 league 의 `!empty` 규칙 그대로다.
+        $options = $codeVerifier === '' ? ['code' => $code] : ['code' => $code, 'code_verifier' => $codeVerifier];
         // ⚠️ 인가 때 쓴 값과 **같아야** 한다(RFC 6749 §4.1.3) — 다르면 Keycloak이 거부한다.
         // null일 때 키를 넣지 않는 이유는 createAuthorizationRequest()와 같다(상류 폴백 보존).
         if ($redirectUri !== null) {
