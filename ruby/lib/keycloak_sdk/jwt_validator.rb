@@ -56,6 +56,7 @@ module KeycloakSdk
       @jwks_store = jwks_store
       @algorithms = algorithms
       @clock_skew = clock_skew
+      @parsed_key_set = nil # [key set, JWT::JWK::Set] — see parsed_key_set
     end
 
     # The expected aud is config.expected_audience (when set) — when unset, client_id as before.
@@ -228,8 +229,21 @@ module KeycloakSdk
         set = @jwks_store.key_set(force: force)
         refetch[:refused] = force && set.equal?(previous)
         previous = set
-        set || { "keys" => [] }
+        set ? parsed_key_set(set) : { "keys" => [] }
       end
+    end
+
+    # 읽은 키셋 — 받은 집합이 지난번과 **같은 객체**면 그때 만든 `JWT::JWK::Set` 을 준다. ⚠️ Hash 를 넘기면 ruby-jwt 가
+    # 검증마다 키를 전부 다시 읽었다(RSA 하나 ≈ 54 µs 실측 · 서명 검증보다 크다 — 등록부 audit-1218-reparse). `JwksStore` 는
+    # 적재마다 새 객체로 바꾸므로 회전 · 재조회 뒤에는 다시 읽는다. ruby-jwt 는 넘긴 Set 을 `dup` 해 키 객체만 함께 쓴다
+    # (키는 읽은 OpenSSL 키를 저장해 둔다 — 여러 스레드가 동시에 처음 읽어도 같은 키를 두 번 만들 뿐이다).
+    def parsed_key_set(set)
+      memo = @parsed_key_set
+      return memo[1] if memo && memo[0].equal?(set)
+
+      parsed = JWT::JWK::Set.new(set)
+      @parsed_key_set = [set, parsed]
+      parsed
     end
 
     def to_validated(payload)
