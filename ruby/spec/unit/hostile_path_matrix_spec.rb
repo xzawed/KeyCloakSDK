@@ -108,6 +108,11 @@ module HostilePathMatrixSpec
     "Http.settling" => "전송 범위 헬퍼 — 블록을 받아 그 동안만 admin 본문 규칙을 건다. 요청을 내지 않는다. 입구는 " \
                        "SettleBody 를 지나는 admin 자원 메서드들이다(http.rb)",
     "Http.read_error_body" => "이미 받은 net-http 응답의 본문 읽기 — 요청을 내지 않는다. 입구는 admin 자원 메서드들이다(http.rb)",
+    "Http::ReusingAdapter#connection" => "Faraday 어댑터 훅 — Faraday 가 요청 Env 와 블록을 넘겨 부른다. SDK 요청은 " \
+                                         "전부 이것을 지나고 그 요청은 부른 메서드의 행에 잡힌다(http.rb · " \
+                                         "connection_reuse_spec)",
+    "Http::ReusingAdapter#close" => "Faraday 어댑터 훅 — Faraday::Connection#close 가 부른다. 풀의 유휴 연결을 닫을 뿐 " \
+                                    "요청을 내지 않는다(KeycloakClient#close · connection_reuse_spec)",
     "JwtValidator.from_config" => "생성 팩토리 — 검증기를 조립할 뿐이다. 검증 요청은 JwtValidator#validate 행(JWKS_FETCH)이다",
     "OidcEndpoints.from_config" => "엔드포인트 조립 — 네트워크가 없다(oidc_endpoints.rb 머리 주석)",
     "TokenSet.from_response" => "이미 받은 본문의 파서 — Hash 가 아니면 요청 없이 AuthError 다. 그 계약은 입구 " \

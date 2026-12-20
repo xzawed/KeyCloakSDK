@@ -413,7 +413,91 @@ module KeycloakSdk
       http.ignore_eof = false
       http.singleton_class.prepend(BoundedTransport)
     end
-    private_constant :BoundedReads, :ConnectFraming, :ReadDeadline, :BoundedTransport, :BOUND_CONNECTION
+    # 연결을 다시 쓰는 `:net_http` 어댑터(등록부 ruby-connection-per-request) — 표준 어댑터는 요청마다 `Net::HTTP.new` +
+    # `start { }` 로 TCP(·TLS)를 열고 닫는다. 이것은 끝난 `Net::HTTP` 를 이 어댑터 인스턴스(= Faraday 연결 하나)의 풀에
+    # 돌려놓는다. 꺼내고 돌려놓는 것만 잠근다(한 `Net::HTTP` 는 한 번에 한 스레드). 유휴는 대상마다 `IDLE_PER_TARGET` 까지,
+    # `close` 가 닫고, fork 한 자식은 부모의 풀을 닫지 않고 버린다(TLS 종료 바이트를 부모의 연결에 쓰지 않게).
+    # 다시 쓰기 전 판정은 net-http 의 `begin_transport` 다 — `keep_alive_timeout`(2 초) 넘게 놀았거나 상대가 닫았으면(EOF)
+    # 보내기 전에 새로 연다. 보낸 뒤 끊기면 net-http 는 멱등 메서드만 한 번 다시 보내고 POST 는 다시 보내지 않는다(아홉
+    # 공통 · `reused.?conn.*post`). 오류로 끝난 요청의 연결은 돌려놓지 않는다(net-http 가 이미 소켓을 닫았다).
+    # ⚠️ `Net::HTTP` 의 하위 클래스가 아니다(위 `BoundedTransport` 주석) — 어댑터의 하위 클래스다.
+    class ReusingAdapter < Faraday::Adapter::NetHttp
+      IDLE_PER_TARGET = 16
+
+      def initialize(...)
+        super
+        @kcsdk_lock = Mutex.new
+        @kcsdk_idle = {}
+        @kcsdk_pid = Process.pid
+      end
+
+      def connection(env)
+        return super unless block_given?
+
+        target = [env[:url].scheme, env[:url].hostname, env[:url].port]
+        http = kcsdk_checkout(target)
+        http ? configure_request(http, env[:request]) : (http = build_connection(env))
+        result = yield http
+        kcsdk_checkin(target, http)
+        result
+      rescue Exception # rubocop:disable Lint/RescueException -- 어떤 실패든 그 연결은 풀로 돌아가지 않는다
+        kcsdk_finish(http)
+        raise
+      end
+
+      def close
+        idle = @kcsdk_lock.synchronize do
+          forked = kcsdk_forked?
+          (forked ? [] : @kcsdk_idle.values.flatten).tap { @kcsdk_idle = {} }
+        end
+        idle.each { |http| kcsdk_finish(http) }
+        super
+      end
+
+      private
+
+      # 원판은 `http.start { }` 블록 안에서 보내 블록이 끝나면 연결을 닫는다 — 여기서는 열려 있지 않을 때만 연다.
+      def request_with_wrapped_block(http, env, &block)
+        http.start unless http.started?
+        http.request(create_request(env)) do |response|
+          save_http_response(env, response)
+          response.read_body(&block) if block
+        end
+      end
+
+      def kcsdk_checkout(target)
+        @kcsdk_lock.synchronize do
+          @kcsdk_idle = {} if kcsdk_forked?
+          @kcsdk_idle[target]&.pop
+        end
+      end
+
+      def kcsdk_checkin(target, http)
+        surplus = @kcsdk_lock.synchronize do
+          next nil if kcsdk_forked?
+
+          idle = (@kcsdk_idle[target] ||= [])
+          idle.size < IDLE_PER_TARGET ? (idle.push(http) && nil) : http
+        end
+        kcsdk_finish(surplus)
+      end
+
+      # 잠근 채 부른다. 자식에서 처음 부르면 pid 를 옮겨 적는다 — 그 뒤로는 자식 자신의 풀이다.
+      def kcsdk_forked?
+        return false if @kcsdk_pid == Process.pid
+
+        @kcsdk_pid = Process.pid
+        true
+      end
+
+      def kcsdk_finish(http)
+        http.finish if http&.started?
+      rescue StandardError
+        nil
+      end
+    end
+    private_constant :BoundedReads, :ConnectFraming, :ReadDeadline, :BoundedTransport, :BOUND_CONNECTION,
+                     :ReusingAdapter
 
     module_function
 
@@ -423,7 +507,7 @@ module KeycloakSdk
         request: { timeout: config.read_timeout, open_timeout: config.connect_timeout }
       ) do |f|
         yield f if block_given?
-        f.adapter :net_http, &BOUND_CONNECTION
+        f.adapter ReusingAdapter, &BOUND_CONNECTION
       end
     end
 

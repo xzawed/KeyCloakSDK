@@ -35,9 +35,8 @@ module KeycloakSdk
         @conn
       end
 
-      # Closes the internal Faraday connection (§4 close contract — KeycloakClient#close delegates to it). With the
-      # `:net_http` adapter each request opens and closes its own socket, so there is nothing to release today: the
-      # call reaches the adapter's no-op `close`. Kept for the cross-language contract.
+      # Closes the internal Faraday connection's idle keep-alive connections (§4 close contract — KeycloakClient#close
+      # delegates to it).
       def close
         @conn.close if @conn.respond_to?(:close)
       end
