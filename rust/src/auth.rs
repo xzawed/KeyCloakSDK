@@ -30,7 +30,7 @@ use openidconnect::{
 use openidconnect::{AsyncHttpClient, HttpClientError, HttpRequest, HttpResponse};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -69,8 +69,8 @@ struct CappedHttp<'a> {
     /// 판정을 이 호출의 깃발로 넘긴다. 요청마다 새 `CappedHttp` 다(`AuthClient::capped`).
     withheld: AtomicBool,
     /// 받은 본문의 `token_type` 문자열 그대로 — oauth2 는 그것을 소문자로 접어 열거형으로 읽어 원래 철자를 잃는다
-    /// ([`to_token_set`]). 문자열이 아니거나 없으면 `None` 이다.
-    served_type: Mutex<Option<String>>,
+    /// ([`to_token_set`]). 문자열이 아니거나 없으면 비어 있다.
+    served_type: OnceLock<String>,
 }
 
 impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
@@ -123,12 +123,12 @@ impl<'c> AsyncHttpClient<'c> for CappedHttp<'_> {
             // ([`carries_oauth_error`]). 200 아닌 상태는 oauth2 가 이미 오류 본문으로 읽는다.
             // 다른 본문 검사보다 먼저다 — 꼬리 붙은 본문은 JSON 객체로 풀리지 않아 여기서 걸리지 않고 아래 규칙이 정한다.
             let value = serde_json::from_slice::<serde_json::Value>(&body).ok();
-            if let Ok(mut served) = self.served_type.lock() {
-                *served = value
-                    .as_ref()
-                    .and_then(|v| v.get("token_type"))
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string);
+            if let Some(served) = value
+                .as_ref()
+                .and_then(|v| v.get("token_type"))
+                .and_then(serde_json::Value::as_str)
+            {
+                let _ = self.served_type.set(served.to_string()); // 호출마다 새 `CappedHttp` · 요청 하나다
             }
             let carried = carries_oauth_error(status, unusable, value.as_ref());
             if carried {
@@ -442,7 +442,7 @@ impl AuthClient {
             // 그랜트 넷(client credentials · refresh · 코드 교환 둘)이 `"token response"` 로 부른다.
             grant: what == "token response",
             withheld: AtomicBool::new(false),
-            served_type: Mutex::new(None),
+            served_type: OnceLock::new(),
         }
     }
 
@@ -590,6 +590,15 @@ impl AuthClient {
     }
 }
 
+/// 받은 `token_type` 문자열, 없으면 열거형의 철자(bearer 는 Keycloak 의 `Bearer`) — [`to_token_set`].
+fn token_type_of(served: Option<&String>, parsed: &CoreTokenType) -> String {
+    match (served, parsed) {
+        (Some(served), _) => served.clone(),
+        (None, CoreTokenType::Bearer) => "Bearer".to_string(),
+        (None, other) => other.as_ref().to_string(),
+    }
+}
+
 /// openidconnect 토큰 응답 → SDK `TokenSet`(하위 타입을 공개 API에서 은닉).
 /// ⚠️ **타입이 안전해도 빈 값은 남는다.** `CoreTokenResponse` 는 `access_token` 이 문자열이
 /// 아니면 역직렬화에서 떨어지지만 **빈 문자열은 통과**시킨다. `token_provider` 와 같은 계약을
@@ -608,15 +617,7 @@ fn to_token_set(resp: &CoreTokenResponse, http: &CappedHttp<'_>) -> Result<Token
     let expires_in = resp.expires_in().map(|d| d.as_secs()).unwrap_or(0);
     Ok(TokenSet {
         access_token: access_token.clone(),
-        token_type: http
-            .served_type
-            .lock()
-            .ok()
-            .and_then(|served| served.clone())
-            .unwrap_or_else(|| match resp.token_type() {
-                CoreTokenType::Bearer => "Bearer".to_string(),
-                other => other.as_ref().to_string(),
-            }),
+        token_type: token_type_of(http.served_type.get(), resp.token_type()),
         expires_in,
         refresh_token: resp.refresh_token().map(|r| r.secret().clone()),
         id_token: resp.id_token().map(|t| t.to_string()),
@@ -1428,6 +1429,18 @@ mod tests {
                 "{scopes:?}"
             );
         }
+    }
+
+    /// 받은 문자열이 없을 때의 철자 — oauth2 가 `token_type` 없는 본문을 거부해 그랜트로는 닿지 않는 갈래다.
+    #[test]
+    fn token_type_of_falls_back_to_the_enum_spelling() {
+        let served = "DPoP".to_string();
+        assert_eq!(token_type_of(Some(&served), &CoreTokenType::Bearer), "DPoP");
+        assert_eq!(token_type_of(None, &CoreTokenType::Bearer), "Bearer");
+        assert_eq!(
+            token_type_of(None, &CoreTokenType::Extension("dpop".into())),
+            "dpop"
+        );
     }
 
     /// `TokenSet::token_type` 은 서버가 보낸 문자열 그대로다(자매 여덟과 같다) — 예전에는 oauth2 의 열거형을 `{:?}` 로 찍어
