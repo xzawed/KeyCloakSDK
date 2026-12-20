@@ -55,6 +55,16 @@ RSpec.describe KeycloakSdk::JwtValidator do
     expect(vt.audience).to include(audience)
   end
 
+  # 검증마다 JWK 를 다시 읽지 않는다(등록부 audit-1218-reparse) — 첫 검증이 키셋을 한 번 읽고, 같은 집합이면 다음
+  # 검증들은 읽지 않는다. 재는 자리는 원소마다 키 객체를 만드는 `JWT::JWK::RSA.new` 다(키 재료는 그 객체가 저장한다).
+  it "keeps the JWK parsed once per key set, not on every validation" do
+    validator.validate(sign(base_claims))
+    allow(JWT::JWK::RSA).to receive(:new).and_call_original
+    3.times { expect(validator.validate(sign(base_claims)).subject).to eq("user-1") }
+
+    expect(JWT::JWK::RSA).not_to have_received(:new)
+  end
+
   # sub 없는 토큰도 통과하고 subject 는 nil 이다 — 부재 표현은 언어마다 갈린다(java · kotlin · python · ruby 는
   # null/None/nil, 나머지 다섯은 ""). 통일은 공개 표면 변경이라 cross-language-surface-divergence 가 소유한다.
   it "accepts a sub absent token with a nil subject" do
