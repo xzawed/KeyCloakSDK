@@ -203,7 +203,8 @@ jobs:
             || { echo "::error::기준선 리포트에 KeycloakClient 가 없다 — 추출 실패"; exit 1; }
           # `// (undocumented)` 는 API 줄이 아니라 문서가 없다는 표시다 — 멤버에 문서를 달면 사라진다(#1497 실측).
           # 그 멤버의 시그니처 줄은 그대로 비교되므로 진짜 제거는 여전히 잡힌다.
-          gone=$(diff aeout/base.api.md aeout/current.api.md | grep '^< ' | grep -vxE '<[[:space:]]*// \(undocumented\)' || true)
+          # ⚠️ 리포트는 CRLF 다(api-extractor `newlineKind` 기본) — 끝의 `[[:space:]]*` 가 `\r` 을 받는다.
+          gone=$(diff aeout/base.api.md aeout/current.api.md | grep '^< ' | grep -vxE '<[[:space:]]*// \(undocumented\)[[:space:]]*' || true)
           removed=$(printf '%s' "$gone" | grep -c '^< ' || true)
           if [ "$removed" -gt 0 ]; then
             echo "::error::직전 릴리스의 공개 API 줄 ${removed}개가 사라지거나 바뀌었다"
