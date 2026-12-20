@@ -220,7 +220,8 @@ public class AuthClient {
     try {
       long issuedAt = Instant.now().getEpochSecond();
       HTTPRequest req = applyTimeouts(buildRefreshRequest(refreshToken));
-      TokenResponse resp = TokenResponses.token(CappedResponseSender.sendStrict(req, "token"), "Token refresh");
+      // OIDC 파서다 — Keycloak 은 openid 세션의 refresh 에 새 id_token 을 준다(플레인 파서는 그것을 버렸다 · AuthClientTokenTypeTest)
+      TokenResponse resp = TokenResponses.oidcToken(CappedResponseSender.sendStrict(req, "token"), "Token refresh");
       if (!resp.indicatesSuccess()) {
         var err = resp.toErrorResponse().getErrorObject();
         throw new KeycloakAuthException("Token refresh failed: "
@@ -427,8 +428,8 @@ public class AuthClient {
     var at = tokens.getAccessToken();
     Instant exp = Instant.ofEpochSecond(issuedAtEpoch + at.getLifetime());
     String refresh = tokens.getRefreshToken() == null ? null : tokens.getRefreshToken().getValue();
-    // authorization_code 그랜트는 OIDCTokens(=id_token 포함 가능)를 돌려준다 — id_token을 실어
-    // nonce 재생 방지에 쓴다. 비-OIDC 그랜트(client-credentials/refresh)는 플레인 Tokens라 null.
+    // authorization_code · refresh 그랜트는 OIDCTokens(=id_token 포함 가능)를 돌려준다 — id_token을 실어
+    // nonce 재생 방지 · 로그아웃 힌트에 쓴다. client-credentials 는 플레인 Tokens라 null.
     String idToken = tokens instanceof com.nimbusds.openid.connect.sdk.token.OIDCTokens oidc
         ? oidc.getIDTokenString() : null;
     return new TokenSet(

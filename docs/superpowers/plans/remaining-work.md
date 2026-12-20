@@ -40,7 +40,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `464`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `465`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 289건 (열림 23)
+## C. 품질 부채 — 290건 (열림 24)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -480,7 +480,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `H8-root-config-never-rederived` **[L/M · 닫힘 2026-09-15]** 리포 루트 설정 둘이 언어·락파일이 늘 때 한 번도 다시 도출되지 않았다 · `.dockerignore:2`
 - [x] `dotnet-net10-consumer-unmeasured` **[M/S · 신규·닫힘 2026-11-13 #1058]** 같은 `dotnet-run.sh` 를 SDK 10 · `TFM=net10.0` 으로 한 번 더 — `targets` 가 고른 `lib/<TFM>` 을 단언(대조: 1.0.7 은 `lib/net8.0`) · `quickstartOk` 는 두 소비자 모두 · `harness/install/consume/dotnet10.Dockerfile`
 
-### 2026-12-18 전체 코드 감사 — 46
+### 2026-12-18 전체 코드 감사 — 47
 
 `main` d6ccf64c 배포 코드 전수(Claude 9 · Grok 9 독립 레그 · 한쪽만 찾은 주장은 반대편이 판정 · 실서버 KC 26.6 측정). 우선순위 P1 = 다음 묶음, 나머지 P2–P3. ⚠️ 끝의 「묶음」 여덟 줄은 근본원인 여럿을 접었다 — 착수할 때 하나씩 쪼갠다. 반박된 주장(roles·groups 100 절단 · brief 갱신의 attributes 삭제 등)은 올리지 않았다.
 
@@ -520,7 +520,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `client-auth-secret-post-only` **[M/M · P2]** 클라이언트 인증이 `client_secret_post` 고정(node · go) — private_key_jwt · mTLS 불가
 - [x] `node-connect-timeout-unused` **[L/S · 닫힘 2026-12-20 · P2]** 재판정: `connectTimeoutMs dispatcher`
 - [x] `audit-1218-hardcoding` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `introspect.?no.?hint` · `jwks.?refresh.?wait` · `jwks.?min.?refetch.?facade`
-- [ ] `audit-1218-hidden-behaviour` **[L/S · P3 · 묶음]** rust `token_type` 의 `{:?}` · sub 없는 토큰 · java refresh 의 id_token 버림 · 재사용 연결 0 바이트에 POST 재전송(python #747 판정과 모순) · php 묵은 PKCE verifier · .NET `TargetSite` 분류
+- [ ] `audit-1218-hidden-behaviour` **[L/S · P3 · 묶음]** `sub` 부재 · .NET `TargetSite` · 닫힘: `stale.?pkce` · `served_value` · `refresh.?keeps`
+- [ ] `reused-conn-post-resend` **[M/S · P2]** java·kotlin·php 가 끊긴 재사용 연결에 POST 재전송(#747 모순)
 - [x] `audit-1218-dead-code` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `admin.?injected.?provider.?no.?secret` · 남은 것 아래 줄
 - [ ] `audit-1218-major-removals` **[L/S · 유예 — 다음 메이저]** java `TokenStore`(폐기 표시) · 비지 않는 `Optional` · .NET `Issuer` · go `Validator` 비공개화 · go 0 값 표현 · php `read()` 의 `$detectVersion`
 - [ ] `audit-1218-duplication` **[L/S · P3 · 묶음]** go 인코더 2벌 · 소문자화 3벌 · kotlin · .NET · php · ruby · node · python 복제 로직

@@ -49,7 +49,7 @@ final class TokenResponses {
   /** 200 토큰 응답의 id_token 이 받는 토큰의 길이 상한을 넘을 때 메시지의 끝({@link #refuseOverCapIdToken}) — 값은 싣지 않는다. */
   static final String ID_TOKEN_TOO_LARGE = "token response id_token exceeds " + JwtValidator.JWT_MAX_BYTES + " bytes";
 
-  /** client_credentials · refresh 의 응답 — {@link #tokenError} 가 오류 응답을 가른 뒤 {@link TokenResponse#parse}. */
+  /** client_credentials 의 응답 — {@link #tokenError} 가 오류 응답을 가른 뒤 {@link TokenResponse#parse}. */
   static TokenResponse token(HTTPResponse response, String operation) throws ParseException {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
@@ -59,7 +59,7 @@ final class TokenResponses {
     return TokenResponse.parse(response);
   }
 
-  /** 코드 교환의 응답(id_token 을 보존하는 OIDC 파서) — {@link #token} 과 같은 판정. */
+  /** 코드 교환 · refresh 의 응답(id_token 을 보존하는 OIDC 파서) — {@link #token} 과 같은 판정. */
   static TokenResponse oidcToken(HTTPResponse response, String operation) throws ParseException {
     ErrorObject error = tokenError(response);
     if (error != null) return new TokenErrorResponse(error);
