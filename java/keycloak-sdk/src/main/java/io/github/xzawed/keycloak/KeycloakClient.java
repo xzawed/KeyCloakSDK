@@ -36,7 +36,7 @@ public final class KeycloakClient implements AutoCloseable {
   /**
    * Creates the admin client on the first call and returns it (a synchronized method, which guarantees thread
    * safety). If {@link #create(KeycloakConfig)} was given a configuration without a clientSecret (and without
-   * {@link ClientAuthentication#tlsClientAuth()}),
+   * {@link ClientAuthentication#tlsClientAuth()} or {@link ClientAuthentication#privateKeyJwt(String)}),
    * {@link io.github.xzawed.keycloak.core.exception.KeycloakConfigException} is thrown here —
    * public/PKCE clients that only use {@link #auth()} never take this path.
    *

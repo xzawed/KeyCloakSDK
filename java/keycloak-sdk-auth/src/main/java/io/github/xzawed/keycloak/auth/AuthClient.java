@@ -190,7 +190,7 @@ public class AuthClient {
         requestValue("Authorization code exchange", "code", () -> new AuthorizationCode(code)), redirectUri,
         requestValue("Authorization code exchange", "code_verifier",
             () -> new com.nimbusds.oauth2.sdk.pkce.CodeVerifier(codeVerifier)));
-    TokenRequest tr = config.getClientSecret() != null
+    TokenRequest tr = authenticatesPublicFlows()
         ? new TokenRequest.Builder(metadata.getTokenEndpoint(),
             clientAuth("authorization code exchange"), grant).build()
         : new TokenRequest.Builder(metadata.getTokenEndpoint(), new ClientID(config.getClientId()), grant).build();
@@ -247,7 +247,7 @@ public class AuthClient {
   HTTPRequest buildRefreshRequest(String refreshToken) {
     RefreshTokenGrant grant = new RefreshTokenGrant(
         requestValue("Token refresh", "refresh_token", () -> new RefreshToken(refreshToken)));
-    TokenRequest tr = config.getClientSecret() != null
+    TokenRequest tr = authenticatesPublicFlows()
         ? new TokenRequest.Builder(metadata.getTokenEndpoint(), clientAuth("token refresh"), grant).build()
         : new TokenRequest.Builder(metadata.getTokenEndpoint(), new ClientID(config.getClientId()), grant).build();
     return tr.toHTTPRequest();
@@ -276,14 +276,17 @@ public class AuthClient {
       req.setEntityContentType(ContentType.APPLICATION_URLENCODED);
       Map<String, List<String>> params = new LinkedHashMap<>();
       // 공개 클라이언트도 로그아웃할 수 있다(실측: 204, 이후 같은 토큰 "Session not active") —
-      // 시크릿이 없으면 Basic 대신 client_id 를 본문에 싣는다.
-      if (config.getClientSecret() != null) {
-        clientAuth("logout").applyTo(req);
-      } else {
+      // 시크릿이 없으면 Basic 대신 client_id 를 본문에 싣는다. ⚠️ 인증은 본문을 지은 **뒤에** 건다 — private_key_jwt 의 applyTo 는
+      // 지금 본문에 assertion 두 필드를 더해 다시 쓴다(먼저 걸면 아래 setBody 가 그것을 지운다). Basic 은 헤더라 순서와 무관하다.
+      boolean authenticated = authenticatesPublicFlows();
+      if (!authenticated) {
         params.put("client_id", Collections.singletonList(config.getClientId()));
       }
       params.put("refresh_token", Collections.singletonList(refreshToken));
       req.setBody(URLUtils.serializeParameters(params));
+      if (authenticated) {
+        clientAuth("logout").applyTo(req);
+      }
       return req;
     } catch (java.net.MalformedURLException e) {
       throw new KeycloakAuthException("Logout request error", null, e);
@@ -425,7 +428,11 @@ public class AuthClient {
   // ⚠️ 이 이름의 core 타입(io.github.xzawed.keycloak.core.ClientAuthentication)과 Nimbus 타입이 둘 다 와일드카드로 들어와 단순 이름이 모호하다.
   private com.nimbusds.oauth2.sdk.auth.ClientAuthentication clientAuth(String operation) {
     // 설정이 시크릿과 함께 두는 것을 거부하므로(KeycloakConfig.build) 방식이 있으면 시크릿은 없다.
-    if (config.getClientAuthentication() != null) {
+    io.github.xzawed.keycloak.core.ClientAuthentication method = config.getClientAuthentication();
+    if (method != null && PRIVATE_KEY_JWT.equals(method.method())) {
+      return privateKeyJwt(method);
+    }
+    if (method != null) {
       return new PKITLSClientAuthentication(new ClientID(config.getClientId()), (javax.net.ssl.SSLSocketFactory) null);
     }
     char[] secret = config.getClientSecret();
@@ -436,6 +443,30 @@ public class AuthClient {
           + " for the public client flow.", null);
     }
     return new ClientSecretBasic(new ClientID(config.getClientId()), new Secret(new String(secret)));
+  }
+
+  private static final String PRIVATE_KEY_JWT = "private_key_jwt";
+
+  // 코드 교환 · refresh · logout 이 클라이언트 인증을 싣는가 — 시크릿이 있거나 private_key_jwt 일 때. 그 밖(공개 클라이언트 ·
+  // tls_client_auth)은 폼 client_id 만 싣는다(tls 는 인증서가 인증한다 — clientAuth 를 거쳐도 같은 모양이지만 slice 1 의 길을 둔다).
+  private boolean authenticatesPublicFlows() {
+    io.github.xzawed.keycloak.core.ClientAuthentication method = config.getClientAuthentication();
+    return config.getClientSecret() != null || (method != null && PRIVATE_KEY_JWT.equals(method.method()));
+  }
+
+  // private_key_jwt(RFC 7523 §2.2) — 요청마다 core 가 새 assertion 을 서명한다(캐시 · 재사용 없음 — 이 메서드는 요청을 지을 때마다 불린다).
+  // aud 는 검증기가 토큰 iss 로 기대하는 그 issuer 문자열 하나다(frontendUrl 이면 공개 issuer — Keycloak 26.6 실측: 공개 issuer · 토큰 ·
+  // introspection 엔드포인트는 200, 배열 aud 는 400). Nimbus 는 폼에 client_assertion · client_assertion_type 만 싣는다(client_id 없음 ·
+  // Authorization 없음). 우리가 지은 assertion 을 Nimbus 가 다시 파싱하지 못하는 일은 없어야 하지만, 그래도 Nimbus 의 예외가 §4 경계를
+  // 넘지 않게 SDK 예외로 바꾸고 원인은 달지 않는다(그 메시지가 assertion 을 인용할 수 있다).
+  private com.nimbusds.oauth2.sdk.auth.ClientAuthentication privateKeyJwt(
+      io.github.xzawed.keycloak.core.ClientAuthentication method) {
+    String assertion = method.newClientAssertion(config.getClientId(), metadata.getIssuer());
+    try {
+      return new PrivateKeyJWT(com.nimbusds.jwt.SignedJWT.parse(assertion));
+    } catch (java.text.ParseException | RuntimeException e) {
+      throw new KeycloakAuthException("private_key_jwt client assertion could not be signed", null, null);
+    }
   }
 
   static TokenSet toTokenSet(Tokens tokens, long issuedAtEpoch) {

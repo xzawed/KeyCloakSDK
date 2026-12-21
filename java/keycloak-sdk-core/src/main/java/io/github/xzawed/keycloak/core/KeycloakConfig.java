@@ -157,8 +157,10 @@ public final class KeycloakConfig {
      * confidential through its TLS client certificate (RFC 8705 §2.1): every request that identifies the client sends
      * {@code client_id} as a form field with no {@code Authorization} header and no {@code client_secret}, and those
      * operations no longer refuse. The certificate may come from {@link #sslContext} or from a proxy in front of
-     * Keycloak. {@link #build()} refuses it together with a clientSecret:
-     * {@code clientSecret must not be set when client authentication is tls_client_auth}.
+     * Keycloak. {@link ClientAuthentication#privateKeyJwt(String, String, String)} makes the client confidential
+     * through a signed JWT: those requests send a fresh {@code client_assertion} instead. {@link #build()} refuses
+     * either together with a clientSecret:
+     * {@code clientSecret must not be set when client authentication is <method>}.
      */
     public Builder clientAuthentication(ClientAuthentication v) { this.clientAuthentication = v; return this; }
 

@@ -420,6 +420,18 @@ class FacadeDumpTest {
     // 시크릿 없는 기밀 클라이언트(tls_client_auth) 설정 — ClientAuthentication 이 여기서 닿는다(방식 이름만 쥔다 · 비밀 없음).
     roots.put("KeycloakConfig tls_client_auth", KeycloakConfig.builder().serverUrl(idp.url()).realm("r")
         .clientId(CLIENT_ID).clientAuthentication(ClientAuthentication.tlsClientAuth()).build());
+    // private_key_jwt 설정 — 파싱된 키와 kid 를 쥔 서명기가 여기서 닿는다. PEM 본문 한가운데 조각이 카나리아다(키 재료).
+    String pkcs8 = Base64.getEncoder().encodeToString(
+        java.security.KeyPairGenerator.getInstance("RSA").generateKeyPair().getPrivate().getEncoded());
+    canaries.put("PKJWT_PEM", pkcs8.substring(pkcs8.length() / 2, pkcs8.length() / 2 + 40));
+    KeycloakConfig pkjwt = KeycloakConfig.builder().serverUrl(idp.url()).realm("r")
+        .clientId(CLIENT_ID).clientAuthentication(ClientAuthentication.privateKeyJwt(
+            "-----BEGIN PRIVATE KEY-----\n" + pkcs8 + "\n-----END PRIVATE KEY-----", "PS256", "kid-dump")).build();
+    roots.put("KeycloakConfig private_key_jwt", pkjwt);
+    // 그 설정의 admin — 자기 그랜트의 폼에 assertion 을 다는 필터(ClientAssertionFilter)가 RESTEasy 클라이언트 안에서 닿는다.
+    AdminClient pkjwtAdmin = new AdminClient(pkjwt);
+    closers.add(pkjwtAdmin);
+    roots.put("admin() private_key_jwt", pkjwtAdmin);
     roots.put("admin()", admin);
     roots.put("users()", admin.users());
     roots.put("clients()", admin.clients());
