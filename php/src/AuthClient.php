@@ -24,6 +24,7 @@ use Xzawed\Keycloak\Internal\RedirectUri;
 use Xzawed\Keycloak\Internal\ResponseFailure;
 use Xzawed\Keycloak\Internal\ResponseStalled;
 use Xzawed\Keycloak\Internal\ResponseTooLarge;
+use Xzawed\Keycloak\Internal\Scalar;
 use Xzawed\Keycloak\Internal\TokenContentType;
 use Xzawed\Keycloak\Internal\TokenResponseCap;
 use Xzawed\Keycloak\Internal\TokenResponseRefused;
@@ -299,7 +300,7 @@ final class AuthClient
             throw new KeycloakAuthError('introspection returned non-JSON');
         }
 
-        return IntrospectionResult::fromArray(self::stringKeyed($json));
+        return IntrospectionResult::fromArray(Scalar::stringKeyed($json));
     }
 
     private static function introspectionTooLarge(): KeycloakTransportError
@@ -442,7 +443,7 @@ final class AuthClient
      */
     private function toTokenSet(#[\SensitiveParameter] AccessToken $t): TokenSet
     {
-        $values = self::stringKeyed($t->getValues());
+        $values = Scalar::stringKeyed($t->getValues());
         $access = self::usableToken($t->getToken());
         if ($access === null) {
             throw new KeycloakAuthError('token response has no usable access_token');
@@ -452,11 +453,11 @@ final class AuthClient
 
         return new TokenSet(
             accessToken: $access,
-            tokenType: isset($values['token_type']) ? self::toStr($values['token_type']) : 'Bearer',
+            tokenType: isset($values['token_type']) ? Scalar::toStr($values['token_type']) : 'Bearer',
             expiresIn: $expires !== null ? max(0, $expires - \time()) : 0,
-            refreshToken: $refresh === null ? null : self::toStr($refresh),
-            idToken: isset($values['id_token']) ? self::toStr($values['id_token']) : null,
-            scope: isset($values['scope']) ? self::toStr($values['scope']) : null,
+            refreshToken: $refresh === null ? null : Scalar::toStr($refresh),
+            idToken: isset($values['id_token']) ? Scalar::toStr($values['id_token']) : null,
+            scope: isset($values['scope']) ? Scalar::toStr($values['scope']) : null,
             expiresAt: $expires,
         );
     }
@@ -476,33 +477,4 @@ final class AuthClient
         };
     }
 
-    /** mixed 값을 문자열로 안전하게 좁힌다(신뢰된 OAuth 응답의 스칼라 값만 통과). */
-    private static function toStr(mixed $v, string $default = ''): string
-    {
-        return match (true) {
-            \is_string($v) => $v,
-            \is_int($v), \is_float($v), \is_bool($v) => (string) $v,
-            default => $default,
-        };
-    }
-
-    /**
-     * json_decode(..., true)/league getValues()의 배열은 키 타입이 array-key(int|string)로만 추론된다.
-     * 신뢰된 OAuth/introspection 응답의 키는 항상 문자열이므로 정수 키(있다면)를 걸러 string-keyed로 좁힌다
-     * (JwtValidator/JwksStore의 stringKeyed와 동일 패턴 — 로컬 헬퍼로 중복 유지, 공용화는 범위 밖).
-     *
-     * @param array<array-key, mixed> $a
-     * @return array<string, mixed>
-     */
-    private static function stringKeyed(array $a): array
-    {
-        $out = [];
-        foreach ($a as $k => $v) {
-            if (is_string($k)) {
-                $out[$k] = $v;
-            }
-        }
-
-        return $out;
-    }
 }
