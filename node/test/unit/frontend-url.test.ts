@@ -116,9 +116,11 @@ describe('frontendUrl — config', () => {
   it('frontendUrl serialises like expectedAudience (JSON and revalidate keep it)', () => {
     const cfg = defineConfig({ ...base, clientSecret: 's', frontendUrl: FRONTEND })
     expect(JSON.parse(JSON.stringify(cfg))).toMatchObject({ frontendUrl: FRONTEND })
-    expect(new AuthClient(cfg).createAuthorizationRequest('https://app/cb').url).toMatch(
-      new RegExp(`^${FRONTEND}/`),
-    )
+    expect(
+      new AuthClient(cfg)
+        .createAuthorizationRequest('https://app/cb')
+        .url.startsWith(`${FRONTEND}/`),
+    ).toBe(true)
   })
 })
 
@@ -171,9 +173,11 @@ describe('frontendUrl — endpoints', () => {
     const auth = new AuthClient(
       defineConfig({ serverUrl: server, realm: REALM, clientId: 'c', frontendUrl: FRONTEND }),
     )
-    expect(auth.createAuthorizationRequest('https://app.example/cb').url).toMatch(
-      new RegExp(`^${FRONTEND}${OC}/auth\\?`.replace(/\./g, '\\.')),
-    )
+    expect(
+      auth
+        .createAuthorizationRequest('https://app.example/cb')
+        .url.startsWith(`${FRONTEND}${OC}/auth?`),
+    ).toBe(true)
   })
 
   it('frontendUrl unset → the authorization-request URL is the serverUrl one (today)', () => {
