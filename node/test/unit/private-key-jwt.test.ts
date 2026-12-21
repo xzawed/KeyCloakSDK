@@ -54,7 +54,7 @@ const EC521 = pem('ec-p521.pem')
 const RSA_PUB = createPublicKey(raw('rsa2048-pub.pem'))
 const EC256_PUB = createPublicKey(raw('ec-p256-pub.pem'))
 /** A distinctive run of the PEM body — must never show up in any string form. */
-const PEM_CANARY = RSA2048.split('\n')[3]!
+const PEM_CANARY = RSA2048.split(/\r?\n/)[3]!
 
 const MSG = {
   alg: 'private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512',
