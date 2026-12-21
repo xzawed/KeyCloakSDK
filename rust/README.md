@@ -71,6 +71,27 @@ audience matches. Either add an *Audience* protocol mapper to the client in Keyc
 `.with_expected_audience("…")` onto the config with the value your tokens actually carry (the API/resource
 name, when the token is meant for a resource server).
 
+### Client authentication
+
+With a client secret configured, the SDK authenticates with HTTP Basic (logout sends the secret in the form). With none,
+every request that identifies the client — the client-credentials, authorization-code and refresh grants,
+introspection, logout and the admin client's own grant — sends `client_id` as a form field and no `Authorization`
+header and no `client_secret`. For a confidential client that authenticates by its TLS certificate (RFC 8705 §2
+`tls_client_auth`, Keycloak's *X509 Certificate* client authenticator), say so on the builder:
+
+```rust
+use keycloak_sdk::{ClientAuthentication, KeycloakClient, KeycloakConfig};
+
+let client = KeycloakClient::builder(KeycloakConfig::new("https://keycloak.example.com", "my-realm", "my-client")?)
+    .tls_identity_pem(std::fs::read("client-cert-and-key.pem")?) // or leave it to a mesh / proxy that presents it
+    .client_authentication(ClientAuthentication::TlsClientAuth)
+    .build()?;
+```
+
+Requests then have the secretless shape above. `build` refuses `TlsClientAuth` together with a `client_secret` (an
+empty one too) with `Config("client_secret must not be set when client authentication is tls_client_auth")`.
+`ClientAuthentication` is `#[non_exhaustive]`; more methods may be added in a minor release.
+
 Errors are values, not panics: every fallible call returns `Result<T, KeycloakError>`, whose variants are
 `Config` · `Auth` · `Transport` · `Admin` · `TokenValidation`.
 

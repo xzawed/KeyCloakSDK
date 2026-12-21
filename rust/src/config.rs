@@ -226,9 +226,10 @@ pub(crate) fn canonical_server_url(raw: &str) -> String {
 /// one is configured and as a public client (`client_id` in the form only) when none is.
 ///
 /// `#[non_exhaustive]` — more methods (`private_key_jwt`, with its key, algorithm and key id) can be added without a
-/// breaking change, so a `match` on it needs a wildcard arm.
+/// breaking change, so a `match` on it needs a wildcard arm. It does not implement `PartialEq` on purpose: a variant
+/// that holds a private key could not keep that promise, and dropping it later would be a breaking change.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum ClientAuthentication {
     /// RFC 8705 §2 `tls_client_auth` — a confidential client that authenticates by its TLS client certificate (Keycloak's
     /// `client-x509` authenticator). Requests carry `client_id` in the form and no `Authorization` header and no
@@ -254,7 +255,7 @@ pub(crate) fn check_client_authentication(
     config: &KeycloakConfig,
     mode: Option<&ClientAuthentication>,
 ) -> Result<()> {
-    if mode == Some(&ClientAuthentication::TlsClientAuth) && config.client_secret.is_some() {
+    if matches!(mode, Some(ClientAuthentication::TlsClientAuth)) && config.client_secret.is_some() {
         return Err(KeycloakError::Config(
             "client_secret must not be set when client authentication is tls_client_auth".into(),
         ));
