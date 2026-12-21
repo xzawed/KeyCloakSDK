@@ -226,7 +226,8 @@ public final class JwtValidator {
       // 집합으로 사용**하게 된다. NoRedirectResourceRetriever가 그 확장점을 막는다.
       com.nimbusds.jose.util.DefaultResourceRetriever retriever =
           new NoRedirectResourceRetriever(
-              (int) cfg.getConnectTimeout().toMillis(), (int) cfg.getReadTimeout().toMillis());
+              (int) cfg.getConnectTimeout().toMillis(), (int) cfg.getReadTimeout().toMillis(),
+              BoundedTransport.socketFactory(cfg.getSslContext()));   // 설정한 TLS(사설 CA · mTLS) — 미설정이면 null
       // 미해결 kid 재조회 rate-limit 간격을 config로 설정 가능하게 한다(기본 30초 = Nimbus
       // DEFAULT_RATE_LIMIT_MIN_INTERVAL 동형). 위조 kid 폭주에 대한 DoS 증폭 상한.
       // ⚠️ Nimbus는 rate-limit 간격이 캐시 TTL(JWKS_MAX_AGE_SECONDS) 이상이면 build()에서 IllegalStateException을

@@ -22,6 +22,7 @@ from .._internal.admin_guard import arm_admin, unarmed_connection
 from .._internal.frames import scrub_frames
 from .._internal.realm_segment import realm_segment
 from .._internal.sdk_keycloak_admin import SdkKeycloakAdmin
+from .._internal.tls import apply_to_admin as apply_tls
 from .._internal.upstream_url import upstream_server_url
 from ..config import KeycloakConfig
 from ..exceptions import KeycloakConfigError, KeycloakSdkError
@@ -80,6 +81,9 @@ class AdminClient:
                 # (런타임은 requests로 흘러 float 정상 동작 — 스텁 부정확).
                 timeout=self._config.read_timeout,  # type: ignore[arg-type]
             )
+            # TLS 신뢰 앵커·클라이언트 신원 — 두 연결(REST · 자기 그랜트) 모두, 무장보다 먼저
+            # (무장이 감쌀 `async_s` 를 갈아 끼운다 — `_internal/tls.py`).
+            apply_tls(admin, self._config)
             # 생성 직후·첫 호출 전에 무장한다(`KeycloakAdmin.__init__` 은 네트워크를 타지 않는다).
             # 리다이렉트 하드닝·그랜트 응답 검사·보낼 bearer 검사를 걸고, 이후 admin 요청마다
             # 살아 있는 연결에 다시 본다(`_internal/admin_guard.py`). 무장이 실패하면 캐시하지

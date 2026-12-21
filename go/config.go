@@ -1,6 +1,7 @@
 package keycloak
 
 import (
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -69,6 +70,18 @@ type Config struct {
 	// exactly "" means ServerURL. It is validated and canonicalised like
 	// ServerURL, and a value that fails is refused by New with a *ConfigError.
 	FrontendURL string
+	// TLSConfig sets the trust anchors and the client identity (mTLS) for every
+	// request the SDK sends: token grants, introspection, logout and userinfo, the
+	// JWKS fetch, and the admin lane including its own client-credentials grant.
+	// Set RootCAs to trust a private CA — it replaces the system roots — and
+	// Certificates to present a client certificate. Nil keeps the default (system
+	// roots, no client certificate). The SDK clones it (at New and again for each
+	// transport it builds), so later changes to the value have no effect and the
+	// SDK never writes to it. Certificate and hostname verification stay on:
+	// InsecureSkipVerify true is refused by New and NewAdminClient with a
+	// *ConfigError. The SDK still owns the rest of the transport (timeouts,
+	// redirects refused, response caps). It is not printed by String.
+	TLSConfig *tls.Config
 }
 
 func (c Config) validate() error { return c.check(true) }
@@ -119,6 +132,10 @@ func (c Config) check(requireClientID bool) error {
 		if f.val < 0 {
 			return &ConfigError{Msg: "negative config value: " + f.name}
 		}
+	}
+	// There is no insecure knob: a TLSConfig that turns verification off is refused, not honoured.
+	if c.TLSConfig != nil && c.TLSConfig.InsecureSkipVerify {
+		return &ConfigError{Msg: "TLSConfig.InsecureSkipVerify is not allowed"}
 	}
 	return nil
 }
@@ -222,6 +239,8 @@ func (c Config) withDefaults() Config {
 	if c.ExpectedAudience == "" {
 		c.ExpectedAudience = c.ClientID
 	}
+	// The SDK's own copy: a caller changing its value after New changes nothing, including the lazily built admin lane.
+	c.TLSConfig = c.TLSConfig.Clone()
 	return c
 }
 
@@ -291,10 +310,14 @@ const maxIdleConns = 100
 // transport mirrors http.DefaultTransport's defaults but injects ConnectTimeout
 // into the dial and TLS-handshake deadlines, caps the response header block, and keeps
 // as many idle connections to one host as in all (maxIdleConns).
-// It is the only transport the SDK builds: auth, the JWKS validator and admin all use it.
+// It is the only transport the SDK builds: auth, the JWKS validator and admin all use it, so
+// TLSConfig (trust anchors, client identity) reaches every lane from here. Each transport gets its
+// own clone — net/http writes to TLSClientConfig (it adds "h2" to NextProtos); a nil TLSConfig
+// clones to nil, net/http's default.
 func (c Config) transport() *http.Transport {
 	connect := time.Duration(c.ConnectTimeout) * time.Millisecond
 	return &http.Transport{
+		TLSClientConfig:        c.TLSConfig.Clone(),
 		Proxy:                  http.ProxyFromEnvironment,
 		DialContext:            (&net.Dialer{Timeout: connect}).DialContext,
 		ForceAttemptHTTP2:      true,

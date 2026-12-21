@@ -50,6 +50,7 @@ from ._internal.redirect_uri import checked_redirect_uri
 from ._internal.redirects import harden_openid
 from ._internal.retries import forbid_retries
 from ._internal.secrets import mask
+from ._internal.tls import apply as apply_tls
 from ._internal.token_cap import Answered, answering, cap_openid
 from ._internal.upstream_url import upstream_server_url
 from ._internal.wire import bound_reads
@@ -132,6 +133,10 @@ class AuthClient:
                 timeout=config.read_timeout,  # type: ignore[arg-type]
             )
         )
+        if openid is None:
+            # TLS 신뢰 앵커·클라이언트 신원 — 아래 하드닝보다 먼저(`async_s` 를 갈아 끼운다,
+            # `_internal/tls.py`). 주입된 인스턴스는 소비자의 것이라 손대지 않는다.
+            apply_tls(self._openid.connection, config)
         # 백채널은 3xx를 따라가지 않는다 — 주입된 인스턴스도 동일하게 막는다(주입 경로가
         # 프로덕션 경로보다 느슨해지면 테스트가 증명하는 것이 실제와 달라진다).
         harden_openid(self._openid)

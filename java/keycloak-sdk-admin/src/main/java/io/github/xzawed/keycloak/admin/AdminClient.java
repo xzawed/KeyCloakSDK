@@ -152,6 +152,10 @@ public final class AdminClient implements AutoCloseable {
     ResteasyClientBuilder builder = (ResteasyClientBuilder) ClientBuilder.newBuilder()
         .connectTimeout(config.getConnectTimeout().toMillis(), TimeUnit.MILLISECONDS)
         .readTimeout(config.getReadTimeout().toMillis(), TimeUnit.MILLISECONDS);
+    // 설정한 TLS(사설 CA 신뢰 · 클라이언트 인증서) — RESTEasy 는 이것을 createEngine 의 tls 로 넘기고 deadlinedPool 이 그것으로 풀을
+    // 짓는다. 빌더의 sslContext 는 customTls(신뢰 · 키 저장소 · 신뢰 끄기 · SNI)가 아니다. 컨테이너의 ClientConfigProvider 가 있어도
+    // RESTEasy 6.2 는 이 컨텍스트를 쓴다(공급자는 컨텍스트가 없을 때만 묻는다 — AdminMtlsTest). 내장 TokenManager 의 그랜트도 이 클라이언트다.
+    if (config.getSslContext() != null) builder.sslContext(config.getSslContext());
     builder.httpEngine(new ClientHttpEngineBuilder43() {
       @Override
       protected ClientHttpEngine createEngine(HttpClientConnectionManager connections, RequestConfig.Builder requests,
@@ -189,12 +193,13 @@ public final class AdminClient implements AutoCloseable {
   /**
    * RESTEasy 가 지은 풀을 이 레인의 소켓({@link AdminSockets} — 읽기마다 교환의 마감을 본다)을 쓰는 같은 설정의 풀로 바꾼다. 응답 머리 · 틀 ·
    * TLS 레코드가 그 소켓 읽기로 오므로 마감이 거기까지 닿는다. TLS 근원은 RESTEasy 의 기본 분기와 같다 — 빌더에 준 것({@code tls}), 없으면
-   * {@link SSLContext#getDefault()}(이 SDK 는 TLS 를 따로 설정하지 않는다).
+   * {@link SSLContext#getDefault()}. 소비자가 {@code KeycloakConfig.sslContext} 를 주면 빌더의 sslContext 로 걸려 여기 {@code tls} 로 온다.
    *
-   * <p>⚠️ 컨테이너가 {@link ClientConfigProvider} 를 두면(WildFly Elytron 등) RESTEasy 는 그 공급자의 SSL 소켓을 쓴다 — 그 정책을
-   * 바꾸지 않도록 RESTEasy 의 풀을 그대로 둔다(그때 마감은 엔진의 스트림만 본다 · 머리 · 틀은 읽기 타임아웃이 묶는다). 빌더에 TLS 를 따로
-   * 건 경우({@code customTls} — 신뢰·키 저장소 · 신뢰 끄기 · SNI)도 같다: 이 풀이 아는 것은 RESTEasy 의 기본 분기뿐이라 다시 지으면 그 설정을
-   * 조용히 잃는다(지금 이 SDK 는 그중 아무것도 걸지 않는다).
+   * <p>⚠️ 컨테이너가 {@link ClientConfigProvider} 를 두면(WildFly Elytron 등) RESTEasy 는 빌더에 컨텍스트가 없을 때 그 공급자의 SSL 소켓을
+   * 쓴다 — 그 정책을 바꾸지 않도록 RESTEasy 의 풀을 그대로 둔다(그때 마감은 엔진의 스트림만 본다 · 머리 · 틀은 읽기 타임아웃이 묶는다).
+   * 컨텍스트가 있으면 RESTEasy 의 풀도 그 컨텍스트로 지어진다(공급자를 묻지 않는다 — {@code AdminMtlsTest}). 빌더에 TLS 를 따로 건
+   * 경우({@code customTls} — 신뢰·키 저장소 · 신뢰 끄기 · SNI)도 RESTEasy 의 풀을 둔다: 이 풀이 아는 것은 RESTEasy 의 기본 분기뿐이라
+   * 다시 지으면 그 설정을 조용히 잃는다(이 SDK 는 그중 아무것도 걸지 않는다).
    */
   static PoolingHttpClientConnectionManager deadlinedPool(PoolingHttpClientConnectionManager built, SSLContext tls,
                                                           HostnameVerifier verifier, long ttlMillis, boolean customTls) {

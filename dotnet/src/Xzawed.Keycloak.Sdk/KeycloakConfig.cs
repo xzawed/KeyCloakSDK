@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -47,6 +48,21 @@ public sealed record KeycloakConfig
     /// interval under one second, so unlike some of the other SDKs an explicit 0 (no limit) cannot be expressed.</summary>
     public int JwksMinRefetchSeconds { get; init; } = 30;
 
+    /// <summary>Trust anchors for every HTTPS request the SDK sends (token, introspection, logout, JWKS, admin and the admin
+    /// token grant). When set they <b>replace</b> the platform trust store: only certificates chaining to one of these roots
+    /// are accepted (<see cref="X509ChainTrustMode.CustomRootTrust"/>). Certificate and hostname verification stay on, and
+    /// revocation checking keeps the handler's default (<see cref="System.Net.Security.SslClientAuthenticationOptions.CertificateRevocationCheckMode"/>).
+    /// Unset (<c>null</c>) keeps the platform trust; an empty collection is refused (<c>TrustedRootCertificates is empty</c>) —
+    /// it would make every request fail.</summary>
+    public X509Certificate2Collection? TrustedRootCertificates { get; init; }
+
+    /// <summary>Client certificates (mTLS) presented on every HTTPS request the SDK sends. Each must carry its private key
+    /// (<c>ClientCertificates[&lt;i&gt;] has no private key</c> otherwise); an empty collection is refused
+    /// (<c>ClientCertificates is empty</c>). Unset (<c>null</c>) sends no client certificate.
+    /// <para>On Windows, SChannel may refuse a certificate whose key is ephemeral (as <see cref="X509Certificate2.CreateFromPem(ReadOnlySpan{char}, ReadOnlySpan{char})"/>
+    /// makes); loading it from PKCS#12 gives it a persisted key.</para></summary>
+    public X509Certificate2Collection? ClientCertificates { get; init; }
+
     /// <summary>Validates required fields, ServerUrl and FrontendUrl (when set), and returns a normalized copy
     /// (both URLs canonical, trailing '/' stripped; a FrontendUrl of exactly "" becomes null).</summary>
     public KeycloakConfig Normalized() => NormalizedCore(requireClientId: true);
@@ -79,6 +95,18 @@ public sealed record KeycloakConfig
         // ≥ 1, not ≥ 0 like ClockSkewSeconds: Microsoft.IdentityModel refuses a RefreshInterval under one second with a raw
         // ArgumentOutOfRangeException (IDX10107) when the validator is built — measured, JwksMinRefetchFacadeTests.
         RequirePositive(JwksMinRefetchSeconds, nameof(JwksMinRefetchSeconds));
+        // TLS(등록부 http-tls-client-injection-absent). 빈 신뢰 앵커는 모든 요청을 실패시키고, 빈 클라이언트 인증서는 잘못 읽은
+        // 설정일 공산이 크다 — 둘 다 첫 요청이 아니라 여기서 거부한다. 개인 키가 없는 인증서는 핸드셰이크에서 조용히 빠져
+        // 서버의 거절로만 드러난다. 메시지는 필드와 위치만 싣는다(인증서 내용은 싣지 않는다).
+        if (TrustedRootCertificates is { Count: 0 })
+            throw new KeycloakConfigException($"{nameof(TrustedRootCertificates)} is empty");
+        if (ClientCertificates is { Count: 0 })
+            throw new KeycloakConfigException($"{nameof(ClientCertificates)} is empty");
+        for (var i = 0; ClientCertificates is not null && i < ClientCertificates.Count; i++)
+        {
+            if (!ClientCertificates[i].HasPrivateKey)
+                throw new KeycloakConfigException($"{nameof(ClientCertificates)}[{i}] has no private key");
+        }
         var serverUrl = ServerUrl.TrimEnd('/');
         // 실측: 공백이 섞인 ServerUrl("http://kc example.com")은 생성을 통과한 뒤
         // ClientCredentialsTokenAsync에서 System.UriFormatException으로 공개 API를 빠져나간다.
@@ -100,6 +128,9 @@ public sealed record KeycloakConfig
             ServerUrl = CanonicalServerUrl(serverUrl),
             FrontendUrl = frontendUrl,
             ExpectedAudience = ExpectedAudience == "" ? null : ExpectedAudience,
+            // 방어 복사 — 호출자가 나중에 원래 컬렉션을 바꿔도 검사를 지난 집합이 쓰인다.
+            TrustedRootCertificates = TrustedRootCertificates is null ? null : new X509Certificate2Collection(TrustedRootCertificates),
+            ClientCertificates = ClientCertificates is null ? null : new X509Certificate2Collection(ClientCertificates),
         };
     }
 

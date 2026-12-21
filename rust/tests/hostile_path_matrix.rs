@@ -72,7 +72,8 @@ use keycloak_sdk::types::{
 };
 use keycloak_sdk::{
     AdminClient, AuthClient, ClientCredentialsTokenProvider, JwtValidator, KeycloakClient,
-    KeycloakConfig, KeycloakError, OidcEndpoints, TokenProvider, TokenSet, reqwest,
+    KeycloakClientBuilder, KeycloakConfig, KeycloakError, OidcEndpoints, TokenProvider, TokenSet,
+    reqwest,
 };
 use serde_json::{Value, json};
 use source_scan::{FnDecl, Scan, fn_body, read_sources, scan};
@@ -664,6 +665,16 @@ enum Root {
     Endpoints(OidcEndpoints),
     Config(KeycloakConfig),
     Tokens(TokenSet),
+    /// 빌더 메서드는 `self` 를 받는다 — 칸이 `Arc` 로 쥔 뿌리에서 꺼내 쓰도록 `Mutex<Option<_>>` 에 담는다([`own`]).
+    Builder(Mutex<Option<KeycloakClientBuilder>>),
+}
+
+/// 빌더 뿌리를 꺼낸다 — 칸마다 새 뿌리라 한 번만 꺼낸다.
+fn own(b: &Mutex<Option<KeycloakClientBuilder>>) -> KeycloakClientBuilder {
+    b.lock()
+        .unwrap()
+        .take()
+        .expect("빌더 뿌리는 칸마다 한 번 쓴다")
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -676,6 +687,7 @@ enum RootKind {
     Endpoints,
     Config,
     Tokens,
+    Builder,
 }
 
 async fn build_root(kind: RootKind, c: &Ctx) -> Root {
@@ -690,6 +702,9 @@ async fn build_root(kind: RootKind, c: &Ctx) -> Root {
         RootKind::Jwks => Root::Jwks(JwksStore::synth(c, "")),
         RootKind::Endpoints => Root::Endpoints(OidcEndpoints::new(&c.cfg)),
         RootKind::Config => Root::Config(c.cfg.clone()),
+        RootKind::Builder => {
+            Root::Builder(Mutex::new(Some(KeycloakClient::builder(c.cfg.clone()))))
+        }
         // 값 타입은 공개 API 로 얻는다 — 그 요청은 칸이 표시를 옮긴 **앞**이라 행의 몫이 아니다.
         RootKind::Tokens => Root::Tokens(
             KeycloakClient::new(c.cfg.clone())
@@ -783,6 +798,26 @@ fn drivers() -> Vec<Driver> {
         drv!("KeycloakClient::with_frontend_url", Unit, |_, c| {
             KeycloakClient::with_frontend_url(c.a(), c.a::<&str>())
         }),
+        drv!("KeycloakClient::builder", Unit, |_, c| {
+            KeycloakClient::builder(c.a())
+        }),
+        // ── KeycloakClientBuilder(KeycloakClient::builder 로 닿는다) ──
+        drv!("KeycloakClientBuilder::frontend_url", Builder, |b, c| own(
+            b
+        )
+        .frontend_url(c.a::<&str>())),
+        drv!(
+            "KeycloakClientBuilder::tls_root_certificates_pem",
+            Builder,
+            |b, c| own(b).tls_root_certificates_pem(c.a::<String>())
+        ),
+        drv!(
+            "KeycloakClientBuilder::tls_identity_pem",
+            Builder,
+            |b, c| own(b).tls_identity_pem(c.a::<String>())
+        ),
+        drv!("KeycloakClientBuilder::build", Builder, |b, c| own(b)
+            .build()),
         drv!("KeycloakConfig::new", Unit, |_, c| {
             KeycloakConfig::new(c.a::<&str>(), c.a::<&str>(), c.a::<&str>())
         }),

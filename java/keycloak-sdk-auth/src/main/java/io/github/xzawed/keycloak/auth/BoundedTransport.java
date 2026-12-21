@@ -397,6 +397,28 @@ final class BoundedTransport {
     T read(HttpResponse head, InputStream body) throws IOException;
   }
 
+  /** 설정한 컨텍스트 → 그 소켓 팩토리(하나) — 컨텍스트를 붙잡지 않고 팩토리도 쓰는 쪽이 쥔다({@link #socketFactory}). */
+  private static final Map<javax.net.ssl.SSLContext, WeakReference<SSLSocketFactory>> FACTORIES = new java.util.WeakHashMap<>();
+
+  /**
+   * {@code KeycloakConfig.getSslContext()} 의 소켓 팩토리 — 미설정(null)이면 null(호출부가 오늘의 기본값을 쓴다). ⚠️ 같은 컨텍스트에는
+   * 같은 팩토리 객체를 준다 — JDK 의 {@code SSLContext.getSocketFactory()} 는 부를 때마다 새 객체를 돌려주고, 풀의 표식({@link TlsKey})은
+   * 팩토리의 정체라 요청마다 얻으면 연결을 다시 쓰지 못한다({@code AuthMtlsTest}). 컨텍스트가 다르면 표식이 달라 연결을 나누지 않는다.
+   * 값은 약한 참조다 — 팩토리는 컨텍스트를 강하게 쥐므로 강한 값이면 키가 영영 풀리지 않는다. 쓰는 쪽(AuthClient · 리트리버)이 쥔다.
+   */
+  static SSLSocketFactory socketFactory(javax.net.ssl.SSLContext context) {
+    if (context == null) return null;
+    synchronized (FACTORIES) {
+      WeakReference<SSLSocketFactory> held = FACTORIES.get(context);
+      SSLSocketFactory factory = held == null ? null : held.get();
+      if (factory == null) {
+        factory = context.getSocketFactory();
+        FACTORIES.put(context, new WeakReference<>(factory));
+      }
+      return factory;
+    }
+  }
+
   /**
    * 교환 하나 — 풀의 연결로 {@code request} 를 보내고 상태와 머리가 오면 {@code reader} 에 넘긴다. 본문을 EOF 까지 읽었으면 연결은
    * 그때 이미 풀로 돌아갔고(재사용), 아니면(넘침·거부·실패) {@link #cut} 이 그 연결을 읽지 않고 끊는다. 실패는 {@link #shield} 를 거친

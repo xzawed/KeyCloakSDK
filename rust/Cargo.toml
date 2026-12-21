@@ -48,7 +48,10 @@ serde_json = "1"
 url = "2"
 
 [dev-dependencies]
-tokio = { version = "1.52", features = ["rt-multi-thread", "macros", "time", "sync", "test-util"] }
+tokio = { version = "1.52", features = ["rt-multi-thread", "macros", "time", "sync", "test-util", "net", "io-util"] }
+# tests/mtls.rs's TLS server (client auth required). Already in the tree through reqwest's rustls-tls; `ring` only —
+# the default `aws_lc_rs` would pull a second crypto provider (and a C build) into the test tree.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 wiremock = "0.6"
 testcontainers = "0.28.0"
 rsa = "0.9"

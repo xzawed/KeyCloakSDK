@@ -51,6 +51,7 @@ from .._internal.realm_segment import realm_segment
 from .._internal.redirect_uri import checked_redirect_uri
 from .._internal.redirects import harden_openid
 from .._internal.retries import forbid_retries
+from .._internal.tls import apply as apply_tls
 from .._internal.token_cap import Answered, answering, cap_openid
 from .._internal.upstream_url import upstream_server_url
 from .._internal.wire import bound_reads
@@ -103,6 +104,9 @@ class AsyncAuthClient:
                 timeout=config.read_timeout,  # type: ignore[arg-type]
             )
         )
+        if openid is None:
+            # TLS 신뢰 앵커·클라이언트 신원 — 하드닝보다 먼저(sync 미러와 같다, `_internal/tls.py`).
+            apply_tls(self._openid.connection, config)
         # async 전송(httpx)은 오늘 안전하지만, 이 객체는 쓰이지 않는 sync requests 세션도
         # 함께 들고 있다. 지금은 어떤 `a_*`도 sync `raw_*`로 내려가지 않음을 확인했으나,
         # 한 줄로 그 경로가 생길 가능성을 미리 닫아둔다(비용 0의 심층방어).

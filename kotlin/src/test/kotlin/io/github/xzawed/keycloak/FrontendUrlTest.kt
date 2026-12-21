@@ -342,6 +342,7 @@ internal class FrontendUrlTest {
         assertEquals("https://kc.example.com", viaFull.serverUrl)
         assertEquals("api", viaFull.expectedAudience)
         assertNull(viaFull.frontendUrl)
+        assertNull(viaFull.sslContext)
 
         // 1.1.0 소비자가 기본 인자로 부르면 링크하는 합성 생성자 — (11 인자, Int 마스크, DefaultConstructorMarker).
         val marker = Class.forName("kotlin.jvm.internal.DefaultConstructorMarker")
@@ -354,5 +355,6 @@ internal class FrontendUrlTest {
         assertEquals(listOf("RS256"), viaDefault.signatureAlgorithms)
         assertEquals(Duration.ofSeconds(30), viaDefault.clockSkew)
         assertNull(viaDefault.frontendUrl)
+        assertNull(viaDefault.sslContext)
     }
 }

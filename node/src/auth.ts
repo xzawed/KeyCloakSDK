@@ -180,7 +180,7 @@ export class AuthClient {
     cfg = revalidate(cfg)
     this.#cfg = cfg
     this.#endpoints = oidcEndpoints(cfg)
-    this.#pool = new ConnectPool(cfg.connectTimeoutMs)
+    this.#pool = new ConnectPool(cfg.connectTimeoutMs, cfg.tls)
     this.#validator =
       validator ??
       JwtValidator.forJwksUri(this.#endpoints.jwks, {

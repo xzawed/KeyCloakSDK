@@ -20,6 +20,7 @@ from ..._internal.admin_guard import arm_admin, unarmed_connection
 from ..._internal.frames import scrub_frames
 from ..._internal.realm_segment import realm_segment
 from ..._internal.sdk_keycloak_admin import SdkKeycloakAdmin
+from ..._internal.tls import apply_to_admin as apply_tls
 from ..._internal.upstream_url import upstream_server_url
 from ...config import KeycloakConfig
 from ...exceptions import KeycloakConfigError, KeycloakSdkError
@@ -77,6 +78,7 @@ class AsyncAdminClient:
                 # 전달한다(python-keycloak 스텁은 int로 좁게 타이핑하나 런타임은 정상).
                 timeout=self._config.read_timeout,  # type: ignore[arg-type]
             )
+            apply_tls(admin, self._config)  # sync 미러와 같다 — 무장보다 먼저
             arm_admin(admin)  # sync 미러와 같다 — 무장이 실패하면 캐시하지 않는다
             self._admin = admin
         return self._admin

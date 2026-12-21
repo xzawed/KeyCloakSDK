@@ -505,15 +505,51 @@ module KeycloakSdk
         nil
       end
     end
+
+    # TLS 신뢰 앵커 · 클라이언트 신원(`Config#tls_*`)을 Faraday `ssl:` 옵션으로 — 어댑터의 `configure_ssl` 이 짓는
+    # `Net::HTTP` 마다 `cert_store` · `cert`(+ 나머지 사슬) · `key` 로 건다. 미설정이면 빈 해시(오늘 동작 그대로).
+    # ⚠️ CA 는 `ca_file:` 이 아니라 그 CA 만 든 `cert_store:` 다 — faraday-net_http 는 `cert_store` 가 없으면 시스템
+    # 기본 경로를 읽은 저장소를 늘 넣고, `ca_file` 은 OpenSSL 이 그 저장소에 **더한다**(기본 신뢰 + CA). 계약은
+    # 「CA 가 기본 신뢰를 대신한다」다. 검증은 켠 채다(`verify` 는 건드리지 않는다 — 기본 VERIFY_PEER + 호스트 검증).
+    # 연결 재사용 풀은 어댑터 인스턴스 = Faraday 연결 하나(= 설정 하나)의 것이라 설정이 다른 연결과 섞이지 않는다.
+    # 읽을 수 없는 PEM 은 필드 이름만 싣는 ConfigError 다(원인을 끊는다 — OpenSSL 메시지가 입력을 인용할 수 있다).
+    module TlsOptions
+      module_function
+
+      def of(config)
+        opts = {}
+        opts[:cert_store] = store(config.tls_ca_file) if config.tls_ca_file
+        opts.merge!(identity(config.tls_client_cert, config.tls_client_key)) if config.tls_client_cert
+        opts
+      end
+
+      def store(ca_file)
+        OpenSSL::X509::Store.new.tap { |s| s.add_file(ca_file) }
+      rescue OpenSSL::OpenSSLError, SystemCallError, IOError
+        raise ConfigError, "tls_ca_file could not be loaded as PEM certificates", cause: nil
+      end
+
+      def identity(cert_file, key_file)
+        certs = OpenSSL::X509::Certificate.load(File.binread(cert_file))
+        key = OpenSSL::PKey.read(File.binread(key_file || cert_file))
+        raise OpenSSL::X509::CertificateError if certs.empty?
+
+        { client_cert: certs, client_key: key }
+      rescue OpenSSL::OpenSSLError, ArgumentError, SystemCallError, IOError
+        raise ConfigError, "tls_client_cert/tls_client_key could not be loaded as a PEM certificate and key",
+              cause: nil
+      end
+    end
     private_constant :BoundedReads, :ConnectFraming, :ReadDeadline, :BoundedTransport, :BOUND_CONNECTION,
-                     :ReusingAdapter
+                     :ReusingAdapter, :TlsOptions
 
     module_function
 
     def build(config, base_url: nil)
       Faraday.new(
         url: base_url,
-        request: { timeout: config.read_timeout, open_timeout: config.connect_timeout }
+        request: { timeout: config.read_timeout, open_timeout: config.connect_timeout },
+        ssl: TlsOptions.of(config)
       ) do |f|
         yield f if block_given?
         f.adapter ReusingAdapter, &BOUND_CONNECTION

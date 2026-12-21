@@ -58,7 +58,11 @@ module FacadeDumpSpec
 
   # 비밀 이름인데 닿은 인스턴스가 전부 빈 값이어도 되는 필드 — `"<타입>.<필드>"` => 이유. ⚠️ 이유 없는 면제는 넣지
   # 않는다. 더는 「닿고 · 빈 값만」이 아니면(비지 않은 값이 보였거나 닿지 않으면) 낡은 면제다.
-  EMPTY_SECRET_EXEMPT = {}.freeze
+  EMPTY_SECRET_EXEMPT = {
+    "KeycloakSdk::Config.@tls_client_key" => "경로이지 비밀이 아니다 — 키 바이트는 Config 가 쥐지 않고 전송을 지을 때 " \
+                                             "`OpenSSL::PKey` 로 읽힌다(그 inspect 는 키 종류만 싣는다). 걷기의 뿌리는 " \
+                                             "TLS 를 설정하지 않으므로 늘 nil 로 닿는다(`mtls_spec`)."
+  }.freeze
 
   # 규칙 1–3 — 비밀 이름의 낱말, 빈 값, 그리고 SDK 타입이 선언한 필드(규칙 2).
   module SecretFields

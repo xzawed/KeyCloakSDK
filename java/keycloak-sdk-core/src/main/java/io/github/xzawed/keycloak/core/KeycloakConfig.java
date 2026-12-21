@@ -25,6 +25,7 @@ public final class KeycloakConfig {
   private final List<String> signatureAlgorithms;  // JWT 서명 검증 허용 알고리즘 핀
   private final Duration connectTimeout, readTimeout, clockSkew;
   private final Duration jwksMinRefetch;           // 미해결 kid 재조회 최소 간격(DoS 증폭 상한)
+  private final javax.net.ssl.SSLContext sslContext; // nullable — 미설정이면 JVM 기본 TLS
 
   private KeycloakConfig(Builder b) {
     this.serverUrl = Builder.canonicalServerUrl(b.serverUrl); this.realm = b.realm; this.clientId = b.clientId;
@@ -35,6 +36,7 @@ public final class KeycloakConfig {
     this.signatureAlgorithms = List.copyOf(b.signatureAlgorithms);
     this.connectTimeout = b.connectTimeout; this.readTimeout = b.readTimeout;
     this.clockSkew = b.clockSkew; this.jwksMinRefetch = b.jwksMinRefetch;
+    this.sslContext = b.sslContext;
   }
   /**
    * The server URL in canonical form — the scheme lowercased, the port without leading zeros and dropped when it is the
@@ -79,6 +81,11 @@ public final class KeycloakConfig {
    * DoS amplification cap.
    */
   public Duration getJwksMinRefetch() { return jwksMinRefetch; }
+  /**
+   * The TLS context every HTTP request the SDK sends uses, or {@code null} (the default) for the JVM default — see
+   * {@link Builder#sslContext}.
+   */
+  public javax.net.ssl.SSLContext getSslContext() { return sslContext; }
 
   public static Builder builder() { return new Builder(); }
 
@@ -93,6 +100,7 @@ public final class KeycloakConfig {
     private Duration readTimeout = Duration.ofSeconds(30);
     private Duration clockSkew = Duration.ofSeconds(30);
     private Duration jwksMinRefetch = Duration.ofSeconds(30);   // Nimbus DEFAULT_RATE_LIMIT_MIN_INTERVAL(30s) 동형
+    private javax.net.ssl.SSLContext sslContext;
 
     public Builder serverUrl(String v) { this.serverUrl = v; return this; }
     /**
@@ -121,6 +129,19 @@ public final class KeycloakConfig {
      */
     public Builder clockSkew(Duration v) { this.clockSkew = v; return this; }
     public Builder jwksMinRefetch(Duration v) { this.jwksMinRefetch = v; return this; }
+    /**
+     * The TLS context for every HTTP request the SDK sends — token, refresh, code exchange, introspection and logout
+     * requests, the JWKS fetch, and the admin client (its own client-credentials grant included). Use it to trust a
+     * private CA (its trust managers replace the JVM default trust anchors) and to present a client certificate (mTLS,
+     * through its key managers). Certificate and hostname verification stay on; the SDK keeps building its own transport
+     * (redirects off, timeouts and response caps unchanged). Unset or {@code null} means the JVM default, exactly as
+     * before. The context must be initialised.
+     *
+     * <p>When a RESTEasy {@code ClientConfigProvider} is on the classpath (for example WildFly Elytron), RESTEasy 6.2
+     * still uses this context for the admin client's TLS sockets — the provider's {@code SSLContext} is consulted only
+     * when no context is set; with this unset, the container's policy governs admin TLS as before.
+     */
+    public Builder sslContext(javax.net.ssl.SSLContext v) { this.sslContext = v; return this; }
 
     public KeycloakConfig build() {
       require(serverUrl, "serverUrl"); require(realm, "realm"); require(clientId, "clientId");
@@ -143,6 +164,7 @@ public final class KeycloakConfig {
         throw new KeycloakConfigException("clockSkew must be <= " + Integer.MAX_VALUE + " seconds", null);
       requireNonNegative(jwksMinRefetch, "jwksMinRefetch");
       requireMillis(jwksMinRefetch, "jwksMinRefetch");
+      requireTlsContext(sslContext);
       return new KeycloakConfig(this);
     }
     // 핀 밖의 이름은 설정에서 거부한다 — 지나가면 검증기가 만들어진 뒤 모든 토큰이 「algorithm not allowed」 로 거부됐다
@@ -151,6 +173,16 @@ public final class KeycloakConfig {
       for (String name : names) {
         if (!SUPPORTED_SIGNATURE_ALGORITHMS.contains(name))
           throw new KeycloakConfigException("unsupported signature algorithm: " + name, null);
+      }
+    }
+    // ⚠️ 초기화되지 않은 SSLContext(IllegalStateException) · DTLS 컨텍스트(UnsupportedOperationException)는 여기서 거부한다 —
+    // 안 그러면 첫 요청에서 JDK 예외가 공개 API 로 샌다(§4). 메시지는 필드만 싣는다(키 재료는 메시지에 오지 않는다).
+    private static void requireTlsContext(javax.net.ssl.SSLContext v) {
+      if (v == null) return;
+      try {
+        v.getSocketFactory();
+      } catch (RuntimeException e) {
+        throw new KeycloakConfigException("sslContext must be an initialised TLS context", null);
       }
     }
     private static void require(String v, String name) {

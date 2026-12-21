@@ -17,7 +17,7 @@ pub mod tokens;
 // re-exports 활성화는 각 타입 구현 후(Task 2~10)
 pub use admin::AdminClient;
 pub use auth::AuthClient;
-pub use client::KeycloakClient;
+pub use client::{KeycloakClient, KeycloakClientBuilder};
 pub use config::KeycloakConfig;
 pub use error::{AdminError, KeycloakError};
 pub use jwt::JwtValidator;

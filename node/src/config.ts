@@ -4,6 +4,26 @@ import { requireSupportedSignatureAlgorithms } from './jwt.js'
 
 const INSPECT = Symbol.for('nodejs.util.inspect.custom')
 
+/**
+ * TLS trust anchors and client identity (mTLS) for every HTTPS request the SDK sends — grants, introspection, logout,
+ * the JWKS fetch, the admin facade, the admin-client of `raw()` and the admin token grant. Values are PEM contents
+ * (the Node `tls` idiom), not paths. Certificate and hostname verification stay on; there is no "insecure" option.
+ *
+ * Not covered: a validator built on its own with `JwtValidator.forJwksUri` (no owning client) fetches through the
+ * global dispatcher, and replacing `raw()`'s `requestOptions` with `setConfig` drops the SDK's pool.
+ */
+export interface KeycloakTlsConfig {
+  /**
+   * Trusted CA certificates (PEM). When given they **replace** the default trust anchors — only these CAs are
+   * trusted. Unset keeps Node's default trust.
+   */
+  readonly ca?: string | Buffer | ReadonlyArray<string | Buffer>
+  /** Client certificate chain (PEM). Must be given together with {@link key}. */
+  readonly cert?: string | Buffer
+  /** Private key of {@link cert} (PEM). Must be given together with {@link cert}. Masked in `JSON.stringify` and `util.inspect`. */
+  readonly key?: string | Buffer
+}
+
 /** Immutable configuration. Created only through `defineConfig`. */
 export interface KeycloakConfig {
   readonly serverUrl: string
@@ -48,6 +68,8 @@ export interface KeycloakConfig {
    * Validated and canonicalised like `serverUrl`.
    */
   readonly frontendUrl?: string
+  /** TLS trust anchors and client identity (mTLS); unset keeps the default trust and sends no client certificate. */
+  readonly tls?: KeycloakTlsConfig
 }
 
 /** Input to `defineConfig` (optional values are filled with defaults). */
@@ -71,6 +93,11 @@ export interface KeycloakConfigInput {
    * canonicalised like `serverUrl` (same `KeycloakConfigError` rules, naming `frontendUrl`).
    */
   frontendUrl?: string
+  /**
+   * TLS trust anchors and client identity (mTLS), as PEM contents. `ca` replaces the default trust anchors;
+   * `cert` and `key` must be given together (`KeycloakConfigError`: `tls.cert and tls.key must be given together`).
+   */
+  tls?: KeycloakTlsConfig
 }
 
 /**
@@ -261,6 +288,54 @@ function frontendUrlOf(value: unknown): string | undefined {
   return canonicalServerUrl(stripped)
 }
 
+const isPem = (v: unknown): v is string | Buffer => typeof v === 'string' || Buffer.isBuffer(v)
+
+/**
+ * tls 의 방어 복사(등록부 http-tls-client-injection-absent) — 없음(undefined · null)은 미지정이다. 주어진 필드만 담아 얼린다
+ * (`ConnectPool` 이 undici 에 주어진 키만 넘긴다). cert · key 는 둘 다 있거나 둘 다 없어야 한다. 메시지는 필드 이름만 싣는다
+ * — PEM 내용(특히 키)을 되울리지 않는다.
+ */
+function tlsOf(value: unknown): KeycloakTlsConfig | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'object' || Array.isArray(value) || Buffer.isBuffer(value)) {
+    throw new KeycloakConfigError('tls must be an object')
+  }
+  const { ca, cert, key } = value as Record<string, unknown>
+  const out: {
+    ca?: string | Buffer | ReadonlyArray<string | Buffer>
+    cert?: string | Buffer
+    key?: string | Buffer
+  } = {}
+  if (ca !== undefined && ca !== null) {
+    if (Array.isArray(ca)) {
+      const copy: Array<string | Buffer> = []
+      for (const element of ca as unknown[]) {
+        if (!isPem(element)) {
+          throw new KeycloakConfigError('tls.ca must be a string, a Buffer or an array of them')
+        }
+        copy.push(element)
+      }
+      out.ca = Object.freeze(copy)
+    } else if (isPem(ca)) {
+      out.ca = ca
+    } else {
+      throw new KeycloakConfigError('tls.ca must be a string, a Buffer or an array of them')
+    }
+  }
+  const hasCert = cert !== undefined && cert !== null
+  const hasKey = key !== undefined && key !== null
+  if (hasCert !== hasKey) {
+    throw new KeycloakConfigError('tls.cert and tls.key must be given together')
+  }
+  if (hasCert) {
+    if (!isPem(cert)) throw new KeycloakConfigError('tls.cert must be a string or a Buffer')
+    if (!isPem(key)) throw new KeycloakConfigError('tls.key must be a string or a Buffer')
+    out.cert = cert
+    out.key = key
+  }
+  return Object.freeze(out)
+}
+
 function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): KeycloakConfig {
   const required = requireClientId
     ? (['serverUrl', 'realm', 'clientId'] as const)
@@ -292,6 +367,7 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
   }
   requireAbsoluteHttpUrl(input.serverUrl, stripTrailingSlashes(input.serverUrl), 'serverUrl')
   const frontendUrl = frontendUrlOf(input.frontendUrl)
+  const tls = tlsOf(input.tls)
   if (signatureAlgorithms && signatureAlgorithms.length === 0) {
     // 빈 집합은 알고리즘 핀을 무력화한다(핀 없이는 alg 혼동 공격에 노출).
     throw new KeycloakConfigError('signatureAlgorithms must be non-empty')
@@ -336,10 +412,13 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     // 정확히 "" 는 미지정과 같다(go · python 과 같이 clientId 를 기대한다). 공백만인 값은 리터럴 그대로다.
     expectedAudience: input.expectedAudience === '' ? undefined : input.expectedAudience,
     frontendUrl,
+    tls,
   }
   const masked = (): Record<string, unknown> => ({
     ...config,
     clientSecret: config.clientSecret === undefined ? undefined : mask(config.clientSecret),
+    // 개인 키는 clientSecret 과 같이 가린다. CA · 인증서는 공개 자료라 그대로 둔다.
+    tls: config.tls?.key === undefined ? config.tls : { ...config.tls, key: mask() },
   })
   Object.defineProperties(config, {
     toJSON: { value: masked, enumerable: false },

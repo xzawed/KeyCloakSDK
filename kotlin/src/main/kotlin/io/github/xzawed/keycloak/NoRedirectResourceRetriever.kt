@@ -17,6 +17,7 @@ import java.util.Objects
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * JWKS 조회 전용 [DefaultResourceRetriever] — 3xx를 따라가지 않고, 응답의 틀과 본문에 한도를 건다.
@@ -42,12 +43,15 @@ import javax.net.ssl.HttpsURLConnection
  *
  * ⚠️ 운송이 HttpURLConnection 이던 때는 본문 상한을 넘은 청크 응답을 닫으며 쌓인 바이트를 풀었고 짧은 본문 뒤 트레일러를 한도 없이
  * 담았다(한 줄 1 MiB 에 9 초 — 실측 `ResponseFramingBoundsTest`). 그 둘은 이제 [BoundedTransport] 가 끊고 묶는다. TLS 근원은
- * HttpURLConnection 의 전역 기본값(`HttpsURLConnection.getDefaultSSLSocketFactory()`·검증기 — 조회 때마다 읽는다)으로 Nimbus 의 기본
- * 리트리버가 쓰던 그대로다.
+ * 설정한 컨텍스트([KeycloakConfig.sslContext] — 사설 CA · mTLS, `AuthMtlsTest`)가 있으면 그 소켓 팩토리, 없으면 HttpURLConnection 의
+ * 전역 기본값(`HttpsURLConnection.getDefaultSSLSocketFactory()` — 조회 때마다 읽는다)으로 Nimbus 의 기본 리트리버가 쓰던 그대로다.
+ * 검증기는 어느 쪽이든 전역 기본값이다.
  */
 internal class NoRedirectResourceRetriever(
     connectTimeoutMs: Int,
     readTimeoutMs: Int,
+    // 설정한 TLS 컨텍스트의 소켓 팩토리 — null 이면 조회 때마다 HttpURLConnection 의 전역 기본값을 읽는다(오늘 그대로).
+    private val tls: SSLSocketFactory? = null,
 ) : DefaultResourceRetriever(connectTimeoutMs, readTimeoutMs, JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT) {
     override fun retrieveResource(url: URL): Resource = usableKeysOnly(fetchToCompletion(url))
 
@@ -66,7 +70,7 @@ internal class NoRedirectResourceRetriever(
         val limit = sizeLimit
         return BoundedTransport.exchange(
             get,
-            HttpsURLConnection.getDefaultSSLSocketFactory(),
+            tls ?: HttpsURLConnection.getDefaultSSLSocketFactory(),
             HttpsURLConnection.getDefaultHostnameVerifier(),
             connectTimeout,
             readTimeout,
