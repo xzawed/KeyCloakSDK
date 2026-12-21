@@ -441,12 +441,14 @@ def test_private_key_jwt_tls_mode_still_works() -> None:
 async def test_private_key_jwt_signing_failure_is_an_sdk_error(
     lane: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from keycloak_sdk._internal import client_assertion
+    # client_assertion 은 `jwt.encode` 를 모듈 속성으로 부르므로 joserfc 모듈을 바꾸면
+    # 그 호출에 닿는다(SDK 모듈의 비공개 이름을 거치지 않는다 — mypy attr-defined).
+    from joserfc import jwt as joserfc_jwt
 
     def broken(*_args: Any, **_kwargs: Any) -> str:
         raise ValueError(RSA_BODY)
 
-    monkeypatch.setattr(client_assertion.jwt, "encode", broken)
+    monkeypatch.setattr(joserfc_jwt, "encode", broken)
     with _fake_idp() as idp:
         async with _client(lane, _cfg(idp.url)) as kc:
             with pytest.raises(KeycloakAuthError) as caught:
