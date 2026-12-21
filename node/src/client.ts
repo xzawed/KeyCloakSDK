@@ -33,11 +33,15 @@ export class KeycloakClient implements AsyncDisposable {
   /**
    * Creates and returns the Admin client on the first call and reuses the cached one after that. With a
    * configuration that has no clientSecret it fails with {@link KeycloakConfigError} before any network access — a
-   * public/PKCE client that only uses {@link auth} never takes this path. A creation failure is not cached (it can
-   * be retried).
+   * public/PKCE client that only uses {@link auth} never takes this path — unless `clientAuthentication` is
+   * `tls_client_auth`, where the client-credentials grant is authenticated by the TLS client certificate. A creation
+   * failure is not cached (it can be retried).
    */
   async admin(): Promise<AdminClient> {
-    if (this.#config.clientSecret === undefined) {
+    if (
+      this.#config.clientSecret === undefined &&
+      this.#config.clientAuthentication === undefined
+    ) {
       throw new KeycloakConfigError('admin API requires clientSecret (client-credentials grant)')
     }
     if (this.#admin !== undefined) {

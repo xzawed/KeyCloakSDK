@@ -83,6 +83,27 @@ When an admin facade call (not `raw()`) is answered HTTP 401, the SDK passes the
 
 For the browser/authorization-code flow, start with `client.auth.createAuthorizationRequest(redirectUri)` and exchange the callback with `client.auth.exchangeCode(code, redirectUri, codeVerifier, nonce)`. Pass `nonce` back: openid-client compares the claim, then the exchange runs `validateIdToken`. If you omit it, openid-client refuses an id_token that carries a nonce (the other eight SDKs skip the id_token check). `redirectUri` must be an absolute URL without a query or a fragment. Both calls send it normalized (`http://localhost:3000` goes out as `http://localhost:3000/`), because Keycloak requires the two requests to carry the same string. Register that form, or a `/*` wildcard, in the client's Valid Redirect URIs.
 
+### Client authentication by TLS certificate
+
+For a confidential client that Keycloak authenticates by its TLS client certificate (Client authenticator: *X509 Certificate*, RFC 8705 `tls_client_auth`), set `clientAuthentication` and leave `clientSecret` unset:
+
+```ts
+const client = KeycloakClient.create({
+  serverUrl: 'https://keycloak.example.com',
+  realm: 'my-realm',
+  clientId: 'my-client',
+  clientAuthentication: { method: 'tls_client_auth' },
+  tls: { ca, cert, key }, // optional: omit when a mesh or proxy presents the certificate
+})
+```
+
+| Setting | Behaviour |
+| --- | --- |
+| `clientAuthentication` unset (default) | With `clientSecret`, the secret goes in the form body. Without it, the client is public and `admin()` throws `KeycloakConfigError`. |
+| `clientAuthentication: { method: 'tls_client_auth' }` | Grants, introspection, logout and the admin token grant send `client_id` in the form body only, and `admin()` works without a secret. Setting `clientSecret` as well throws `KeycloakConfigError`. |
+
+Without a secret, in either mode, no request carries a `client_secret` field or an `Authorization` header.
+
 ## Security defaults
 
 Hardened JWT validation, not the unsafe library defaults:

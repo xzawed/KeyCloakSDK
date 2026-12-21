@@ -471,6 +471,12 @@ export class AuthClient {
       },
       this.#cfg.clientId,
       this.#cfg.clientSecret,
+      // tls_client_auth(RFC 8705 §2): 인증은 TLS 클라이언트 인증서가 하고 본문에는 client_id 만 싣는다 — oauth4webapi 의
+      // `TlsClientAuth()` 는 `None()` 과 같은 모양이다(Authorization 헤더 없음 · client_secret 없음). 미지정이면 인자를 넘기지
+      // 않는다 — openid-client 가 비밀이 있을 때 ClientSecretPost, 없을 때 None 을 고른다(`tls-client-auth.test.ts`).
+      ...(this.#cfg.clientAuthentication?.method === 'tls_client_auth'
+        ? [oidc.TlsClientAuth()]
+        : []),
     )
     config.timeout = 0
     config[oidc.customFetch] = tokenEndpointFetch(this.#cfg.readTimeoutMs, this.#pool)
