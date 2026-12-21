@@ -208,6 +208,7 @@ module FacadeDumpSpec
       @roots = {}
       build_default_path
       build_injected_path
+      build_private_key_jwt_path
       failures = auth_failures.merge(admin_failures, transport_failures)
       @roots.merge!(failures.transform_values { |call| caught(&call) })
       @canaries = canary_table
@@ -228,7 +229,9 @@ module FacadeDumpSpec
         "exchange_code 가 VERIFIER 를 실었다" => Idp.received?(:post, Idp::TOKEN, @canaries["VERIFIER"]),
         "logout 이 REFRESH 를 실었다" => Idp.received?(:post, %r{/logout}, REFRESH),
         "JWT 가 실제로 검증됐다" => @roots["validate"].subject == "u1",
-        "introspect 가 active" => @roots["introspect"].active? }.reject { |_, ok| ok }.keys
+        "introspect 가 active" => @roots["introspect"].active?,
+        "private_key_jwt 자기 그랜트가 단언을 실었다" => Idp.received?(:post, Idp::TOKEN, "client_assertion=") }
+        .reject { |_, ok| ok }.keys
     end
 
     private
@@ -287,6 +290,22 @@ module FacadeDumpSpec
                     "ConflictError(admin 409)" => caught { injected.users.create(user) })
     end
 
+    # private_key_jwt 경로 — 키(PEM)는 `PrivateKeyJwt.new` 가 받는 비밀이다. admin 404 가 자기 그랜트(단언)까지 밟고,
+    # 시크릿과 함께 둔 설정의 ConfigError 도 뿌리다. key_id 는 비지 않게 채운다(비밀 이름 필드 검사 — 빈 값만 닿으면 실패).
+    def build_private_key_jwt_path
+      @pkjwt_pem = OpenSSL::PKey::RSA.generate(2048).private_to_pem
+      pkjwt = KeycloakSdk::PrivateKeyJwt.new(private_key_pem: @pkjwt_pem, key_id: "kid-dump")
+      kc = KeycloakSdk::KeycloakClient.new(pkjwt_config(pkjwt))
+      @roots.merge!("PrivateKeyJwt.new" => pkjwt, "KeycloakClient.new(private_key_jwt)" => kc,
+                    "NotFoundError(private_key_jwt admin 404)" => caught { kc.admin.users.get("missing") },
+                    "ConfigError(private_key_jwt + client_secret)" => caught { pkjwt_config(pkjwt, SECRET) })
+    end
+
+    def pkjwt_config(pkjwt, secret = nil)
+      KeycloakSdk::Config.new(server_url: SERVER, realm: "r", client_id: "c", client_secret: secret,
+                              client_authentication: pkjwt)
+    end
+
     def auth_failures
       bad = KeycloakSdk::KeycloakClient.new(config(SERVER, "bad"))
       verifier = @roots["create_authorization_request"].code_verifier
@@ -325,7 +344,9 @@ module FacadeDumpSpec
         "PASSWORD" => PASSWORD, "VERIFIER" => @roots["create_authorization_request"].code_verifier,
         "JWT" => @jwt, "JWT_REJECTED" => @jwt_rejected,
         # 토큰 요청의 Basic 헤더 값 — 시크릿의 인코딩된 형태도 비밀이다.
-        "BASIC" => Base64.strict_encode64("c:#{SECRET}") }
+        "BASIC" => Base64.strict_encode64("c:#{SECRET}"),
+        # private_key_jwt 의 PEM 본문 한 줄(64 자 base64) — 키가 표현에 실리면 걸린다.
+        "PKJWT_PEM" => @pkjwt_pem.lines[3].strip }
     end
   end
 
@@ -539,7 +560,7 @@ RSpec.describe KeycloakSdk do
 
     it "plants every canary into its root through the public API (flow check)" do
       expect(scene.unflowed).to eq([])
-      expect(scene.canaries.values.uniq.size).to eq(10)
+      expect(scene.canaries.values.uniq.size).to eq(11)
     end
 
     it "renders no secret on #inspect, #to_s, #pretty_inspect (or an error's #full_message)" do

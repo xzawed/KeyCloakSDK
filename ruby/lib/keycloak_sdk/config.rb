@@ -55,9 +55,10 @@ module KeycloakSdk
     # secret when `client_secret` is set, and a client that sends only its `client_id` when it is not.
     # `:tls_client_auth` (RFC 8705 §2) is a confidential client that authenticates with its TLS client certificate: no
     # secret is sent (setting `client_secret` too is a ConfigError) and every request carries `client_id` as a form
-    # field. The certificate can come from `tls_client_cert` or from a proxy or mesh in front of the SDK. Any other
-    # value is a ConfigError.
-    # @return [Symbol, nil]
+    # field. The certificate can come from `tls_client_cert` or from a proxy or mesh in front of the SDK. A
+    # `KeycloakSdk::PrivateKeyJwt` is `private_key_jwt` (RFC 7523 §2.2): every such request carries a freshly signed
+    # client assertion and no secret (setting `client_secret` too is a ConfigError). Any other value is a ConfigError.
+    # @return [Symbol, KeycloakSdk::PrivateKeyJwt, nil]
     attr_reader :client_authentication
 
     def initialize(server_url:, realm:, client_id:, client_secret: nil,
@@ -110,15 +111,15 @@ module KeycloakSdk
 
     private
 
-    # 받는 값은 nil 과 :tls_client_auth 뿐이다(값을 되울리지 않는다). 뒤에 private_key_jwt(키 · 알고리즘 · kid)가 오면 그
-    # 값(객체)을 더 받을 뿐이라 이 키워드도 리더도 깨지 않는다. 시크릿과 함께면 ConfigError — 시크릿 값은 싣지 않는다.
+    # 받는 값은 nil · :tls_client_auth · `PrivateKeyJwt` 인스턴스(키는 그것을 지을 때 이미 검사했다)뿐이다. 그 밖의 값의
+    # 오류는 1 조각의 문장 그대로다(값을 되울리지 않는다). 시크릿과 함께면 ConfigError — 시크릿 값은 싣지 않는다.
     # 「시크릿이 있다」의 판정은 요청 모양과 하나다(`TokenResponse.secret?` — nil 과 정확히 "" 는 없다).
     def checked_client_authentication(value)
-      return nil if value.nil?
-      raise ConfigError, "client_authentication must be nil or :tls_client_auth" unless :tls_client_auth.equal?(value)
-      return value unless TokenResponse.secret?(@client_secret)
+      method = :tls_client_auth.equal?(value) ? "tls_client_auth" : value.is_a?(PrivateKeyJwt) && "private_key_jwt"
+      raise ConfigError, "client_authentication must be nil or :tls_client_auth" unless method || value.nil?
+      return value unless method && TokenResponse.secret?(@client_secret)
 
-      raise ConfigError, "client_secret must not be set when client authentication is tls_client_auth"
+      raise ConfigError, "client_secret must not be set when client authentication is #{method}"
     end
 
     # TLS 신뢰 앵커 · 클라이언트 신원 경로(아홉 언어 계약의 경로 언어 몫 — Python · PHP · Ruby). 키만 있고 인증서가 없으면
