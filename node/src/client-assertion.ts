@@ -57,7 +57,9 @@ function pkcs8KeyOf(value: unknown): KeyObject {
   if (
     !pem.startsWith(PKCS8_BEGIN) ||
     !pem.endsWith(PKCS8_END) ||
-    pem.indexOf('-----BEGIN', 1) !== -1
+    pem.indexOf('-----BEGIN', 1) !== -1 ||
+    // `createPrivateKey` 는 첫 블록만 읽는다 — 끝 표지가 마지막 한 번뿐이어야 뒤에 붙은 글자가 없다.
+    pem.indexOf('-----END') !== pem.length - PKCS8_END.length
   ) {
     throw new KeycloakConfigError(PEM_MESSAGE)
   }

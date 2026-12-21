@@ -349,6 +349,8 @@ describe('private_key_jwt config validation', () => {
     ['two PRIVATE KEY blocks', RSA2048 + EC256],
     ['text before the block', `key:\n${RSA2048}`],
     ['text after the block', `${RSA2048}trailing`],
+    ['a second END line after the block', `${RSA2048}-----END PRIVATE KEY-----\n`],
+    ['text and an END line after the block', `${RSA2048}garbage\n-----END PRIVATE KEY-----`],
     ['a Buffer', Buffer.from(RSA2048)],
     ['missing', undefined],
   ])('private_key_jwt rule 2 — %s is refused without echoing it', (_n, privateKeyPem) => {
