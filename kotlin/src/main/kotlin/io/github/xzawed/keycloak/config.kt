@@ -32,13 +32,55 @@ public class KeycloakConfig(
     // 미해결 kid(키 회전)로 인한 JWKS 재조회의 최소 간격(기본 30초 = Nimbus DEFAULT_RATE_LIMIT_MIN_INTERVAL
     // 동형) — DoS 증폭 상한. 위조 kid를 연속 주입해도 이 간격보다 자주 IdP를 때리지 못한다.
     public val jwksMinRefetch: Duration = Duration.ofSeconds(30),
+    frontendUrl: String? = null,
 ) {
+    // ⚠️ 1.1.0 소비자 바이너리 호환 — frontendUrl 을 끝에 붙여 주 생성자의 JVM 시그니처(전체 인자 · 합성 `$default`)가 바뀌었다.
+    // 옛 꼴을 같은 기본값으로 남기고 Kotlin 소스에서는 숨긴다(HIDDEN — 이름 인자 호출이 두 생성자 사이에서 모호해지지 않는다).
+    // japicmp(kotlin-ci api-compat)가 그 둘의 삭제를 잡는다 · FrontendUrlTest 가 리플렉션으로 부른다.
+    @Deprecated("Kept for binary compatibility with 1.1.0; use the constructor with frontendUrl.", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        serverUrl: String,
+        realm: String,
+        clientId: String,
+        clientSecret: CharArray? = null,
+        scopes: List<String> = emptyList(),
+        expectedAudience: String? = null,
+        signatureAlgorithms: List<String> = listOf("RS256"),
+        connectTimeout: Duration = Duration.ofSeconds(10),
+        readTimeout: Duration = Duration.ofSeconds(30),
+        clockSkew: Duration = Duration.ofSeconds(30),
+        jwksMinRefetch: Duration = Duration.ofSeconds(30),
+    ) : this(
+        serverUrl,
+        realm,
+        clientId,
+        clientSecret,
+        scopes,
+        expectedAudience,
+        signatureAlgorithms,
+        connectTimeout,
+        readTimeout,
+        clockSkew,
+        jwksMinRefetch,
+        null,
+    )
+
     /**
      * The server URL in canonical form — trailing slashes removed, the scheme lowercased, the port without leading zeros
      * and dropped when it is the scheme default (http 80, https 443); host and path exactly as given. Keycloak writes its
-     * `iss` that way, and every URL the SDK derives (issuer, OIDC endpoints, JWKS, admin) starts from this value.
+     * `iss` that way, and every URL the SDK derives (issuer, OIDC endpoints, JWKS, admin) starts from this value — except
+     * the issuer and the authorization URL, which start from [frontendUrl] when it is set.
      */
     public val serverUrl: String
+
+    /**
+     * The public URL browsers use and that Keycloak writes in the token `iss` (its hostname, or the realm's Frontend URL),
+     * when it differs from [serverUrl], which the SDK itself calls. When set, the expected issuer and the authorization URL
+     * come from it, while token, introspection, logout, JWKS and admin requests still go to [serverUrl]. Unset (null) or
+     * exactly `""` means [serverUrl], and then reads back as null. A set value is validated and canonicalised like
+     * [serverUrl] — a refused one throws [KeycloakConfigException] at construction.
+     */
+    public val frontendUrl: String?
 
     // 정확히 "" 도 미설정과 같다(clientId) — 공백만 있는 값은 그대로 기대값이다.
     public val expectedAudience: String = expectedAudience?.takeUnless { it.isEmpty() } ?: clientId
@@ -54,6 +96,9 @@ public class KeycloakConfig(
         // 빈 목록이 먼저(그 문구 그대로), 그다음 검증기가 실제로 검증하는 목록 밖의 이름(jwt.kt SUPPORTED_SIGNATURE_ALGORITHMS).
         requireSupportedSignatureAlgorithms(signatureAlgorithms)
         this.serverUrl = ConfigRules.canonicalServerUrl(serverUrl)
+        // serverUrl 과 같은 규칙 · 같은 정규형 · 같은 자리(serverUrl 바로 뒤) — 메시지만 필드 이름이 다르다. 정확히 "" 는 미설정이다
+        // (expectedAudience 와 같은 규약). 공백만 있는 값은 미설정이 아니라 거부된다(공백 문자).
+        this.frontendUrl = frontendUrl?.takeUnless { it.isEmpty() }?.let { ConfigRules.canonicalUrl("frontendUrl", it) }
         // ⚠️ 음수·Int 초과는 Nimbus HTTPRequest 가 IllegalArgumentException, long 을 넘는 Duration 은
         // toMillis() 가 ArithmeticException 으로 샌다(실측). 1ms 미만은 0(=무한 대기)이 되므로 구성 시점에
         // 필드 이름으로 거부한다.
@@ -105,55 +150,64 @@ internal object ConfigRules {
     }
 
     // 비어 있지 않은 serverUrl(requireServerUrlPresent 를 지난 값)을 검사하고 정규형을 돌려준다.
-    fun canonicalServerUrl(serverUrl: String): String {
+    fun canonicalServerUrl(serverUrl: String): String = canonicalUrl("serverUrl", serverUrl)
+
+    // serverUrl 과 frontendUrl 이 함께 쓰는 유일한 규칙 — [field] 는 거부 메시지의 필드 이름뿐이다(`<field> must be an absolute …`).
+    fun canonicalUrl(
+        field: String,
+        value: String,
+    ): String {
         // ⚠️ 상대 serverUrl 은 첫 호출에서 Nimbus SerializeException, 공백이 섞인 값은 URISyntaxException
         // 으로 공개 API 에 샌다(실측). 절대 http(s) 와 authority 만 받고 입력 전체는 메시지에 넣지 않는다.
         // 언더스코어 호스트는 registry-based authority 라 getHost() 가 null — 호스트는 URL 쪽에서 본다.
-        // 공백 · 제어 문자는 끝 슬래시를 떼기 전 입력 그대로 본다 — 여기서 `serverUrl` 은 호출자가 준 날 값이다.
-        if (serverUrl.any { it.code <= 0x20 || it.code == 0x7f }) {
-            throw badServerUrl("contains whitespace or a control character")
+        // 공백 · 제어 문자는 끝 슬래시를 떼기 전 입력 그대로 본다 — 여기서 `value` 는 호출자가 준 날 값이다.
+        if (value.any { it.code <= 0x20 || it.code == 0x7f }) {
+            throw badUrl(field, "contains whitespace or a control character")
         }
-        val trimmed = serverUrl.trimEnd('/')
-        validateServerUrl(trimmed)
+        val trimmed = value.trimEnd('/')
+        validateUrl(field, trimmed)
         return canonicalForm(trimmed)
     }
 
-    // serverUrl 검증. 사유만 싣고 원인도 붙이지 않는다 — URISyntaxException.message 는 입력 전체를 되울리고, 원인
+    // serverUrl(·frontendUrl) 검증. 사유만 싣고 원인도 붙이지 않는다 — URISyntaxException.message 는 입력 전체를 되울리고, 원인
     // 사슬은 printStackTrace 의 「Caused by:」 로 찍힌다. 아홉 언어 공유 규칙 (a)–(f), Java 자매와 동형.
-    private fun validateServerUrl(serverUrl: String) {
+    private fun validateUrl(
+        field: String,
+        serverUrl: String,
+    ) {
         val uri =
             try {
                 URI(serverUrl)
             } catch (e: URISyntaxException) {
-                throw badServerUrl(e.reason)
+                throw badUrl(field, e.reason)
             }
-        if (!uri.isAbsolute) throw badServerUrl("not absolute")
-        if (!isHttpOrHttps(uri.scheme)) throw badServerUrl("scheme must be http or https")
+        if (!uri.isAbsolute) throw badUrl(field, "not absolute")
+        if (!isHttpOrHttps(uri.scheme)) throw badUrl(field, "scheme must be http or https")
         // "http:foo" 는 스킴이 http 인 불투명 URI 라 toURL() 도 성공한다 — authority 부재를 따로 본다.
-        if (uri.rawAuthority == null) throw badServerUrl("missing authority")
-        if (uri.rawQuery != null || uri.rawFragment != null) throw badServerUrl("query or fragment not allowed")
+        if (uri.rawAuthority == null) throw badUrl(field, "missing authority")
+        if (uri.rawQuery != null || uri.rawFragment != null) throw badUrl(field, "query or fragment not allowed")
         val url =
             try {
                 uri.toURL()
             } catch (e: MalformedURLException) {
                 // 예: "http://::1" — URI 는 파싱되지만 toURL() 이 MalformedURLException 으로 실패한다(실측). ⚠️ 사유는
                 // 고정이다 — 이 예외의 메시지는 입력 조각을 인용한다(`Error at index 0 in: ":1:80"` — 실측, Java 자매).
-                throw badServerUrl("unparseable")
+                throw badUrl(field, "unparseable")
             }
         // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
-        if (url.host.isEmpty()) throw badServerUrl("missing host")
+        if (url.host.isEmpty()) throw badUrl(field, "missing host")
         // ⚠️ URL 은 포트를 Integer.parseInt 로 읽어 부호를 받는다 — `:+80` · `:-1` 이 통과했다(실측, Java 자매). 밑줄
         // 호스트는 URI 가 registry-based 라 포트 문법을 보지 않는다. 적힌 포트는 ASCII 숫자만이다.
         val hostPort = url.authority.substringAfterLast('@')
         val colon = hostPort.indexOf(':', hostPort.lastIndexOf(']') + 1)
         val port = if (colon < 0) "" else hostPort.substring(colon + 1)
-        if (port.any { it !in "0123456789" }) throw badServerUrl("port must be digits")
+        if (port.any { it !in "0123456789" }) throw badUrl(field, "port must be digits")
         // ⚠️ 포트 범위는 URI·URL 어느 쪽도 보지 않는다 — :65536 은 여기까지 통과하고 연결 시점에 IAE("port out
         // of range")로 샜다(독립 레그 실측, Java 자매). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 못 읽는다.
         // -1 은 생략이다. 빈 포트(`host:`)도 1–65535 밖이다 — URL 은 그것을 생략(-1)으로 읽는다(실측).
-        if (url.port == 0 || url.port > 65535 || (colon >= 0 && port.isEmpty())) throw badServerUrl("port out of range")
+        if (url.port == 0 || url.port > 65535 || (colon >= 0 && port.isEmpty())) throw badUrl(field, "port out of range")
         // ⚠️ userinfo 는 받지 않는다 — Keycloak 의 iss 에는 없어 모든 토큰이 거부됐다. 사유는 고정이다(입력 조각을 싣지 않는다).
-        if ('@' in authorityOf(serverUrl)) throw badServerUrl("userinfo not allowed")
+        if ('@' in authorityOf(serverUrl)) throw badUrl(field, "userinfo not allowed")
     }
 
     // `://` 뒤부터 첫 `/` 앞(없으면 끝)까지 — 검증을 지난 값에만 쓴다(?·# 는 이미 거부됐다).
@@ -174,8 +228,10 @@ internal object ConfigRules {
         return "$scheme://${authority.substring(0, colon)}${if (isDefault) "" else ":$port"}$path"
     }
 
-    private fun badServerUrl(reason: String?): KeycloakConfigException =
-        KeycloakConfigException("serverUrl must be an absolute http(s) URL: $reason")
+    private fun badUrl(
+        field: String,
+        reason: String?,
+    ): KeycloakConfigException = KeycloakConfigException("$field must be an absolute http(s) URL: $reason")
 
     // 절대 URI 만 여기 온다 — 스킴은 null 이 아니다.
     private fun isHttpOrHttps(scheme: String): Boolean =

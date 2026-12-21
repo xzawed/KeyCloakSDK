@@ -54,20 +54,38 @@ fn build_http(config: &KeycloakConfig, decompress: Decompress) -> Result<reqwest
 }
 
 impl KeycloakClient {
-    pub fn new(mut config: KeycloakConfig) -> Result<Self> {
+    pub fn new(config: KeycloakConfig) -> Result<Self> {
+        Self::build(config, "")
+    }
+
+    /// Like [`Self::new`], with a separate public URL. `frontend_url` is the public URL browsers use and that Keycloak
+    /// writes in the token `iss` (its hostname, or the realm's Frontend URL) when it differs from `server_url`, which
+    /// the SDK itself calls. When set, the expected issuer (for access tokens and id_tokens), the authorization URL and
+    /// the default `redirect_uri` (the issuer, when `redirect_uri` is unset) come from it, while token,
+    /// introspection, logout, JWKS and admin requests still go to `server_url`. Exactly `""` means unset — the same
+    /// client as [`Self::new`]. It is validated and canonicalised like `server_url` — else
+    /// `Config("frontend_url must be an absolute http(s) URL: <reason>")`, a message that never carries the input.
+    /// Low-level wiring passes [`OidcEndpoints::with_frontend_url`] to `AuthClient::new` / `JwtValidator::new`.
+    pub fn with_frontend_url(config: KeycloakConfig, frontend_url: &str) -> Result<Self> {
+        // KeycloakConfig 필드가 아니라 인자다 — 그 구조체는 망라형이라 필드 추가가 semver MAJOR 다(2.0 `#[non_exhaustive]`).
+        Self::build(config, frontend_url)
+    }
+
+    fn build(mut config: KeycloakConfig, frontend_url: &str) -> Result<Self> {
         // server_url 은 pub 필드라 KeycloakConfig::new 뒤에 바뀔 수 있다 — 같은 판정을 다시 걸고 정규형으로 바꾼다
         // (config.rs) — auth · token provider · admin 이 모두 그 값을 받는다.
         crate::config::check_server_url(&config.server_url)?;
         config.server_url = crate::config::canonical_server_url(&config.server_url);
         crate::config::check_read_timeout(&config)?;
-        let endpoints = OidcEndpoints::new(&config);
+        // frontend_url("" = 없음)은 issuer · 인가 URL 만 바꾼다 — 보내는 요청은 전부 server_url 이다(oidc.rs).
+        let endpoints = OidcEndpoints::with_frontend_url(&config, frontend_url)?;
         let http = build_http(&config, Decompress::AsBuilt)?;
 
         let jwks = JwksStore::new(endpoints.jwks(), http.clone(), config.jwks_min_refetch_secs);
         let validator = JwtValidator::new(&config, &endpoints, jwks)?;
         let auth = Arc::new(AuthClient::new(
             config.clone(),
-            OidcEndpoints::new(&config),
+            OidcEndpoints::with_frontend_url(&config, frontend_url)?,
             http.clone(),
             validator,
         )?);
@@ -142,6 +160,140 @@ mod tests {
         assert_eq!(
             grants, 1,
             "admin calls must share one cached grant: {paths:?}"
+        );
+    }
+
+    /// frontend_url 을 준 클라이언트 — 브라우저 쪽(인가 URL · 기본 redirect_uri · 기대 issuer)은 frontend 에서, 보내는 요청
+    /// 전부(그랜트 · introspection · logout · JWKS · admin 부여와 경로)는 server_url(모의 서버)로 간다. frontend 호스트는
+    /// 풀리지 않는 이름이라 그리로 간 요청은 Transport 로 실패한다. server_url issuer 의 토큰은 거부한다.
+    #[tokio::test]
+    async fn frontend_url_client_sends_every_request_to_server_url() {
+        use base64::Engine;
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+        use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
+        use rsa::traits::PublicKeyParts;
+        use rsa::{RsaPrivateKey, RsaPublicKey};
+        use serde_json::json;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        use wiremock::matchers::{body_string_contains, path_regex};
+
+        let sk = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let pk = RsaPublicKey::from(&sk);
+        let jwk = json!({"kty":"RSA","kid":"k","use":"sig","alg":"RS256",
+            "n": URL_SAFE_NO_PAD.encode(pk.n().to_bytes_be()),
+            "e": URL_SAFE_NO_PAD.encode(pk.e().to_bytes_be())});
+        let ek =
+            EncodingKey::from_rsa_pem(sk.to_pkcs1_pem(LineEnding::LF).unwrap().as_bytes()).unwrap();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let sign = |iss: &str, typ: &str| {
+            let mut h = Header::new(Algorithm::RS256);
+            h.kid = Some("k".into());
+            let claims = json!({"sub":"u","iss":iss,"aud":"it-client","exp":now+300,
+                "iat":now,"typ":typ,"nonce":"n"});
+            encode(&h, &claims, &ek).unwrap()
+        };
+
+        let server = MockServer::start().await;
+        let frontend = "HTTP://kc-public.example:18481/";
+        let front = "http://kc-public.example:18481/realms/split";
+        let back = format!("{}/realms/split", server.uri());
+        let oidc = "/realms/split/protocol/openid-connect";
+        Mock::given(method("GET"))
+            .and(path(format!("{oidc}/certs")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys":[jwk]})))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!("{oidc}/token")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": sign(front, "Bearer"), "token_type": "Bearer",
+                "expires_in": 300, "id_token": sign(front, "ID")
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!("{oidc}/token/introspect")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"active": true})))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!("{oidc}/logout")))
+            .and(body_string_contains("refresh_token=rt"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex("^/admin/realms/split$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "realm": "split" })))
+            .mount(&server)
+            .await;
+
+        let cfg = KeycloakConfig::new(server.uri().as_str(), "split", "it-client")
+            .unwrap()
+            .with_client_secret("s");
+        let client = KeycloakClient::with_frontend_url(cfg, frontend).unwrap();
+        let auth = client.auth();
+
+        // 브라우저 쪽 — 인가 URL 과 기본 redirect_uri(= issuer)는 frontend 다.
+        let req = auth.create_authorization_request();
+        assert!(
+            req.url
+                .starts_with(&format!("{front}/protocol/openid-connect/auth?")),
+            "{}",
+            req.url
+        );
+        let redirect = url::Url::parse(&req.url)
+            .unwrap()
+            .query_pairs()
+            .find(|(k, _)| k == "redirect_uri")
+            .map(|(_, v)| v.into_owned());
+        assert_eq!(redirect.as_deref(), Some(front));
+
+        // 뒤 채널 — 전부 모의 서버(server_url)에 닿아야 성공한다.
+        let set = auth.client_credentials_token().await.unwrap();
+        let vt = auth.validate(&set.access_token).await.unwrap();
+        assert_eq!(vt.issuer, front);
+        auth.exchange_code("code", "verifier", Some("n"))
+            .await
+            .expect("the frontend-issued id_token passes the nonce exchange");
+        assert!(auth.introspect("t").await.unwrap().active);
+        auth.logout("rt").await.unwrap();
+        assert_eq!(
+            client.admin().get_realm().await.unwrap().realm.as_deref(),
+            Some("split")
+        );
+
+        // 정확히 하나의 issuer — server_url 의 issuer 는 받지 않는다.
+        for err in [
+            auth.validate(&sign(&back, "Bearer")).await.err(),
+            auth.validate_id_token(&sign(&back, "ID")).await.err(),
+        ] {
+            assert!(
+                matches!(err, Some(KeycloakError::TokenValidation(_))),
+                "{err:?}"
+            );
+        }
+
+        let paths: Vec<String> = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .map(|r| r.url.path().to_string())
+            .collect();
+        for want in ["/certs", "/token", "/token/introspect", "/logout"] {
+            assert!(
+                paths.iter().any(|p| *p == format!("{oidc}{want}")),
+                "{want}: {paths:?}"
+            );
+        }
+        assert!(
+            paths.iter().any(|p| p == "/admin/realms/split"),
+            "{paths:?}"
         );
     }
 

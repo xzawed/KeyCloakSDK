@@ -18,6 +18,7 @@ public final class KeycloakConfig {
       List.of("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512");
 
   private final String serverUrl, realm, clientId;
+  private final String frontendUrl;                // nullable — 미설정 · 정확히 "" 이면 null(= serverUrl)
   private final char[] clientSecret;               // nullable (public client)
   private final List<String> scopes;
   private final String expectedAudience;           // nullable — 미설정 · 정확히 "" 이면 clientId로 대체
@@ -27,6 +28,7 @@ public final class KeycloakConfig {
 
   private KeycloakConfig(Builder b) {
     this.serverUrl = Builder.canonicalServerUrl(b.serverUrl); this.realm = b.realm; this.clientId = b.clientId;
+    this.frontendUrl = Builder.isUnset(b.frontendUrl) ? null : Builder.canonicalServerUrl(b.frontendUrl);
     this.clientSecret = b.clientSecret == null ? null : b.clientSecret.clone();
     this.scopes = List.copyOf(b.scopes);
     this.expectedAudience = b.expectedAudience;
@@ -37,9 +39,18 @@ public final class KeycloakConfig {
   /**
    * The server URL in canonical form — the scheme lowercased, the port without leading zeros and dropped when it is the
    * scheme default (http 80, https 443); host and path exactly as given (a trailing slash is kept). Keycloak writes its
-   * {@code iss} that way, and every URL the SDK derives (issuer, OIDC endpoints, JWKS, admin) starts from this value.
+   * {@code iss} that way, and every URL the SDK derives (issuer, OIDC endpoints, JWKS, admin) starts from this value —
+   * except the issuer and the authorization endpoint when {@link #getFrontendUrl()} is set.
    */
   public String getServerUrl() { return serverUrl; }
+  /**
+   * The public URL browsers use and that Keycloak writes in the token {@code iss} (its hostname, or the realm's Frontend
+   * URL) when it differs from {@link #getServerUrl()}, which the SDK itself calls — {@code null} when unset or set to
+   * exactly {@code ""}, which means "the same as serverUrl". When set, the expected issuer (access tokens and id_tokens)
+   * and the authorization URL come from it, and only that issuer is accepted; token, introspection, logout, JWKS and
+   * admin requests still go to serverUrl. It is validated and canonicalised exactly like serverUrl.
+   */
+  public String getFrontendUrl() { return frontendUrl; }
   public String getRealm() { return realm; }
   public String getClientId() { return clientId; }
   public char[] getClientSecret() { return clientSecret == null ? null : clientSecret.clone(); }
@@ -73,6 +84,7 @@ public final class KeycloakConfig {
 
   public static final class Builder {
     private String serverUrl, realm, clientId;
+    private String frontendUrl;
     private char[] clientSecret;
     private List<String> scopes = new ArrayList<>();
     private String expectedAudience;
@@ -83,6 +95,15 @@ public final class KeycloakConfig {
     private Duration jwksMinRefetch = Duration.ofSeconds(30);   // Nimbus DEFAULT_RATE_LIMIT_MIN_INTERVAL(30s) 동형
 
     public Builder serverUrl(String v) { this.serverUrl = v; return this; }
+    /**
+     * The public URL browsers use and that Keycloak writes in the token {@code iss} (its hostname, or the realm's
+     * Frontend URL) when it differs from {@link #serverUrl}, which the SDK itself calls. When set, the expected issuer
+     * and the authorization URL come from it; token, introspection, logout, JWKS and admin requests still go to
+     * serverUrl. Unset, {@code null} or exactly {@code ""} means serverUrl. {@link #build()} validates and canonicalises
+     * it like serverUrl and refuses a bad value with
+     * {@code frontendUrl must be an absolute http(s) URL: <reason>} ({@link KeycloakConfigException}).
+     */
+    public Builder frontendUrl(String v) { this.frontendUrl = v; return this; }
     public Builder realm(String v) { this.realm = v; return this; }
     public Builder clientId(String v) { this.clientId = v; return this; }
     public Builder clientSecret(char[] v) { this.clientSecret = v == null ? null : v.clone(); return this; }
@@ -110,7 +131,9 @@ public final class KeycloakConfig {
       if (signatureAlgorithms.isEmpty())
         throw new KeycloakConfigException("signatureAlgorithms must be non-empty", null);
       requireSupportedSignatureAlgorithms(signatureAlgorithms);
-      requireHttpUrl(serverUrl);
+      requireHttpUrl(serverUrl, "serverUrl");
+      // frontendUrl 은 같은 규칙 함수 · 같은 사유로 거부한다(필드 이름만 다르다). 미설정 · 정확히 "" 는 serverUrl 이다.
+      if (!isUnset(frontendUrl)) requireHttpUrl(frontendUrl, "frontendUrl");
       requireTimeout(connectTimeout, "connectTimeout");
       requireTimeout(readTimeout, "readTimeout");
       requireNonNegative(clockSkew, "clockSkew");
@@ -146,48 +169,48 @@ public final class KeycloakConfig {
     // 호스트(docker compose 서비스 이름)는 registry-based authority 라 getHost() 가 null 이다 — 호스트는 URL 쪽에서
     // 본다. 메시지에는 사유만 싣고 원인도 붙이지 않는다(URISyntaxException 의 message 는 입력 전체를 되울리고,
     // 원인 사슬은 printStackTrace 의 「Caused by:」 로 찍힌다). 아홉 언어 공유 규칙 (a)–(f), Kotlin 자매와 동형.
-    private static void requireHttpUrl(String v) {
+    private static void requireHttpUrl(String v, String field) {
       for (int i = 0; i < v.length(); i++) {
         char ch = v.charAt(i);
-        if (ch <= 0x20 || ch == 0x7f) throw badServerUrl("contains whitespace or a control character");
+        if (ch <= 0x20 || ch == 0x7f) throw badUrl(field, "contains whitespace or a control character");
       }
       java.net.URI u;
       try {
         u = new java.net.URI(v);
       } catch (java.net.URISyntaxException e) {
-        throw badServerUrl(e.getReason());
+        throw badUrl(field, e.getReason());
       }
-      if (!u.isAbsolute()) throw badServerUrl("not absolute");
+      if (!u.isAbsolute()) throw badUrl(field, "not absolute");
       if (!"http".equalsIgnoreCase(u.getScheme()) && !"https".equalsIgnoreCase(u.getScheme()))
-        throw badServerUrl("scheme must be http or https");
+        throw badUrl(field, "scheme must be http or https");
       // "http:foo" 는 스킴이 http 인 불투명 URI 라 toURL() 도 성공한다 — authority 부재를 따로 본다.
-      if (u.getRawAuthority() == null) throw badServerUrl("missing authority");
-      if (u.getRawQuery() != null || u.getRawFragment() != null) throw badServerUrl("query or fragment not allowed");
+      if (u.getRawAuthority() == null) throw badUrl(field, "missing authority");
+      if (u.getRawQuery() != null || u.getRawFragment() != null) throw badUrl(field, "query or fragment not allowed");
       java.net.URL url;
       try {
         url = u.toURL();
       } catch (java.net.MalformedURLException e) {
         // 예: "http://::1" — URI 는 파싱되지만 URL 이 안 된다(실측). ⚠️ 사유는 고정이다 — 이 예외의 메시지는 입력 조각을
         // 인용한다(`Error at index 0 in: ":1:80"` · `in: "65536x"` — 실측).
-        throw badServerUrl("unparseable");
+        throw badUrl(field, "unparseable");
       }
       // "http://:8080" 은 URI 가 registry-based authority 로 받고 toURL() 도 통과한다 — 빈 호스트를 따로 본다.
-      if (url.getHost().isEmpty()) throw badServerUrl("missing host");
+      if (url.getHost().isEmpty()) throw badUrl(field, "missing host");
       // ⚠️ URL 은 포트를 Integer.parseInt 로 읽어 부호를 받는다 — `:+80` · `:-1` 이 통과했다(실측). 밑줄 호스트는 URI 가
       // registry-based 라 포트 문법을 보지 않는다. 적힌 포트는 ASCII 숫자만이다.
       String hostPort = url.getAuthority().substring(url.getAuthority().lastIndexOf('@') + 1);
       int colon = hostPort.indexOf(':', hostPort.lastIndexOf(']') + 1);
       String port = colon < 0 ? "" : hostPort.substring(colon + 1);
       for (int i = 0; i < port.length(); i++) {
-        if ("0123456789".indexOf(port.charAt(i)) < 0) throw badServerUrl("port must be digits");
+        if ("0123456789".indexOf(port.charAt(i)) < 0) throw badUrl(field, "port must be digits");
       }
       // ⚠️ 포트 범위는 URI·URL 어느 쪽도 보지 않는다 — :65536 은 여기까지 통과하고 연결 시점에 IAE("port out of
       // range")로 샜다(독립 레그 실측). URL 의 포트를 본다 — 밑줄 호스트는 URI 가 포트를 읽지 못한다. -1 은 생략이다.
       // 빈 포트(`host:`)도 1–65535 밖이다 — URL 은 그것을 생략(-1)으로 읽는다(실측).
       if (url.getPort() == 0 || url.getPort() > 65535 || (colon >= 0 && port.isEmpty()))
-        throw badServerUrl("port out of range");
+        throw badUrl(field, "port out of range");
       // ⚠️ userinfo 는 받지 않는다 — Keycloak 의 iss 에는 없어 모든 토큰이 거부됐다. 사유는 고정이다(입력 조각을 싣지 않는다).
-      if (authorityOf(v).indexOf('@') >= 0) throw badServerUrl("userinfo not allowed");
+      if (authorityOf(v).indexOf('@') >= 0) throw badUrl(field, "userinfo not allowed");
     }
     /** {@code ://} 뒤부터 첫 {@code /} 앞(없으면 끝)까지 — 검증을 지난 값에만 쓴다(?·# 는 이미 거부됐다). */
     private static String authorityOf(String v) {
@@ -212,8 +235,13 @@ public final class KeycloakConfig {
       boolean isDefault = ("http".equals(scheme) && "80".equals(port)) || ("https".equals(scheme) && "443".equals(port));
       return scheme + "://" + authority.substring(0, colon) + (isDefault ? "" : ":" + port) + path;
     }
-    private static KeycloakConfigException badServerUrl(String reason) {
-      return new KeycloakConfigException("serverUrl must be an absolute http(s) URL: " + reason, null);
+    // field 는 "serverUrl" · "frontendUrl" — 두 값이 같은 규칙 · 같은 사유를 쓰고 접두의 이름만 다르다.
+    private static KeycloakConfigException badUrl(String field, String reason) {
+      return new KeycloakConfigException(field + " must be an absolute http(s) URL: " + reason, null);
+    }
+    // frontendUrl 의 미설정 — null 또는 정확히 "" (공백만인 값은 설정된 값이라 검증에서 거부된다).
+    private static boolean isUnset(String v) {
+      return v == null || v.isEmpty();
     }
     // ⚠️ 1ms 미만·int 밀리초 초과·null 은 여기서 거부한다 — Nimbus HTTPRequest 가 사용 시점에 IAE·
     // ArithmeticException(Long 오버플로)·NPE 로 거부해 공개 API 로 샜다(실측). 1ms 미만은 0 이 되어 무한 대기다.

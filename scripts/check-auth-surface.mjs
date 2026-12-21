@@ -18,7 +18,7 @@
 //              `def` 와 attr_reader/attr_accessor 를 센다 · initialize · `self.` 제외 · 클래스 직속만(중첩 클래스 제외)
 //   .NET       메서드에 더해 공개 속성(`=>` · `{ get`)도 — 두 표 모두
 //   Python     `_` 로 시작하지 않는 `def` — aio 미러(AsyncAuthClient)는 sync 집합에서 close→aclose 와 같아야 한다
-// 엔드포인트 표는 필드 · 접근자만 센다 — 정적 팩터리(forRealm · For · from_config · for_realm · new)는 표에 없다.
+// 엔드포인트 표는 필드 · 접근자만 센다 — 정적 팩터리(forRealm · For · from_config · for_realm · new · Rust 의 self 없는 연관 함수)는 표에 없다.
 //
 // ⚠️ 「추출 0」은 실패다 — 단 0 을 세는 것은 **가시성으로 거르기 전** 선언 수다. Go 의 엔드포인트 타입은 비공개라
 // 공개 이름이 정상적으로 0 이다(표의 Go 열이 전부 `—`). 타입을 찾지 못하면(이름이 바뀌면) 선언 수도 0 이라 운다.
@@ -282,7 +282,9 @@ function extract(lang, table) {
         const inherent = blocks(lines, new RegExp(`^impl(?:<[^>]*>)?\\s+${cls}\\s*\\{`), /^\}/);
         for (const l of inherent) {
           const m = fnRe.exec(l);
-          if (m) add(r, m[2], file, m[1].trim() === "pub" && m[2] !== "new");
+          // 엔드포인트 표는 접근자만 — 그 줄에 `self` 수신자가 없는 연관 함수(new · with_frontend_url 같은 팩터리)는 세지 않는다.
+          // 여러 줄 서명의 접근자를 놓치면 표와 어긋나 운다(조용히 통과하지 않는다).
+          if (m) add(r, m[2], file, m[1].trim() === "pub" && m[2] !== "new" && (ops || /\bself\b/.test(l)));
         }
         if (ops) {
           // `impl <Trait> for AuthClient` — 트레이트 메서드는 타입이 공개면 공개다(lib.rs 가 트레이트를 재노출한다).

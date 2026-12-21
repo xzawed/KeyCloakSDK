@@ -576,6 +576,57 @@ mod tests {
         ));
     }
 
+    /// frontend_url 을 준 endpoints 의 검증기는 issuer 하나만 받는다 — frontend issuer 의 토큰(access · id_token)은 통과하고
+    /// server_url issuer 의 토큰은 거부한다(대체 목록 없음).
+    #[tokio::test]
+    async fn frontend_url_validator_accepts_only_the_frontend_issuer() {
+        let fx = make_key();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/certs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys":[fx.jwk]})))
+            .mount(&server)
+            .await;
+        let cfg = KeycloakConfig::new("http://kc:8080", "my realm", "it-client").unwrap();
+        let endpoints =
+            OidcEndpoints::with_frontend_url(&cfg, "https://kc-public.example:18481/").unwrap();
+        let store = JwksStore::new(
+            format!("{}/certs", server.uri()),
+            reqwest::Client::new(),
+            60,
+        );
+        let v = JwtValidator::new(&cfg, &endpoints, store).unwrap();
+        let front = "https://kc-public.example:18481/realms/my%20realm";
+        let back = "http://kc:8080/realms/my%20realm";
+        let access = |iss: &str| {
+            let mut c = good_claims();
+            c["iss"] = json!(iss);
+            sign(&fx, c, "test-kid")
+        };
+        let id_token = |iss: &str| {
+            let mut c = good_claims();
+            c["iss"] = json!(iss);
+            c["typ"] = json!("ID");
+            c["aud"] = json!("it-client");
+            sign(&fx, c, "test-kid")
+        };
+        let vt = v.validate(&access(front)).await.expect("frontend issuer");
+        assert_eq!(vt.issuer, front);
+        let vt = v
+            .validate_id_token(&id_token(front), "it-client")
+            .await
+            .expect("frontend issuer id_token");
+        assert_eq!(vt.issuer, front);
+        assert!(matches!(
+            v.validate(&access(back)).await,
+            Err(KeycloakError::TokenValidation(_))
+        ));
+        assert!(matches!(
+            v.validate_id_token(&id_token(back), "it-client").await,
+            Err(KeycloakError::TokenValidation(_))
+        ));
+    }
+
     /// realm `my realm` — Keycloak 의 `iss` 는 `{server}/realms/my%20realm` 이다(실측). 그것을 받고, 날것 realm 으로 만든
     /// `{server}/realms/my realm` 은 거부한다(정확 일치 규칙은 그대로).
     #[tokio::test]

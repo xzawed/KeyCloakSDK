@@ -11,6 +11,15 @@ namespace Xzawed.Keycloak;
 public sealed record KeycloakConfig
 {
     public required string ServerUrl { get; init; }
+
+    /// <summary>The public URL browsers use and that Keycloak writes in the token <c>iss</c> (its hostname, or the realm's
+    /// Frontend URL) when it differs from <see cref="ServerUrl"/>, which the SDK itself calls. When set, the expected issuer
+    /// and the authorization URL come from it, while token, introspection, logout, JWKS and admin requests still go to
+    /// <see cref="ServerUrl"/>. Unset (<c>null</c>) or exactly <c>""</c> means <see cref="ServerUrl"/>. Validated and
+    /// canonicalised like <see cref="ServerUrl"/> by <see cref="Normalized"/> (<c>FrontendUrl must be an absolute http(s)
+    /// URL: &lt;reason&gt;</c>).</summary>
+    public string? FrontendUrl { get; init; }
+
     public required string Realm { get; init; }
     public required string ClientId { get; init; }
     public string? ClientSecret { get; init; }
@@ -38,8 +47,8 @@ public sealed record KeycloakConfig
     /// interval under one second, so unlike some of the other SDKs an explicit 0 (no limit) cannot be expressed.</summary>
     public int JwksMinRefetchSeconds { get; init; } = 30;
 
-    /// <summary>Validates required fields and ServerUrl, and returns a normalized copy
-    /// (trailing '/' stripped from ServerUrl).</summary>
+    /// <summary>Validates required fields, ServerUrl and FrontendUrl (when set), and returns a normalized copy
+    /// (both URLs canonical, trailing '/' stripped; a FrontendUrl of exactly "" becomes null).</summary>
     public KeycloakConfig Normalized() => NormalizedCore(requireClientId: true);
 
     /// <summary>The same checks and copy as <see cref="Normalized"/> for the injected admin path
@@ -74,12 +83,22 @@ public sealed record KeycloakConfig
         // 실측: 공백이 섞인 ServerUrl("http://kc example.com")은 생성을 통과한 뒤
         // ClientCredentialsTokenAsync에서 System.UriFormatException으로 공개 API를 빠져나간다.
         // 후행 슬래시를 뗀 값이 절대 http(s) URL이 아니면 KeycloakConfigException으로 fail-fast한다.
-        RequireAbsoluteHttpUrl(ServerUrl, serverUrl);
-        // 정규형 — issuer · OIDC 엔드포인트 · JWKS · admin BaseAddress 가 모두 이 값에서 나온다.
+        RequireAbsoluteHttpUrl(ServerUrl, serverUrl, nameof(ServerUrl));
+        // FrontendUrl 은 ServerUrl 과 같은 규칙 · 같은 정규형이다. 정확히 "" 는 미지정(null)과 같다 — 그때 모든 URL 이 오늘과 같다.
+        string? frontendUrl = null;
+        if (FrontendUrl is { Length: > 0 } rawFrontend)
+        {
+            var trimmed = rawFrontend.TrimEnd('/');
+            RequireAbsoluteHttpUrl(rawFrontend, trimmed, nameof(FrontendUrl));
+            frontendUrl = CanonicalServerUrl(trimmed);
+        }
+        // 정규형 — 요청이 가는 OIDC 엔드포인트 · JWKS · admin BaseAddress 는 모두 ServerUrl 에서, issuer 와 인가 엔드포인트는
+        // FrontendUrl(있으면)에서 나온다(OidcEndpoints.For).
         // 정확히 "" 는 미지정과 같다(go · python 과 같이 ClientId 를 기대한다). 공백만인 값은 리터럴 그대로다.
         return this with
         {
             ServerUrl = CanonicalServerUrl(serverUrl),
+            FrontendUrl = frontendUrl,
             ExpectedAudience = ExpectedAudience == "" ? null : ExpectedAudience,
         };
     }
@@ -94,26 +113,26 @@ public sealed record KeycloakConfig
     // 뒤에서 막는다(net8 · net10 실측): (a) 앞뒤 공백을 떼고 받으므로 트림 전 원입력(raw)에서 본다 · (b) `http:\\kc` ·
     // `http:/\kc` 를 http://kc 로 읽지만 저장값은 그대로라 issuer 가 틀리므로 접두를 문자열로 본다 · (e) 포트 0(`:00`
     // 도) · (f) 쿼리·조각. (d) 빈 host(`http://:8080` · `http:///kc` · `http://@/`)는 TryCreate 가 이미 false 다.
-    private static void RequireAbsoluteHttpUrl(string raw, string value)
+    private static void RequireAbsoluteHttpUrl(string raw, string value, string name)
     {
         // 65536 처럼 범위 밖 포트도 여기서 거절된다 — net8 의 TryCreate 가 false 를 돌려준다(실측).
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
-            throw InvalidServerUrl("not an absolute URI");
+            throw InvalidUrl(name, "not an absolute URI");
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
-            throw InvalidServerUrl("scheme must be http or https");
+            throw InvalidUrl(name, "scheme must be http or https");
         if (raw.Any(c => c <= 0x20 || c == 0x7F))
-            throw InvalidServerUrl("contains whitespace or control characters");
+            throw InvalidUrl(name, "contains whitespace or control characters");
         if (!value.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             && !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            throw InvalidServerUrl("must start with http:// or https://");
+            throw InvalidUrl(name, "must start with http:// or https://");
         // 빈 포트(`host:`)는 1–65535 밖이다 — System.Uri 는 스킴 기본 포트로 받지만 포트 0 과 같은 거부다.
         if (uri.Port == 0 || SplitServerUrl(value).Port is "")
-            throw InvalidServerUrl("port out of range");
+            throw InvalidUrl(name, "port out of range");
         if (value.Contains('?') || value.Contains('#'))
-            throw InvalidServerUrl("query and fragment are not allowed");
+            throw InvalidUrl(name, "query and fragment are not allowed");
         // userinfo 는 Keycloak 이 `iss` 에 쓰지 않는다 — 받으면 모든 토큰이 issuer 불일치다. 메시지에 입력을 싣지 않는다.
         if (SplitServerUrl(value).Authority.Contains('@'))
-            throw InvalidServerUrl("userinfo not allowed");
+            throw InvalidUrl(name, "userinfo not allowed");
     }
 
     /// <summary>Splits a checked ServerUrl with string operations: the scheme (before <c>://</c>), the authority (after it,
@@ -155,8 +174,9 @@ public sealed record KeycloakConfig
         return $"{lower}://{host}{portText}{path}";
     }
 
-    private static KeycloakConfigException InvalidServerUrl(string reason) =>
-        new($"ServerUrl must be an absolute http(s) URL: {reason}");
+    /// <summary><paramref name="name"/> is the property refused — <c>ServerUrl</c> or <c>FrontendUrl</c>; the input is never quoted.</summary>
+    private static KeycloakConfigException InvalidUrl(string name, string reason) =>
+        new($"{name} must be an absolute http(s) URL: {reason}");
 
     private static void RequirePositive(int value, string name)
     {

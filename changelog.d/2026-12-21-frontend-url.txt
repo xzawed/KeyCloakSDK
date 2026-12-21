@@ -1,0 +1,4 @@
+langs: java python node go dotnet php rust ruby kotlin
+section: Added
+---
+공개 URL 설정(`frontendUrl` — Python · Ruby `frontend_url`, .NET `FrontendUrl`, Go `FrontendURL`, Rust `KeycloakClient::with_frontend_url`): 앱은 내부 주소로 Keycloak 을 부르고 브라우저와 토큰의 `iss` 는 공개 주소를 쓰는 배치에서, 기대 issuer 와 인가 URL 을 공개 주소로 만듭니다. 토큰 · introspection · 로그아웃 · JWKS · admin 요청은 그대로 `serverUrl` 로 갑니다. 설정하지 않으면 지금과 같습니다. Kotlin 의 옛 `KeycloakConfig` 생성자는 바이너리 호환용으로만 남아, Java 소스에서 11인자로 부르던 코드는 끝에 `null` 을 더해야 컴파일됩니다.

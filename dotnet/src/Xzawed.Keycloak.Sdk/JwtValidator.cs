@@ -63,7 +63,13 @@ public sealed class JwtValidator
     /// <exception cref="KeycloakConfigException"><see cref="JwtValidatorOptions.AllowedAlgorithms"/> is empty or null, or names
     /// an algorithm outside <see cref="SupportedSignatureAlgorithms"/>.</exception>
     public JwtValidator(string issuer, JwtValidatorOptions opts, HttpClient http)
-        : this(issuer, Checked(opts), http, null, null) { }
+        : this(issuer, OidcEndpoints.FromIssuer(issuer).Jwks, Checked(opts), http, null, null) { }
+
+    /// <summary>The public constructor's checks with the JWKS at <paramref name="jwksAddress"/> rather than under
+    /// <paramref name="issuer"/> — <c>KeycloakClient.Create</c>: with <c>KeycloakConfig.FrontendUrl</c> set the issuer is the
+    /// public one and the keys are still read from ServerUrl (<see cref="OidcEndpoints.Jwks"/>).</summary>
+    internal JwtValidator(string issuer, string jwksAddress, JwtValidatorOptions opts, HttpClient http)
+        : this(issuer, jwksAddress, Checked(opts), http, null, null) { }
 
     /// <summary>The JWS <c>alg</c> names this validator verifies with a public JWK, exact case — IdentityModel's pin compares
     /// ordinally. Measured on 8.25.0 by signing a real token with each and validating it against a stubbed JWKS
@@ -116,6 +122,21 @@ public sealed class JwtValidator
         HttpClient http,
         Func<DateTimeOffset>? now,
         Func<double>? jitter)
+        : this(issuer, OidcEndpoints.FromIssuer(issuer).Jwks, opts, http, now, jitter) { }
+
+    /// <param name="issuer">The issuer a token's <c>iss</c> must equal.</param>
+    /// <param name="jwksAddress">The JWKS the keys are read from — under ServerUrl, whatever <paramref name="issuer"/> is.</param>
+    /// <param name="opts">Hardened validation options.</param>
+    /// <param name="http">The client the JWKS is fetched with.</param>
+    /// <param name="now">Clock seam (tests only).</param>
+    /// <param name="jitter">Jitter seam (tests only).</param>
+    internal JwtValidator(
+        string issuer,
+        string jwksAddress,
+        JwtValidatorOptions opts,
+        HttpClient http,
+        Func<DateTimeOffset>? now,
+        Func<double>? jitter)
     {
         // An empty or null ValidAlgorithms pins nothing in IdentityModel — every algorithm would pass the pin.
         if (opts.AllowedAlgorithms is not { Count: > 0 })
@@ -125,9 +146,11 @@ public sealed class JwtValidator
         // MaxResponseContentBufferSize is the token-response cap (1 MiB, AuthClient.MaxTokenResponseBytes) and
         // does not reach a streamed read; set to 51,200 it would refuse large tokens. BoundedDocumentRetriever
         // caps only the JWKS.
+        // https 강제는 키를 읽는 주소를 따른다 — FrontendUrl 이 https 이고 내부 ServerUrl 이 http 여도 JWKS 는 ServerUrl 에서 읽는다.
+        // FrontendUrl 이 없으면 jwksAddress 는 issuer 로 시작하므로 판정이 오늘과 같다.
         var docRetriever = new BoundedDocumentRetriever(
             http,
-            requireHttps: issuer.StartsWith("https", StringComparison.OrdinalIgnoreCase));
+            requireHttps: jwksAddress.StartsWith("https", StringComparison.OrdinalIgnoreCase));
         // A 200 with {"keys":[]} would otherwise replace a good configuration. The handler's
         // last-known-good fallback only hides that until the LKG entry expires (1h) — measured:
         // JwksEmptyKeysetTests.
@@ -135,9 +158,8 @@ public sealed class JwtValidator
         {
             MinimumNumberOfKeys = 1,
         };
-        // The JWKS at the endpoint assembled from the issuer — the same string OidcEndpoints gives every other lane. No
-        // discovery document is read (AssembledJwksConfigurationRetriever).
-        var jwksAddress = OidcEndpoints.FromIssuer(issuer).Jwks;
+        // The JWKS at the endpoint OidcEndpoints assembles from ServerUrl — never from a FrontendUrl issuer. No discovery
+        // document is read (AssembledJwksConfigurationRetriever).
         // A key set is used for KeySetLifetime.JwksMaxAgeSeconds from the fetch that brought it, then never again.
         var lifetime = new KeySetLifetime(now);
         // Every fetch passes through here — cold load, reload, forced refetch — so a failed one is backed off here, and a

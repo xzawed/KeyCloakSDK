@@ -120,6 +120,19 @@ run "$W"
 assert_eq "1" "$_rc" "[Kotlin 기본 공개 · 대조군] exit 1 — 출력: $_out"
 assert_contains "$_out" "auth-surface: Kotlin Auth operations: zzDefault is public in $K but not declared" "[Kotlin 기본 공개] 고정 문구"
 
+# (e2) Rust 엔드포인트 — `self` 없는 연관 함수(팩터리)는 세지 않는다. 대조군: `&self` 접근자는 운다.
+fresh
+sed -i 's/^    pub fn issuer(&self) -> String {/    pub fn zz_factory(x: u8) -> u8 {\n        x\n    }\n&/' "$W/rust/src/oidc.rs"
+landed rust/src/oidc.rs "pub fn zz_factory(x: u8)" "Rust 팩터리"
+run "$W"
+assert_eq "0" "$_rc" "[Rust 팩터리] 세지 않아야 한다 — 출력: $_out"
+fresh
+sed -i 's/^    pub fn issuer(&self) -> String {/    pub fn zz_accessor(\&self) -> u8 {\n        0\n    }\n&/' "$W/rust/src/oidc.rs"
+landed rust/src/oidc.rs "pub fn zz_accessor(&self)" "Rust 접근자"
+run "$W"
+assert_eq "1" "$_rc" "[Rust 접근자 · 대조군] exit 1 — 출력: $_out"
+assert_contains "$_out" "auth-surface: Rust OIDC endpoint fields: zz_accessor is public in rust/src/oidc.rs but not declared" "[Rust 접근자] 고정 문구"
+
 # (f) Python aio 미러가 갈린다(aclose 이름을 바꾼다) → 자기 문구로 운다.
 fresh
 sed -i 's/^    async def aclose(/    async def aclose_x(/' "$W/python/src/keycloak_sdk/aio/auth.py"

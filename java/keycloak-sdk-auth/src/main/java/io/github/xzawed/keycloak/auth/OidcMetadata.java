@@ -26,12 +26,17 @@ public final class OidcMetadata {
 
   // ⚠️ issuer 는 Keycloak 이 토큰 iss · 디스커버리 issuer 에 쓰는 형태 그대로다 — `/realms/` + realm 의 issuer 조각
   // (Keycloak 26.6 실측: `my realm` → `my%20realm`). 날것 realm 으로 지으면 그런 realm 의 토큰이 전부 iss 불일치로
-  // 거부됐다(RealmIssuerSegmentTest). 모든 엔드포인트는 그 issuer 에서 파생한다(Kotlin `OidcEndpoints` 동형).
+  // 거부됐다(RealmIssuerSegmentTest).
+  // ⚠️ 기준이 둘이다(FrontendUrlTest) — issuer 와 브라우저가 여는 인가 엔드포인트는 frontendUrl(미설정이면 serverUrl)에서,
+  // SDK 가 직접 보내는 token · introspection · logout(back-channel POST) · JWKS 는 언제나 serverUrl 에서 짓는다. back-channel
+  // 기준을 issuer 에서 파생하면 프록시 뒤의 공개 URL 로 요청이 나간다. 미설정이면 두 기준이 같아 예전과 바이트 단위로 같다.
   public static OidcMetadata forRealm(KeycloakConfig c) {
-    String issuer = stripTrailingSlashes(c.getServerUrl()) + "/realms/" + issuerSegment(c.getRealm());
-    String oc = issuer + "/protocol/openid-connect";
+    String segment = "/realms/" + issuerSegment(c.getRealm());
+    String backChannel = stripTrailingSlashes(c.getServerUrl()) + segment;
+    String issuer = c.getFrontendUrl() == null ? backChannel : stripTrailingSlashes(c.getFrontendUrl()) + segment;
+    String oc = backChannel + "/protocol/openid-connect";
     return new OidcMetadata(issuer,
-        URI.create(oc + "/auth"), URI.create(oc + "/token"),
+        URI.create(issuer + "/protocol/openid-connect/auth"), URI.create(oc + "/token"),
         URI.create(oc + "/token/introspect"), URI.create(oc + "/logout"),
         URI.create(oc + "/certs"));
   }

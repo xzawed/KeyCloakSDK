@@ -43,8 +43,9 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
             // whitespace was accepted on every lane (peak 35 → 195 MB). Not on the admin client: it is built separately.
             MaxResponseContentBufferSize = AuthClient.MaxTokenResponseBytes,
         };
-        var ep = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm);
-        var validator = new JwtValidator(ep.Issuer, ValidatorOptionsFor(cfg, ep.Issuer), http);
+        // FrontendUrl(있으면)는 issuer · 인가 엔드포인트만 옮긴다 — 토큰 · introspection · logout · JWKS 는 ServerUrl 에 남는다.
+        var ep = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm, cfg.FrontendUrl);
+        var validator = new JwtValidator(ep.Issuer, ep.Jwks, ValidatorOptionsFor(cfg, ep.Issuer), http);
         var auth = new AuthClient(cfg, ep, validator, http);
         return new KeycloakClient(cfg, http, auth);
     }

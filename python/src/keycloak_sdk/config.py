@@ -10,12 +10,13 @@ from ._internal.jwt import VERIFIABLE_SIGNATURE_ALGORITHMS
 from ._internal.secrets import mask
 from .exceptions import KeycloakConfigError
 
-_SERVER_URL_ERROR_PREFIX = "server_url must be an absolute http(s) URL: "
+_URL_ERROR_SUFFIX = " must be an absolute http(s) URL: "
 
 
-def _server_url_error(reason: str) -> KeycloakConfigError:
+def _url_error(field: str, reason: str) -> KeycloakConfigError:
     # 사유만 붙인다 — 입력·파서 메시지는 싣지 않는다(파서 메시지가 입력을 인용할 수 있다).
-    return KeycloakConfigError(_SERVER_URL_ERROR_PREFIX + reason)
+    # `field` 는 설정 필드 이름(server_url · frontend_url) — 같은 규칙, 이름만 다르다.
+    return KeycloakConfigError(field + _URL_ERROR_SUFFIX + reason)
 
 
 _DEFAULT_PORTS = {"http": "80", "https": "443"}
@@ -58,34 +59,35 @@ def _canonical_server_url(url: str) -> str:
     return scheme + "://" + host + rest
 
 
-def _require_absolute_http_url(url: str) -> None:
-    """깨진 server_url 은 첫 호출의 전송 오류가 아니라 생성 시 설정 오류다(아홉 언어 계약)."""
+def _require_absolute_http_url(url: str, field: str = "server_url") -> None:
+    """깨진 server_url(· 설정된 frontend_url)은 첫 호출의 전송 오류가 아니라 생성 시 설정
+    오류다(아홉 언어 계약). 두 필드가 같은 규칙이고 오류 문구의 필드 이름만 다르다."""
     if any(ch <= " " or ch == "\x7f" for ch in url):
         # urlsplit 은 TAB·CR·LF 를 조용히 지우고 앞뒤 공백을 떼므로 파싱 전에 본다.
-        raise _server_url_error("contains whitespace or control characters")
+        raise _url_error(field, "contains whitespace or control characters")
     if not url[:8].lower().startswith(("http://", "https://")):
-        raise _server_url_error("scheme must be http or https")
+        raise _url_error(field, "scheme must be http or https")
     # from None — ValueError 가 원인 사슬에 남지 않게 끊는다.
     try:
         parts = urlsplit(url)
     except ValueError:
-        raise _server_url_error("unparseable") from None
+        raise _url_error(field, "unparseable") from None
     if not parts.hostname:
-        raise _server_url_error("missing host")
+        raise _url_error(field, "missing host")
     try:
         port = parts.port  # 숫자가 아니거나 0..65535 밖이면 ValueError
     except ValueError:
-        raise _server_url_error("port out of range") from None
+        raise _url_error(field, "port out of range") from None
     if port is not None and not 1 <= port <= 65535:
-        raise _server_url_error("port out of range")
+        raise _url_error(field, "port out of range")
     # 빈 포트(`host:`)도 1..65535 밖이다 — urlsplit 은 그것을 "포트 없음"(None)으로 읽는다.
     if _split_port(_split_authority(url)[1].rpartition("@")[2])[1] == "":
-        raise _server_url_error("port out of range")
+        raise _url_error(field, "port out of range")
     if "?" in url or "#" in url:
-        raise _server_url_error("query or fragment not allowed")
+        raise _url_error(field, "query or fragment not allowed")
     # userinfo 는 Keycloak 이 iss 에 쓰지 않는다 — 받으면 모든 토큰이 issuer 불일치로 거부된다.
     if "@" in _split_authority(url)[1]:
-        raise _server_url_error("userinfo not allowed")
+        raise _url_error(field, "userinfo not allowed")
 
 
 @dataclass(frozen=True)
@@ -108,6 +110,14 @@ class KeycloakConfig:
     # 추가해야 들어간다), 리소스 서버처럼 API 이름이 aud인 경우 여기에 그 값을 설정한다.
     # 액세스 토큰 전용이다 — `exchange_code(..., nonce=)` 의 id_token `aud` 는 늘 client_id 로 잰다.
     expected_audience: str | None = None
+    frontend_url: str | None = None
+    """The public URL browsers use, which Keycloak writes in the token `iss` (its hostname or the
+    realm's Frontend URL), when it differs from `server_url` — the URL this SDK itself calls.
+
+    When set, the expected issuer (access tokens and id_tokens) and the authorization URL come from
+    it; token, introspection, logout, JWKS and admin requests still go to `server_url`. Only that
+    one issuer is accepted. Unset (`None`) or exactly `""` means `server_url`. It is validated and
+    canonicalised like `server_url` (same refusals, same canonical form)."""
 
     def __post_init__(self) -> None:
         for name in ("server_url", "realm", "client_id"):
@@ -115,9 +125,15 @@ class KeycloakConfig:
             if not v or not str(v).strip():
                 raise KeycloakConfigError(f"Missing required config: {name}")
         _require_absolute_http_url(self.server_url)
-        # 정규형으로 바꿔 둔다 — issuer · OIDC 엔드포인트 · JWKS · admin(기반 URL · 자기 그랜트)이
-        # 전부 이 값에서 나온다(sync · aio 공통). frozen 이라 object.__setattr__ 로만 쓸 수 있다.
+        # 정규형으로 바꿔 둔다 — OIDC 엔드포인트 · JWKS · admin(기반 URL · 자기 그랜트)과
+        # (frontend_url 이 없으면) issuer 가 전부 이 값에서 나온다(sync · aio 공통).
+        # frozen 이라 object.__setattr__ 로만 쓸 수 있다.
         object.__setattr__(self, "server_url", _canonical_server_url(self.server_url))
+        if self.frontend_url:
+            # 같은 규칙 · 같은 정규형 — issuer 와 인가 URL 만 이 값에서 나온다(`oidc.py`).
+            # None · 정확히 "" 는 미설정(= server_url)이라 검사하지 않는다(오늘과 같다).
+            _require_absolute_http_url(self.frontend_url, "frontend_url")
+            object.__setattr__(self, "frontend_url", _canonical_server_url(self.frontend_url))
         # realm 은 관리자 경로 조각이다 — 정확히 "." / ".." 는 URL 정규화에서 다른 경로로 접힌다.
         if self.realm in (".", ".."):
             raise KeycloakConfigError('realm cannot be "." or ".."')

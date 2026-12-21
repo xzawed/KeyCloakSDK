@@ -75,7 +75,8 @@
     "owners": {
       "rust/src/admin.rs:transport": "coverage-omit-hides-security-paths",
       "rust/src/admin.rs:unsendable": "coverage-omit-hides-security-paths",
-      "rust/src/auth.rs:other_message": "unit:ledger"
+      "rust/src/auth.rs:other_message": "unit:ledger",
+      "rust/src/client.rs:KeycloakClient::with_frontend_url": "unit:ledger"
     }
   },
   "php": {

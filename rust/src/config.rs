@@ -2,6 +2,9 @@
 use crate::error::{KeycloakError, Result};
 use std::time::Duration;
 
+// frontend_url 은 여기 필드가 아니다 — 이 구조체는 모든 필드가 pub 인 망라형이라 필드 추가는 semver MAJOR 다
+// (cargo-semver-checks). 2.0 에서 `#[non_exhaustive]` 로 바꿀 때 필드로 옮긴다. 그때까지는
+// `OidcEndpoints::with_frontend_url` · `KeycloakClient::with_frontend_url` 가 받는다.
 #[derive(Clone)]
 pub struct KeycloakConfig {
     pub server_url: String,
@@ -136,9 +139,15 @@ pub(crate) fn check_read_timeout(config: &KeycloakConfig) -> Result<()> {
 /// `KeycloakClient::new` and `AuthClient::new` call it again: `server_url` is a pub field, changeable after `new`.
 /// ⚠️ The message never carries the input (nor the parser's error text).
 pub(crate) fn check_server_url(raw: &str) -> Result<()> {
+    check_absolute_http_url("server_url", raw)
+}
+
+/// [`check_server_url`] 의 규칙 그 자체 — 문구의 머리만 `field` 다(`<field> must be an absolute http(s) URL: <reason>`).
+/// server_url 과 frontend_url(`OidcEndpoints::with_frontend_url`)이 같은 판정을 쓴다.
+pub(crate) fn check_absolute_http_url(field: &str, raw: &str) -> Result<()> {
     let refuse = |reason: &str| {
         Err(KeycloakError::Config(format!(
-            "server_url must be an absolute http(s) URL: {reason}"
+            "{field} must be an absolute http(s) URL: {reason}"
         )))
     };
     if raw.chars().any(|c| c <= '\u{20}' || c == '\u{7f}') {
@@ -566,6 +575,63 @@ mod tests {
             config.server_url = input.trim_end_matches('/').to_string();
             assert!(KeycloakClient::new(config.clone()).is_ok(), "{input:?}");
             assert!(auth_new(config).is_ok(), "{input:?}");
+        }
+    }
+
+    const FRONTEND_URL_PREFIX: &str = "frontend_url must be an absolute http(s) URL: ";
+
+    /// frontend_url 은 server_url 과 같은 판정이다 — 같은 입력이 같은 이유로 거부되고 머리만 `frontend_url` 이다. 입력을
+    /// 인용하지 않는다. 저수준 `OidcEndpoints::with_frontend_url` 과 `KeycloakClient::with_frontend_url` 둘 다.
+    #[test]
+    fn config_frontend_url_refused_like_server_url() {
+        use crate::client::KeycloakClient;
+        use crate::oidc::OidcEndpoints;
+        let config = KeycloakConfig::new("http://kc-internal:8080", "r", "c").unwrap();
+        let extra = ["ftp://x", "https://user@x", "https://x?q", "   "];
+        for input in SERVER_URL_REFUSE.iter().chain(extra.iter()) {
+            let Err(KeycloakError::Config(server)) = check_server_url(input) else {
+                panic!("{input:?}: server_url must refuse it too");
+            };
+            let reason = server.strip_prefix(SERVER_URL_PREFIX).unwrap();
+            let want = format!("{FRONTEND_URL_PREFIX}{reason}");
+            let got = [
+                OidcEndpoints::with_frontend_url(&config, input).map(|_| ()),
+                KeycloakClient::with_frontend_url(config.clone(), input).map(|_| ()),
+            ];
+            for got in got {
+                match got {
+                    Err(KeycloakError::Config(m)) => {
+                        assert_eq!(m, want, "{input:?}");
+                        assert!(!m.contains(input), "{input:?}: the message quotes it: {m}");
+                        let rest = m.replace("userinfo", "");
+                        assert!(!rest.contains("user"), "{input:?}: {m}");
+                    }
+                    other => panic!("{input:?}: expected Config({want:?}), got {other:?}"),
+                }
+            }
+        }
+    }
+
+    /// frontend_url 은 server_url 과 같은 정규형으로 issuer 를 만든다 — 뒤 채널(JWKS)은 server_url 그대로다.
+    #[test]
+    fn config_frontend_url_canonical_vectors() {
+        use crate::oidc::OidcEndpoints;
+        let config = KeycloakConfig::new("http://kc-internal:8080", "r", "c").unwrap();
+        for (input, issuer) in SERVER_URL_CANONICAL.iter().chain(
+            [(
+                "HTTPS://Public.Example:443/",
+                "https://Public.Example/realms/r",
+            )]
+            .iter(),
+        ) {
+            let e = OidcEndpoints::with_frontend_url(&config, input)
+                .unwrap_or_else(|err| panic!("{input:?}: must be accepted, got {err:?}"));
+            assert_eq!(e.issuer(), *issuer, "{input:?}");
+            assert_eq!(
+                e.jwks(),
+                "http://kc-internal:8080/realms/r/protocol/openid-connect/certs",
+                "{input:?}"
+            );
         }
     }
 
