@@ -25,13 +25,11 @@ const ALGORITHMS: readonly string[] = [
   'PS512',
   'ES256',
   'ES384',
-  'ES512',
 ]
 // ES* 는 곡선이 알고리즘에 묶인다(RFC 7518 §3.4). Node 의 `namedCurve` 는 OpenSSL 이름이다.
 const EC_CURVES: Readonly<Record<string, string>> = {
   ES256: 'prime256v1',
   ES384: 'secp384r1',
-  ES512: 'secp521r1',
 }
 const PKCS8_BEGIN = '-----BEGIN PRIVATE KEY-----'
 const PKCS8_END = '-----END PRIVATE KEY-----'

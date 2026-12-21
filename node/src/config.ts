@@ -39,7 +39,7 @@ export interface KeycloakTlsConfig {
  * request that identifies the client carries a fresh `client_assertion` (and `client_assertion_type`) instead of a
  * secret; `KeycloakClient.admin()` no longer requires a secret. `privateKeyPem` is an unencrypted PKCS#8 PEM
  * (`-----BEGIN PRIVATE KEY-----`); `algorithm` is one of RS256 (default), RS384, RS512, PS256, PS384, PS512, ES256,
- * ES384, ES512 and must match the key (RSA of at least 2048 bits, or the EC curve of the algorithm); `keyId`, when set,
+ * ES384 and must match the key (RSA of at least 2048 bits, or the EC curve of the algorithm); `keyId`, when set,
  * becomes the assertion's `kid` header. `defineConfig` parses the key once and keeps only the parsed key, not the PEM.
  *
  * A union on `method`, so further methods can be added later.

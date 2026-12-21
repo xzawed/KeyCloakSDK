@@ -57,7 +57,7 @@ const EC256_PUB = createPublicKey(raw('ec-p256-pub.pem'))
 const PEM_CANARY = RSA2048.split(/\r?\n/)[3]!
 
 const MSG = {
-  alg: 'private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512',
+  alg: 'private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384',
   pem: 'private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)',
   mismatch: (alg: string): string => `private_key_jwt key does not match algorithm ${alg}`,
   rsaSize: 'private_key_jwt RSA key must be at least 2048 bits',
@@ -283,7 +283,6 @@ describe('private_key_jwt — algorithms', () => {
     ['PS512', RSA2048, RSA_PUB],
     ['ES256', EC256, EC256_PUB],
     ['ES384', EC384, createPublicKey(createPrivateKey(EC384))],
-    ['ES512', EC521, createPublicKey(createPrivateKey(EC521))],
   ] as const)('private_key_jwt %s produces a verifiable assertion', async (alg, key, pub) => {
     await withAuth(
       input({
@@ -347,7 +346,9 @@ describe('private_key_jwt config validation', () => {
       'a PKCS#8 label around a broken body',
       '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n',
     ],
-    ['two keys in one string', RSA2048 + EC256],
+    ['two PRIVATE KEY blocks', RSA2048 + EC256],
+    ['text before the block', `key:\n${RSA2048}`],
+    ['text after the block', `${RSA2048}trailing`],
     ['a Buffer', Buffer.from(RSA2048)],
     ['missing', undefined],
   ])('private_key_jwt rule 2 — %s is refused without echoing it', (_n, privateKeyPem) => {
@@ -363,7 +364,8 @@ describe('private_key_jwt config validation', () => {
     ['ES256', RSA2048],
     ['ES256', EC384],
     ['ES384', EC256],
-    ['ES512', EC384],
+    ['ES256', EC521],
+    ['ES384', EC521],
     ['ES256', RSA1024],
   ])(
     'private_key_jwt rule 3 — %s with a key of another type or curve is refused',
@@ -373,10 +375,28 @@ describe('private_key_jwt config validation', () => {
     },
   )
 
-  it('private_key_jwt rule 3 — a PKCS#8 key of an unsupported type (Ed25519) does not match', () => {
-    const { privateKey } = generateEd25519()
-    const e = configError(() => defineConfig(pk({ privateKeyPem: privateKey })))
-    expect(e.message).toBe(MSG.mismatch('RS256'))
+  it.each([
+    ['Ed25519', 'RS256'],
+    ['X25519', 'ES256'],
+    ['RSASSA-PSS-only', 'PS256'],
+  ] as const)(
+    'private_key_jwt rule 3 — a valid PKCS#8 key of another family (%s) does not match %s',
+    (family, algorithm) => {
+      const e = configError(() =>
+        defineConfig(pk({ privateKeyPem: otherFamilyPkcs8(family), algorithm })),
+      )
+      expect(e.message).toBe(MSG.mismatch(algorithm))
+    },
+  )
+
+  it('private_key_jwt rule 1 — ES512 is not in the allowlist, even with a P-521 key', () => {
+    const e = configError(() => defineConfig(pk({ privateKeyPem: EC521, algorithm: 'ES512' })))
+    expect(e.message).toBe(MSG.alg)
+  })
+
+  it('private_key_jwt rule 2 — whitespace around the one block is trimmed, not refused', () => {
+    const cfg = defineConfig(pk({ privateKeyPem: `\n  \t${RSA2048}\r\n\n  ` }))
+    expect(cfg.clientAuthentication).toEqual({ method: 'private_key_jwt', algorithm: 'RS256' })
   })
 
   it.each(['RS256', 'PS512'])(
@@ -527,8 +547,16 @@ describe('private_key_jwt signing failure', () => {
   })
 })
 
-function generateEd25519(): { privateKey: string } {
-  // A PKCS#8 PEM whose key type is outside the allowlist's families (rule 3). Generated in memory only.
-  const { privateKey } = generateKeyPairSync('ed25519')
-  return { privateKey: privateKey.export({ format: 'pem', type: 'pkcs8' }).toString() }
+/** A valid unencrypted PKCS#8 PEM of a family outside the allowlist's (rule 3). Generated in memory only. */
+function otherFamilyPkcs8(family: 'Ed25519' | 'X25519' | 'RSASSA-PSS-only'): string {
+  const { privateKey } =
+    family === 'Ed25519'
+      ? generateKeyPairSync('ed25519')
+      : family === 'X25519'
+        ? generateKeyPairSync('x25519')
+        : generateKeyPairSync('rsa-pss', { modulusLength: 2048 })
+  const pkcs8 = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()
+  // A guard on the fixture itself: it must be exactly what rule 2 accepts, so the test reaches rule 3.
+  expect(pkcs8.startsWith('-----BEGIN PRIVATE KEY-----')).toBe(true)
+  return pkcs8
 }
