@@ -1,4 +1,0 @@
-langs: java
-section: Fixed
----
-Java: auth · JWKS 운송이 다시 쓴 연결이 응답 바이트 없이 끊긴 POST(코드 교환 · refresh · 로그아웃 · introspection · client_credentials)를 더는 다시 보내지 않습니다 — 서버가 이미 처리했을 수 있어 같은 요청이 두 번 닿았습니다. 이제 그 호출은 전송 오류이고(다른 SDK 와 같습니다), GET(JWKS)만 한 번 다시 보냅니다. 쉬는 동안 서버가 닫은 연결은 빌릴 때마다 생존을 확인해 걸러냅니다.

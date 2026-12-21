@@ -1,4 +1,0 @@
-langs: dotnet
-section: Fixed
----
-.NET: `ClientCredentialsTokenProvider` 가 캐시 토큰을 쓸지 주입된 `TimeProvider`(기본 `TimeProvider.System`)의 단조 타임스탬프(`GetTimestamp()`)로 판정합니다 — 부여 때 타임스탬프에 캐시 수명(규칙은 그대로)을 더한 기한까지 쓰고, 극단 `ExpiresIn` 은 먼 미래로 포화합니다(예외 없음). 이전에는 벽시계(`GetUtcNow()`)라 벽시계가 뒤로 뛰면(NTP · VM 재개) 수명이 다한 토큰을 계속 보내 admin 호출이 401 로 실패했고, 앞으로 뛰면 일찍 다시 받았습니다. `clock` 인자로 넘긴 `TimeProvider` 는 이제 `GetTimestamp()` 가 캐시를 정합니다. `TokenSet.ExpiresAt` · `IsExpired` 는 그대로 벽시계이고, `ExpiresIn` 0 이하는 여전히 캐시하지 않습니다.

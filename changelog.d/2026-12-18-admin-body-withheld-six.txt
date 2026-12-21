@@ -1,4 +1,0 @@
-langs: dotnet go node java kotlin python
-section: Security
----
-admin 오류가 싣는 서버 본문(.NET · go · node 는 메시지, java · kotlin · python 은 `keycloakError` · `keycloak_error`)이 그 요청이 보낸 bearer 토큰을 담으면 본문 대신 `response body withheld` 를 싣습니다. 메시지에 싣는 세 언어는 CR · LF 가 든 본문도 가립니다. 원인 체인 · 문자열 형태에도 토큰이 남지 않습니다. 이전에는 받은 토큰을 되울리는 서버 · 프록시의 오류 페이지가 그 토큰을 소비자의 로그로 옮겼습니다. `raw()` 는 바뀌지 않습니다.

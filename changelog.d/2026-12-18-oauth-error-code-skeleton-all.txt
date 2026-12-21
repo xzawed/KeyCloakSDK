@@ -1,4 +1,0 @@
-langs: java kotlin python node go dotnet php rust ruby
-section: Security
----
-아홉 SDK: 인증 오류가 IdP 의 OAuth `error` 를 코드로 싣기 전에, 요청이 보낸 비밀(client secret · refresh token · 인가 코드 · PKCE verifier · introspect 한 토큰)을 소문자로 접고 `[a-z_]` 밖 글자를 지운 「뼈대」와 대조합니다 — 소문자로 바꾸며 숫자 · `.` · `-` 따위를 지워 되울리는 IdP · 프록시 앞에서 그 비밀의 조각이 코드로 실렸습니다. ⚠️ 동작 변경: 뼈대가 등록 코드의 조각인 짧은 비밀(예: `tok-1` 의 뼈대 `tok` ⊂ `invalid_token`)은 그 코드를 싣지 않습니다(진단만 잃고 누출은 없습니다).

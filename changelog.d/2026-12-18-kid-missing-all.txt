@@ -1,4 +1,0 @@
-langs: go node python java kotlin dotnet ruby rust php
-section: Security
----
-헤더에 `kid` 가 없거나 문자열이 아니거나 빈 문자열인 토큰을 키 조회 · JWKS 요청 전에 거부합니다(아홉 언어 같은 규칙 — rust · php 는 `missing kid`, 나머지는 모르는 `kid` 의 거부). 이전에는 java · kotlin 은 받았고, node 는 맞는 키가 하나면 · python 은 키 집합에 키가 하나면 · go 는 `kid` 없는 키가 있으면 받았으며, .NET 은 거부하기 전에 JWKS 를 다시 받았습니다. 빈 `kid` 는 여덟 언어가 JWKS 에서 찾았습니다.

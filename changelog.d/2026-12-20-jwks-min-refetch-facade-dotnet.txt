@@ -1,4 +1,0 @@
-langs: dotnet
-section: Added
----
-.NET: `KeycloakConfig.JwksMinRefetchSeconds`(기본 30)로 파사드에서도 JWKS 최소 재조회 간격을 정합니다 — `KeycloakClient.Create` 가 그 값을 `JwtValidatorOptions.RefreshIntervalSeconds` 로 넘깁니다. 전에는 파사드 소비자가 30초를 바꿀 수 없었습니다. 1 미만은 `KeycloakConfigException`(`JwksMinRefetchSeconds must be > 0 (was N)`)으로 거부합니다 — `Microsoft.IdentityModel` 이 1초보다 짧은 간격을 받지 않아 0(제한 없음)은 표현할 수 없습니다. 기본값과 `JwtValidatorOptions` 를 직접 쓰는 경로는 그대로입니다.

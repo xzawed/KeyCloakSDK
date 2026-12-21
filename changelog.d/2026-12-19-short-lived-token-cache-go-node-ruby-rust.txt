@@ -1,4 +1,0 @@
-langs: go node ruby rust
-section: Fixed
----
-admin 레인의 client-credentials 토큰 공급자가 `expires_in` 이 시계 오차(`clockSkew`, 기본 30 초) 이하인 토큰도 캐시합니다 — 만료 앞당김이 `expires_in` 의 절반(내림)이라 `expires_in` 20 이면 처음 10 초 동안 같은 토큰을 씁니다. 이전에는 앞당김이 늘 시계 오차여서 그런 토큰은 받자마자 만료로 쳐 admin 호출마다 새로 부여받았습니다. 시계 오차보다 긴 토큰은 그대로입니다(`expires_in` 60 이면 30 초 캐시), `expires_in` 이 없거나 0 이하인 토큰은 여전히 캐시하지 않습니다.

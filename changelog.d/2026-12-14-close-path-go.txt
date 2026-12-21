@@ -1,4 +1,0 @@
-langs: go
-section: Fixed
----
-Go: admin 생성이 즉시 인증에서 실패하면 그 생성이 만든 연결 풀을 닫습니다. 전에는 거부된 그랜트의 keep-alive 연결이 버려진 transport 안에서 `IdleConnTimeout`(90초)까지 열려 있었고, `Client.Admin` 은 실패를 캐시하지 않아 재시도마다 하나씩 늘었습니다.

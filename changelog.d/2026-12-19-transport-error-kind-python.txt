@@ -1,4 +1,0 @@
-langs: python
-section: Changed
----
-Python: 응답을 받지 못한 연결 실패의 `KeycloakTransportError` 메시지가 그 종류를 싣습니다 — `Can't connect to server: <종류>`, 종류는 `timed out` · `DNS resolution failed` · `TLS error` · `connection refused` 중 원인 사슬에서 앞의 것입니다(sync·aio, auth 그랜트 · introspection · logout · admin 자기 그랜트 · admin REST). JWKS 조회는 `JWKS fetch failed: Can't connect to server: <종류>` 이고, 지금까지 실리던 하위 예외의 문장(호스트 · 포트 · URL)은 더 싣지 않습니다. 응답 읽기 마감도 `timed out` 입니다. 종류를 가릴 수 없는 실패와 SDK 자신의 거부(응답 상한 등)의 문장, 클래스와 원인 사슬은 그대로입니다 — 메시지를 문자열로 비교하던 코드는 접두로 보십시오.

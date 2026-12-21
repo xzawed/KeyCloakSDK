@@ -1,4 +1,0 @@
-langs: node
-section: Security
----
-Node: `defineConfig` 가 `serverUrl` 의 남은 틈을 닫습니다 — `http:foo`·`http:\\host` 처럼 `//` 없는 값(WHATWG 가 host 로 읽지만 저장값이 달라 issuer 가 틀렸다), 앞뒤 공백·TAB, 포트 0, `?`·`#` 를 거부합니다. `AdminClient.create` 는 받은 설정을 같은 규칙으로 다시 검사합니다(clientId 요구는 뺐다) — `defineConfig` 를 거치지 않은 객체도 이제 생성에서 `KeycloakConfigError` 입니다. `expectedAudience: ''` 는 미설정과 같습니다.

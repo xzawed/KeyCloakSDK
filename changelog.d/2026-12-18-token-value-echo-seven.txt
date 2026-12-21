@@ -1,4 +1,0 @@
-langs: java kotlin go dotnet php python ruby
-section: Security
----
-토큰 검증 거부가 토큰 제시자가 고른 값(헤더 `kid` · `alg` · `typ`, 클레임 `iss` · `aud` 등)을 오류 메시지와 원인 사슬 어디에도 싣지 않습니다 — 줄바꿈이 든 값으로 로그 줄을 위조할 수 있었습니다(PHP · Ruby 는 메시지에 원문, Go · .NET 은 이스케이프해 길이 제한 없이, Python · Java · Kotlin 은 원인 사슬에). 실패 종류마다 고정 문구를 씁니다 — 모르는 kid 는 `unknown kid`. 설정에서 온 값(기대 issuer · audience)은 그대로 싣고, .NET 의 `InnerException` 은 같은 타입을 유지합니다.

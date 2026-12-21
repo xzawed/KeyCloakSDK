@@ -1,4 +1,0 @@
-langs: go
-section: Added
----
-Go: `UsersResource.FindByUsername(ctx, username)` 를 추가했습니다 — 사용자명 정확일치 조회(`exact=true&first=0&max=2&username=…`)로, 없으면 `(nil, nil)`, 하나면 그 사용자, 둘이 오면 첫 번째를 고르지 않고 `*AdminError` HTTP 409(`ErrConflict`)로 실패합니다. 지금까지 Go 에는 `Search`(부분일치) 밖에 없어 `alice` 를 찾으면 `malice` 같은 다른 사용자가 섞여 나올 수 있었습니다. 오류 변환은 `Search` 와 같습니다.

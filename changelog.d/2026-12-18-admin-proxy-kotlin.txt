@@ -1,4 +1,0 @@
-langs: kotlin
-section: Fixed
----
-admin 클라이언트(토큰 부여와 관리 API 요청)가 이제 JVM 기본 ProxySelector(http.proxyHost · https.proxyHost · ProxySelector.setDefault)를 요청마다 따릅니다. 전에는 인증·JWKS 요청만 시스템 프록시를 지나고 admin 요청은 프록시를 건너 서버로 직접 연결했습니다.

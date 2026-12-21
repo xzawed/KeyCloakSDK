@@ -1,4 +1,0 @@
-langs: java
-section: Added
----
-`users().findByUsername(String)` 을 추가했습니다 — 사용자 이름이 정확히 같은 한 명을 `Optional<UserRepresentation>` 으로 돌려주고(`GET …/users?username=<u>&first=0&max=2&exact=true`), 없으면 비어 있으며, 두 명이 오면 첫째를 고르지 않고 `KeycloakConflictException`(409)을 던집니다. 기존 `users().search(...)` 는 사용자 이름 · 이메일 · 이름에서 부분일치로 찾는 검색이고, 그 문서가 이제 그렇게 말하며 새 메서드를 가리킵니다.

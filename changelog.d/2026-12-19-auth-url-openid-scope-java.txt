@@ -1,4 +1,0 @@
-langs: java
-section: Fixed
----
-Java: `createAuthorizationRequest()` 의 `scope` 는 이제 늘 `openid` 를 맨 앞에 한 번 싣고, 설정 scopes 를 공백으로 나눈 나머지를 순서대로 잇습니다(`["profile"]` → `openid profile`). 전에는 설정에 `openid` 가 없으면 그대로 보내져 Keycloak 이 id_token 을 내지 않았고, 늘 만들어지는 nonce 로 `exchangeCode` 를 부르면 늘 실패했습니다. client_credentials 는 설정값 그대로입니다.

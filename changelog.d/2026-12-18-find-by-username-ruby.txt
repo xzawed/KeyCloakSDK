@@ -1,4 +1,0 @@
-langs: ruby
-section: Added
----
-`admin.users.find_by_username(username)` 를 더했습니다 — username 이 정확히 같은 사용자 하나를 Hash 로, 없으면 nil 을 돌려줍니다(`GET …/users?exact=true&first=0&max=2&username=…`). 서버가 둘을 돌려주면 첫 것을 고르지 않고 `ConflictError`(409)입니다. `users.list(username:)` 는 예전처럼 부분 일치입니다.

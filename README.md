@@ -45,7 +45,7 @@ Get a token, validate it safely and call the Admin REST API — the same concept
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Languages](https://img.shields.io/badge/languages-9-brightgreen)
 ![Published](https://img.shields.io/badge/published-9%2F9%20registries-brightgreen)
-![Status](https://img.shields.io/badge/status-1.1-brightgreen)
+![Status](https://img.shields.io/badge/status-1.2-brightgreen)
 ![Keycloak](https://img.shields.io/badge/Keycloak-26.6-informational)
 ![Guards](https://github.com/xzawed/KeyCloakSDK/actions/workflows/repo-hygiene.yml/badge.svg?branch=main)
 
@@ -54,7 +54,7 @@ Get a token, validate it safely and call the Admin REST API — the same concept
 </div>
 
 > [!NOTE]
-> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. Languages are not released together: a language gets a new version only when it has a change its users can see, and a person approves every release. To upgrade, see [Updating](#updating).
+> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.7.0`, Ruby `1.6.0`, Java · Go `1.4.0`, Rust `1.3.0`, Python · .NET · Node · Kotlin `1.2.0`. Languages are not released together: a language gets a new version only when it has a change its users can see, and a person approves every release. To upgrade, see [Updating](#updating).
 
 ## At a glance
 
@@ -116,7 +116,7 @@ You need three things: the package, a Keycloak server to connect to, and a clien
 ```bash
 pip install keycloak-sdk                              # Python
 npm install @xzawed/keycloak-sdk                      # Node
-go get github.com/xzawed/KeyCloakSDK/go@v1.3.0        # Go
+go get github.com/xzawed/KeyCloakSDK/go@v1.4.0        # Go
 dotnet add package Xzawed.Keycloak.Sdk                # C# / .NET
 composer require xzawed/keycloak-sdk                  # PHP
 cargo add keycloak-sdk                                # Rust
@@ -126,8 +126,8 @@ gem install keycloak-sdk                              # Ruby
 For Java and Kotlin, add the Maven coordinate to your build file:
 
 ```
-io.github.xzawed:keycloak-sdk:1.3.0                   # Java   (Maven Central)
-io.github.xzawed:keycloak-sdk-kotlin:1.1.0            # Kotlin (Maven Central)
+io.github.xzawed:keycloak-sdk:1.4.0                   # Java   (Maven Central)
+io.github.xzawed:keycloak-sdk-kotlin:1.2.0            # Kotlin (Maven Central)
 ```
 
 Full snippets per build tool (Maven XML, Gradle Kotlin DSL, `Gemfile`, `Cargo.toml`) are in the [getting-started guide](docs/guides/getting-started.md).

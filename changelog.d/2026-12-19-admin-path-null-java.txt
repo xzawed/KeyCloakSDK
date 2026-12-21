@@ -1,4 +1,0 @@
-langs: java
-section: Fixed
----
-Java: id/이름을 경로에 넣는 admin 파사드 메서드 열다섯(users · clients · groups · roles · realms 의 get · update · delete)에 null 을 주면 이제 요청 전에 `KeycloakTransportException`(`admin request failed: a path segment cannot be null`, 원인 없음)으로 거부합니다 — 전에는 JDK `NullPointerException` 이 공개 API 로 샜습니다. `.` · `..` · 인코딩할 수 없는 값의 거부와 그 밖의 값의 인코딩은 그대로입니다(Kotlin 은 타입이 null 을 막아 해당 없음).

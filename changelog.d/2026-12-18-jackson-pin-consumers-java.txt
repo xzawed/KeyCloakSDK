@@ -1,4 +1,0 @@
-langs: java
-section: Security
----
-`keycloak-sdk-admin` 이 Jackson 보안 핀(`jackson-databind` 등 7개)을 직접 의존성으로 선언해, 소비자의 의존성 해소도 SDK 가 시험한 패치 판을 받습니다. 이전에는 핀이 SDK 빌드 안의 `dependencyManagement` 에만 있어 소비자에게 닿지 않았고, 소비자는 `keycloak-admin-client` 가 선언한 `2.21.2`(CVE-2026-54512 – 54518 범위)를 받았습니다.

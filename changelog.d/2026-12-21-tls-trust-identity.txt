@@ -1,4 +1,0 @@
-langs: java python node go dotnet php rust ruby kotlin
-section: Added
----
-TLS 설정 — 사설 CA 와 클라이언트 인증서(mTLS)를 SDK 가 보내는 모든 요청(토큰 · introspection · 로그아웃 · JWKS · admin)에 씁니다: Java · Kotlin `sslContext`, Go `TLSConfig`, .NET `TrustedRootCertificates` · `ClientCertificates`, Node `tls: { ca, cert, key }`, Python · Ruby `tls_ca_file` · `tls_client_cert` · `tls_client_key`, PHP `tlsCaFile` · `tlsClientCert` · `tlsClientKey`, Rust `KeycloakClient::builder(..)` 의 `tls_root_certificates_pem` · `tls_identity_pem`. 준 CA 는 기본 신뢰 목록을 대신하고(더하지 않습니다) 인증서 검증은 그대로 켜져 있습니다. 설정하지 않으면 지금과 같습니다.

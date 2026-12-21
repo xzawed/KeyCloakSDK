@@ -1,4 +1,0 @@
-langs: php ruby
-section: Changed
----
-PHP · Ruby: 토큰 검증이 JWKS 키를 검증마다 다시 읽지 않습니다 — 같은 키는 처음 읽은 것을 다시 씁니다(실측: 검증 한 번에 PHP 약 320 µs · Ruby 약 54 µs 가 들던 키 읽기). 키 회전이나 재조회로 키가 바뀌면 새로 읽습니다.

@@ -1,4 +1,0 @@
-langs: php
-section: Changed
----
-PHP: the Packagist archive no longer ships the empty marker file `src/.gitkeep`; `src/` now holds only `.php` files.
