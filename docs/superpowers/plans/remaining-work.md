@@ -517,7 +517,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `php-fpm-grant-per-request` **[M/S · P3 · 사람 판정]** FPM 은 요청마다 그랜트 — 토큰 공유 캐시는 인메모리 기본선과 충돌
 - [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `PoolLease`
 - [x] `python-transport-errors-indistinct` **[M/S · 닫힘 2026-12-19 · P2]** `Can't connect to server: <종류>` · 재판정: `transport.?error.?kind`
-- [ ] `client-auth-secret-post-only` **[M/L · P2 · 전제 정정 2026-12-20]** 아홉 모두 클라이언트 인증이 시크릿뿐(basic · post 는 갈린다) — private_key_jwt · mTLS 불가
+- [ ] `client-auth-secret-post-only` **[M/L · P2 · tls_client_auth 닫힘 2026-12-21]** 남은 것 private_key_jwt · 빈 시크릿 `""` 은 php · ruby 만 「없음」 · 재판정: `tls.?client.?auth|secretless`
 - [x] `node-connect-timeout-unused` **[L/S · 닫힘 2026-12-20 · P2]** 재판정: `connectTimeoutMs dispatcher`
 - [x] `audit-1218-hardcoding` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `introspect.?no.?hint` · `jwks.?refresh.?wait` · `jwks.?min.?refetch.?facade`
 - [x] `audit-1218-hidden-behaviour` **[L/S · 닫힘 2026-12-20 · P3]** 재판정: `sub.?absent` · `stale.?pkce` · `served_value` · `refresh.?keeps`
