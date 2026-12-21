@@ -151,3 +151,50 @@ export async function clientAssertionFields(
   body.set('client_assertion_type', ASSERTION_TYPE)
   body.set('client_assertion', jwt)
 }
+
+/** The validated `clientAuthentication` of a configuration (`ConfiguredClientAuthentication` — kept local, no cycle). */
+type Configured = { readonly method: 'tls_client_auth' } | ConfiguredPrivateKeyJwt
+
+/**
+ * openid-client `ClientAuth` 꼴의 훅 — 구조 타입이다(이 파일은 openid-client 타입을 들이지 않는다).
+ *
+ * @internal
+ */
+export type FormClientAuth = (as: unknown, client: unknown, body: URLSearchParams) => Promise<void>
+
+/**
+ * openid-client `Configuration` 의 넷째 인자 목록(펼쳐 넘긴다) — 방식에 따른 판정을 경계 파일(`auth.ts` · 단위 커버리지 밖,
+ * 통합 커버리지 하한이 재는 곳)이 아니라 단위 게이트가 재는 여기에 둔다(`scripts/integration-coverage.mjs` 머리 — 실서버가 닿지
+ * 않는 판정 줄은 경계 파일에 두지 않는다). 미지정이면 빈 목록 — openid-client 가 비밀이 있을 때 ClientSecretPost, 없을 때
+ * None 을 고른다. tls_client_auth(RFC 8705 §2)는 `tlsClientAuth()`(oauth4webapi `TlsClientAuth` — `None()` 과 같은 모양:
+ * 본문 client_id 만). private_key_jwt 는 요청마다 {@link clientAssertionFields} 로 서명한 assertion 을 싣는다.
+ *
+ * @internal
+ */
+export function clientAuthArguments<T>(
+  auth: Configured | undefined,
+  clientId: string,
+  audience: string,
+  tlsClientAuth: () => T,
+): Array<T | FormClientAuth> {
+  if (auth === undefined) return []
+  if (auth.method === 'tls_client_auth') return [tlsClientAuth()]
+  return [(_as, _client, body) => clientAssertionFields(body, auth, clientId, audience)]
+}
+
+/**
+ * 손으로 짓는 요청(logout)의 폼에 클라이언트 인증을 더한다 — private_key_jwt 면 새 assertion, 그 밖의 방식이면 아무것도 하지
+ * 않는다(비밀 · client_id 는 부르는 쪽이 이미 실었다). 경계 파일은 이 한 줄을 방식과 무관하게 부른다(위와 같은 까닭).
+ *
+ * @internal
+ */
+export async function addClientAssertion(
+  body: URLSearchParams,
+  auth: Configured | undefined,
+  clientId: string,
+  audience: string,
+): Promise<void> {
+  if (auth?.method === 'private_key_jwt') {
+    await clientAssertionFields(body, auth, clientId, audience)
+  }
+}

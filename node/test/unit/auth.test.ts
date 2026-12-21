@@ -10,6 +10,8 @@ vi.mock('openid-client', () => ({
   refreshTokenGrant: vi.fn(),
   tokenIntrospection: vi.fn(),
   allowInsecureRequests: vi.fn(),
+  // `#config` 가 방식과 무관하게 이 함수를 `clientAuthArguments` 에 넘긴다(부르는 것은 tls_client_auth 일 때뿐).
+  TlsClientAuth: vi.fn(),
   customFetch: Symbol('customFetch'),
 }))
 

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import * as oidc from 'openid-client'
-import { clientAssertionFields } from './client-assertion.js'
+import { addClientAssertion, clientAuthArguments } from './client-assertion.js'
 import { revalidate, type KeycloakConfig } from './config.js'
 import { ConnectPool } from './connect-pool.js'
 import { KeycloakAuthError, KeycloakTransportError } from './errors.js'
@@ -358,12 +358,15 @@ export class AuthClient {
     if (this.#cfg.clientSecret !== undefined) {
       body.set('client_secret', this.#cfg.clientSecret)
     }
-    const ca = this.#cfg.clientAuthentication
     let response: Response
     try {
-      if (ca?.method === 'private_key_jwt') {
-        await clientAssertionFields(body, ca, this.#cfg.clientId, this.#endpoints.issuer)
-      }
+      // 방식 판정은 단위 게이트가 재는 `client-assertion.ts` 에 있다 — 여기는 모든 방식이 지나는 한 줄이다.
+      await addClientAssertion(
+        body,
+        this.#cfg.clientAuthentication,
+        this.#cfg.clientId,
+        this.#endpoints.issuer,
+      )
       response = await globalThis.fetch(
         this.#endpoints.endSession,
         this.#pool.init({
@@ -476,9 +479,14 @@ export class AuthClient {
       },
       this.#cfg.clientId,
       this.#cfg.clientSecret,
-      // 미지정이면 인자를 넘기지 않는다 — openid-client 가 비밀이 있을 때 ClientSecretPost, 없을 때 None 을 고른다
+      // 클라이언트 인증 인자(미지정이면 없음 · tls_client_auth · private_key_jwt) — 판정은 `clientAuthArguments` 에 있다
       // (`tls-client-auth.test.ts` · `private-key-jwt.test.ts`).
-      ...this.#clientAuth(),
+      ...clientAuthArguments(
+        this.#cfg.clientAuthentication,
+        this.#cfg.clientId,
+        this.#endpoints.issuer,
+        oidc.TlsClientAuth,
+      ),
     )
     config.timeout = 0
     config[oidc.customFetch] = tokenEndpointFetch(this.#cfg.readTimeoutMs, this.#pool)
@@ -487,22 +495,6 @@ export class AuthClient {
     }
     this.#configuration = config
     return config
-  }
-
-  /**
-   * openid-client 에 넘길 클라이언트 인증(없으면 빈 배열 — 비밀이 있으면 ClientSecretPost, 없으면 None 을 라이브러리가 고른다).
-   * private_key_jwt 는 요청마다 SDK 가 서명한 assertion 을 싣는다(`clientAssertionFields` — logout 과 같은 한 자리, aud 는 검증기가
-   * 기대하는 issuer). openid-client 의 `PrivateKeyJwt` 는 `nbf` 를 더해 아홉 언어가 고정한 클레임 집합을 벗어난다.
-   */
-  #clientAuth(): oidc.ClientAuth[] {
-    const ca = this.#cfg.clientAuthentication
-    if (ca === undefined) return []
-    // tls_client_auth(RFC 8705 §2): 인증은 TLS 클라이언트 인증서가 하고 본문에는 client_id 만 싣는다 — oauth4webapi 의
-    // `TlsClientAuth()` 는 `None()` 과 같은 모양이다(Authorization 헤더 없음 · client_secret 없음).
-    if (ca.method === 'tls_client_auth') return [oidc.TlsClientAuth()]
-    const clientId = this.#cfg.clientId
-    const audience = this.#endpoints.issuer
-    return [(_as, _client, body) => clientAssertionFields(body, ca, clientId, audience)]
   }
 
   /**

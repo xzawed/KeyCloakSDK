@@ -23,7 +23,11 @@ import { compactVerify } from 'jose'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { AdminClient } from '../../src/admin/index.js'
 import { AuthClient } from '../../src/auth.js'
-import { clientAssertionFields } from '../../src/client-assertion.js'
+import {
+  addClientAssertion,
+  clientAssertionFields,
+  clientAuthArguments,
+} from '../../src/client-assertion.js'
 import {
   defineConfig,
   type ClientAuthentication,
@@ -531,6 +535,45 @@ describe('private_key_jwt masking', () => {
     } finally {
       await client.close()
     }
+  })
+})
+
+describe('private_key_jwt mode dispatch (kept out of the auth.ts network boundary)', () => {
+  const ISSUER = 'https://kc.example/realms/r'
+  const TLS_MARK = 'tls-client-auth-hook'
+  const tls = (): string => TLS_MARK
+
+  it('private_key_jwt clientAuthArguments — unset gives no argument, tls_client_auth the library hook', () => {
+    expect(clientAuthArguments(undefined, CLIENT_ID, ISSUER, tls)).toEqual([])
+    expect(clientAuthArguments({ method: 'tls_client_auth' }, CLIENT_ID, ISSUER, tls)).toEqual([
+      TLS_MARK,
+    ])
+  })
+
+  it('private_key_jwt clientAuthArguments — the hook signs a fresh assertion into the form', async () => {
+    const auth = defineConfig(input({ clientAuthentication: PKJWT })).clientAuthentication
+    const args = clientAuthArguments(auth, CLIENT_ID, ISSUER, tls)
+    expect(args).toHaveLength(1)
+    const hook = args[0] as (as: unknown, client: unknown, body: URLSearchParams) => Promise<void>
+    const body = new URLSearchParams({ grant_type: 'client_credentials' })
+    await hook({}, {}, body)
+    expect(body.get('client_id')).toBe(CLIENT_ID)
+    expect(body.get('client_assertion_type')).toBe(ASSERTION_TYPE)
+    expectClaims(await verified(body.get('client_assertion')!, RSA_PUB), ISSUER)
+  })
+
+  it('private_key_jwt addClientAssertion — leaves the form alone unless the mode is private_key_jwt', async () => {
+    for (const auth of [undefined, { method: 'tls_client_auth' } as const]) {
+      const body = new URLSearchParams({ client_id: CLIENT_ID, refresh_token: 'RT' })
+      await addClientAssertion(body, auth, CLIENT_ID, ISSUER)
+      expect([...body.keys()]).toEqual(['client_id', 'refresh_token'])
+    }
+    const body = new URLSearchParams({ client_id: CLIENT_ID, refresh_token: 'RT' })
+    const auth = defineConfig(input({ clientAuthentication: PKJWT })).clientAuthentication
+    await addClientAssertion(body, auth, CLIENT_ID, ISSUER)
+    expect(body.getAll('client_id')).toEqual([CLIENT_ID])
+    expect(body.get('client_assertion_type')).toBe(ASSERTION_TYPE)
+    expectClaims(await verified(body.get('client_assertion')!, RSA_PUB), ISSUER)
   })
 })
 
