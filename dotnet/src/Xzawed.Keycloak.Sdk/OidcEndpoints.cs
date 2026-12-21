@@ -6,8 +6,6 @@ namespace Xzawed.Keycloak;
 public sealed record OidcEndpoints(
     string Issuer, string Token, string Authorization, string Introspection, string EndSession, string Jwks)
 {
-    private const string Hex = "0123456789ABCDEF";
-
     /// <summary>The endpoints of <paramref name="realm"/> — a realm name, which enters the issuer as Keycloak itself writes
     /// it in a token's <c>iss</c> (<see cref="IssuerSegment"/>). Every endpoint, the JWKS the validator loads included,
     /// follows from that issuer; no discovery document is read. <c>KeycloakClient.Create</c> moves the issuer and the
@@ -40,17 +38,5 @@ public sealed record OidcEndpoints(
     /// <c>A-Z a-z 0-9 - . _ ~ '</c> kept and every other byte as uppercase <c>%XX</c>. Not <see cref="AdminPathSegment"/> —
     /// that one also encodes <c>'</c> and is the admin path contract, which stays byte-identical.</summary>
     internal static string IssuerSegment(string realm)
-    {
-        var bytes = Encoding.UTF8.GetBytes(realm);
-        var segment = new StringBuilder(bytes.Length);
-        foreach (var b in bytes)
-        {
-            if (b is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or >= (byte)'0' and <= (byte)'9'
-                or (byte)'-' or (byte)'.' or (byte)'_' or (byte)'~' or (byte)'\'')
-                segment.Append((char)b);
-            else
-                segment.Append('%').Append(Hex[b >> 4]).Append(Hex[b & 15]);
-        }
-        return segment.ToString();
-    }
+        => AdminPathSegment.PercentEncode(Encoding.UTF8.GetBytes(realm), keepApostrophe: true);
 }
