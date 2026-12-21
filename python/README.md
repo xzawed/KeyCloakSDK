@@ -104,8 +104,8 @@ config = KeycloakConfig(
 )
 ```
 
-- **Key.** An unencrypted PKCS#8 PEM. A PKCS#1 (`RSA PRIVATE KEY`), SEC1 (`EC PRIVATE KEY`) or encrypted key is refused — convert it with `openssl pkcs8 -topk8 -nocrypt -in key.pem -out client-key.pem`.
-- **Algorithm.** One of `RS256` `RS384` `RS512` `PS256` `PS384` `PS512` (an RSA key of at least 2048 bits), `ES256` (P-256), `ES384` (P-384) or `ES512` (P-521). If the Keycloak client pins a signature algorithm, use the same one.
+- **Key.** Exactly one unencrypted PKCS#8 PEM block (surrounding whitespace is ignored; any other text or a second block is refused). A PKCS#1 (`RSA PRIVATE KEY`), SEC1 (`EC PRIVATE KEY`) or encrypted key is refused — convert it with `openssl pkcs8 -topk8 -nocrypt -in key.pem -out client-key.pem`.
+- **Algorithm.** One of `RS256` `RS384` `RS512` `PS256` `PS384` `PS512` (an RSA key of at least 2048 bits — a plain `rsaEncryption` key, not an RSASSA-PSS-only one), `ES256` (P-256) or `ES384` (P-384). If the Keycloak client pins a signature algorithm, use the same one.
 - **Checked once.** `PrivateKeyJwt(...)` parses and checks the key when it is created and raises `KeycloakConfigError` (never quoting the key) on a bad value; only the parsed key is kept. `repr()` shows the algorithm and key id, never the key. The value cannot be pickled.
 - **On the wire.** Every request that identifies the client — the three grants, introspection, logout, and the admin client's own token grants (including its refresh) — carries `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a newly signed `client_assertion`, with no `client_secret` and no `Authorization` header. The assertion's `iss` and `sub` are `client_id`, `aud` is the realm issuer (from `frontend_url` when set, as for token validation), `jti` is random, and it expires 60 seconds after `iat`. It is never cached or reused.
 - Setting `client_secret` (even `""`) together with `PrivateKeyJwt(...)` raises `KeycloakConfigError("client_secret must not be set when client authentication is private_key_jwt")`.

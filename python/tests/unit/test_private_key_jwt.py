@@ -12,6 +12,7 @@ The key fixtures carry the marker `TESTING KEY` (secret scanners) — swapped ba
 
 from __future__ import annotations
 
+import base64
 import copy
 import pickle
 import pprint
@@ -21,7 +22,7 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed25519, x25519
 from joserfc import jwt as jjwt
 from joserfc.jwk import ECKey, RSAKey
 
@@ -40,7 +41,7 @@ FIXTURES = Path(__file__).parent / "fixtures" / "pkjwt"
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 ALG_ERROR = (
     "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, "
-    "ES256, ES384, ES512"
+    "ES256, ES384"
 )
 PEM_ERROR = (
     "private_key_jwt key must be an unencrypted PKCS#8 PEM private key "
@@ -202,10 +203,9 @@ async def test_private_key_jwt_es256_and_ps256_verify(
     assert claims["iss"] == "c"
 
 
-@pytest.mark.parametrize(("alg", "name"), [("ES384", "ec-p384.pem"), ("ES512", "ec-p521.pem")])
 @pytest.mark.parametrize("rsa_alg", ["RS384", "RS512", "PS384", "PS512"])
-def test_private_key_jwt_other_algorithms_are_accepted(alg: str, name: str, rsa_alg: str) -> None:
-    assert PrivateKeyJwt(_pem(name), algorithm=alg).algorithm == alg
+def test_private_key_jwt_other_algorithms_are_accepted(rsa_alg: str) -> None:
+    assert PrivateKeyJwt(_pem("ec-p384.pem"), algorithm="ES384").algorithm == "ES384"
     assert PrivateKeyJwt(RSA, algorithm=rsa_alg).algorithm == rsa_alg
 
 
@@ -233,7 +233,9 @@ def test_private_key_jwt_refusal_traceback_holds_no_key() -> None:
         tb = tb.tb_next
 
 
-@pytest.mark.parametrize("alg", ["rs256", "HS256", "none", "EdDSA", "", "RS256 ", None, 256])
+@pytest.mark.parametrize(
+    "alg", ["ES512", "rs256", "HS256", "none", "EdDSA", "", "RS256 ", None, 256]
+)
 def test_private_key_jwt_unsupported_algorithm(alg: Any) -> None:
     assert str(_refused(RSA, algorithm=alg)) == ALG_ERROR
 
@@ -260,6 +262,10 @@ def _bad_pems() -> dict[str, Any]:
         "empty": "",
         "label only": "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
         "two keys": RSA + EC256,
+        "same key twice": RSA + RSA,
+        "text before": "my key:\n" + RSA,
+        "text after": RSA + "# end\n",
+        "key then certificate": RSA + cert,
         "bytes": RSA.encode(),
         "none": None,
     }
@@ -283,9 +289,9 @@ def test_private_key_jwt_rejects_non_pkcs8_pem(case: str) -> None:
         ("RS256", EC256),
         ("PS256", EC256),
         ("ES384", EC256),
-        ("ES512", EC256),
         ("ES256", _pem("ec-p384.pem")),
         ("ES256", _pem("ec-p521.pem")),
+        ("ES384", _pem("ec-p521.pem")),
     ],
 )
 def test_private_key_jwt_key_does_not_match_algorithm(alg: str, pem: str) -> None:
@@ -294,29 +300,49 @@ def test_private_key_jwt_key_does_not_match_algorithm(alg: str, pem: str) -> Non
     )
 
 
-def test_private_key_jwt_other_key_types_do_not_match() -> None:
-    pem = (
-        ed25519.Ed25519PrivateKey.generate()
-        .private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        .decode()
+def _pkcs8(key: Any) -> str:
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+def _rsassa_pss_only() -> str:
+    """The rsa2048 fixture re-labelled `id-RSASSA-PSS` (1.2.840.113549.1.1.10, no parameters) —
+    the form `openssl genpkey -algorithm RSA-PSS` writes. `cryptography` loads it as an RSA key."""
+    der = base64.b64decode("".join(RSA.strip().splitlines()[1:-1]))
+    rest = bytes.fromhex("020100300b06092a864886f70d01010a") + der[4 + 18 :]
+    pss = b"\x30\x82" + len(rest).to_bytes(2, "big") + rest
+    body = base64.encodebytes(pss).decode().replace("\n", "")
+    lines = [body[i : i + 64] for i in range(0, len(body), 64)]
+    return "\n".join(["-----BEGIN PRIVATE KEY-----", *lines, "-----END PRIVATE KEY-----"])
+
+
+def _other_families() -> dict[str, str]:
+    return {
+        "ed25519": _pkcs8(ed25519.Ed25519PrivateKey.generate()),
+        "x25519": _pkcs8(x25519.X25519PrivateKey.generate()),
+        "dsa": _pkcs8(dsa.generate_private_key(2048)),
+        "p224": _pkcs8(ec.generate_private_key(ec.SECP224R1())),
+        "rsassa-pss": _rsassa_pss_only(),
+    }
+
+
+@pytest.mark.parametrize("family", list(_other_families()))
+@pytest.mark.parametrize("alg", ["RS256", "PS256", "ES256"])
+def test_private_key_jwt_other_key_families_do_not_match(family: str, alg: str) -> None:
+    pem = _other_families()[family]
+    # A loadable PKCS#8 block — rule 3, not rule 2.
+    assert serialization.load_pem_private_key(pem.encode(), password=None) is not None
+    assert (
+        str(_refused(pem, algorithm=alg)) == f"private_key_jwt key does not match algorithm {alg}"
     )
-    assert str(_refused(pem)) == "private_key_jwt key does not match algorithm RS256"
-    p224 = (
-        ec.generate_private_key(ec.SECP224R1())
-        .private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-        .decode()
-    )
-    assert str(_refused(p224, algorithm="ES256")) == (
-        "private_key_jwt key does not match algorithm ES256"
-    )
+
+
+def test_private_key_jwt_surrounding_whitespace_is_ignored() -> None:
+    assert PrivateKeyJwt("\n  \t" + RSA + "\n\n  ").algorithm == "RS256"
+    assert PrivateKeyJwt(RSA.replace("\n", "\r\n")).algorithm == "RS256"
 
 
 def test_private_key_jwt_rsa_key_too_small() -> None:

@@ -144,8 +144,9 @@ class PrivateKeyJwt:
 
     Set it as `KeycloakConfig.client_authentication`. `private_key_pem` is the client's private key
     as an unencrypted PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`; convert other forms with
-    `openssl pkcs8 -topk8 -nocrypt`). `algorithm` is one of RS256, RS384, RS512, PS256, PS384,
-    PS512 (an RSA key of at least 2048 bits), ES256 (P-256), ES384 (P-384) or ES512 (P-521).
+    `openssl pkcs8 -topk8 -nocrypt`) — one block, nothing else around it. `algorithm` is one of
+    RS256, RS384, RS512, PS256, PS384, PS512 (an `rsaEncryption` RSA key of at least 2048 bits),
+    ES256 (P-256) or ES384 (P-384).
     `key_id`, when set, is sent as the assertion's `kid` header — it must match the key Keycloak
     holds for the client (leave it unset when Keycloak has an uploaded certificate without one).
 

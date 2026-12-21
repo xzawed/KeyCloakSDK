@@ -3,10 +3,14 @@ signed fresh for every request.
 
 **Parsing (config time, `PrivateKeyJwt.__init__`).** Rules in a fixed order — a value breaking
 several gets the first one's message (nine-language contract): (1) the algorithm is on the allowlist
-(exact, case-sensitive); (2) the PEM is exactly one unencrypted PKCS#8 block — judged by its label
-(`PRIVATE KEY`, not `RSA PRIVATE KEY` · `EC PRIVATE KEY` · `ENCRYPTED PRIVATE KEY` · a public key or
-certificate) **and** by what `cryptography` loads; (3) the key type (and curve) matches the
-algorithm; (4) an RSA modulus has ≥ 2048 bits. No message quotes the input, and every refusal is
+(exact, case-sensitive — no ES512: not every SDK of the nine can sign P-521); (2) after trimming
+surrounding whitespace the text is exactly one `-----BEGIN PRIVATE KEY-----` …
+`-----END PRIVATE KEY-----` block and nothing else (not `RSA PRIVATE KEY` · `EC PRIVATE KEY` ·
+`ENCRYPTED PRIVATE KEY` · a public key or certificate · text around it · a second block) **and**
+`cryptography` loads it; (3) the key family (and curve) matches the algorithm — the PKCS#8
+algorithm identifier too: an RSASSA-PSS-only key (`id-RSASSA-PSS`) loads as an RSA key, yet it is
+not an `rsaEncryption` key; Ed25519 · X25519 · DSA keys also land here; (4) an RSA modulus has
+≥ 2048 bits. No message quotes the input, and every refusal is
 raised outside the `except` that saw the parser fail — no `__cause__` / `__context__` carries it.
 
 **Signing (each request).** python-keycloak 7.1.1 puts the client credential into every request
@@ -24,8 +28,8 @@ requirement, which joserfc itself parses PEM keys with.
 
 from __future__ import annotations
 
+import base64
 import contextlib
-import re
 import time
 import uuid
 from collections.abc import Callable
@@ -44,18 +48,19 @@ if TYPE_CHECKING:
 
 #: The algorithms a client assertion may be signed with — the asymmetric JWS algorithms Keycloak's
 #: "Signed JWT" authenticator verifies.
-ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
+ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384")
 ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 #: The assertion's lifetime in seconds (`exp - iat`).
 LIFETIME = 60
 _CURVES: dict[str, type[ec.EllipticCurve]] = {
     "ES256": ec.SECP256R1,
     "ES384": ec.SECP384R1,
-    "ES512": ec.SECP521R1,
 }
 _MIN_RSA_BITS = 2048
-#: Every PEM `BEGIN` label in the text — exactly one, `PRIVATE KEY`, is accepted.
-_LABEL = re.compile(r"-----BEGIN ([^\r\n]*?)-----")
+_BEGIN = "-----BEGIN PRIVATE KEY-----"
+_END = "-----END PRIVATE KEY-----"
+#: The DER value of the PKCS#8 algorithm OID `rsaEncryption` (1.2.840.113549.1.1.1).
+_RSA_ENCRYPTION = bytes.fromhex("2a864886f70d010101")
 _ALGORITHM_ERROR = "private_key_jwt algorithm must be one of " + ", ".join(ALGORITHMS)
 _PEM_ERROR = (
     "private_key_jwt key must be an unencrypted PKCS#8 PEM private key "
@@ -73,17 +78,40 @@ SigningKey = RSAKey | ECKey
 AssertionFields = Callable[[], dict[str, str]]
 
 
-def _loaded(pem: object) -> object:
-    """Rule 2 — the one unencrypted PKCS#8 private key in `pem`, as `cryptography` loads it."""
-    if not isinstance(pem, str) or _LABEL.findall(pem) != ["PRIVATE KEY"]:
+def _loaded(pem: object) -> tuple[object, bytes]:
+    """Rule 2 — the one unencrypted PKCS#8 private key `pem` is, as `cryptography` loads it, and
+    its DER. The two markers are the text's only `-----` runs, at its two ends."""
+    text = pem.strip() if isinstance(pem, str) else ""
+    if not (text.startswith(_BEGIN) and text.endswith(_END) and text.count("-----") == 4):
         raise KeycloakConfigError(_PEM_ERROR)
     key: object = None
+    der = b""
     # Refused below, outside this block — nothing of the parser's error is kept.
     with contextlib.suppress(ValueError, TypeError, UnsupportedAlgorithm):
-        key = serialization.load_pem_private_key(pem.encode("utf-8"), password=None)
+        key = serialization.load_pem_private_key(text.encode("utf-8"), password=None)
+        der = base64.b64decode(text[len(_BEGIN) : -len(_END)])
     if key is None:
         raise KeycloakConfigError(_PEM_ERROR)
-    return key
+    return key, der
+
+
+def _content(der: bytes, at: int) -> tuple[int, int]:
+    """(start, length) of the content of the DER element at `at` — short or long form length."""
+    first = der[at + 1]
+    if first < 0x80:
+        return at + 2, first
+    size = first & 0x7F
+    return at + 2 + size, int.from_bytes(der[at + 2 : at + 2 + size], "big")
+
+
+def _key_algorithm(der: bytes) -> bytes:
+    """The algorithm OID (DER value) of a PKCS#8 `PrivateKeyInfo` `cryptography` already loaded —
+    SEQUENCE { version INTEGER, privateKeyAlgorithm SEQUENCE { algorithm OID, … }, … }."""
+    version, _ = _content(der, 0)
+    start, length = _content(der, version)
+    algorithm, _ = _content(der, start + length)
+    start, length = _content(der, algorithm)
+    return der[start : start + length]
 
 
 def parse_signing_key(pem: object, algorithm: object) -> SigningKey:
@@ -91,14 +119,14 @@ def parse_signing_key(pem: object, algorithm: object) -> SigningKey:
     `KeycloakConfigError` otherwise."""
     if not isinstance(algorithm, str) or algorithm not in ALGORITHMS:
         raise KeycloakConfigError(_ALGORITHM_ERROR)
-    key = _loaded(pem)
+    key, der = _loaded(pem)
     mismatch = KeycloakConfigError(f"private_key_jwt key does not match algorithm {algorithm}")
     curve = _CURVES.get(algorithm)
     if curve is not None:
         if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, curve):
             raise mismatch
         return ECKey.import_key(key)
-    if not isinstance(key, rsa.RSAPrivateKey):
+    if not isinstance(key, rsa.RSAPrivateKey) or _key_algorithm(der) != _RSA_ENCRYPTION:
         raise mismatch
     if key.key_size < _MIN_RSA_BITS:
         raise KeycloakConfigError(_SIZE_ERROR)
