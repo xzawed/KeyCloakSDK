@@ -1,3 +1,4 @@
+import { privateKeyJwtOf, type ConfiguredPrivateKeyJwt } from './client-assertion.js'
 import { KeycloakConfigError } from './errors.js'
 import { mask } from './masking.js'
 import { requireSupportedSignatureAlgorithms } from './jwt.js'
@@ -33,9 +34,31 @@ export interface KeycloakTlsConfig {
  * The certificate comes from {@link KeycloakTlsConfig} `cert` / `key`, or from whatever terminates TLS in front of the
  * SDK (a mesh or proxy) — the SDK does not require `tls` to be set.
  *
+ * `{ method: 'private_key_jwt', privateKeyPem, algorithm?, keyId? }` (RFC 7523 §2.2, OIDC Core §9) — a confidential
+ * client authenticated by a JWT it signs with its private key (Keycloak's "Signed JWT" client authenticator). Every
+ * request that identifies the client carries a fresh `client_assertion` (and `client_assertion_type`) instead of a
+ * secret; `KeycloakClient.admin()` no longer requires a secret. `privateKeyPem` is an unencrypted PKCS#8 PEM
+ * (`-----BEGIN PRIVATE KEY-----`); `algorithm` is one of RS256 (default), RS384, RS512, PS256, PS384, PS512, ES256,
+ * ES384, ES512 and must match the key (RSA of at least 2048 bits, or the EC curve of the algorithm); `keyId`, when set,
+ * becomes the assertion's `kid` header. `defineConfig` parses the key once and keeps only the parsed key, not the PEM.
+ *
  * A union on `method`, so further methods can be added later.
  */
-export type ClientAuthentication = { readonly method: 'tls_client_auth' }
+export type ClientAuthentication =
+  | { readonly method: 'tls_client_auth' }
+  | {
+      readonly method: 'private_key_jwt'
+      readonly privateKeyPem: string
+      readonly algorithm?: string
+      readonly keyId?: string
+    }
+
+/**
+ * {@link ClientAuthentication} as a validated configuration holds it — for `private_key_jwt` the PEM is gone (the
+ * parsed key is kept out of reach of any dump) and `algorithm` is filled in.
+ */
+export type ConfiguredClientAuthentication =
+  { readonly method: 'tls_client_auth' } | ConfiguredPrivateKeyJwt
 
 /** Immutable configuration. Created only through `defineConfig`. */
 export interface KeycloakConfig {
@@ -47,7 +70,7 @@ export interface KeycloakConfig {
    * Client authentication without a secret ({@link ClientAuthentication}). Unset is the default: a client secret when
    * one is configured, otherwise a public client (`client_id` only, and no `admin()`).
    */
-  readonly clientAuthentication?: ClientAuthentication
+  readonly clientAuthentication?: ConfiguredClientAuthentication
   readonly scopes: readonly string[]
   /**
    * Bound on the connect phase of every request the SDK sends — the TCP connect and, for `https://`, the TLS
@@ -118,9 +141,11 @@ export interface KeycloakConfigInput {
   tls?: KeycloakTlsConfig
   /**
    * Client authentication without a secret — `{ method: 'tls_client_auth' }` authenticates the client by its TLS
-   * certificate ({@link ClientAuthentication}). Unset (or `null`) keeps the default. Setting it together with
-   * `clientSecret` is a `KeycloakConfigError` (`clientSecret must not be set when client authentication is
-   * tls_client_auth`).
+   * certificate, `{ method: 'private_key_jwt', privateKeyPem, algorithm?, keyId? }` by a signed client assertion
+   * ({@link ClientAuthentication}). Unset (or `null`) keeps the default. Setting it together with `clientSecret` is a
+   * `KeycloakConfigError` (`clientSecret must not be set when client authentication is <method>`); so is a
+   * `private_key_jwt` key that is not an unencrypted PKCS#8 PEM, does not match `algorithm`, or is an RSA key under
+   * 2048 bits. No message quotes the key.
    */
   clientAuthentication?: ClientAuthentication
 }
@@ -363,14 +388,17 @@ function tlsOf(value: unknown): KeycloakTlsConfig | undefined {
 
 /**
  * clientAuthentication 의 방어 복사(등록부 client-auth-secret-post-only) — 없음(undefined · null)은 기본 모드다. 아는 method 만
- * 받아 그 키 하나만 담아 얼린다. 메시지는 필드 이름만 싣는다 — 값을 되울리지 않는다.
+ * 받는다: tls_client_auth 는 그 키 하나만 담아 얼리고, private_key_jwt 는 `privateKeyJwtOf` 가 키를 한 번 파싱해 PEM 없는
+ * 얼린 값을 만든다(재검증이면 그 값 그대로). 메시지는 필드 이름만 싣는다 — 값을 되울리지 않는다.
  */
-function clientAuthenticationOf(value: unknown): ClientAuthentication | undefined {
+function clientAuthenticationOf(value: unknown): ConfiguredClientAuthentication | undefined {
   if (value === undefined || value === null) return undefined
   if (typeof value !== 'object' || Array.isArray(value)) {
     throw new KeycloakConfigError('clientAuthentication must be an object')
   }
-  if ((value as Record<string, unknown>).method !== 'tls_client_auth') {
+  const method = (value as Record<string, unknown>).method
+  if (method === 'private_key_jwt') return privateKeyJwtOf(value as Record<string, unknown>)
+  if (method !== 'tls_client_auth') {
     throw new KeycloakConfigError('clientAuthentication.method is not supported')
   }
   return Object.freeze({ method: 'tls_client_auth' })
@@ -411,10 +439,11 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
   // 비밀이 없음(undefined · null)은 저장도 undefined 다 — null 을 두면 logout 본문이 `client_secret=null` 을 실었다(B1).
   const clientSecret = input.clientSecret ?? undefined
   const clientAuthentication = clientAuthenticationOf(input.clientAuthentication)
-  // tls_client_auth 는 비밀 없는 기밀 클라이언트다 — 비밀이 함께 있으면(빈 문자열도) 어느 쪽으로 인증할지 모호하다.
+  // tls_client_auth · private_key_jwt 는 비밀 없는 기밀 클라이언트다 — 비밀이 함께 있으면(빈 문자열도) 어느 쪽으로 인증할지
+  // 모호하다. 방식 자체의 검사(위 clientAuthenticationOf)가 먼저다.
   if (clientAuthentication !== undefined && clientSecret !== undefined) {
     throw new KeycloakConfigError(
-      'clientSecret must not be set when client authentication is tls_client_auth',
+      `clientSecret must not be set when client authentication is ${clientAuthentication.method}`,
     )
   }
   if (signatureAlgorithms && signatureAlgorithms.length === 0) {

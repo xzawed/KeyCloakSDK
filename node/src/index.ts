@@ -20,6 +20,7 @@ export {
 export {
   defineConfig,
   type ClientAuthentication,
+  type ConfiguredClientAuthentication,
   type KeycloakConfig,
   type KeycloakConfigInput,
   type KeycloakTlsConfig,
