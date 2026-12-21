@@ -73,7 +73,7 @@ func main() {
 	}
 	fmt.Println(vt.Subject, vt.Audience)
 
-	// 3) admin API (created lazily on first call; requires ClientSecret, or TLSClientAuth — see Client authentication).
+	// 3) admin API (created lazily on first call; requires ClientSecret, TLSClientAuth or PrivateKeyJWT — see Client authentication).
 	admin, err := client.Admin(ctx)
 	if err != nil {
 		panic(err)
@@ -112,6 +112,23 @@ client, err := keycloak.New(keycloak.Config{
 	ServerURL: "https://kc.example.com", Realm: "myrealm", ClientID: "my-service",
 	ClientAuthentication: keycloak.TLSClientAuth{},
 	TLSConfig:            &tls.Config{Certificates: []tls.Certificate{clientCert}},
+})
+```
+
+### private_key_jwt
+
+`keycloak.PrivateKeyJWT{PrivateKeyPEM, Algorithm, KeyID}` is `private_key_jwt` (OIDC Core §9, RFC 7523; Keycloak's *Signed JWT* client authenticator). The same requests as above — the three grants, introspection, logout and the admin lane's own grant — carry form `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and `client_assertion=<JWT>` (plus `client_id`), and no `Authorization` header or `client_secret`. `client.Admin` does not require a secret.
+
+- A new assertion is signed for every request and never reused: `iss` and `sub` are `ClientID`, `aud` is the realm issuer as one string (the issuer `Validate` expects — `FrontendURL`-based when that is set), `jti` is a random UUID, `iat` is now and `exp` is `iat` + 60 seconds. The header carries `alg` and, only when `KeyID` is set, `kid` (Keycloak refuses a `kid` that names none of the client's keys).
+- `Algorithm` is one of `RS256` (the default when empty), `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `ES512`, exact case; it must match the client's signature algorithm when Keycloak pins one.
+- `PrivateKeyPEM` must be an unencrypted PKCS#8 key (`-----BEGIN PRIVATE KEY-----`) of the algorithm's type — RSA of at least 2048 bits for `RS*`/`PS*`, EC P-256/P-384/P-521 for `ES256`/`ES384`/`ES512`. Convert other forms with `openssl pkcs8 -topk8 -nocrypt`.
+
+`New` and `NewAdminClient` check all of this and refuse a value that fails with a `*ConfigError` that never quotes the key, in this order: `private_key_jwt algorithm must be one of …`, `private_key_jwt key must be an unencrypted PKCS#8 PEM private key (…)`, `private_key_jwt key does not match algorithm <ALG>`, `private_key_jwt RSA key must be at least 2048 bits`, then `ClientSecret must not be set when client authentication is private_key_jwt`. The key is parsed once, by `New`; the client keeps the parsed key, not the PEM. `PrivateKeyJWT` and `Config` print (`String`, `%#v`, `slog`, `json.Marshal` of the `PrivateKeyJWT`) the method, algorithm and key id, never the key.
+
+```go
+client, err := keycloak.New(keycloak.Config{
+	ServerURL: "https://kc.example.com", Realm: "myrealm", ClientID: "my-service",
+	ClientAuthentication: keycloak.PrivateKeyJWT{PrivateKeyPEM: string(pemBytes), Algorithm: "PS256", KeyID: "my-key"},
 })
 ```
 
