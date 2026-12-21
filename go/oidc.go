@@ -39,17 +39,4 @@ func oidcEndpoints(cfg Config) endpoints {
 // `iss` (measured against Keycloak 26.6): its UTF-8 bytes with A-Z a-z 0-9 - . _ ~
 // and ' kept and every other byte as uppercase %XX. Not pathSegment — that one
 // also encodes ' and is the admin path contract, which stays byte-identical.
-func issuerSegment(realm string) string {
-	const hex = "0123456789ABCDEF"
-	out := make([]byte, 0, len(realm))
-	for i := 0; i < len(realm); i++ {
-		c := realm[i]
-		if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' ||
-			c == '-' || c == '.' || c == '_' || c == '~' || c == '\'' {
-			out = append(out, c)
-			continue
-		}
-		out = append(out, '%', hex[c>>4], hex[c&15])
-	}
-	return string(out)
-}
+func issuerSegment(realm string) string { return percentEncode(realm, true) }

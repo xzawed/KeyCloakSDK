@@ -250,7 +250,7 @@ func serverURLProblem(raw string) string {
 		return "contains a control or space character"
 	}
 	s := strings.TrimRight(raw, "/")
-	lower := strings.ToLower(s)
+	lower := asciiLower(s)
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 		return "scheme must be http or https"
 	}
@@ -298,7 +298,7 @@ func canonicalServerURL(raw string) string {
 	if !ok {
 		return s
 	}
-	scheme = strings.ToLower(scheme)
+	scheme = asciiLower(scheme)
 	host, port := authority, ""
 	// The port colon is the last ':' after an IPv6 literal's ']' (or of the whole authority).
 	if i := strings.LastIndexByte(authority, ':'); i > strings.LastIndexByte(authority, ']') {
