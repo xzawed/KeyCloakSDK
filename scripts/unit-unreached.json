@@ -27,8 +27,8 @@
     },
     "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClientKt.deadlinedPool": {
       "lines": 0,
-      "branches": 4,
-      "why": "defensive: 소비자 환경 갈래 셋 — ClientConfigProvider 가 클래스패스에 있으면 RESTEasy 풀을 그대로 둔다 · 문맥 로더 null · tls ?: SSLContext.getDefault() — 실패 분기가 아니다. 넷째 customTls 이른 반환은 위 buildTimeoutClient 와 같이 공개 API 로 못 닿는다(#1125)"
+      "branches": 2,
+      "why": "defensive: 소비자 환경 갈래 — 문맥 로더 null — 실패 분기가 아니다. customTls 이른 반환은 위 buildTimeoutClient 와 같이 공개 API 로 못 닿는다(#1125). 공급자 갈래 · tls 쪽은 AdminMtlsTest 가 닿는다"
     },
     "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/AdminClient.kt:AdminClientKt.grantFailure": {
       "lines": 0,
@@ -122,9 +122,9 @@
       "why": "unreachable: 사용자 TLS 갈래 넷(신뢰 저장소 · 키 저장소 · 신뢰 관리자 끄기 · SNI 이름 → customTls 의 참 쪽) — 이 메서드가 지은 RESTEasy 빌더에는 TLS 설정이 없고, 파사드도 패키지 시임(KeycloakConfig 만 받는다)도 그것을 줄 길이 없다. 그 식은 엔진 훅(익명 ClientHttpEngineBuilder43 의 createEngine)의 것이라 이 메서드로 접힌다"
     },
     "java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/AdminClient.java:AdminClient.deadlinedPool": {
-      "lines": 3,
-      "branches": 3,
-      "why": "defensive: 소비자 환경 갈래 — ClientConfigProvider 가 클래스패스에 있으면(WildFly Elytron 등) RESTEasy 의 풀을 그대로 돌려준다(return built) · SSLContext.getDefault() 의 NoSuchAlgorithmException(JVM 이 기본 TLS 맥락을 못 지을 때) — 실패 분기가 아니다. customTls 의 이른 반환과 tls != null 쪽은 위 buildTimeoutClient 와 같은 까닭으로 공개 API 로 못 닿는다(이 SDK 는 그 빌더에 SSLContext · 저장소를 걸지 않는다)"
+      "lines": 2,
+      "branches": 1,
+      "why": "defensive: SSLContext.getDefault() 의 NoSuchAlgorithmException(JVM 이 기본 TLS 맥락을 못 지을 때) — 실패 분기가 아니다. customTls 의 이른 반환은 위 buildTimeoutClient 와 같은 까닭으로 공개 API 로 못 닿는다(이 SDK 는 그 빌더에 저장소 · 신뢰 끄기 · SNI 를 걸지 않는다). 공급자 갈래 · tls != null 쪽은 AdminMtlsTest 가 닿는다"
     },
     "java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/AdminClient.java:AdminClient.providerLoader": {
       "lines": 0,

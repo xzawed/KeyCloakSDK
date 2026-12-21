@@ -19,7 +19,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLPeerUnverifiedException
 import javax.net.ssl.TrustManagerFactory
 
-// mTLS 시험 재료 — `scripts/gen-test-tls.sh` 가 만든 src/test/resources/tls 의 PEM(시험 CA · localhost/127.0.0.1 서버 · 클라이언트,
+// mTLS 시험 재료 — `scripts/test/gen-test-tls.sh` 가 만든 src/test/resources/tls 의 PEM(시험 CA · localhost/127.0.0.1 서버 · 클라이언트,
 // EC P-256 PKCS#8)으로 서버와 클라이언트의 SSLContext 를 짓는다. 키 파일의 표식 「TESTING KEY」 는 메모리에서 「PRIVATE KEY」 로
 // 되돌린다(비밀 스캐너가 커밋된 시험 키를 신고하지 않게 — 생성 스크립트의 머리). Java 자매 MtlsFixtures 와 같다.
 internal object MtlsFixtures {

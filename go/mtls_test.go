@@ -19,7 +19,7 @@ import (
 
 // Config.TLSConfig is the trust anchors and client identity every request the SDK sends uses: the auth lane (token
 // grants, introspection), the JWKS fetch behind Validate and the admin lane, gocloak's own client-credentials grant
-// included. The stub below requires a client certificate issued by the test CA (testdata/tls, scripts/gen-test-tls.sh).
+// included. The stub below requires a client certificate issued by the test CA (testdata/tls, scripts/test/gen-test-tls.sh).
 
 // mtlsPEM reads one fixture; the committed keys carry the marker "TESTING KEY" so secret scanners skip them.
 func mtlsPEM(t *testing.T, name string) []byte {

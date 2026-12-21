@@ -5,7 +5,7 @@ declare(strict_types=1);
 /*
  * 클라이언트 인증서를 **요구하는** 가짜 Keycloak(`MtlsTest`) — `tls://` 원시 소켓 HTTP/1.1 서버, 연결 하나씩 차례로 본다.
  *
- * 서버 인증서 · CA 는 `Fixtures/tls`(`scripts/gen-test-tls.sh`)이고 서버 키는 시험이 표지(`TESTING KEY` → `PRIVATE KEY`)를 되돌려
+ * 서버 인증서 · CA 는 `Fixtures/tls`(`scripts/test/gen-test-tls.sh`)이고 서버 키는 시험이 표지(`TESTING KEY` → `PRIVATE KEY`)를 되돌려
  * 임시 파일로 넘긴다. 핸드셰이크는 `stream_socket_accept` 가 한다 — 실패하면 `FAIL <OpenSSL 메시지>` 한 줄을 남기고 요청 처리까지
  * 가지 않는다. 처리한 요청은 답하기 **전에** `HIT <METHOD> <대상> <상대 인증서 CN>` 한 줄을 남긴다. 답은 JSON 하나 + `Connection: close`:
  * POST 는 토큰 응답, `…/certs` 는 쓸 수 있는 EC 키 하나(kid `other`)의 JWKS, 그 밖의 GET 은 `[]`.

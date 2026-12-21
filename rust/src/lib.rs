@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod auth;
 pub mod client;
+mod client_builder;
 pub mod config;
 pub mod error;
 pub mod jwks;

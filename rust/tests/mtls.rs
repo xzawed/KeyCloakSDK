@@ -3,7 +3,7 @@
 //! admin lane (its client-credentials grant on the shared client, its request on its own client).
 //!
 //! The server is a rustls front that REQUIRES a client certificate issued by the test CA
-//! (`tests/fixtures/tls`, `scripts/gen-test-tls.sh`) and forwards each accepted connection to a wiremock server.
+//! (`tests/fixtures/tls`, `scripts/test/gen-test-tls.sh`) and forwards each accepted connection to a wiremock server.
 //! A refused handshake never reaches wiremock; the front records why it refused.
 
 use base64::Engine;

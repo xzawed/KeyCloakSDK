@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Test-only TLS material for the SDKs' mTLS tests: a CA, a server certificate for localhost/127.0.0.1 and a
-# client certificate, EC P-256, keys in PKCS#8. Usage: scripts/gen-test-tls.sh <out-dir>
+# client certificate, EC P-256, keys in PKCS#8. Usage: scripts/test/gen-test-tls.sh <out-dir>
 # Private keys are written with the marker "TESTING KEY" instead of "PRIVATE KEY" (Go's net/http testcert does
 # the same) so secret scanners do not report committed test keys; tests swap the marker back before use.
 set -euo pipefail

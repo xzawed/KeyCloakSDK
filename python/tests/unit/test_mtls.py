@@ -1,11 +1,12 @@
 """TLS trust anchor + client identity (mTLS) — `tls_ca_file` · `tls_client_cert` · `tls_client_key`.
 
 A local HTTPS IdP that **requires** a client certificate signed by the test CA
-(`fixtures/tls`, written by `scripts/gen-test-tls.sh`) serves the three lanes — token grant, JWKS
-fetch, admin (its own client-credentials grant first, then the REST call) — for the sync client
-and the aio mirror. Per lane: CA + identity → succeeds and the server saw the client certificate;
-unset → fails on the untrusted server certificate (today's behaviour, a control); CA without an
-identity → fails at the handshake. Neither failure reaches the request handler.
+(`fixtures/tls`, written by `scripts/test/gen-test-tls.sh`) serves the three lanes — token
+grant, JWKS fetch, admin (its own client-credentials grant first, then the REST call) — for
+the sync client and the aio mirror. Per lane: CA + identity → succeeds and the server saw the
+client certificate; unset → fails on the untrusted server certificate (today's behaviour, a
+control); CA without an identity → fails at the handshake. Neither failure reaches the request
+handler.
 
 The key fixtures carry the marker `TESTING KEY` (secret scanners) — swapped back into a temp file.
 """

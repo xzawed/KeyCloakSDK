@@ -6,7 +6,7 @@ require "json"
 
 # 클라이언트 인증서를 **요구하는** 작은 HTTPS 서버(단위 테스트용, Docker 불필요) — `mtls_spec` 이 쓴다.
 #
-# 서버 인증서·CA 는 `spec/fixtures/tls`(`scripts/gen-test-tls.sh` 가 쓴다)다. 키 파일의 표지 `TESTING KEY` 는 메모리에서
+# 서버 인증서·CA 는 `spec/fixtures/tls`(`scripts/test/gen-test-tls.sh` 가 쓴다)다. 키 파일의 표지 `TESTING KEY` 는 메모리에서
 # `PRIVATE KEY` 로 되돌린다. 핸드셰이크는 연결마다 그 스레드에서 한다(`start_immediately = false`) — 실패는
 # `handshake_failures` 에 그 메시지로 남고, 요청 처리기까지 오지 않는다. 처리한 요청은 `hits` 에
 # `[VERB, 경로(쿼리 포함), 상대 인증서의 CN]` 으로 남는다. 응답은 경로로 고른 JSON 하나 + `Connection: close` 다.
