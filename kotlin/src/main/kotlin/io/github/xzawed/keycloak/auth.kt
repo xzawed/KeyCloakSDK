@@ -14,6 +14,7 @@ import com.nimbusds.oauth2.sdk.TokenRequest
 import com.nimbusds.oauth2.sdk.TokenResponse
 import com.nimbusds.oauth2.sdk.auth.ClientAuthentication
 import com.nimbusds.oauth2.sdk.auth.ClientSecretBasic
+import com.nimbusds.oauth2.sdk.auth.PKITLSClientAuthentication
 import com.nimbusds.oauth2.sdk.auth.Secret
 import com.nimbusds.oauth2.sdk.http.HTTPRequest
 import com.nimbusds.oauth2.sdk.id.ClientID
@@ -102,7 +103,8 @@ public class AuthClient internal constructor(
 
     /**
      * Issues a service-account token with the `client_credentials` grant. `config.scopes` is passed explicitly
-     * (appendix §auth exactConfig).
+     * (appendix §auth exactConfig). Needs a confidential client — a `clientSecret`, or
+     * [io.github.xzawed.keycloak.ClientAuthentication.TlsClientAuth] — otherwise [KeycloakConfigException] before any request.
      */
     public suspend fun clientCredentialsToken(): TokenSet {
         val issuedAt = Instant.now().epochSecond
@@ -365,7 +367,13 @@ public class AuthClient internal constructor(
     // Java `AuthClient.clientAuth`/`AdminClient.requireClientSecret`·Python `KeycloakConfigError`·
     // Go `*ConfigError`가 모두 그렇게 분류한다(오류 분류 체계는 첫 배포에서 고정되므로 지금 맞춘다).
     // operation을 받는 이유도 동형성 — 어떤 흐름이 기밀 클라이언트를 요구하는지 메시지가 지목해야 한다.
+    // tls_client_auth(RFC 8705 §2)이면 시크릿 없이 PKITLSClientAuthentication — 폼에 client_id 만 싣고 Authorization 은 싣지 않는다(Keycloak
+    // 26.6 client-x509 실측: Basic `id:` 는 400/401, 폼 client_id 는 200). 인증서는 applyTimeouts 가 거는 설정 TLS(없으면 JVM 기본 ·
+    // 메시)가 낸다 — 같은 팩토리를 넘긴다(null 이면 Nimbus 는 요청의 팩토리를 건드리지 않는다).
     private fun clientAuth(operation: String): ClientAuthentication {
+        if (config.clientAuthentication == io.github.xzawed.keycloak.ClientAuthentication.TlsClientAuth) {
+            return PKITLSClientAuthentication(ClientID(config.clientId), tls)
+        }
         val secret =
             config.clientSecret
                 ?: throw KeycloakConfigException(

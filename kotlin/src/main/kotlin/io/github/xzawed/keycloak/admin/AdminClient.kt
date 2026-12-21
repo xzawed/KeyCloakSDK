@@ -1,6 +1,7 @@
 package io.github.xzawed.keycloak.admin
 
 import io.github.xzawed.keycloak.AdminJsonBody
+import io.github.xzawed.keycloak.ClientAuthentication
 import io.github.xzawed.keycloak.KeycloakAdminException
 import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
@@ -141,9 +142,15 @@ public class AdminClient internal constructor(
 
     public companion object {
         private fun buildKeycloak(config: KeycloakConfig): Keycloak {
+            // tls_client_auth 는 시크릿 null 로 짓는다 — 26.0.13 TokenManager 는 시크릿이 없으면 BasicAuthFilter 를 달지 않고 client_id 를
+            // 폼에 넣는다(KeycloakBuilder.build 는 시크릿을 검사하지 않는다 — javap). 인증서는 timeoutClient 의 sslContext 가 낸다.
             val secret =
-                config.clientSecret
-                    ?: throw KeycloakConfigException("clientSecret is required for admin client-credentials")
+                if (config.clientAuthentication == ClientAuthentication.TlsClientAuth) {
+                    null
+                } else {
+                    config.clientSecret
+                        ?: throw KeycloakConfigException("clientSecret is required for admin client-credentials")
+                }
             // 토큰 응답마다 TokenManager 의 앞당김을 다시 정한다([TokenLead]) — 클라이언트에 걸고, 지은 Keycloak 의 TokenManager 에 단다
             val lead = TokenLead()
             return lead.bind(
@@ -152,7 +159,7 @@ public class AdminClient internal constructor(
                     .serverUrl(config.serverUrl)
                     .realm(config.realm)
                     .clientId(config.clientId)
-                    .clientSecret(String(secret))
+                    .clientSecret(secret?.let { String(it) })
                     .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
                     .resteasyClient(timeoutClient(config, lead))
                     .build(),

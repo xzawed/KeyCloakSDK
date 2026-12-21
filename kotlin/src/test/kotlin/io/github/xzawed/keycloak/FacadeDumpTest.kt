@@ -393,6 +393,15 @@ internal suspend fun dumpRoots(
     // 2xx 본문이 UTF-8 이 아닌 토큰 응답 — 인증 오류다(원인은 무엇이 UTF-8 이 아닌지만 말하는 SDK 내부 예외).
     val notUtf8 = KeycloakConfig(server.baseUrl(), "notutf8", "c", DUMP_SECRET.toCharArray())
     val notUtf8Auth = assertFailsWith<KeycloakAuthException> { AuthClient(notUtf8).clientCredentialsToken() }
+    // tls_client_auth 설정의 auth(시크릿 없이 인증서로 인증) — 그 설정과 인증 방식 값이 뿌리에서 닿는다. 시크릿을 함께 준 설정 오류는
+    // 그 시크릿(카나리아)을 싣지 않아야 한다.
+    val tlsClientAuth =
+        AuthClient(KeycloakConfig(server.baseUrl(), "r", "c", clientAuthentication = ClientAuthentication.TlsClientAuth))
+            .also { closing += it }
+    val tlsSecretError =
+        assertFailsWith<KeycloakConfigException> {
+            KeycloakConfig(server.baseUrl(), "r", "c", DUMP_SECRET.toCharArray(), clientAuthentication = ClientAuthentication.TlsClientAuth)
+        }
 
     val roots =
         listOf(
@@ -418,6 +427,8 @@ internal suspend fun dumpRoots(
             "admin malformed token response error" to malformedAdmin,
             "oversized token response error" to oversizedAuth,
             "token response that is not UTF-8 error" to notUtf8Auth,
+            "tls_client_auth AuthClient" to tlsClientAuth,
+            "tls_client_auth with clientSecret config error" to tlsSecretError,
             "admin 404" to notFound,
             "admin 409" to conflict,
             "admin 403" to forbidden,
