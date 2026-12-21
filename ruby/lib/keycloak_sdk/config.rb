@@ -22,26 +22,33 @@ module KeycloakSdk
     # yet, but it had exactly the shape of the JWKS split into 10.0/30.0). That site now references this constant.
     DEFAULT_CLOCK_SKEW = 30
 
-    # 깨진 server_url의 ConfigError 접두사. 뒤에 짧은 사유만 붙인다(입력·파서 메시지 금지).
-    SERVER_URL_ERROR_PREFIX = "server_url must be an absolute http(s) URL: "
+    # 깨진 server_url · frontend_url 의 ConfigError 접두사(`%s` = 필드 이름). 뒤에 짧은 사유만 붙인다(입력·파서 메시지 금지).
+    SERVER_URL_ERROR_PREFIX = "%s must be an absolute http(s) URL: "
     private_constant :SERVER_URL_ERROR_PREFIX
 
     attr_reader :server_url, :realm, :client_id, :client_secret,
                 :scopes, :signature_algorithms, :connect_timeout, :read_timeout, :clock_skew,
                 :jwks_min_refetch, :expected_audience
 
+    # The public URL browsers use and that Keycloak writes in the token `iss` (its hostname / the realm's Frontend
+    # URL), when it differs from `server_url`, which the SDK itself calls. When set, the expected issuer and the
+    # authorization URL come from it; token, introspection, logout, JWKS and admin requests still go to `server_url`.
+    # Unset (nil) or exactly "" means `server_url` (this reader then returns nil). Validated and canonicalised like
+    # `server_url` (refused with `frontend_url must be an absolute http(s) URL: <reason>`).
+    # @return [String, nil]
+    attr_reader :frontend_url
+
     def initialize(server_url:, realm:, client_id:, client_secret: nil,
                    scopes: ["openid"], signature_algorithms: ["RS256"],
                    connect_timeout: 10, read_timeout: 10, clock_skew: DEFAULT_CLOCK_SKEW,
-                   jwks_min_refetch: DEFAULT_JWKS_MIN_REFETCH, expected_audience: nil)
-      @server_url = strip_trailing_slashes(normalize_required("server_url", server_url))
-      # Right after normalization. A relative URL ("kc.example.com") goes out as RuntimeError "No Host Info" on the
-      # first token request, and a URL with a space in it ("http://kc example.com") as URI::InvalidURIError. Neither
-      # is a ConfigError — both are exceptions leaking out of the public API — so they are closed off at construction.
-      # InvalidURIError#message echoes the input verbatim, so only the reason is kept.
-      require_absolute_http_url!(@server_url)
-      # The canonical form — issuer, OIDC endpoints, JWKS, the admin base URL and its self-grant all derive from it.
-      @server_url = canonical_server_url(@server_url)
+                   jwks_min_refetch: DEFAULT_JWKS_MIN_REFETCH, expected_audience: nil, frontend_url: nil)
+      # A relative URL ("kc.example.com") went out as RuntimeError "No Host Info" on the first token request, and a URL
+      # with a space in it ("http://kc example.com") as URI::InvalidURIError. Neither is a ConfigError — both are
+      # exceptions leaking out of the public API — so they are closed off at construction, and the canonical form is
+      # kept: issuer, OIDC endpoints, JWKS, the admin base URL and its self-grant all derive from it.
+      @server_url = base_url("server_url", normalize_required("server_url", server_url))
+      # The public URL (issuer and authorization URL only), checked by the same rule. nil or exactly "" = server_url.
+      @frontend_url = frontend_url.nil? || frontend_url == "" ? nil : base_url("frontend_url", frontend_url.to_s)
       @realm = normalize_required("realm", realm)
       # The realm is a path segment — exactly "." or ".." went out raw (realm ".." → `POST /realms/../protocol/…`)
       # and a normalizing hop folds it onto another path. Refused here with the java · kotlin · go · python · php ·
@@ -91,6 +98,13 @@ module KeycloakSdk
       str[0, i]
     end
 
+    # server_url · frontend_url 이 함께 쓰는 규칙 하나 — 후행 슬래시를 떼고, 검사하고(메시지는 `field` 이름), 정규형을 낸다.
+    def base_url(field, str)
+      url = strip_trailing_slashes(str)
+      require_absolute_http_url!(url, format(SERVER_URL_ERROR_PREFIX, field))
+      canonical_server_url(url)
+    end
+
     # URI::HTTP(HTTPS는 하위 클래스)이고 host가 비어 있지 않으며 port <= 65535.
     # 스킴 대소문자는 URI.parse가 가린다("HTTP://" → URI::HTTP). 언더스코어 host
     # ("keycloak_server")도 이 파서가 받으므로 따로 거부하지 않는다.
@@ -98,25 +112,26 @@ module KeycloakSdk
     # 0x00–0x20 · 0x7F 를 어디에 두어도 InvalidURIError 를 내고(실측: 33+1 문자 × 다섯 자리 = 170 개 전부), 비어 있지 않은
     # host 를 가진 URI::HTTP 는 `//` 권한부가 있어야 한다(`http:foo` 는 host 가 nil 이라 "missing host"). 후행 슬래시만 뗀
     # 값이라 원입력과 판정이 같다. 그래서 따로 보는 것은 포트 0(e)과 쿼리·조각(f) — URI.parse 가 받는 것들이다.
-    def require_absolute_http_url!(url)
+    # 메시지 접두는 `prefix`(필드 이름이 든 것)이고, InvalidURIError#message 는 입력을 되울리므로 사유만 남긴다.
+    def require_absolute_http_url!(url, prefix)
       uri = URI.parse(url)
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}scheme must be http or https" unless uri.is_a?(URI::HTTP)
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}missing host" if uri.host.to_s.empty?
+      raise ConfigError, "#{prefix}scheme must be http or https" unless uri.is_a?(URI::HTTP)
+      raise ConfigError, "#{prefix}missing host" if uri.host.to_s.empty?
 
-      require_port_in_range!(uri, url)
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}query and fragment are not allowed" if uri.query || uri.fragment
+      require_port_in_range!(uri, url, prefix)
+      raise ConfigError, "#{prefix}query and fragment are not allowed" if uri.query || uri.fragment
       # Keycloak never writes userinfo into `iss` — accepting it made every token fail the issuer check. A plain
       # string test: URI.parse reports `http://@kc` as userinfo nil.
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}userinfo not allowed" if split_authority(url)[1].include?("@")
+      raise ConfigError, "#{prefix}userinfo not allowed" if split_authority(url)[1].include?("@")
     rescue URI::InvalidURIError
       # cause를 끊지 않으면 InvalidURIError#message(입력 에코)가 예외 사슬에 남는다.
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}unparseable", cause: nil
+      raise ConfigError, "#{prefix}unparseable", cause: nil
     end
 
     # Port 1–65535. An empty port (`host:`) is outside it too — URI.parse reads that as the scheme default (80/443).
-    def require_port_in_range!(uri, url)
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}port out of range" unless uri.port.between?(1, 65_535)
-      raise ConfigError, "#{SERVER_URL_ERROR_PREFIX}port out of range" if split_port(host_port(url))[1] == ""
+    def require_port_in_range!(uri, url, prefix)
+      raise ConfigError, "#{prefix}port out of range" unless uri.port.between?(1, 65_535)
+      raise ConfigError, "#{prefix}port out of range" if split_port(host_port(url))[1] == ""
     end
 
     DEFAULT_PORTS = { "http" => "80", "https" => "443" }.freeze

@@ -780,6 +780,9 @@ fn drivers() -> Vec<Driver> {
         drv!("KeycloakClient::new", Unit, |_, c| KeycloakClient::new(
             c.a()
         )),
+        drv!("KeycloakClient::with_frontend_url", Unit, |_, c| {
+            KeycloakClient::with_frontend_url(c.a(), c.a::<&str>())
+        }),
         drv!("KeycloakConfig::new", Unit, |_, c| {
             KeycloakConfig::new(c.a::<&str>(), c.a::<&str>(), c.a::<&str>())
         }),
@@ -787,6 +790,9 @@ fn drivers() -> Vec<Driver> {
             KeycloakError::from_admin_status(c.a())
         }),
         drv!("OidcEndpoints::new", Unit, |_, c| OidcEndpoints::new(c.a())),
+        drv!("OidcEndpoints::with_frontend_url", Unit, |_, c| {
+            OidcEndpoints::with_frontend_url(c.a(), c.a::<&str>())
+        }),
         // ── KeycloakClient ──
         drv!("KeycloakClient::auth", Client, |k, c| k.auth()),
         drv!("KeycloakClient::admin", Client, |k, c| k.admin()),

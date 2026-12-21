@@ -10,7 +10,8 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=10442 -->
+<!-- doc-budget: max-bytes=10522 -->
+<!-- 10442 → 10522 (2026-12-21 · public-internal-url-split-absent): 래칫 조건 (1) — 교환: 「issuer = {serverUrl}/realms/ · OIDC URL 전부 그것」은 frontendUrl 로 거짓이 되어 지웠고, 그 자리를 아홉 언어 시험 `frontend.?url` 이 잰다(수정 전 RED: go 5/6 · node 53/61 · dotnet 39/45 · rust 5/6 · ruby 32/32 · java 8/9 · php 24/24 · python 17/17 · kotlin 컴파일 실패). 실 Keycloak 26.6 실측(hostname v2 + backchannel-dynamic · realm frontendUrl): iss 는 공개 URL, 그랜트 · refresh · introspection · logout POST · JWKS 는 내부 URL 에서 성공. -->
 <!-- 10164 → 10442 (2026-12-18 · error-message-surface-unspecified 서버 본문 갈래): 래칫 조건 (1) — admin 오류 본문 줄은 여섯 언어 시험 `admin.?body.?withheld` 가 잰다(수정 전 RED: go 7 · node 44 · .NET 19 · java · kotlin · python 전부 — 측정표는 PR 본문). 판정 PM 봉인 S = Grok S(위임). -->
 <!-- 10016 → 10164 (2026-12-14 · config-server-url-issuer-normalisation): 래칫 조건 (1) — serverUrl 줄에 빈 포트 · userinfo 거부와 정규형(scheme 소문자 · 포트 앞 0 · 80/443 제거 · host 그대로)을 넣었다; 아홉 언어 시험 `config.?server.?url`(정규형 시험 이름은 `canonical` 도 맞는다 — 수정 전 RED: go 5 · node 42 · rust 5 · java 7 · kotlin 6 · .NET 39 · python 17 · ruby 21 · php 15)이 잰다. 실 Keycloak 26.6.4 실측: iss 는 scheme 소문자 · 기본/앞 0 포트 제거, host 대소문자는 보존(`--hostname=http://LocalHost:…` 도). -->
 <!-- 9921 → 10016 (2026-12-14 · discovery-roundtrip-divergence): 래칫 조건 (1) — realm/issuer 줄에 「JWKS 포함 · discovery 문서를 읽지 않는다」를 넣었다; 시험 `discovery.?document.?never.?fetched`(node · .NET — 수정 전 RED: node 그랜트 다섯이 discovery 의 /ALT 로, .NET 검증기가 discovery 의 jwks_uri 로)가 잰다. 일곱은 스텁 실측 0 건(PR 본문). -->
@@ -197,7 +198,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      `/` · `..` 로 읽는다. %XX 는 대문자 16진, 거부 문구는 아홉이 같다: `admin request failed: a path segment cannot be "." or ".."`
      (시험이 고정한다). get 의 `null` 은 배열도 객체도 아니다. -->
 
-⚠️ **A configured realm exactly `.`/`..` fails config; else issuer = `{serverUrl}/realms/` + UTF-8, `A-Za-z0-9-._~'` kept, rest uppercase `%XX` (Keycloak's `iss`); OIDC URLs, JWKS included, and admin grant/paths use it — no SDK reads a discovery document.** Tests: `config.?realm.?dot.?segment` · `realm.?issuer.?segment` · `admin.?self.?grant.?realm` · `discovery.?document.?never.?fetched`.
+⚠️ **A configured realm exactly `.`/`..` fails config; else issuer = `{frontendUrl, else serverUrl}/realms/` + UTF-8, `A-Za-z0-9-._~'` kept, rest uppercase `%XX` (Keycloak's `iss`), as is the authorization URL; all the SDK sends to (JWKS, admin too) uses serverUrl — no SDK reads a discovery document.** Tests: `config.?realm.?dot.?segment` · `realm.?issuer.?segment` · `admin.?self.?grant.?realm` · `discovery.?document.?never.?fetched` · `frontend.?url`.
 <!-- 왜(묶음 z1 #1407 – #1414): Keycloak 26.6 은 공백 · % · ' · < > ^ ` { | } · 제어문자 · 비ASCII 가 든 realm 이름을 받고, 그 iss ·
      discovery issuer 는 위 형태다(docker 실측 — `'` 만 날것). 날것 realm 으로 issuer 를 만든 여덟 언어가 그런 realm 의 토큰을 전부 issuer
      불일치로 거부했다(.NET 은 discovery issuer 로 통과). admin 경로 조각(위 줄)은 `'` 도 %27 로 내고 그대로 둔다 — Keycloak 은 둘 다
@@ -205,7 +206,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
      discovery(2026-12-14 · discovery-roundtrip-divergence): node 그랜트 · introspection 이 discovery 가 이름 댄 엔드포인트로
      client_secret 을 보냈고(discovery 500 이면 그랜트 전부 실패), .NET 검증기가 discovery 의 jwks_uri 를 issuer 대조 없이 따랐다 —
      일곱은 이미 조립만 했다(스텁 실측). -->
-⚠️ **Config refuses a serverUrl but `http(s)://` + host, port 1–65535 (not empty), no userinfo, `?` `#` space or control, never echoing it; every URL then uses scheme lowercased, port without leading zeros or 80/443, host verbatim (Keycloak's `iss` keeps its case); `expectedAudience` `""` is unset.** Tests: `config.?server.?url` · `expected.?audience.?empty`.
+⚠️ **Config refuses a serverUrl (or frontendUrl) but `http(s)://` + host, port 1–65535 (not empty), no userinfo, `?` `#` space or control, never echoing it; every URL then uses scheme lowercased, port without leading zeros or 80/443, host verbatim (Keycloak's `iss` keeps its case); `expectedAudience` `""` is unset.** Tests: `config.?server.?url` · `expected.?audience.?empty`.
 
 ## OAuth error code
 

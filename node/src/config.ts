@@ -40,6 +40,14 @@ export interface KeycloakConfig {
    * here.
    */
   readonly expectedAudience?: string
+  /**
+   * The public URL browsers use, which Keycloak writes in the token `iss` (its hostname, or the realm's Frontend URL),
+   * when it differs from {@link serverUrl} — the URL the SDK itself calls. When set, the expected issuer (access
+   * tokens and id_tokens) and the authorization URL come from it; token, introspection, logout, JWKS and admin
+   * requests still go to `serverUrl`. Only that one issuer is accepted. Unset or exactly `""` means `serverUrl`.
+   * Validated and canonicalised like `serverUrl`.
+   */
+  readonly frontendUrl?: string
 }
 
 /** Input to `defineConfig` (optional values are filled with defaults). */
@@ -55,6 +63,14 @@ export interface KeycloakConfigInput {
   signatureAlgorithms?: string[]
   jwksMinRefetchSeconds?: number
   expectedAudience?: string
+  /**
+   * The public URL browsers use, which Keycloak writes in the token `iss` (its hostname, or the realm's Frontend URL),
+   * when it differs from `serverUrl` — the URL the SDK itself calls. When set, the expected issuer (access tokens
+   * and id_tokens) and the authorization URL come from it; token, introspection, logout, JWKS and admin requests
+   * still go to `serverUrl`. Only that one issuer is accepted. Unset or exactly `""` means `serverUrl`. Validated and
+   * canonicalised like `serverUrl` (same `KeycloakConfigError` rules, naming `frontendUrl`).
+   */
+  frontendUrl?: string
 }
 
 /**
@@ -84,7 +100,12 @@ function stripTrailingSlashes(s: string): string {
 // 아홉 언어 공통 규칙(a)–(f). WHATWG 파서가 관대해서 따로 보는 것이 셋이다: 앞뒤 공백을 떼고 안쪽 TAB 을 지워
 // 받으므로 (a) 는 **트림 전 원입력**에서 본다 · `http:foo` 를 `http://foo/` 로 읽지만 저장값은 "http:foo" 로 남아 issuer
 // 문자열이 틀리므로 (b) 접두를 문자열로 본다 · 포트 0 을 받는다. (d) 빈 host 는 http(s) 특수 스킴에서 파서가 이미 거절한다.
-const SERVER_URL_ERROR_PREFIX = 'serverUrl must be an absolute http(s) URL: '
+// frontendUrl(등록부 public-internal-url-split-absent)도 같은 규칙 함수를 지난다 — 메시지의 필드 이름만 다르다.
+type UrlField = 'serverUrl' | 'frontendUrl'
+
+function urlErrorPrefix(field: UrlField): string {
+  return `${field} must be an absolute http(s) URL: `
+}
 
 // 코드 단위 0x00–0x20 · 0x7F 가 하나라도 있으면 참(규칙 (a)).
 function hasSpaceOrControl(s: string): boolean {
@@ -95,34 +116,33 @@ function hasSpaceOrControl(s: string): boolean {
   return false
 }
 
-function requireAbsoluteHttpUrl(raw: string, value: string): void {
+function requireAbsoluteHttpUrl(raw: string, value: string, field: UrlField): void {
+  const prefix = urlErrorPrefix(field)
   if (hasSpaceOrControl(raw)) {
-    throw new KeycloakConfigError(
-      `${SERVER_URL_ERROR_PREFIX}contains whitespace or control characters`,
-    )
+    throw new KeycloakConfigError(`${prefix}contains whitespace or control characters`)
   }
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}unparseable`)
+    throw new KeycloakConfigError(`${prefix}unparseable`)
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}scheme must be http or https`)
+    throw new KeycloakConfigError(`${prefix}scheme must be http or https`)
   }
   if (!/^https?:\/\//i.test(value)) {
-    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}must start with http:// or https://`)
+    throw new KeycloakConfigError(`${prefix}must start with http:// or https://`)
   }
   // 빈 포트(`host:`)는 1–65535 밖이다 — WHATWG 는 포트 없음으로 받지만 포트 0 과 같은 거부다.
   if (url.port === '0' || splitServerUrl(value).port === '') {
-    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}port out of range`)
+    throw new KeycloakConfigError(`${prefix}port out of range`)
   }
   if (value.includes('?') || value.includes('#')) {
-    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}query and fragment are not allowed`)
+    throw new KeycloakConfigError(`${prefix}query and fragment are not allowed`)
   }
   // userinfo 는 Keycloak 이 `iss` 에 쓰지 않는다 — 받으면 모든 토큰이 issuer 불일치다. 메시지에 입력을 싣지 않는다.
   if (splitServerUrl(value).authority.includes('@')) {
-    throw new KeycloakConfigError(`${SERVER_URL_ERROR_PREFIX}userinfo not allowed`)
+    throw new KeycloakConfigError(`${prefix}userinfo not allowed`)
   }
 }
 
@@ -226,6 +246,21 @@ function frozenStringArray(value: unknown, key: string): readonly string[] {
   return Object.freeze(copy)
 }
 
+/**
+ * frontendUrl 의 정규형 — 없음(undefined · null)과 정확히 "" 는 미지정(`undefined` — serverUrl 과 같다)이다. 그 밖의 값은
+ * serverUrl 과 같은 규칙 함수 · 같은 정규형을 지난다(공백만인 값은 미지정이 아니라 거부다). 문자열이 아닌 값은 serverUrl 의
+ * 「must be a string」 과 같은 꼴로 거부한다 — 값을 되울리지 않는다.
+ */
+function frontendUrlOf(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (typeof value !== 'string') {
+    throw new KeycloakConfigError('frontendUrl must be a string')
+  }
+  const stripped = stripTrailingSlashes(value)
+  requireAbsoluteHttpUrl(value, stripped, 'frontendUrl')
+  return canonicalServerUrl(stripped)
+}
+
 function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): KeycloakConfig {
   const required = requireClientId
     ? (['serverUrl', 'realm', 'clientId'] as const)
@@ -255,7 +290,8 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
   if (input.realm === '.' || input.realm === '..') {
     throw new KeycloakConfigError('realm cannot be "." or ".."')
   }
-  requireAbsoluteHttpUrl(input.serverUrl, stripTrailingSlashes(input.serverUrl))
+  requireAbsoluteHttpUrl(input.serverUrl, stripTrailingSlashes(input.serverUrl), 'serverUrl')
+  const frontendUrl = frontendUrlOf(input.frontendUrl)
   if (signatureAlgorithms && signatureAlgorithms.length === 0) {
     // 빈 집합은 알고리즘 핀을 무력화한다(핀 없이는 alg 혼동 공격에 노출).
     throw new KeycloakConfigError('signatureAlgorithms must be non-empty')
@@ -283,7 +319,8 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     }
   }
   const config: KeycloakConfig = {
-    // 정규형 — issuer · OIDC 엔드포인트 · JWKS · admin baseUrl 이 모두 이 값에서 나온다.
+    // 정규형 — SDK 가 보내는 모든 요청(OIDC 엔드포인트 · JWKS · admin baseUrl)이 이 값에서 나온다. issuer 와 인가 URL 도
+    // 이 값에서 나온다 — frontendUrl 이 설정되면 그 둘만 frontendUrl 에서 나온다(`oidcEndpoints`).
     serverUrl: canonicalServerUrl(stripTrailingSlashes(input.serverUrl)),
     realm: input.realm,
     clientId: input.clientId,
@@ -298,6 +335,7 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     jwksMinRefetchSeconds: input.jwksMinRefetchSeconds ?? 30,
     // 정확히 "" 는 미지정과 같다(go · python 과 같이 clientId 를 기대한다). 공백만인 값은 리터럴 그대로다.
     expectedAudience: input.expectedAudience === '' ? undefined : input.expectedAudience,
+    frontendUrl,
   }
   const masked = (): Record<string, unknown> => ({
     ...config,

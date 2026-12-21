@@ -153,8 +153,10 @@ function failure(
  * tests (Task 10).
  *
  * No discovery document is fetched: every endpoint — authorization, token, introspection, end-session, JWKS — is
- * the one assembled from the configured issuer ({@link oidcEndpoints}), as in the other eight languages, so a
- * document naming other endpoints changes nothing and a discovery outage fails no grant. The openid-client
+ * the one assembled from the configuration ({@link oidcEndpoints}), as in the other eight languages, so a
+ * document naming other endpoints changes nothing and a discovery outage fails no grant. With `frontendUrl` set,
+ * the expected issuer and the authorization URL are built on it and every request still goes to `serverUrl`
+ * ({@link KeycloakConfig.frontendUrl}). The openid-client
  * `Configuration` is built from those endpoints, without network, on the first token operation and kept. When
  * `serverUrl` is `http://` (local/test) `allowInsecureRequests` is applied; otherwise (`https://`) TLS is enforced
  * — keeping the secure default and relaxing only an explicit http setting.
@@ -268,6 +270,7 @@ export class AuthClient {
     // `iss` 를 요구하지는 않지만, 넣은 값은 메타데이터의 issuer 와 같은 문자열이라 알리든 말든 통과한다 — 그래서 둔다.
     // exchangeCode 는 code 만 받아 인가 응답의 iss 가 없다(아홉 언어 다 그렇다). 이 대조는 늘 참이다 — 여러 발급자를 쓰는
     // 앱의 mix-up 방어는 호출자가 콜백의 iss 를 직접 대조해야 한다(등록부 authcode-flow-verification-defeated).
+    // frontendUrl 이 설정되면 이 issuer 와 `#config` 메타데이터의 issuer 가 함께 frontend 쪽이다 — 둘은 같은 `#endpoints` 값이다.
     currentUrl.searchParams.set('iss', this.#endpoints.issuer)
     const checks: oidc.AuthorizationCodeGrantChecks = { pkceCodeVerifier: codeVerifier }
     if (nonce !== undefined) {

@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 290건 (열림 21)
+## C. 품질 부채 — 290건 (열림 20)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -508,7 +508,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `python-admin-gzip-unbounded` **[M/S · 닫힘 2026-12-19 · P2]** 다섯이 풀었다(+ go · node · php · rust) · 재판정: `admin.?gzip.?success.?body`
 - [x] `signature-algorithms-unchecked-at-config` **[L/S · 닫힘 2026-12-19 · P2]** 아홉(ruby 는 대소문자 무시 → 정규 철자) · 재판정: `unsupported.?signature.?algorithm`
 - [x] `timeout-rounded-to-seconds` **[L/S · 닫힘 2026-12-19 · P2]** 재판정: `timeout.?(sub.?second|not.?rounded)`
-- [ ] `public-internal-url-split-absent` **[M/L · P2]** issuer · 브라우저 · 백채널 URL 이 `serverUrl` 하나에서 나온다
+- [x] `public-internal-url-split-absent` **[M/L · 닫힘 2026-12-21 · P2]** rust 필드는 2.0 · 재판정: `frontend.?url`
 - [x] `client-credentials-implemented-twice` **[L/S · 닫힘 2026-12-20 · P3]** 공급자가 제 언어 AuthClient 를 따른다 · 재판정: `provider.?matches.?auth`
 - [x] `token-cache-wall-clock` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `monotonic` · `expires_in_overflow`
 - [x] `ruby-connection-per-request` **[M/M · 닫힘 2026-12-20 · P2]** `Http::ReusingAdapter` · 재판정: `connection_reuse_spec`

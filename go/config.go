@@ -59,6 +59,16 @@ type Config struct {
 	// (ValidateIDToken, and the one ExchangeCode checks), whose aud must contain
 	// ClientID (OIDC Core §3.1.3.7).
 	ExpectedAudience string
+	// FrontendURL is the public URL browsers use and that Keycloak writes in a
+	// token's iss claim (its hostname, or the realm's Frontend URL) when it
+	// differs from ServerURL, the URL the SDK itself calls — for example a
+	// Keycloak behind a proxy. When set, the expected issuer (for access tokens
+	// and id_tokens) and the authorization URL come from it, while token,
+	// introspection, logout, JWKS and admin requests still go to ServerURL; a
+	// token whose iss is the ServerURL-derived issuer is then refused. Unset or
+	// exactly "" means ServerURL. It is validated and canonicalised like
+	// ServerURL, and a value that fails is refused by New with a *ConfigError.
+	FrontendURL string
 }
 
 func (c Config) validate() error { return c.check(true) }
@@ -83,6 +93,12 @@ func (c Config) check(requireClientID bool) error {
 	}
 	if reason := serverURLProblem(c.ServerURL); reason != "" {
 		return &ConfigError{Msg: "invalid config: ServerURL must be an absolute http(s) URL: " + reason}
+	}
+	// FrontendURL 은 정확히 "" 만 미설정이다 — 공백 하나도 설정된 값이라 같은 규칙이 거부한다.
+	if c.FrontendURL != "" {
+		if reason := serverURLProblem(c.FrontendURL); reason != "" {
+			return &ConfigError{Msg: "invalid config: FrontendURL must be an absolute http(s) URL: " + reason}
+		}
 	}
 	// A name the validator cannot verify with a JWKS key (a lowercase or mistyped name, none, HS*) would construct and
 	// then fail every token. Empty stays allowed: withDefaults fills RS256.
@@ -185,6 +201,9 @@ func canonicalServerURL(raw string) string {
 
 func (c Config) withDefaults() Config {
 	c.ServerURL = canonicalServerURL(c.ServerURL)
+	if c.FrontendURL != "" {
+		c.FrontendURL = canonicalServerURL(c.FrontendURL)
+	}
 	if c.ConnectTimeout == 0 {
 		c.ConnectTimeout = 10000
 	}
