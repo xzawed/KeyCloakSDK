@@ -139,7 +139,7 @@ internal class PrivateKeyJwtTest {
             }
         }
 
-    // ── T6 — ES256(P-256) · PS256 도 검증되는 단언을 낸다. ES384 · ES512 는 그 곡선의 키로 서명한다.
+    // ── T6 — ES256(P-256) · PS256 도 검증되는 단언을 낸다. ES384 는 그 곡선의 키로 서명한다(ES512 는 허용목록 밖 — 브리프 수정 2).
 
     @Test
     fun `private_key_jwt - ES256 and PS256 produce verifiable assertions`() =
@@ -155,7 +155,7 @@ internal class PrivateKeyJwtTest {
     fun `private_key_jwt - every allowed algorithm signs with a key of its type`() {
         val cases =
             listOf("RS256", "RS384", "RS512", "PS256", "PS384", "PS512").map { it to "rsa2048" } +
-                listOf("ES256" to "ec-p256", "ES384" to "ec-p384", "ES512" to "ec-p521")
+                listOf("ES256" to "ec-p256", "ES384" to "ec-p384")
         for ((alg, key) in cases) {
             val jwt = ClientAuthentication.PrivateKeyJwt(pem(key), alg).clientAssertion(CLIENT, "https://kc/realms/r").clientAssertion
             assertEquals(alg, jwt.header.algorithm.name, alg)
@@ -189,7 +189,7 @@ internal class PrivateKeyJwtTest {
 
     @Test
     fun `private_key_jwt validation - algorithm outside the allowlist`() {
-        for (alg in listOf("HS256", "none", "rs256", "EdDSA", "", "RS256 ")) {
+        for (alg in listOf("ES512", "HS256", "none", "rs256", "EdDSA", "", "RS256 ")) {
             assertEquals(ALG_MSG, refused(pem("rsa2048"), alg), alg)
         }
     }
@@ -198,6 +198,8 @@ internal class PrivateKeyJwtTest {
     fun `private_key_jwt validation - order - unsupported algorithm with a garbage PEM reports the algorithm`() {
         assertEquals(ALG_MSG, refused("not a pem at all", "HS256"))
         assertEquals(ALG_MSG, refused(pem("rsa1024"), "none", keyId = ""))
+        // ES512 가 허용목록 밖이라 P-521 키와 짝지어도 규칙 1 이다
+        assertEquals(ALG_MSG, refused(pem("ec-p521"), "ES512"))
     }
 
     @Test
@@ -215,8 +217,22 @@ internal class PrivateKeyJwtTest {
                 "no footer" to pem("rsa2048").substringBefore("-----END"),
                 "bad base64" to "-----BEGIN PRIVATE KEY-----\n!!!!\n-----END PRIVATE KEY-----\n",
                 "not a key" to "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+                // 블록 하나 · 그 밖에는 공백뿐(브리프 수정 2) — 앞 글 · 뒤 글 · 둘째 블록은 거부
+                "text before" to "Bag Attributes\n" + pem("rsa2048"),
+                "text after" to pem("rsa2048") + "trailing\n",
+                "second block" to pem("rsa2048") + pem("rsa2048"),
+                "second block of another kind" to pem("rsa2048") + pem("rsa2048-pub"),
+                "certificate after" to pem("rsa2048") + certificate,
             )
         for ((name, text) in notPkcs8) assertEquals(PEM_MSG, refused(text), name)
+    }
+
+    @Test
+    fun `private_key_jwt validation - whitespace around the one PEM block is accepted`() {
+        val block = pem("rsa2048").trim()
+        for (text in listOf(block, "\n\n  $block  \n", "\r\n\t$block\r\n", block.replace("\n", "\r\n"))) {
+            assertEquals("RS256", ClientAuthentication.PrivateKeyJwt(text).algorithm)
+        }
     }
 
     @Test
@@ -226,7 +242,10 @@ internal class PrivateKeyJwtTest {
         assertEquals("private_key_jwt key does not match algorithm PS256", refused(pem("ec-p256"), "PS256"))
         assertEquals("private_key_jwt key does not match algorithm ES256", refused(pem("ec-p384"), "ES256"))
         assertEquals("private_key_jwt key does not match algorithm ES384", refused(pem("ec-p256"), "ES384"))
-        assertEquals("private_key_jwt key does not match algorithm ES512", refused(pem("ec-p384"), "ES512"))
+        // P-521 키는 남은 두 EC 알고리즘 어느 쪽과도 맞지 않는다(규칙 3)
+        assertEquals("private_key_jwt key does not match algorithm ES256", refused(pem("ec-p521"), "ES256"))
+        assertEquals("private_key_jwt key does not match algorithm ES384", refused(pem("ec-p521"), "ES384"))
+        assertEquals("private_key_jwt key does not match algorithm RS256", refused(pem("ec-p521"), "RS256"))
         // 규칙 3 이 규칙 4 보다 먼저다 — 1024 비트 RSA 를 ES256 으로
         assertEquals("private_key_jwt key does not match algorithm ES256", refused(pem("rsa1024"), "ES256"))
     }
@@ -246,10 +265,10 @@ internal class PrivateKeyJwtTest {
     }
 
     @Test
-    fun `private_key_jwt validation - PEM with surrounding text is accepted and values read back`() {
-        val pk = ClientAuthentication.PrivateKeyJwt("Bag Attributes\n" + pem("ec-p521") + "\ntrailing\n", "ES512", "k")
+    fun `private_key_jwt validation - values read back`() {
+        val pk = ClientAuthentication.PrivateKeyJwt(pem("ec-p384"), "ES384", "k")
         assertEquals("private_key_jwt", pk.method)
-        assertEquals("ES512", pk.algorithm)
+        assertEquals("ES384", pk.algorithm)
         assertEquals("k", pk.keyId)
         val defaults = ClientAuthentication.PrivateKeyJwt(pem("rsa2048"))
         assertEquals("RS256", defaults.algorithm)
@@ -323,7 +342,7 @@ internal class PrivateKeyJwtTest {
         const val INTROSPECT = "$OIDC/token/introspect"
         const val LOGOUT = "$OIDC/logout"
         val VERIFIER = "v".repeat(43)
-        const val ALG_MSG = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512"
+        const val ALG_MSG = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384"
         const val PEM_MSG =
             "private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)"
         const val RSA_MSG = "private_key_jwt RSA key must be at least 2048 bits"

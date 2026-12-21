@@ -55,10 +55,11 @@ public sealed class ClientAuthentication {
      * as well is refused at construction.
      *
      * The key is checked and parsed here, once — a bad value throws [KeycloakConfigException] (checked in this order, the
-     * first failing check wins): [algorithm] is one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512;
-     * [privateKeyPem] is an unencrypted PKCS#8 PEM private key (`-----BEGIN PRIVATE KEY-----`; convert other forms with
+     * first failing check wins): [algorithm] is one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384;
+     * [privateKeyPem] is an unencrypted PKCS#8 PEM private key — after trimming surrounding whitespace, exactly one
+     * `-----BEGIN PRIVATE KEY-----` … `-----END PRIVATE KEY-----` block and nothing else (convert other forms with
      * `openssl pkcs8 -topk8 -nocrypt`); the key type matches the algorithm (RSA for RS and PS, P-256 for ES256, P-384 for
-     * ES384, P-521 for ES512); an RSA key has at least 2048 bits; [keyId], when given, is not empty. Only the parsed key is
+     * ES384); an RSA key has at least 2048 bits; [keyId], when given, is not empty. Only the parsed key is
      * kept, never the PEM text, and no string form of this value or of the config shows the key. Two instances are equal
      * only when they are the same instance.
      */
@@ -134,7 +135,8 @@ public sealed class ClientAuthentication {
 // 서명 실패(검증을 지난 키라 나지 않아야 한다)의 메시지 — auth · admin 두 레인이 같은 글을 낸다.
 internal const val PRIVATE_KEY_JWT_SIGN_FAILED = "private_key_jwt client assertion could not be signed"
 
-private val PRIVATE_KEY_JWT_ALGORITHMS = listOf("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
+// ES512(P-521)은 아홉 언어 모두 뺀다 — Rust 가 새 크레이트 없이 P-521 로 서명하지 못한다(브리프 수정 2). 나중에 넓히는 것은 깨지지 않는다.
+private val PRIVATE_KEY_JWT_ALGORITHMS = listOf("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384")
 private const val MIN_RSA_BITS = 2048
 private const val ASSERTION_LIFETIME_SECONDS = 60L
 private const val PKCS8_BEGIN = "-----BEGIN PRIVATE KEY-----"
@@ -144,16 +146,21 @@ private const val PKCS8_END = "-----END PRIVATE KEY-----"
 // 이 아니다」(규칙 2)와 가르려고 읽는다.
 private val PKCS8_KEY_FACTORIES = listOf("RSA", "EC", "RSASSA-PSS", "EdDSA", "XDH", "DSA", "DH")
 
+// PEM 이 다루는 공백 — ASCII 만(SP · HT · LF · VT · FF · CR). 아홉 언어가 같은 집합으로 앞뒤를 다듬는다.
+private fun isPemSpace(c: Char): Boolean = c == ' ' || c in '\t'..'\r'
+
 // 암호화하지 않은 PKCS#8 PEM(`BEGIN PRIVATE KEY`)의 키, 아니면 null — PKCS#1 `RSA PRIVATE KEY` · SEC1 `EC PRIVATE KEY` · `ENCRYPTED
-// PRIVATE KEY` · 공개 키 · 인증서는 그 머리가 없다. 머리 앞뒤의 설명 글은 받는다(RFC 7468 §2). 예외 메시지는 버린다(입력을 인용할 수 있다).
+// PRIVATE KEY` · 공개 키 · 인증서는 그 머리가 없다. 앞뒤 공백을 다듬은 입력은 정확히 그 블록 하나여야 한다 — 앞 · 뒤의 글과 둘째 블록은
+// 거부한다(아홉 언어 공통 판정 — 브리프 수정 2). 예외 메시지는 버린다(입력을 인용할 수 있다).
 private fun parsePkcs8(pem: String): PrivateKey? {
-    val begin = pem.indexOf(PKCS8_BEGIN)
-    if (begin < 0) return null
-    val end = pem.indexOf(PKCS8_END, begin + PKCS8_BEGIN.length)
-    if (end < 0) return null
+    val text = pem.trim(::isPemSpace)
+    if (!text.startsWith(PKCS8_BEGIN) || !text.endsWith(PKCS8_END) || text.length < PKCS8_BEGIN.length + PKCS8_END.length) return null
+    val inner = text.substring(PKCS8_BEGIN.length, text.length - PKCS8_END.length)
+    // 둘째 블록(또는 다른 캡슐 경계)이 가운데 있다 — base64 에는 `-` 가 없다
+    if ('-' in inner) return null
     val der =
         try {
-            Base64.getDecoder().decode(pem.substring(begin + PKCS8_BEGIN.length, end).filterNot { it.isWhitespace() })
+            Base64.getDecoder().decode(inner.filterNot(::isPemSpace))
         } catch (notBase64: IllegalArgumentException) {
             return null
         }
@@ -170,7 +177,7 @@ private fun parsePkcs8(pem: String): PrivateKey? {
     return null
 }
 
-// RS*/PS* → RSA(알고리즘 이름이 정확히 "RSA" — RSASSA-PSS OID 키는 Nimbus 서명기가 받지 않는다), ES256/384/512 → P-256/384/521.
+// RS*/PS* → RSA(알고리즘 이름이 정확히 "RSA" — RSASSA-PSS OID 키는 Nimbus 서명기가 받지 않는다), ES256/384 → P-256/384.
 private fun keyMatches(
     key: PrivateKey,
     algorithm: String,
@@ -178,7 +185,6 @@ private fun keyMatches(
     when (algorithm) {
         "ES256" -> curveOf(key) == Curve.P_256
         "ES384" -> curveOf(key) == Curve.P_384
-        "ES512" -> curveOf(key) == Curve.P_521
         else -> key is RSAPrivateKey && key.algorithm == "RSA"
     }
 
