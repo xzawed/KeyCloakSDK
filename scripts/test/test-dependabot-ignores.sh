@@ -128,7 +128,11 @@ assert_not_contains "$OUT" 'covered /' '루트(github-actions)는 언어가 아�
 fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|\1directories: [/dotnet]|'; langs
 assert_eq 2 "$RC" 'directories: 는 언어로 펴지 못한다 → exit 2'
 fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|\1directory: /dotnet/src|'; langs
-assert_eq 2 "$RC" '깊은 경로는 최상위 언어 디렉터리가 아니다 → exit 2'
+assert_eq 0 "$RC" '깊은 경로(언어 안의 하위 모듈)는 읽는다'
+assert_not_contains "$OUT" 'covered dotnet' '깊은 경로 블록만으로는 그 언어를 덮지 않는다(최상위 블록이 있어야 한다)'
+assert_contains "$OUT" 'covered python' '깊은 경로 옆의 다른 블록은 그대로다'
+fresh; edit .github/dependabot.yml 's|^\( *\)directory: /dotnet *$|\1directory: /dotnet/../x|'; langs
+assert_eq 2 "$RC" '.. 이 든 경로는 못 읽는다 → exit 2'
 fresh; edit .github/dependabot.yml '/^ *directory: \/dotnet *$/d'; langs
 assert_eq 2 "$RC" 'directory: 없는 생태계 블록 → exit 2'
 # Grok 레그 — 셋 다 수정 전 exit 0 으로 틀린 집합을 냈다.

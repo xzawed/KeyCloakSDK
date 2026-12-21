@@ -36,9 +36,9 @@ assert_eq 0 "$RC" "실제 트리 → exit 0 ($OUT)"
 assert_contains "$OUT" "· $MIN 자리" "언급 $MIN 자리를 실제로 읽는다"
 
 # 2. 한 파일만 태그를 옮기면 빨갛다 — 두 꼴 모두
-fresh; edit go/integration_test.go 's|keycloak/keycloak:26.6|keycloak/keycloak:26.7|'; guard
+fresh; edit go/integration/integration_test.go 's|keycloak/keycloak:26.6|keycloak/keycloak:26.7|'; guard
 assert_eq 1 "$RC" '이미지 참조 꼴 하나만 26.7 → exit 1'
-assert_contains "$OUT" 'go/integration_test.go' '갈린 자리를 이름으로 말한다'
+assert_contains "$OUT" 'go/integration/integration_test.go' '갈린 자리를 이름으로 말한다'
 fresh; edit rust/tests/integration_test.rs 's|"quay.io/keycloak/keycloak", "26.6"|"quay.io/keycloak/keycloak", "26.7"|'; guard
 assert_eq 1 "$RC" 'rust GenericImage::new(이름, 태그) 꼴만 26.7 → exit 1'
 
@@ -53,7 +53,7 @@ assert_contains "$OUT" '읽은 태그 0' '언급 수 ≠ 파싱 수로 잡는다
 
 fresh; edit node/test/integration/support.ts 's|keycloak/keycloak:26.6|keycloak/keycloak:26.6.x|'; guard
 assert_eq 1 "$RC" ':26.6.x(태그 뒤 남는 글자) → exit 1 — 앞부분만 읽고 26.6 으로 치지 않는다'
-fresh; rm "$T/go/integration_test.go"; guard 1
+fresh; rm "$T/go/integration/integration_test.go"; guard 1
 assert_eq 1 "$RC" '추적되는데 디스크에 없는 파일 → exit 1(건너뛰면 갈린 태그가 숨는다)'
 
 # 5. 전부 함께 옮기면 초록이다(갈림만 잡는다)
@@ -66,7 +66,7 @@ assert_eq 0 "$RC" "전부 26.7 → exit 0 ($OUT)"
 assert_contains "$OUT" '태그 26.7' '새 값을 보고한다'
 
 # 6. 읽던 자리가 사라지면 하한이 빨갛다
-fresh; git -C "$T" rm -q -f go/integration_test.go; guard
+fresh; git -C "$T" rm -q -f go/integration/integration_test.go; guard
 assert_eq 1 "$RC" '언급 파일 하나 삭제 → exit 1'
 assert_contains "$OUT" "< --min=$MIN" '하한을 말한다'
 

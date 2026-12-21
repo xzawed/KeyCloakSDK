@@ -133,6 +133,12 @@ updates:
     groups:
       go-minor-patch: { update-types: [minor, patch] }
 
+  - package-ecosystem: gomod # Go 통합 시험 모듈 — testcontainers-go 는 여기만 있다(소비자의 모듈 그래프 밖)
+    directory: /go/integration
+    schedule: { interval: weekly }
+    groups:
+      go-integration-minor-patch: { update-types: [minor, patch] }
+
   - package-ecosystem: nuget # C#/.NET
     directory: /dotnet
     schedule: { interval: weekly }

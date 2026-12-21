@@ -61,7 +61,7 @@ INTEGRATION=0
 if [ "${SUITE_INTEGRATION:-0}" = "1" ]; then
   # E2E 통합테스트는 실제 Keycloak(Testcontainers, Docker-in-Docker) 필요 — best-effort opt-in.
   IRAW=$(docker run --rm -v "$ROOT/go:/src-ro:ro" -v /var/run/docker.sock:/var/run/docker.sock \
-    -e GOFLAGS=-mod=mod golang:1.26-alpine sh -c "cp -r /src-ro /src && cd /src && find . -name '*.go' -exec sed -i 's/\r\$//' {} + && go test -tags=integration -run TestE2E -count=1 -v ./... 2>&1" 2>&1 || true)
+    -e GOFLAGS=-mod=mod golang:1.26-alpine sh -c "cp -r /src-ro /src && cd /src && find . -name '*.go' -exec sed -i 's/\r\$//' {} + && cd integration && go test -tags=integration -run TestE2E -count=1 -v ./... 2>&1" 2>&1 || true)
   IOUT=$(printf '%s' "$IRAW" | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g')
   INTEGRATION=$(printf '%s\n' "$IOUT" | grep -c '^--- PASS:')
 fi

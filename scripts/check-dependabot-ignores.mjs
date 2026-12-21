@@ -248,7 +248,7 @@ export function verdict(yamlText, read) {
 // ── 갱신 대상(`--langs`) ─────────────────────────────────────────────────────────
 // 언어 디렉터리마다 생태계 블록이 있는가 — scripts/test/test-lang-universe.sh 가 이 출력(`covered <언어>`)을 트리의 언어
 // 집합과 대조한다. 블록이 없는 언어는 dependabot 이 의존을 한 번도 올리지 않는데, 그것은 PR 이 **오지 않는** 것이라 아무
-// CI 도 빨개지지 않는다. 루트(`/` — github-actions)는 언어가 아니라 뺀다. 그 밖의 모양(`directories:` · 깊은 경로)은 모른다.
+// CI 도 빨개지지 않는다. 루트(`/` — github-actions)는 언어가 아니라 뺀다. 그 밖의 모양(`directories:`)은 모른다.
 // `open-pull-requests-limit: 0` 은 버전 갱신을 끈다 — 블록이 있어도 세지 않는다(Grok 레그).
 export function updateLangs(yamlText) {
   const blocks = []
@@ -272,6 +272,9 @@ export function updateLangs(yamlText) {
     if (b.dirs.length !== 1) throw new Unreadable(`${b.eco} 블록의 directory: 가 ${b.dirs.length} 개다`)
     const dir = b.dirs[0]
     if (dir === '/' || b.off) continue
+    // 언어 안의 하위 모듈(`/go/integration` — 시험 전용 모듈)은 읽되 언어로 세지 않는다 — 그 블록만 있는 언어는 최상위
+    // 매니페스트가 갱신되지 않으니 덮인 것이 아니다(세지 않으면 test-lang-universe.sh 가 빠진 언어로 운다).
+    if (/^\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)+\/?$/.test(dir)) continue
     const d = /^\/([A-Za-z0-9_-]+)\/?$/.exec(dir)
     if (!d) throw new Unreadable(`${b.eco}: directory ${dir} 는 최상위 언어 디렉터리가 아니다`)
     langs.push(d[1])

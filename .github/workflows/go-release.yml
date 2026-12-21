@@ -133,13 +133,14 @@ jobs:
     # 체크아웃만 필요하다
     permissions:
       contents: read
-    defaults: { run: { working-directory: go } }
+    # 통합 시험은 제 모듈이다(go/integration — testcontainers-go 가 SDK 의 go.mod 로 소비자에게 실리지 않게)
+    defaults: { run: { working-directory: go/integration } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.26'
-          cache-dependency-path: go/go.sum
+          cache-dependency-path: go/integration/go.sum
       - name: Integration E2E (Docker, 실제 Keycloak 26.6)
         run: go test -tags=integration -run TestE2E -count=1 ./...
 

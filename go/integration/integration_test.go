@@ -1,18 +1,18 @@
 //go:build integration
 
-// Package keycloak end-to-end tests against a real Keycloak 26.6 container
-// (testcontainers-go). Run with: go test -tags=integration ./... -run TestE2E
+// Package integration holds the SDK's end-to-end tests against a real Keycloak 26.6 container
+// (testcontainers-go). Run with: go -C go/integration test -tags=integration -run TestE2E ./...
 //
-// Reuses the Java/Python/Node integration realm (it-realm · it-client · it-secret,
+// A module of its own so testcontainers-go stays out of the SDK's go.mod: Go has no test-only requirement,
+// and every require there lands in each consumer's module graph. Reuses the Java/Python/Node integration realm (it-realm · it-client · it-secret,
 // with a service account holding realm-management roles and an it-client audience
 // mapper). Requires Docker.
-package keycloak
+package integration
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	_ "embed"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -25,10 +25,12 @@ import (
 	"github.com/Nerzal/gocloak/v13"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	keycloak "github.com/xzawed/KeyCloakSDK/go"
 )
 
-//go:embed testdata/it-realm-realm.json
-var itRealmJSON []byte
+// itRealmPath is the realm every language imports. It stays in the SDK module's testdata, the core the other
+// copies are checked against (scripts/check-realm-copies.mjs); go:embed cannot reach outside this module.
+const itRealmPath = "../testdata/it-realm-realm.json"
 
 // The master realm's bootstrap admin service account (startKeycloak). Creating a realm is a master-realm-only
 // privilege — the it-client service account gets 403 — so TestE2E's realm lifecycle authenticates as this client
@@ -40,7 +42,7 @@ const (
 
 // itCountingProvider counts what the admin facade asks of a consumer-supplied provider (TestE2E 4c).
 type itCountingProvider struct {
-	inner TokenProvider
+	inner keycloak.TokenProvider
 	calls atomic.Int32
 }
 
@@ -76,6 +78,10 @@ func TestMain(m *testing.M) {
 }
 
 func startKeycloak(ctx context.Context) (string, func(), error) {
+	itRealmJSON, err := os.ReadFile(itRealmPath)
+	if err != nil {
+		return "", nil, err
+	}
 	req := testcontainers.ContainerRequest{
 		Image:        "quay.io/keycloak/keycloak:26.6",
 		ExposedPorts: []string{"8080/tcp"},
@@ -120,7 +126,7 @@ func TestE2E(t *testing.T) {
 	ctx := context.Background()
 	serverURL := keycloakURL(t)
 
-	client, err := New(Config{
+	client, err := keycloak.New(keycloak.Config{
 		ServerURL: serverURL, Realm: "it-realm", ClientID: "it-client", ClientSecret: "it-secret",
 	})
 	if err != nil {
@@ -178,7 +184,7 @@ func TestE2E(t *testing.T) {
 	}
 	// Removed even when an assertion below fails; after a full lifecycle it is already gone (ErrNotFound).
 	defer func() {
-		if err := admin.Users.Delete(ctx, id); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := admin.Users.Delete(ctx, id); err != nil && !errors.Is(err, keycloak.ErrNotFound) {
 			t.Errorf("users cleanup: %v", err)
 		}
 	}()
@@ -216,7 +222,7 @@ func TestE2E(t *testing.T) {
 	if err := admin.Users.Delete(ctx, id); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if _, err := admin.Users.Get(ctx, id); !errors.Is(err, ErrNotFound) {
+	if _, err := admin.Users.Get(ctx, id); !errors.Is(err, keycloak.ErrNotFound) {
 		t.Fatalf("get after delete must be ErrNotFound, got %v", err)
 	}
 
@@ -228,8 +234,8 @@ func TestE2E(t *testing.T) {
 	// 4c) The consumer wiring path — NewAdminClient with a caller-supplied provider (here the SDK's caching provider over
 	// the auth lane's grant) reads the realm against the real server like the default path does, and every token it
 	// sends came from that provider: the eager token at construction and the Get each asked it.
-	tp := &itCountingProvider{inner: NewClientCredentialsTokenProvider(client.Auth.ClientCredentialsToken, 30)}
-	viaProvider, err := NewAdminClient(ctx, Config{
+	tp := &itCountingProvider{inner: keycloak.NewClientCredentialsTokenProvider(client.Auth.ClientCredentialsToken, 30)}
+	viaProvider, err := keycloak.NewAdminClient(ctx, keycloak.Config{
 		ServerURL: serverURL, Realm: "it-realm", ClientID: "it-client", ClientSecret: "it-secret",
 	}, tp)
 	if err != nil {
@@ -249,7 +255,7 @@ func TestE2E(t *testing.T) {
 	}
 	// Removed even when an assertion below fails; after a full lifecycle it is already gone (ErrNotFound).
 	defer func() {
-		if err := admin.Clients.Delete(ctx, cid); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := admin.Clients.Delete(ctx, cid); err != nil && !errors.Is(err, keycloak.ErrNotFound) {
 			t.Errorf("clients cleanup: %v", err)
 		}
 	}()
@@ -277,7 +283,7 @@ func TestE2E(t *testing.T) {
 	if err := admin.Clients.Delete(ctx, cid); err != nil {
 		t.Fatalf("clients.Delete: %v", err)
 	}
-	if _, err := admin.Clients.Get(ctx, cid); !errors.Is(err, ErrNotFound) {
+	if _, err := admin.Clients.Get(ctx, cid); !errors.Is(err, keycloak.ErrNotFound) {
 		t.Fatalf("clients.Get after delete must be ErrNotFound, got %v", err)
 	}
 	roleName := "e2e-role-" + randomHex(t, 4)
@@ -286,7 +292,7 @@ func TestE2E(t *testing.T) {
 	}
 	// Removed even when an assertion below fails; after a full lifecycle it is already gone (ErrNotFound).
 	defer func() {
-		if err := admin.Roles.Delete(ctx, roleName); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := admin.Roles.Delete(ctx, roleName); err != nil && !errors.Is(err, keycloak.ErrNotFound) {
 			t.Errorf("roles cleanup: %v", err)
 		}
 	}()
@@ -314,7 +320,7 @@ func TestE2E(t *testing.T) {
 	if err := admin.Roles.Delete(ctx, roleName); err != nil {
 		t.Fatalf("roles.Delete: %v", err)
 	}
-	if _, err := admin.Roles.Get(ctx, roleName); !errors.Is(err, ErrNotFound) {
+	if _, err := admin.Roles.Get(ctx, roleName); !errors.Is(err, keycloak.ErrNotFound) {
 		t.Fatalf("roles.Get after delete must be ErrNotFound, got %v", err)
 	}
 	groupName := "e2e-group-" + randomHex(t, 4)
@@ -324,7 +330,7 @@ func TestE2E(t *testing.T) {
 	}
 	// Removed even when an assertion below fails; after a full lifecycle it is already gone (ErrNotFound).
 	defer func() {
-		if err := admin.Groups.Delete(ctx, gid); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := admin.Groups.Delete(ctx, gid); err != nil && !errors.Is(err, keycloak.ErrNotFound) {
 			t.Errorf("groups cleanup: %v", err)
 		}
 	}()
@@ -349,7 +355,7 @@ func TestE2E(t *testing.T) {
 	if err := admin.Groups.Delete(ctx, gid); err != nil {
 		t.Fatalf("groups.Delete: %v", err)
 	}
-	if _, err := admin.Groups.Get(ctx, gid); !errors.Is(err, ErrNotFound) {
+	if _, err := admin.Groups.Get(ctx, gid); !errors.Is(err, keycloak.ErrNotFound) {
 		t.Fatalf("groups.Get after delete must be ErrNotFound, got %v", err)
 	}
 
@@ -385,7 +391,7 @@ func TestE2E(t *testing.T) {
 	// account through the SDK's ordinary path (New → Admin, client-credentials). ⚠️ Not NewAdminClient with an
 	// injected password-grant token: that function's integration gap is owned by another registry item
 	// (facade-wiring-close-contract-unasserted), which an unasserted call here would silently mark as covered.
-	master, err := New(Config{
+	master, err := keycloak.New(keycloak.Config{
 		ServerURL: serverURL, Realm: "master", ClientID: masterAdminClientID, ClientSecret: masterAdminClientSecret,
 	})
 	if err != nil {
@@ -405,7 +411,7 @@ func TestE2E(t *testing.T) {
 	}
 	// The container is shared — removed even when an assertion below fails; after a full lifecycle it is already gone.
 	defer func() {
-		if err := masterAdmin.Realms.Delete(ctx, tmpRealm); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := masterAdmin.Realms.Delete(ctx, tmpRealm); err != nil && !errors.Is(err, keycloak.ErrNotFound) {
 			t.Errorf("realms cleanup: %v", err)
 		}
 	}()
@@ -431,12 +437,12 @@ func TestE2E(t *testing.T) {
 	if err := masterAdmin.Realms.Delete(ctx, tmpRealm); err != nil {
 		t.Fatalf("realms.Delete(%s): %v", tmpRealm, err)
 	}
-	if _, err := masterAdmin.Realms.Get(ctx, tmpRealm); !errors.Is(err, ErrNotFound) {
+	if _, err := masterAdmin.Realms.Get(ctx, tmpRealm); !errors.Is(err, keycloak.ErrNotFound) {
 		t.Fatalf("realms.Get after delete must be ErrNotFound, got %v", err)
 	}
 
 	// 5) Raw() escape hatch reaches endpoints the facade does not wrap.
-	realm, err := admin.Raw().GetRealm(ctx, mustToken(t, admin, ctx), "it-realm")
+	realm, err := admin.Raw().GetRealm(ctx, mustToken(t, client, ctx), "it-realm")
 	if err != nil || realm.Realm == nil || *realm.Realm != "it-realm" {
 		t.Fatalf("raw GetRealm: %+v %v", realm, err)
 	}
@@ -447,7 +453,7 @@ func TestE2E(t *testing.T) {
 // 키 하나가 키셋 전체를 버려 realm 의 모든 토큰이 거부됐다(등록부 jwks-unsupported-key-rejects-set).
 func TestE2EValidateIgnoresEd448KeyInRealmJWKS(t *testing.T) {
 	ctx := context.Background()
-	client, err := New(Config{
+	client, err := keycloak.New(keycloak.Config{
 		ServerURL: keycloakURL(t), Realm: "it-realm", ClientID: "it-client", ClientSecret: "it-secret",
 	})
 	if err != nil {
@@ -458,11 +464,11 @@ func TestE2EValidateIgnoresEd448KeyInRealmJWKS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("admin: %v", err)
 	}
-	realm, err := admin.Raw().GetRealm(ctx, mustToken(t, admin, ctx), "it-realm")
+	realm, err := admin.Raw().GetRealm(ctx, mustToken(t, client, ctx), "it-realm")
 	if err != nil || realm.ID == nil {
 		t.Fatalf("raw GetRealm: %+v %v", realm, err)
 	}
-	cid, err := admin.Raw().CreateComponent(ctx, mustToken(t, admin, ctx), "it-realm", gocloak.Component{
+	cid, err := admin.Raw().CreateComponent(ctx, mustToken(t, client, ctx), "it-realm", gocloak.Component{
 		Name:         gocloak.StringP("e2e-ed448"),
 		ProviderID:   gocloak.StringP("eddsa-generated"),
 		ProviderType: gocloak.StringP("org.keycloak.keys.KeyProvider"),
@@ -476,7 +482,7 @@ func TestE2EValidateIgnoresEd448KeyInRealmJWKS(t *testing.T) {
 	}
 	// 다음 테스트가 Ed448 키 없는 realm 을 보게 지운다.
 	t.Cleanup(func() {
-		if err := admin.Raw().DeleteComponent(ctx, mustToken(t, admin, ctx), "it-realm", cid); err != nil {
+		if err := admin.Raw().DeleteComponent(ctx, mustToken(t, client, ctx), "it-realm", cid); err != nil {
 			t.Errorf("delete Ed448 key provider: %v", err)
 		}
 	})
@@ -534,11 +540,13 @@ func randomHex(t *testing.T, n int) string {
 	return hex.EncodeToString(b)
 }
 
-func mustToken(t *testing.T, a *AdminClient, ctx context.Context) string {
+// mustToken is the bearer a consumer hands to Raw(): the client's own client-credentials token, the same service
+// account the admin facade authenticates as.
+func mustToken(t *testing.T, c *keycloak.Client, ctx context.Context) string {
 	t.Helper()
-	tok, err := a.token(ctx)
+	ts, err := c.Auth.ClientCredentialsToken(ctx)
 	if err != nil {
 		t.Fatalf("admin token: %v", err)
 	}
-	return tok
+	return ts.AccessToken
 }

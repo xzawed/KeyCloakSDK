@@ -1,7 +1,7 @@
-<!-- doc-budget: max-bytes=8582 -->
-<!-- 8451 → 8582 (2026-12-18, +131B). 규약 (1) — 증가분이 기계 검증을 사 온다: Java 표의 jackson-databind 행이
-     `kind=dep` 앵커로 java/pom.xml 과 대조된다(그전엔 Jackson 보안 핀을 어떤 문서 가드도 보지 않았다). 같은 커밋이
-     거짓 문장을 고친다 — `.claude/rules/java.md` 의 「the table carries no jackson row and no doc-guard anchor」. -->
+<!-- doc-budget: max-bytes=8676 -->
+<!-- 8582 → 8676 (2026-12-22, +94B). 규약 (1) — 교환이다: testcontainers-go 가 go/go.mod 를 떠나 go/integration/go.mod 로
+     갔다. 지운 거짓은 go/go.mod 표의 그 행이고, 증가분은 그 핀을 새 매니페스트와 대조하는 `kind=dep` 앵커와 표 머리다
+     (없으면 그 핀을 어떤 문서 가드도 보지 않는다). -->
 # 확정 의존성
 
 언어별로 **우리가 고른** 직접 의존성과 그 핀이다. 숫자의 원천은 각 매니페스트이고, 표마다 바로 위의 `doc-guard: kind=dep` 앵커를 `scripts/check-docs.mjs`(doc-facts)가 매니페스트와 대조한다 — **핀을 바꾸는 PR은 이 표도 같은 PR에서 고친다.** 앵커와 표를 떼어 놓지 않는다.
@@ -59,13 +59,19 @@ dev(`devDependencies` — **앵커 있음**):
 
 **Go 확정 의존성(go.mod, major 핀)**:
 
-<!-- doc-guard: kind=dep source=go/go.mod min=5 -->
+<!-- doc-guard: kind=dep source=go/go.mod min=4 -->
 | 의존성 | 모듈 | 버전 |
 |---|---|---|
 | Admin | `github.com/Nerzal/gocloak/v13` | `v13.9.0` |
 | 인증(OAuth2 흐름) | `golang.org/x/oauth2` | `v0.38.0` |
 | JWT(강화 검증) | `github.com/go-jose/go-jose/v4` | `v4.1.9` |
 | single-flight | `golang.org/x/sync` | `v0.25.0` |
+
+**Go 통합 시험 모듈(go/integration/go.mod)**:
+
+<!-- doc-guard: kind=dep source=go/integration/go.mod min=1 undocumented=3 -->
+| 의존성 | 모듈 | 버전 |
+|---|---|---|
 | 통합 테스트 | `github.com/testcontainers/testcontainers-go` | `v0.45.0` |
 
 ⚠️ **Go에는 dev-dependency 개념이 없다** — `// indirect`는 우리가 고른 것이 아니다(근거·실측: `.claude/rules/go.md`).

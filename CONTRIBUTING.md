@@ -71,7 +71,7 @@ file per language, opening with the entry command, the single-test invocation an
 Repo-wide, on every push and PR (`repo-hygiene.yml`):
 
 ```bash
-node scripts/check-docs.mjs . --strict --min-facts=88 --min-anchors=27 --min-anchor-links=24 --min-blob-refs=5 --min-count-anchors=4   # exactly what CI runs
+node scripts/check-docs.mjs . --strict --min-facts=88 --min-anchors=28 --min-anchor-links=24 --min-blob-refs=5 --min-count-anchors=4   # exactly what CI runs
 sh scripts/test/test-check-docs.sh
 sh scripts/test/test-doctor.sh
 ```
@@ -132,7 +132,7 @@ coverage gate will not protect you there, by design.
 | Java | `java/<module>/src/test/java/` | `java/keycloak-sdk/src/test/java/` | unit `*Test`, integration `*IT` (surefire/failsafe split) |
 | Python | `python/tests/unit/` (async under `unit/aio/`) | `python/tests/integration/` | `test_*`, integration via `@pytest.mark.integration` |
 | Node | `node/test/unit/` | `node/test/integration/` | `*.test.ts` |
-| Go | `go/*_test.go` | same files, `//go:build integration` | `TestXxx` |
+| Go | `go/*_test.go` | `go/integration/`, tag `integration` | `TestXxx` |
 | C#/.NET | `dotnet/tests/Xzawed.Keycloak.Sdk.Tests/` | same project | integration marked `Category=Integration` |
 | PHP | `php/tests/Unit/` | `php/tests/Integration/` | `*Test.php`, suites split in `phpunit.xml` |
 | Rust | `#[cfg(test)]` in `rust/src/` | `rust/tests/integration_test.rs` | integration marked `#[ignore]` |
