@@ -19,7 +19,7 @@ pub mod tokens;
 pub use admin::AdminClient;
 pub use auth::AuthClient;
 pub use client::{KeycloakClient, KeycloakClientBuilder};
-pub use config::KeycloakConfig;
+pub use config::{ClientAuthentication, KeycloakConfig};
 pub use error::{AdminError, KeycloakError};
 pub use jwt::JwtValidator;
 pub use oidc::OidcEndpoints;

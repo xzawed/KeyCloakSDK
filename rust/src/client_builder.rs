@@ -5,7 +5,7 @@
 //! (`tests/mtls.rs`) measures them.
 
 use crate::client::KeycloakClient;
-use crate::config::KeycloakConfig;
+use crate::config::{ClientAuthentication, KeycloakConfig};
 use crate::error::{KeycloakError, Result};
 use keycloak::prelude::reqwest;
 
@@ -74,7 +74,8 @@ impl TlsParts {
 }
 
 /// Builds a [`KeycloakClient`] with the settings [`KeycloakConfig`] cannot carry (that struct is exhaustive, so it
-/// cannot grow a field before 2.0): the public `frontend_url` and the TLS trust anchors and client identity (mTLS).
+/// cannot grow a field before 2.0): the public `frontend_url`, the TLS trust anchors and client identity (mTLS), and the
+/// client authentication method.
 /// Start it with [`KeycloakClient::builder`]; each setting left alone keeps the behaviour of [`KeycloakClient::new`].
 ///
 /// The TLS settings reach every request the SDK sends — token grants, introspection, logout, the JWKS fetch, and the
@@ -86,6 +87,7 @@ pub struct KeycloakClientBuilder {
     frontend_url: String,
     tls_root_certificates_pem: Option<Vec<u8>>,
     tls_identity_pem: Option<Vec<u8>>,
+    client_authentication: Option<ClientAuthentication>,
 }
 
 impl std::fmt::Debug for KeycloakClientBuilder {
@@ -99,6 +101,7 @@ impl std::fmt::Debug for KeycloakClientBuilder {
                 &set(&self.tls_root_certificates_pem),
             )
             .field("tls_identity_pem", &set(&self.tls_identity_pem))
+            .field("client_authentication", &self.client_authentication)
             .finish()
     }
 }
@@ -128,8 +131,26 @@ impl KeycloakClientBuilder {
         self
     }
 
+    /// How the client authenticates — [`ClientAuthentication::TlsClientAuth`] for a confidential client that
+    /// authenticates by its TLS certificate (RFC 8705 §2). Unset keeps today's behaviour: Basic with `client_secret`
+    /// when one is configured (logout sends it in the form), else `client_id` in the form only. Under `TlsClientAuth`
+    /// every token grant, introspection, logout and the admin lane's own grant send `client_id` in the form with no
+    /// `Authorization` header and no `client_secret`; the certificate may come from [`Self::tls_identity_pem`] or from a
+    /// mesh or proxy. `build` refuses it together with a `client_secret` (an empty one too) with
+    /// `Config("client_secret must not be set when client authentication is tls_client_auth")`.
+    pub fn client_authentication(mut self, method: ClientAuthentication) -> Self {
+        self.client_authentication = Some(method);
+        self
+    }
+
     /// Validates the settings and assembles the client — the same checks and wiring as [`KeycloakClient::new`].
     pub fn build(self) -> Result<KeycloakClient> {
+        // 시크릿 없는 모양(client_id 를 폼에만)은 client_secret 이 None 인 것만으로 이미 모든 자리에서 나온다(auth.rs ·
+        // token_provider.rs) — 그래서 모드는 시크릿과의 충돌만 거르고 저수준 생성자로 내려가지 않는다.
+        crate::config::check_client_authentication(
+            &self.config,
+            self.client_authentication.as_ref(),
+        )?;
         let tls = TlsParts::parse(
             self.tls_root_certificates_pem.as_deref(),
             self.tls_identity_pem.as_deref(),
@@ -146,6 +167,7 @@ impl KeycloakClientBuilder {
             frontend_url: String::new(),
             tls_root_certificates_pem: None,
             tls_identity_pem: None,
+            client_authentication: None,
         }
     }
 }

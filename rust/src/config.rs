@@ -221,6 +221,47 @@ pub(crate) fn canonical_server_url(raw: &str) -> String {
     format!("{scheme}://{authority}{path}")
 }
 
+/// How the client authenticates at the token, introspection and logout endpoints, when it is not the default. Set it with
+/// [`crate::KeycloakClientBuilder::client_authentication`]; unset, the client authenticates with `client_secret` when
+/// one is configured and as a public client (`client_id` in the form only) when none is.
+///
+/// `#[non_exhaustive]` — more methods (`private_key_jwt`, with its key, algorithm and key id) can be added without a
+/// breaking change, so a `match` on it needs a wildcard arm.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClientAuthentication {
+    /// RFC 8705 §2 `tls_client_auth` — a confidential client that authenticates by its TLS client certificate (Keycloak's
+    /// `client-x509` authenticator). Requests carry `client_id` in the form and no `Authorization` header and no
+    /// `client_secret`. The certificate may come from [`crate::KeycloakClientBuilder::tls_identity_pem`] or from a mesh
+    /// or proxy in front of the SDK — neither is required here. `client_secret` must be unset.
+    TlsClientAuth,
+}
+
+impl ClientAuthentication {
+    /// The registered OAuth client-authentication method name — `"tls_client_auth"`.
+    pub fn method(&self) -> &'static str {
+        match self {
+            Self::TlsClientAuth => "tls_client_auth",
+        }
+    }
+}
+
+/// Refuses a configured `client_secret` (an empty one too — the SDK sends `Some("")` as Basic `id:`) under
+/// [`ClientAuthentication::TlsClientAuth`] — `Config("client_secret must not be set when client authentication is
+/// tls_client_auth")`. The message never carries the secret. With no mode (the default) nothing changes: the request
+/// shape follows `client_secret` alone, and no path refuses a secretless client.
+pub(crate) fn check_client_authentication(
+    config: &KeycloakConfig,
+    mode: Option<&ClientAuthentication>,
+) -> Result<()> {
+    if mode == Some(&ClientAuthentication::TlsClientAuth) && config.client_secret.is_some() {
+        return Err(KeycloakError::Config(
+            "client_secret must not be set when client authentication is tls_client_auth".into(),
+        ));
+    }
+    Ok(())
+}
+
 // 수동 Debug — 시크릿을 절대 노출하지 않는다.
 impl std::fmt::Debug for KeycloakConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
