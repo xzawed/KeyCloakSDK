@@ -64,24 +64,8 @@ public data class OidcEndpoints(
 
         // Keycloak 의 issuer 조각: UTF-8 바이트 중 A-Z a-z 0-9 - . _ ~ ' 만 그대로, 나머지는 %XX(대문자). `'` 를 남기는
         // 것이 RFC 3986 unreserved 와 다른 점이다(Keycloak 실측 `s'` → `s'`). unreserved 문자를 인코딩하면 Keycloak 이
-        // 400 missingNormalization 으로 거부하므로 그 집합은 절대 %XX 로 바꾸지 않는다. admin 경로 인코더와는 별개다.
-        private const val ISSUER_KEEP = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'"
-        private const val HEX = "0123456789ABCDEF"
-
-        private fun issuerSegment(realm: String): String {
-            val bytes = realm.toByteArray(Charsets.UTF_8)
-            val encoded = StringBuilder(bytes.size)
-            for (byte in bytes) {
-                val b = byte.toInt() and 0xFF
-                if (ISSUER_KEEP.indexOf(b.toChar()) >= 0) {
-                    encoded.append(b.toChar())
-                } else {
-                    encoded.append('%')
-                    encoded.append(HEX[b ushr 4])
-                    encoded.append(HEX[b and 0x0F])
-                }
-            }
-            return encoded.toString()
-        }
+        // 400 missingNormalization 으로 거부하므로 그 집합은 절대 %XX 로 바꾸지 않는다. 인코더는 admin 경로와 같은 [percentEncode]
+        // 이고 `'` 만 남긴다.
+        private fun issuerSegment(realm: String): String = percentEncode(realm.toByteArray(Charsets.UTF_8), keepApostrophe = true)
     }
 }
