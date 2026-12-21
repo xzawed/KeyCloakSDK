@@ -151,11 +151,11 @@ RSpec.describe "Secretless client authentication and tls_client_auth" do # ruboc
         .to raise_error(KeycloakSdk::ConfigError, SecretlessClientAuthSpec::B3_MESSAGE)
     end
 
-    # 받는 값은 nil 과 :tls_client_auth 둘뿐 — 그 밖은 키워드 이름만 대는 ConfigError 이고 값을 되울리지 않는다.
+    # 받는 값은 nil · :tls_client_auth · PrivateKeyJwt 뿐 — 그 밖은 키워드 이름만 대는 ConfigError 이고 값을 되울리지 않는다.
     ["tls_client_auth", :private_key_jwt, :CANARYVALUE, "CANARYVALUE", 1, true, {}].each do |value|
       it "tls_client_auth: refuses client_authentication #{value.inspect} naming the keyword, not the value" do
         expect { config(client_authentication: value) }.to raise_error(KeycloakSdk::ConfigError) { |e|
-          expect(e.message).to eq("client_authentication must be nil or :tls_client_auth")
+          expect(e.message).to eq("client_authentication must be nil, :tls_client_auth or a KeycloakSdk::PrivateKeyJwt")
           expect(e.message).not_to include("CANARYVALUE")
         }
       end

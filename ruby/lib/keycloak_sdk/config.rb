@@ -3,6 +3,10 @@
 require "uri"
 
 module KeycloakSdk
+  # `Config#checked_client_authentication` 의 거부 문장 — 클래스 밖에 두는 것은 Metrics/ClassLength 상한 때문이다.
+  CLIENT_AUTHENTICATION_ERROR = "client_authentication must be nil, :tls_client_auth or a KeycloakSdk::PrivateKeyJwt"
+  private_constant :CLIENT_AUTHENTICATION_ERROR
+
   # Immutable configuration. Validated and frozen at construction. client_secret is masked in inspect.
   class Config
     # The **single definition site** of the default minimum JWKS refetch interval (seconds). It is the DoS
@@ -116,7 +120,7 @@ module KeycloakSdk
     # 「시크릿이 있다」의 판정은 요청 모양과 하나다(`TokenResponse.secret?` — nil 과 정확히 "" 는 없다).
     def checked_client_authentication(value)
       method = :tls_client_auth.equal?(value) ? "tls_client_auth" : value.is_a?(PrivateKeyJwt) && "private_key_jwt"
-      raise ConfigError, "client_authentication must be nil or :tls_client_auth" unless method || value.nil?
+      raise ConfigError, CLIENT_AUTHENTICATION_ERROR unless method || value.nil?
       return value unless method && TokenResponse.secret?(@client_secret)
 
       raise ConfigError, "client_secret must not be set when client authentication is #{method}"
