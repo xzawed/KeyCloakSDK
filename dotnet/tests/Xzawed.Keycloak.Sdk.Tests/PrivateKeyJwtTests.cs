@@ -26,7 +26,7 @@ public sealed class PrivateKeyJwtTests : IDisposable
     private const string Oidc = "/realms/r/protocol/openid-connect";
     private const string AssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
     private const string AlgorithmRule =
-        "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512";
+        "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384";
     private const string Pkcs8Rule =
         "private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)";
     private static readonly string[] ExactClaims = { "aud", "exp", "iat", "iss", "jti", "sub" };
@@ -245,7 +245,6 @@ public sealed class PrivateKeyJwtTests : IDisposable
     [InlineData("PS384", "rsa2048.pem", null)]
     [InlineData("PS512", "rsa2048.pem", null)]
     [InlineData("ES384", "ec-p384.pem", null)]
-    [InlineData("ES512", "ec-p521.pem", null)]
     public async Task PrivateKeyJwt_each_algorithm_produces_a_verifiable_assertion(string alg, string keyFile, string? pubFile)
     {
         await using var kc = KeycloakClient.Create(Cfg(ClientAuthentication.PrivateKeyJwt(Fixture(keyFile), alg)));
@@ -289,7 +288,35 @@ public sealed class PrivateKeyJwtTests : IDisposable
         "not a pem at all",
         "",
         "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+        "key follows\n" + Fixture("rsa2048.pem"),
+        Fixture("rsa2048.pem") + "trailing text\n",
+        Fixture("rsa2048.pem") + Fixture("rsa2048.pem"),
+        Fixture("ec-p256-pub.pem") + Fixture("rsa2048.pem"),
     };
+
+    // AMENDMENT 2 — surrounding whitespace is trimmed; the one block is accepted.
+    [Theory]
+    [InlineData("  \n\t")]
+    [InlineData("\r\n\r\n")]
+    public void PrivateKeyJwt_surrounding_whitespace_is_accepted(string ws)
+    {
+        var auth = ClientAuthentication.PrivateKeyJwt(ws + Fixture("rsa2048.pem") + ws);
+        Assert.Equal("private_key_jwt", auth.Method);
+        Assert.Equal("private_key_jwt", ClientAuthentication.PrivateKeyJwt(Fixture("rsa2048.pem").TrimEnd()).Method);
+    }
+
+    // AMENDMENT 2 — a well-formed PKCS#8 key of another family (Ed25519) is the key-type rule, not the PKCS#8 rule.
+    [Theory]
+    [InlineData("RS256")]
+    [InlineData("ES256")]
+    public void PrivateKeyJwt_pkcs8_key_of_another_family_does_not_match_the_algorithm(string alg)
+    {
+        // RFC 8410 §7 PrivateKeyInfo { v0, AlgorithmIdentifier { 1.3.101.112 }, OCTET STRING { OCTET STRING (32 bytes) } }.
+        var der = Convert.FromHexString("302e020100300506032b657004220420").Concat(Enumerable.Range(1, 32).Select(i => (byte)i)).ToArray();
+        var pem = new string(PemEncoding.Write("PRIVATE KEY", der));
+        var ex = Assert.Throws<KeycloakConfigException>(() => ClientAuthentication.PrivateKeyJwt(pem, alg));
+        Assert.Equal($"private_key_jwt key does not match algorithm {alg}", ex.Message);
+    }
 
     // T4 rule 1 — the allowlist is exact and case-sensitive.
     [Theory]
@@ -297,6 +324,7 @@ public sealed class PrivateKeyJwtTests : IDisposable
     [InlineData("HS256")]
     [InlineData("none")]
     [InlineData("EdDSA")]
+    [InlineData("ES512")]
     [InlineData("")]
     public void PrivateKeyJwt_unsupported_algorithm_is_refused(string alg)
     {
@@ -321,8 +349,8 @@ public sealed class PrivateKeyJwtTests : IDisposable
     [InlineData("RS256", "ec-p256.pem")]
     [InlineData("PS256", "ec-p256.pem")]
     [InlineData("ES256", "ec-p384.pem")]
+    [InlineData("ES256", "ec-p521.pem")]
     [InlineData("ES384", "ec-p521.pem")]
-    [InlineData("ES512", "ec-p256.pem")]
     [InlineData("ES256", "rsa1024.pem")]
     public void PrivateKeyJwt_key_that_does_not_match_the_algorithm_is_refused(string alg, string keyFile)
     {

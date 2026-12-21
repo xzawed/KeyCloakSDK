@@ -17,14 +17,14 @@ internal sealed class PrivateKeyJwtAuthentication : ClientAuthentication
 
     private const string RsaEncryption = "1.2.840.113549.1.1.1";
     private const string EcPublicKey = "1.2.840.10045.2.1";
-    private static readonly string[] Allowed = { "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512" };
+    private static readonly string[] Allowed = { "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384" };
 
-    /// <summary>The PKCS#8 curve OID each ES algorithm needs (RFC 7518 §3.4), and the key size .NET reports for it.</summary>
+    /// <summary>The PKCS#8 curve OID each ES algorithm needs (RFC 7518 §3.4), and the key size .NET reports for it. ES512
+    /// (P-521) is not offered in any of the nine SDKs — one of them cannot sign it; adding it later is not breaking.</summary>
     private static readonly Dictionary<string, (string Oid, int Bits)> Curves = new(StringComparer.Ordinal)
     {
         ["ES256"] = ("1.2.840.10045.3.1.7", 256),
         ["ES384"] = ("1.3.132.0.34", 384),
-        ["ES512"] = ("1.3.132.0.35", 521),
     };
 
     /// <summary>Signature providers are not cached: the shared cache keys them by the key's thumbprint, so two values parsed
@@ -51,7 +51,7 @@ internal sealed class PrivateKeyJwtAuthentication : ClientAuthentication
         var alg = algorithm ?? "RS256";
         if (Array.IndexOf(Allowed, alg) < 0)
             throw new KeycloakConfigException(
-                "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512");
+                "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384");
 
         var der = Pkcs8Der(privateKeyPem);
         var (keyOid, curveOid) = AlgorithmOf(der);
@@ -98,15 +98,19 @@ internal sealed class PrivateKeyJwtAuthentication : ClientAuthentication
 
     private static KeycloakConfigException Mismatch(string alg) => new($"private_key_jwt key does not match algorithm {alg}");
 
-    /// <summary>The DER of the first PEM block, which must be labelled exactly <c>PRIVATE KEY</c> (PKCS#8 PrivateKeyInfo) —
-    /// <c>ImportFromPem</c> would also take PKCS#1 <c>RSA PRIVATE KEY</c> and SEC1 <c>EC PRIVATE KEY</c>.</summary>
+    /// <summary>The DER of the input, which after trimming surrounding whitespace must be exactly one PEM block labelled
+    /// <c>PRIVATE KEY</c> (PKCS#8 PrivateKeyInfo) and nothing else — <c>ImportFromPem</c> would also take PKCS#1
+    /// <c>RSA PRIVATE KEY</c> and SEC1 <c>EC PRIVATE KEY</c>, and <c>PemEncoding.TryFind</c> skips text before the block and
+    /// ignores what follows it (a second block included), so the found range must cover the whole trimmed input.</summary>
     private static byte[] Pkcs8Der(string? pem)
     {
-        if (string.IsNullOrEmpty(pem) || !PemEncoding.TryFind(pem, out var fields)
-            || !pem.AsSpan()[fields.Label].SequenceEqual("PRIVATE KEY"))
+        var trimmed = pem?.Trim() ?? "";
+        if (!PemEncoding.TryFind(trimmed, out var fields)
+            || fields.Location.GetOffsetAndLength(trimmed.Length) != (0, trimmed.Length)
+            || !trimmed.AsSpan()[fields.Label].SequenceEqual("PRIVATE KEY"))
             throw NotPkcs8();
         // TryFind already checked that the base64 decodes; this cannot fail.
-        return Convert.FromBase64String(pem[fields.Base64Data]);
+        return Convert.FromBase64String(trimmed[fields.Base64Data]);
     }
 
     /// <summary>The PrivateKeyInfo's algorithm OID and, for EC, its namedCurve parameter (RFC 5208 §5, RFC 5480 §2.1.1) — read

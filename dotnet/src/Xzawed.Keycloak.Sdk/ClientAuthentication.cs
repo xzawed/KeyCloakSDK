@@ -28,10 +28,10 @@ public abstract class ClientAuthentication
     /// against, a random jti, exp = iat + 60 s), and no <c>Authorization</c> header or <c>client_secret</c>. The admin facade
     /// builds without a secret; <see cref="KeycloakConfig.ClientSecret"/> must not be set (<c>ClientSecret must not be set when
     /// client authentication is private_key_jwt</c>).</summary>
-    /// <param name="privateKeyPem">An unencrypted PKCS#8 PEM private key (<c>-----BEGIN PRIVATE KEY-----</c>) — RSA of at
-    /// least 2048 bits, or EC on the curve the algorithm names. It is parsed here, once; the PEM text is not kept.</param>
-    /// <param name="algorithm">RS256 (when <c>null</c>), RS384, RS512, PS256, PS384, PS512, ES256 (P-256), ES384 (P-384) or
-    /// ES512 (P-521) — exact and case-sensitive; it must match the client's signature algorithm in Keycloak if one is set
+    /// <param name="privateKeyPem">An unencrypted PKCS#8 PEM private key (<c>-----BEGIN PRIVATE KEY-----</c>): one block and,
+    /// apart from surrounding whitespace, nothing else — RSA of at least 2048 bits, or EC on the curve the algorithm names. It is parsed here, once; the PEM text is not kept.</param>
+    /// <param name="algorithm">RS256 (when <c>null</c>), RS384, RS512, PS256, PS384, PS512, ES256 (P-256) or ES384 (P-384)
+    /// — exact and case-sensitive (ES512 is not offered); it must match the client's signature algorithm in Keycloak if one is set
     /// there.</param>
     /// <param name="keyId">The header <c>kid</c>; <c>null</c> sends none. Keycloak refuses a kid that does not match the
     /// client's key.</param>
