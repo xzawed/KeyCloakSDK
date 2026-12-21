@@ -142,10 +142,11 @@ public class AdminClient internal constructor(
 
     public companion object {
         private fun buildKeycloak(config: KeycloakConfig): Keycloak {
-            // tls_client_auth 는 시크릿 null 로 짓는다 — 26.0.13 TokenManager 는 시크릿이 없으면 BasicAuthFilter 를 달지 않고 client_id 를
-            // 폼에 넣는다(KeycloakBuilder.build 는 시크릿을 검사하지 않는다 — javap). 인증서는 timeoutClient 의 sslContext 가 낸다.
+            // tls_client_auth · private_key_jwt 는 시크릿 null 로 짓는다 — 26.0.13 TokenManager 는 시크릿이 없으면 BasicAuthFilter 를 달지 않고
+            // client_id 를 폼에 넣는다(KeycloakBuilder.build 는 시크릿을 검사하지 않는다 — javap). 인증서는 timeoutClient 의 sslContext 가,
+            // 서명한 단언은 timeoutClient 가 거는 [ClientAssertionFilter] 가 낸다.
             val secret =
-                if (config.clientAuthentication == ClientAuthentication.TlsClientAuth) {
+                if (config.clientAuthentication != null) {
                     null
                 } else {
                     config.clientSecret
@@ -231,6 +232,10 @@ public class AdminClient internal constructor(
                 ).resteasyClientBuilder(builder)
                     .build(),
             )
+            // private_key_jwt — TokenManager 의 부여 · 갱신 · logout 폼에 새 단언을 설정한다([ClientAssertionFilter]).
+            (config.clientAuthentication as? ClientAuthentication.PrivateKeyJwt)?.let {
+                builder.register(ClientAssertionFilter(config, it), ClientAssertionFilter.PRIORITY)
+            }
             return builder
                 .register(JacksonProvider::class.java, 100)
                 .register(StreamMessageBodyReader::class.java)
@@ -769,6 +774,8 @@ private const val GRANT_CAUSE_DEPTH = 16
  */
 internal fun grantFailure(e: ProcessingException): String? {
     for (t in generateSequence(e.cause) { it.cause }.take(GRANT_CAUSE_DEPTH)) {
+        // private_key_jwt 단언을 서명하지 못했다([ClientAssertionFilter]) — 요청 전의 SDK 인증 오류 그대로(그 메시지는 상수다)
+        if (t is KeycloakAuthException) return t.message
         if (t is OAuthErrorTokenResponse) return "$GRANT_FAILED ${t.status}"
         if (t is RefusedTokenResponse) return t.grantMessage
         if (t is UnusableTokenResponse) return "$GRANT_FAILED ${t.status} (unusable token response)"

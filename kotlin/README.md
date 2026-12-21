@@ -85,6 +85,20 @@ val config = KeycloakConfig(
 )
 ```
 
+**Client authentication by signed JWT (`private_key_jwt`, RFC 7523 §2.2)** — for a client whose Keycloak authenticator is *Signed JWT*, set `clientAuthentication = ClientAuthentication.PrivateKeyJwt(privateKeyPem, algorithm = "RS256", keyId = null)` and leave `clientSecret` unset (setting both throws `KeycloakConfigException`). The client stays confidential: `clientCredentialsToken()`, `introspect()` and `admin` work without a secret. Every request that identifies the client — the token grants, introspection, logout and the admin client's own grants — then sends `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a fresh `client_assertion` as form fields, with no `Authorization` header and no `client_secret`. Each assertion is signed with your key and carries `iss` = `sub` = the client id, `aud` = the realm issuer (`{frontendUrl or serverUrl}/realms/{realm}`), a random `jti`, `iat` = now and `exp` = `iat` + 60 seconds; the header has `alg` and, when you pass `keyId`, `kid` (it must then match the key Keycloak has for the client). The key must be an unencrypted PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`; convert other forms with `openssl pkcs8 -topk8 -nocrypt`), `algorithm` one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, an RSA key at least 2048 bits, and an EC key on the curve of its algorithm (P-256, P-384, P-521). A bad value throws `KeycloakConfigException` when `PrivateKeyJwt` is constructed — never at request time; the messages never quote the key, and `toString()` shows only the method, algorithm and key id.
+
+```kotlin
+val config = KeycloakConfig(
+    serverUrl = "https://kc.example.com",
+    realm = "myrealm",
+    clientId = "jwt-service",
+    clientAuthentication = ClientAuthentication.PrivateKeyJwt(
+        privateKeyPem = File("client-key.pem").readText(),
+        algorithm = "ES256",
+    ),
+)
+```
+
 To look a user up by exact username, call `admin.users().findByUsername("alice")` — it returns the user or `null`, and throws `KeycloakAdminException.Conflict` if Keycloak ever returns two; `users().search(...)` is a substring match.
 
 Admin failures surface as the sealed `KeycloakAdminException` (`NotFound` / `Conflict` / `Forbidden` / `Other`, each carrying `status`), or `KeycloakTransportException` on a network failure — so a `when` over them is exhaustive.

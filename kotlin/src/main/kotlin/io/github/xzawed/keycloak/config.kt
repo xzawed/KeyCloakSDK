@@ -50,8 +50,9 @@ public class KeycloakConfig(
     /**
      * How the client authenticates when it is not by [clientSecret] — see [ClientAuthentication]. `null` (the default)
      * keeps today's behaviour: ClientSecretBasic with a secret, a public client without one.
-     * [ClientAuthentication.TlsClientAuth] makes a confidential client that authenticates by its TLS certificate; setting
-     * a `clientSecret` with it is refused at construction with [KeycloakConfigException].
+     * [ClientAuthentication.TlsClientAuth] makes a confidential client that authenticates by its TLS certificate, and
+     * [ClientAuthentication.PrivateKeyJwt] one that authenticates with a JWT signed by its private key; setting a
+     * `clientSecret` with either is refused at construction with [KeycloakConfigException].
      */
     public val clientAuthentication: ClientAuthentication? = null,
 ) {
@@ -148,10 +149,10 @@ public class KeycloakConfig(
                 throw KeycloakConfigException("sslContext must be an initialised TLS context")
             }
         }
-        // 인증서로 인증하는 클라이언트에 시크릿을 함께 주면 어느 쪽을 보낼지 모호하다 — 구성 시점에 거부한다(빈 배열도 「설정됨」이다).
-        // 메시지는 필드 이름만 싣는다(시크릿 값은 되울리지 않는다).
-        if (clientAuthentication == ClientAuthentication.TlsClientAuth && clientSecret != null) {
-            throw KeycloakConfigException("clientSecret must not be set when client authentication is tls_client_auth")
+        // 시크릿이 아닌 방식(인증서 · 서명한 JWT)에 시크릿을 함께 주면 어느 쪽을 보낼지 모호하다 — 구성 시점에 거부한다(빈 배열도
+        // 「설정됨」이다). 메시지는 필드 이름과 방식 이름만 싣는다(시크릿 값 · 키는 되울리지 않는다).
+        if (clientAuthentication != null && clientSecret != null) {
+            throw KeycloakConfigException("clientSecret must not be set when client authentication is ${clientAuthentication.method}")
         }
     }
 

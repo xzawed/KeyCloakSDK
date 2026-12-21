@@ -164,6 +164,10 @@ private val HP_UNDETERMINED_EXEMPT: Map<String, String> =
             "같은 본문을 frontendUrl = null · sslContext = null · clientAuthentication = null 로 부르는 숨은 1.1.0 생성자(11 인자) 행이 " +
             "NONE 으로 분류되고, frontendUrl 이 든 값 생성 · 요청 없음은 FrontendUrlTest, sslContext 가 든 값 생성은 AuthMtlsTest, " +
             "clientAuthentication 이 든 값 생성 · 시크릿과의 충돌은 TlsClientAuthTest 가 잰다(설정 생성자는 네트워크에 닿지 않는다)",
+        "ClientAuthentication.PrivateKeyJwt.<init>" to
+            "첫 인자가 PKCS#8 PEM 개인 키여야 한다 — 합성 문자열(JWS · PKCE 꼴 · URL)은 생성자 검사(알고리즘 · PEM)에서 요청 없이 " +
+            "KeycloakConfigException 이다. 그 값 생성 · 규칙 순서 · 요청 없음은 PrivateKeyJwtTest 가 재고, 만든 값의 게터 행은 " +
+            "「KeycloakClient.create(private_key_jwt)」 빌더의 수신자로 NONE 이다(생성자는 네트워크에 닿지 않는다)",
     )
 
 /**
@@ -697,6 +701,11 @@ private val HP_BUILDERS: List<HpBuilder> =
         HpBuilder("admin.realms()") { p, c -> hpClient(p, c).admin.realms() },
         HpBuilder("admin.roles()") { p, c -> hpClient(p, c).admin.roles() },
         HpBuilder("admin.groups()") { p, c -> hpClient(p, c).admin.groups() },
+        // private_key_jwt 설정의 클라이언트 — ClientAuthentication.PrivateKeyJwt 의 수신자는 이것에서만 닿는다(설정이 그 값을 쥔다)
+        HpBuilder("KeycloakClient.create(private_key_jwt)") { p, c ->
+            val pk = ClientAuthentication.PrivateKeyJwt(PkjwtFixtures.pem("rsa2048"))
+            KeycloakClient.create(KeycloakConfig(p.server.baseUrl(), "r", "c", clientAuthentication = pk)).also { c += it }
+        },
         HpBuilder("JwtValidator.forRealm") { p, _ ->
             val cfg = p.config()
             JwtValidator.forRealm(OidcEndpoints.forRealm(cfg), cfg, cfg.clientId)
