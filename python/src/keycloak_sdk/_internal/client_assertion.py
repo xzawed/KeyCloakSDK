@@ -125,12 +125,14 @@ def parse_signing_key(pem: object, algorithm: object) -> SigningKey:
     if curve is not None:
         if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, curve):
             raise mismatch
-        return ECKey.import_key(key)
+        ec_key: ECKey = ECKey.import_key(key)  # joserfc 1.8 types import_key as Any
+        return ec_key
     if not isinstance(key, rsa.RSAPrivateKey) or _key_algorithm(der) != _RSA_ENCRYPTION:
         raise mismatch
     if key.key_size < _MIN_RSA_BITS:
         raise KeycloakConfigError(_SIZE_ERROR)
-    return RSAKey.import_key(key)
+    rsa_key: RSAKey = RSAKey.import_key(key)
+    return rsa_key
 
 
 def assertion_fields(auth: PrivateKeyJwt, client_id: str, audience: str) -> AssertionFields:
