@@ -19,6 +19,7 @@ import io.github.xzawed.keycloak.auth.ClientCredentialsTokenProvider;
 import io.github.xzawed.keycloak.auth.IntrospectionResult;
 import io.github.xzawed.keycloak.auth.Pkce;
 import io.github.xzawed.keycloak.auth.ValidatedToken;
+import io.github.xzawed.keycloak.core.ClientAuthentication;
 import io.github.xzawed.keycloak.core.InMemoryTokenStore;
 import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.TokenSet;
@@ -416,6 +417,9 @@ class FacadeDumpTest {
     Map<String, Object> roots = new LinkedHashMap<>();
     roots.put("KeycloakClient.create", kc);
     roots.put("KeycloakConfig.builder()", builder);
+    // 시크릿 없는 기밀 클라이언트(tls_client_auth) 설정 — ClientAuthentication 이 여기서 닿는다(방식 이름만 쥔다 · 비밀 없음).
+    roots.put("KeycloakConfig tls_client_auth", KeycloakConfig.builder().serverUrl(idp.url()).realm("r")
+        .clientId(CLIENT_ID).clientAuthentication(ClientAuthentication.tlsClientAuth()).build());
     roots.put("admin()", admin);
     roots.put("users()", admin.users());
     roots.put("clients()", admin.clients());

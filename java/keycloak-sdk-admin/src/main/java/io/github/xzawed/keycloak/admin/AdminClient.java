@@ -84,10 +84,17 @@ public final class AdminClient implements AutoCloseable {
         .serverUrl(config.getServerUrl())
         .realm(config.getRealm())
         .clientId(config.getClientId())
-        .clientSecret(new String(requireClientSecret(config)))
+        .clientSecret(clientSecretOrNull(config))
         .grantType(OAuth2Constants.CLIENT_CREDENTIALS)
         .resteasyClient(buildTimeoutClient(config, lead))
         .build()));
+  }
+
+  // tls_client_auth(RFC 8705 §2.1) 는 시크릿 없는 기밀 클라이언트다 — null 시크릿을 넘긴다. admin-client 26.0.13 TokenManager 는
+  // 시크릿이 null 이면 BasicAuthFilter 를 달지 않고 폼에 client_id 를 싣는다(javap · AdminTlsClientAuthTest 가 그 요청을 잰다).
+  // 설정이 시크릿과 함께 두는 것을 거부하므로(KeycloakConfig.build) 방식이 있으면 시크릿은 없다. 기본 모드의 거부는 오늘 그대로다.
+  private static String clientSecretOrNull(KeycloakConfig config) {
+    return config.getClientAuthentication() != null ? null : new String(requireClientSecret(config));
   }
 
   private static char[] requireClientSecret(KeycloakConfig config) {
