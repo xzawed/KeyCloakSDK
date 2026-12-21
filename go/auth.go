@@ -132,17 +132,14 @@ func (a *AuthClient) BuildAuthorizationRequest(redirectURI string) (Authorizatio
 // ClientCredentialsToken obtains a service-account token via the
 // client_credentials grant.
 func (a *AuthClient) ClientCredentialsToken(ctx context.Context) (*TokenSet, error) {
-	assertion, err := a.clientAssertion()
-	if err != nil {
-		return nil, err
-	}
 	cc := &clientcredentials.Config{
 		ClientID: a.cfg.ClientID, ClientSecret: a.cfg.ClientSecret,
 		TokenURL: a.ep.token, Scopes: a.cfg.Scopes, AuthStyle: oauth2.AuthStyleInParams,
-		EndpointParams: assertion,
 	}
 	octx, capped, refused, below := a.oauthCtx(ctx)
-	tok, err := below.at200(cc.Token(octx)) // x/oauth2 takes any 2xx as success; only 200 is one (cause.go at200)
+	// x/oauth2 takes any 2xx as success; only 200 is one (cause.go at200). The client assertion, when there is one, is
+	// added by clientCredentialsGrant (client_assertion.go).
+	tok, err := below.at200(a.clientCredentialsGrant(octx, cc))
 	if err != nil {
 		return nil, grantFailed("client credentials grant failed", err, capped, refused, below, a.cfg.ClientSecret)
 	}
@@ -164,18 +161,8 @@ func (a *AuthClient) ClientCredentialsToken(ctx context.Context) (*TokenSet, err
 // *TokenValidationError. An empty expectedNonce skips id_token validation
 // (custom no-nonce flows).
 func (a *AuthClient) ExchangeCode(ctx context.Context, code, redirectURI, codeVerifier, expectedNonce string) (*TokenSet, error) {
-	assertion, err := a.clientAssertion()
-	if err != nil {
-		return nil, err
-	}
-	opts := []oauth2.AuthCodeOption{oauth2.VerifierOption(codeVerifier)}
-	for _, name := range []string{"client_assertion_type", "client_assertion"} {
-		if v := assertion.Get(name); v != "" {
-			opts = append(opts, oauth2.SetAuthURLParam(name, v))
-		}
-	}
 	octx, capped, refused, below := a.oauthCtx(ctx)
-	tok, err := below.at200(a.codeConfig(redirectURI).Exchange(octx, code, opts...))
+	tok, err := below.at200(a.exchangeGrant(octx, a.codeConfig(redirectURI), code, codeVerifier))
 	if err != nil {
 		return nil, grantFailed("authorization code exchange failed", err, capped, refused, below,
 			a.cfg.ClientSecret, code, codeVerifier)
@@ -213,20 +200,7 @@ func (a *AuthClient) verifyNonce(ctx context.Context, idToken, expectedNonce str
 func (a *AuthClient) Refresh(ctx context.Context, refreshToken string) (*TokenSet, error) {
 	octx, capped, refused, below := a.oauthCtx(ctx)
 	src := a.codeConfig("").TokenSource(octx, &oauth2.Token{RefreshToken: refreshToken})
-	// x/oauth2's refresh takes no extra form fields, so with a client assertion the grant goes through clientcredentials,
-	// which lets EndpointParams replace grant_type: the same form (grant_type, refresh_token, client_id) plus the
-	// assertion. An empty refresh token stays x/oauth2's refusal before any request.
-	if a.cfg.assertionKey != nil && refreshToken != "" {
-		assertion, err := a.clientAssertion()
-		if err != nil {
-			return nil, err
-		}
-		assertion.Set("grant_type", "refresh_token")
-		assertion.Set("refresh_token", refreshToken)
-		src = (&clientcredentials.Config{ClientID: a.cfg.ClientID, TokenURL: a.ep.token,
-			AuthStyle: oauth2.AuthStyleInParams, EndpointParams: assertion}).TokenSource(octx)
-	}
-	tok, err := below.at200(src.Token())
+	tok, err := below.at200(a.refreshGrant(octx, src, refreshToken))
 	if err != nil {
 		return nil, grantFailed("token refresh failed", err, capped, refused, below, a.cfg.ClientSecret, refreshToken)
 	}
@@ -258,11 +232,11 @@ func refuseOverCapIDTokenString(idToken, prefix string) error {
 
 // Introspect performs RFC 7662 token introspection.
 func (a *AuthClient) Introspect(ctx context.Context, token string) (*IntrospectionResult, error) {
-	form, err := a.clientForm(url.Values{"token": {token}})
-	if err != nil {
-		return nil, err
+	form := url.Values{"token": {token}, "client_id": {a.cfg.ClientID}}
+	if a.cfg.ClientSecret != "" {
+		form.Set("client_secret", a.cfg.ClientSecret)
 	}
-	body, status, ctype, err := a.postForm(ctx, a.ep.introspection, form, statusIs200)
+	body, status, ctype, err := a.postClientForm(ctx, a.ep.introspection, form, statusIs200)
 	if err != nil {
 		// A refused status carries the code its body names, as the grants' does (tokencap.go withOAuthError — registry
 		// oauth-error-code-surface-divergent).
@@ -297,35 +271,12 @@ func (a *AuthClient) Introspect(ctx context.Context, token string) (*Introspecti
 
 // Logout invalidates a session via the backchannel logout (refresh-token revoke).
 func (a *AuthClient) Logout(ctx context.Context, refreshToken string) error {
-	form, err := a.clientForm(url.Values{"refresh_token": {refreshToken}})
-	if err != nil {
-		return err
-	}
-	_, _, _, err = a.postForm(ctx, a.ep.endSession, form, statusIs204)
-	return err
-}
-
-// clientForm adds the client's identification to a form the SDK posts itself (introspection, logout): client_id, then
-// client_secret when one is set, or a fresh client assertion with PrivateKeyJWT.
-func (a *AuthClient) clientForm(form url.Values) (url.Values, error) {
-	form.Set("client_id", a.cfg.ClientID)
+	form := url.Values{"refresh_token": {refreshToken}, "client_id": {a.cfg.ClientID}}
 	if a.cfg.ClientSecret != "" {
 		form.Set("client_secret", a.cfg.ClientSecret)
 	}
-	assertion, err := a.clientAssertion()
-	if err != nil {
-		return nil, err
-	}
-	for name, v := range assertion {
-		form[name] = v
-	}
-	return form, nil
-}
-
-// clientAssertion is a fresh private_key_jwt assertion's two form fields — nil without PrivateKeyJWT. aud is the issuer
-// the validator expects (FrontendURL-based when that is set); the request itself still goes to ServerURL.
-func (a *AuthClient) clientAssertion() (url.Values, error) {
-	return a.cfg.assertionKey.params(a.cfg.ClientID, a.ep.issuer)
+	_, _, _, err := a.postClientForm(ctx, a.ep.endSession, form, statusIs204)
+	return err
 }
 
 // Validate verifies an access token's signature and hardened claims, and accepts

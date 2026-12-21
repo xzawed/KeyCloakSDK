@@ -819,6 +819,10 @@ func readFailed(endpoint string, err error) error {
 // refused is oauthCtx's too: a body that is not UTF-8, holds an unpaired surrogate escape or does not decode arrived and
 // is unusable — it is checked before below, whose arrival mark never sees the EOF the check withheld.
 func grantFailed(msg string, err error, capped *atomic.Bool, refused *bodyRefusal, below *belowHTTPSlot, sent ...string) error {
+	// A private_key_jwt signing failure sent nothing: it is handed on as it is (client_assertion.go signingRefused).
+	if signing := signingRefused(err); signing != nil {
+		return signing
+	}
 	if capped.Load() {
 		return &TransportError{Msg: msg + ": " + errTokenResponseTooLarge.Error(), Cause: errTokenResponseTooLarge}
 	}

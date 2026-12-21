@@ -2,6 +2,7 @@ package keycloak
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -10,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -17,8 +19,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Nerzal/gocloak/v13"
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
 )
 
 // PrivateKeyJWT is private_key_jwt client authentication (OIDC Core §9, RFC 7523 §2.2; Keycloak's "Signed JWT" client
@@ -210,6 +215,102 @@ func (k *assertionKey) params(clientID, issuer string) (url.Values, error) {
 		return nil, err
 	}
 	return url.Values{"client_assertion_type": {clientAssertionType}, "client_assertion": {a}}, nil
+}
+
+// signingRefused is the *AuthError a failed signing returned, or nil. The grants' and the admin login's error paths
+// (grantFailed · loginRefused) hand it on unchanged: no request was sent, so there is nothing for them to classify.
+func signingRefused(err error) error {
+	var ae *AuthError
+	if errors.As(err, &ae) && ae.Msg == msgPrivateKeyJWTSigning {
+		return ae
+	}
+	return nil
+}
+
+// The request helpers below are where the client-authentication mode decides a request's shape. The network-boundary
+// files (auth.go, admin.go — measured only by the integration run, which uses no private_key_jwt client) call them
+// unconditionally, so every line only a private_key_jwt client runs stays here, under the unit coverage gate.
+
+// clientAssertion is a fresh private_key_jwt assertion's two form fields — nil without PrivateKeyJWT. aud is the issuer
+// the validator expects (FrontendURL-based when that is set); the request itself still goes to ServerURL.
+func (a *AuthClient) clientAssertion() (url.Values, error) {
+	return a.cfg.assertionKey.params(a.cfg.ClientID, a.ep.issuer)
+}
+
+// clientCredentialsGrant runs cc's client-credentials grant, with a fresh client assertion in its form when the client
+// has a key. A signing failure returns before any request.
+func (a *AuthClient) clientCredentialsGrant(ctx context.Context, cc *clientcredentials.Config) (*oauth2.Token, error) {
+	assertion, err := a.clientAssertion()
+	if err != nil {
+		return nil, err
+	}
+	cc.EndpointParams = assertion
+	return cc.Token(ctx)
+}
+
+// exchangeGrant runs conf's authorization-code exchange with the PKCE verifier, plus a fresh client assertion when the
+// client has a key.
+func (a *AuthClient) exchangeGrant(ctx context.Context, conf *oauth2.Config, code, codeVerifier string) (*oauth2.Token, error) {
+	assertion, err := a.clientAssertion()
+	if err != nil {
+		return nil, err
+	}
+	opts := []oauth2.AuthCodeOption{oauth2.VerifierOption(codeVerifier)}
+	for name, v := range assertion {
+		opts = append(opts, oauth2.SetAuthURLParam(name, v[0]))
+	}
+	return conf.Exchange(ctx, code, opts...)
+}
+
+// refreshGrant is src's refresh, or — with a key and a refresh token — the same grant carrying a fresh client
+// assertion. x/oauth2's refresh takes no extra form fields, so that one goes through clientcredentials, whose
+// EndpointParams may replace grant_type: the same form (grant_type, refresh_token, client_id) plus the assertion. An
+// empty refresh token stays src's refusal before any request.
+func (a *AuthClient) refreshGrant(ctx context.Context, src oauth2.TokenSource, refreshToken string) (*oauth2.Token, error) {
+	if a.cfg.assertionKey == nil || refreshToken == "" {
+		return src.Token()
+	}
+	assertion, err := a.clientAssertion()
+	if err != nil {
+		return nil, err
+	}
+	assertion.Set("grant_type", "refresh_token")
+	assertion.Set("refresh_token", refreshToken)
+	return (&clientcredentials.Config{ClientID: a.cfg.ClientID, TokenURL: a.ep.token,
+		AuthStyle: oauth2.AuthStyleInParams, EndpointParams: assertion}).Token(ctx)
+}
+
+// postClientForm posts a form the SDK builds itself (introspection, logout), adding a fresh client assertion when the
+// client has a key. A signing failure returns before any request, with no body or status.
+func (a *AuthClient) postClientForm(ctx context.Context, endpoint string, form url.Values, ok func(int) bool) ([]byte, int, string, error) {
+	assertion, err := a.clientAssertion()
+	if err != nil {
+		return nil, 0, "", err
+	}
+	for name, v := range assertion {
+		form[name] = v
+	}
+	return a.postForm(ctx, endpoint, form, ok)
+}
+
+// adminGrant is the admin lane's own client-credentials grant: gocloak's LoginClient, or with a key its GetToken
+// carrying a fresh client assertion (form client_id, client_assertion_type and client_assertion; no ClientSecret, so no
+// Basic header) — the request LoginClient builds, the secret replaced by the assertion. A signing failure returns before
+// any request.
+func adminGrant(ctx context.Context, gc *gocloak.GoCloak, cfg Config) (*gocloak.JWT, error) {
+	if cfg.assertionKey == nil {
+		return gc.LoginClient(ctx, cfg.ClientID, cfg.ClientSecret, issuerSegment(cfg.Realm))
+	}
+	assertion, err := cfg.assertionKey.assertion(cfg.ClientID, oidcEndpoints(cfg).issuer)
+	if err != nil {
+		return nil, err
+	}
+	return gc.GetToken(ctx, issuerSegment(cfg.Realm), gocloak.TokenOptions{
+		ClientID:            gocloak.StringP(cfg.ClientID),
+		GrantType:           gocloak.StringP("client_credentials"),
+		ClientAssertionType: gocloak.StringP(clientAssertionType),
+		ClientAssertion:     gocloak.StringP(assertion),
+	})
 }
 
 // newJTI is a random UUIDv4 (122 random bits) as text — Keycloak refuses a jti it has seen.

@@ -632,6 +632,10 @@ func loginStatusError(status int, message, typ string, sent ...string) *AuthErro
 // carried it).
 func loginRefused(jwt *gocloak.JWT, err error, capped *atomic.Bool, strict *bodyRefusal, below *belowHTTPSlot,
 	kept *loginBody, sent ...string) error {
+	// A private_key_jwt signing failure sent nothing: it is handed on as it is (client_assertion.go signingRefused).
+	if refusal := signingRefused(err); refusal != nil {
+		return refusal
+	}
 	if found := kept.found.Load(); found != nil {
 		var lower any = jwt
 		if err != nil {

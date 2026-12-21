@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -135,7 +134,6 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 		return nil, &ConfigError{Msg: "clientSecret is required for admin client-credentials"}
 	}
 	gc, tr := newAdminTransport(cfg)
-	issuer := oidcEndpoints(cfg).issuer
 
 	tp := NewClientCredentialsTokenProvider(func(ctx context.Context) (*TokenSet, error) {
 		// The token response is capped (tokencap.go). gocloak flattens the cap's Read error into its message, which
@@ -149,13 +147,9 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 		ctx, kept := withLoginBody(ctx)
 		// The realm goes in as its issuer segment, so this grant targets the auth lane's token URL exactly
 		// (`/realms/%252e%252e/...`); the raw name sent `/realms/%2e%2e/...`, which Keycloak 26.6 answers 400.
-		// private_key_jwt: a fresh assertion per grant, signed before the request — a signing failure is its own *AuthError,
-		// not a login refusal.
-		assertion, err := cfg.assertionKey.params(cfg.ClientID, issuer)
-		if err != nil {
-			return nil, err
-		}
-		jwt, err := adminGrant(ctx, gc, cfg, assertion)
+		// adminGrant (client_assertion.go) is LoginClient, or with PrivateKeyJWT the same grant carrying a fresh client
+		// assertion; a signing failure comes back before any request and loginRefused hands it on unchanged.
+		jwt, err := adminGrant(ctx, gc, cfg)
 		// Not toSDKError: gocloak flattened the token response's error body into the message, and it reports a 2xx that
 		// carries an OAuth `error`, or a body without an access token, as a success (loginRefused, cause.go).
 		if refusal := loginRefused(jwt, err, capped, refused, below, kept, cfg.ClientSecret); refusal != nil {
@@ -181,22 +175,6 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 		return nil, err
 	}
 	return a, nil
-}
-
-// adminGrant is the admin lane's own client-credentials grant. With a client assertion (PrivateKeyJWT) it is gocloak's
-// GetToken carrying it (form client_id, client_assertion_type and client_assertion; no ClientSecret, so no Basic
-// header) — the same request LoginClient builds, the secret replaced by the assertion. Otherwise it is LoginClient, as
-// before.
-func adminGrant(ctx context.Context, gc *gocloak.GoCloak, cfg Config, params url.Values) (*gocloak.JWT, error) {
-	if params == nil {
-		return gc.LoginClient(ctx, cfg.ClientID, cfg.ClientSecret, issuerSegment(cfg.Realm))
-	}
-	return gc.GetToken(ctx, issuerSegment(cfg.Realm), gocloak.TokenOptions{
-		ClientID:            gocloak.StringP(cfg.ClientID),
-		GrantType:           gocloak.StringP("client_credentials"),
-		ClientAssertionType: gocloak.StringP(params.Get("client_assertion_type")),
-		ClientAssertion:     gocloak.StringP(params.Get("client_assertion")),
-	})
 }
 
 // Raw exposes the underlying gocloak client for endpoints the facade does not wrap.
