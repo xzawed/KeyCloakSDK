@@ -92,6 +92,43 @@ Requests then have the secretless shape above. `build` refuses `TlsClientAuth` t
 empty one too) with `Config("client_secret must not be set when client authentication is tls_client_auth")`.
 `ClientAuthentication` is `#[non_exhaustive]`; more methods may be added in a minor release.
 
+#### private_key_jwt
+
+For a client that authenticates with a JWT signed by its own key (RFC 7523 §2.2 `private_key_jwt`, Keycloak's
+*Signed JWT* client authenticator — upload the matching certificate or public key on the client's *Keys* tab):
+
+```rust
+use keycloak_sdk::{ClientAuthentication, KeycloakClient, KeycloakConfig, PrivateKeyJwt};
+
+let key = PrivateKeyJwt::new(&std::fs::read_to_string("client-key.pem")?, Some("RS256"), None)?;
+let client = KeycloakClient::builder(KeycloakConfig::new("https://keycloak.example.com", "my-realm", "my-client")?)
+    .client_authentication(ClientAuthentication::PrivateKeyJwt(key))
+    .build()?;
+```
+
+Every request that identifies the client then sends `client_id`, `client_assertion_type`
+(`urn:ietf:params:oauth:client-assertion-type:jwt-bearer`) and a freshly signed `client_assertion` in the form, and no
+`Authorization` header and no `client_secret`. Each assertion is signed for that one request: header `alg` (and `kid`
+when you pass a key id), claims `iss` = `sub` = `client_id`, `aud` = the realm issuer (the public one when
+`frontend_url` is set), a random `jti`, `iat` = now and `exp` = `iat` + 60 s.
+
+`PrivateKeyJwt::new(pem, algorithm, key_id)` parses the key once; `algorithm` `None` is `RS256`, `key_id` `None` sends
+no `kid`. It refuses, in this order, with `Config`, never quoting the key:
+
+| Input | Message |
+|---|---|
+| algorithm outside RS256 · RS384 · RS512 · PS256 · PS384 · PS512 · ES256 · ES384 · ES512 (exact) | `private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512` |
+| not an unencrypted PKCS#8 `-----BEGIN PRIVATE KEY-----` (PKCS#1, SEC1, encrypted, public key, certificate) | `private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)` |
+| key family does not fit (RS*/PS* need RSA, ES256 P-256, ES384 P-384, ES512 P-521) | `private_key_jwt key does not match algorithm <ALG>` |
+| RSA modulus under 2048 bits | `private_key_jwt RSA key must be at least 2048 bits` |
+| `key_id` `Some("")` | `private_key_jwt key_id must not be empty` |
+| ES512 with a P-521 key | `private_key_jwt algorithm ES512 is not supported by the Rust SDK` |
+
+⚠️ **ES512 is not available in the Rust SDK** — its JWT library has no P-521 signer. Use ES256 or ES384, or an RSA key.
+`build` refuses `PrivateKeyJwt` together with a `client_secret` (an empty one too) with
+`Config("client_secret must not be set when client authentication is private_key_jwt")`. `Debug` shows the method,
+algorithm and key id, never the key.
+
 Errors are values, not panics: every fallible call returns `Result<T, KeycloakError>`, whose variants are
 `Config` · `Auth` · `Transport` · `Admin` · `TokenValidation`.
 

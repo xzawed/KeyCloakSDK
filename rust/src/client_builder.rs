@@ -136,8 +136,10 @@ impl KeycloakClientBuilder {
     /// when one is configured (logout sends it in the form), else `client_id` in the form only. Under `TlsClientAuth`
     /// every token grant, introspection, logout and the admin lane's own grant send `client_id` in the form with no
     /// `Authorization` header and no `client_secret`; the certificate may come from [`Self::tls_identity_pem`] or from a
-    /// mesh or proxy. `build` refuses it together with a `client_secret` (an empty one too) with
-    /// `Config("client_secret must not be set when client authentication is tls_client_auth")`.
+    /// mesh or proxy. Under [`ClientAuthentication::PrivateKeyJwt`] those same requests also carry
+    /// `client_assertion_type` and a freshly signed `client_assertion` (RFC 7523 §2.2) whose `aud` is the realm issuer
+    /// — the public one when [`Self::frontend_url`] is set. `build` refuses either mode together with a `client_secret`
+    /// (an empty one too) with `Config("client_secret must not be set when client authentication is <method>")`.
     pub fn client_authentication(mut self, method: ClientAuthentication) -> Self {
         self.client_authentication = Some(method);
         self
@@ -146,7 +148,7 @@ impl KeycloakClientBuilder {
     /// Validates the settings and assembles the client — the same checks and wiring as [`KeycloakClient::new`].
     pub fn build(self) -> Result<KeycloakClient> {
         // 시크릿 없는 모양(client_id 를 폼에만)은 client_secret 이 None 인 것만으로 이미 모든 자리에서 나온다(auth.rs ·
-        // token_provider.rs) — 그래서 모드는 시크릿과의 충돌만 거르고 저수준 생성자로 내려가지 않는다.
+        // token_provider.rs) — 모드는 시크릿과의 충돌을 거르고, private_key_jwt 만 어서션 서명기를 내려보낸다(assemble).
         crate::config::check_client_authentication(
             &self.config,
             self.client_authentication.as_ref(),
@@ -155,7 +157,12 @@ impl KeycloakClientBuilder {
             self.tls_root_certificates_pem.as_deref(),
             self.tls_identity_pem.as_deref(),
         )?;
-        KeycloakClient::assemble(self.config, &self.frontend_url, &tls)
+        KeycloakClient::assemble(
+            self.config,
+            &self.frontend_url,
+            &tls,
+            self.client_authentication.as_ref(),
+        )
     }
 }
 

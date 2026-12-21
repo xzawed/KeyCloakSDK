@@ -1,5 +1,6 @@
 //! Immutable configuration. client_secret is masked by a manual Debug impl (a derive would expose it).
 use crate::error::{KeycloakError, Result};
+pub use crate::private_key_jwt::PrivateKeyJwt;
 use std::time::Duration;
 
 // frontend_url 은 여기 필드가 아니다 — 이 구조체는 모든 필드가 pub 인 망라형이라 필드 추가는 semver MAJOR 다
@@ -225,9 +226,8 @@ pub(crate) fn canonical_server_url(raw: &str) -> String {
 /// [`crate::KeycloakClientBuilder::client_authentication`]; unset, the client authenticates with `client_secret` when
 /// one is configured and as a public client (`client_id` in the form only) when none is.
 ///
-/// `#[non_exhaustive]` — more methods (`private_key_jwt`, with its key, algorithm and key id) can be added without a
-/// breaking change, so a `match` on it needs a wildcard arm. It does not implement `PartialEq` on purpose: a variant
-/// that holds a private key could not keep that promise, and dropping it later would be a breaking change.
+/// `#[non_exhaustive]` — more methods can be added without a breaking change, so a `match` on it needs a wildcard arm.
+/// It does not implement `PartialEq` on purpose: [`Self::PrivateKeyJwt`] holds a private key.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub enum ClientAuthentication {
@@ -236,29 +236,38 @@ pub enum ClientAuthentication {
     /// `client_secret`. The certificate may come from [`crate::KeycloakClientBuilder::tls_identity_pem`] or from a mesh
     /// or proxy in front of the SDK — neither is required here. `client_secret` must be unset.
     TlsClientAuth,
+    /// RFC 7523 §2.2 `private_key_jwt` — a confidential client that authenticates with a JWT signed by its private key
+    /// (Keycloak's *Signed JWT* authenticator). Every request that identifies the client carries `client_id`,
+    /// `client_assertion_type` and a freshly signed `client_assertion` in the form and no `Authorization` header and no
+    /// `client_secret`. `client_secret` must be unset.
+    PrivateKeyJwt(PrivateKeyJwt),
 }
 
 impl ClientAuthentication {
-    /// The registered OAuth client-authentication method name — `"tls_client_auth"`.
+    /// The registered OAuth client-authentication method name — `"tls_client_auth"` or `"private_key_jwt"`.
     pub fn method(&self) -> &'static str {
         match self {
             Self::TlsClientAuth => "tls_client_auth",
+            Self::PrivateKeyJwt(_) => "private_key_jwt",
         }
     }
 }
 
-/// Refuses a configured `client_secret` (an empty one too — the SDK sends `Some("")` as Basic `id:`) under
-/// [`ClientAuthentication::TlsClientAuth`] — `Config("client_secret must not be set when client authentication is
-/// tls_client_auth")`. The message never carries the secret. With no mode (the default) nothing changes: the request
-/// shape follows `client_secret` alone, and no path refuses a secretless client.
+/// Refuses a configured `client_secret` (an empty one too — the SDK sends `Some("")` as Basic `id:`) under any
+/// [`ClientAuthentication`] — `Config("client_secret must not be set when client authentication is <method>")`. The
+/// message never carries the secret. With no mode (the default) nothing changes: the request shape follows
+/// `client_secret` alone, and no path refuses a secretless client.
 pub(crate) fn check_client_authentication(
     config: &KeycloakConfig,
     mode: Option<&ClientAuthentication>,
 ) -> Result<()> {
-    if matches!(mode, Some(ClientAuthentication::TlsClientAuth)) && config.client_secret.is_some() {
-        return Err(KeycloakError::Config(
-            "client_secret must not be set when client authentication is tls_client_auth".into(),
-        ));
+    if let Some(mode) = mode
+        && config.client_secret.is_some()
+    {
+        return Err(KeycloakError::Config(format!(
+            "client_secret must not be set when client authentication is {}",
+            mode.method()
+        )));
     }
     Ok(())
 }

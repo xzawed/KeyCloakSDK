@@ -12,6 +12,7 @@ use crate::error::{
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
 use crate::oidc::{OidcEndpoints, authorization_scopes};
+use crate::private_key_jwt::{ClientAssertion, assertion_fields};
 use crate::redirect_uri::check_redirect_uri;
 use crate::token_provider::TokenProvider;
 use crate::tokens::{AuthorizationRequest, IntrospectionResult, TokenSet, ValidatedToken};
@@ -52,6 +53,8 @@ pub struct AuthClient {
     http: reqwest::Client,
     oidc: KcOidcClient,
     validator: JwtValidator,
+    /// `private_key_jwt` — set only by [`crate::KeycloakClientBuilder`]; `None` keeps the secret / secretless shape.
+    assertion: Option<ClientAssertion>,
 }
 
 /// openidconnect(oauth2) 에 넘기는 HTTP 클라이언트 — 공유 `reqwest::Client` 로 보내되 본문은
@@ -276,7 +279,23 @@ impl AuthClient {
             http,
             oidc,
             validator,
+            assertion: None,
         })
+    }
+
+    /// Wires `private_key_jwt` (the builder's mode) — every grant, introspection and logout then carries a fresh
+    /// `client_assertion`.
+    pub(crate) fn with_client_assertion(mut self, assertion: Option<ClientAssertion>) -> Self {
+        self.assertion = assertion;
+        self
+    }
+
+    /// A fresh `client_assertion` for one request, when `private_key_jwt` is wired.
+    fn client_assertion(&self) -> Result<Option<String>> {
+        self.assertion
+            .as_ref()
+            .map(ClientAssertion::mint)
+            .transpose()
     }
 
     /// Assembles an Authorization Code + PKCE (S256) request. Returns the CSRF state and the PKCE verifier to the caller.
@@ -395,7 +414,17 @@ impl AuthClient {
         if let Some(uri) = redirect_uri {
             req = req.set_redirect_uri(std::borrow::Cow::Owned(uri));
         }
-        let sent = [self.sent_secret(), code, code_verifier];
+        let assertion = self.client_assertion()?;
+        // 기본 모드에서는 빈 목록이다 — 이 줄들은 모드와 무관하게 돈다(통합 경계 커버리지).
+        let req = assertion_fields(assertion.as_deref())
+            .into_iter()
+            .fold(req, |r, (k, v)| r.add_extra_param(k, v.to_owned()));
+        let sent = [
+            self.sent_secret(),
+            code,
+            code_verifier,
+            assertion.as_deref().unwrap_or_default(),
+        ];
         let http = self.capped("token response");
         let resp = req
             .request_async(&http)
@@ -470,12 +499,18 @@ impl AuthClient {
     /// (without that, custom scopes would be ignored and an under-scoped token issued — isomorphic with authz-url and
     /// token_provider).
     pub async fn client_credentials_token(&self) -> Result<TokenSet> {
-        let sent = [self.sent_secret()];
+        let assertion = self.client_assertion()?;
+        let sent = [self.sent_secret(), assertion.as_deref().unwrap_or_default()];
         let http = self.capped("token response");
-        let resp = self
+        let req = self
             .oidc
             .exchange_client_credentials()
-            .add_scopes(self.scopes())
+            .add_scopes(self.scopes());
+        // 기본 모드에서는 빈 목록이다 — 이 줄들은 모드와 무관하게 돈다(통합 경계 커버리지).
+        let req = assertion_fields(assertion.as_deref())
+            .into_iter()
+            .fold(req, |r, (k, v)| r.add_extra_param(k, v.to_owned()));
+        let resp = req
             .request_async(&http)
             .await
             .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT, &http.withheld))?;
@@ -485,11 +520,19 @@ impl AuthClient {
     /// Refresh Token → a new token set.
     pub async fn refresh(&self, refresh_token: &str) -> Result<TokenSet> {
         let rt = RefreshToken::new(refresh_token.to_string());
-        let sent = [self.sent_secret(), refresh_token];
+        let assertion = self.client_assertion()?;
+        let sent = [
+            self.sent_secret(),
+            refresh_token,
+            assertion.as_deref().unwrap_or_default(),
+        ];
         let http = self.capped("token response");
-        let resp = self
-            .oidc
-            .exchange_refresh_token(&rt)
+        let req = self.oidc.exchange_refresh_token(&rt);
+        // 기본 모드에서는 빈 목록이다 — 이 줄들은 모드와 무관하게 돈다(통합 경계 커버리지).
+        let req = assertion_fields(assertion.as_deref())
+            .into_iter()
+            .fold(req, |r, (k, v)| r.add_extra_param(k, v.to_owned()));
+        let resp = req
             .request_async(&http)
             .await
             .map_err(|e| map_token_err(e, &sent, &TOKEN_ENDPOINT, &http.withheld))?;
@@ -526,11 +569,19 @@ impl AuthClient {
     /// `IntrospectionResult`.
     pub async fn introspect(&self, token: &str) -> Result<IntrospectionResult> {
         let at = AccessToken::new(token.to_string());
-        let sent = [self.sent_secret(), token];
+        let assertion = self.client_assertion()?;
+        let sent = [
+            self.sent_secret(),
+            token,
+            assertion.as_deref().unwrap_or_default(),
+        ];
         let http = self.capped("introspection response");
-        let resp = self
-            .oidc
-            .introspect(&at)
+        let req = self.oidc.introspect(&at);
+        // 기본 모드에서는 빈 목록이다 — 이 줄들은 모드와 무관하게 돈다(통합 경계 커버리지).
+        let req = assertion_fields(assertion.as_deref())
+            .into_iter()
+            .fold(req, |r, (k, v)| r.add_extra_param(k, v.to_owned()));
+        let resp = req
             .request_async(&http)
             .await
             .map_err(|e| map_token_err(e, &sent, &INTROSPECTION_ENDPOINT, &http.withheld))?;
@@ -567,6 +618,8 @@ impl AuthClient {
         if let Some(secret) = self.config.client_secret.as_deref() {
             params.push(("client_secret", secret));
         }
+        let assertion = self.client_assertion()?;
+        params.extend(assertion_fields(assertion.as_deref()));
         let mut resp = self
             .http
             .post(self.endpoints.end_session())

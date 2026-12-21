@@ -6,6 +6,7 @@ use crate::error::{
 };
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, read_capped};
 use crate::oidc::OidcEndpoints;
+use crate::private_key_jwt::{ClientAssertion, assertion_fields};
 use crate::tokens::TokenSet;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -44,6 +45,8 @@ pub struct ClientCredentialsTokenProvider {
     token_url: String,
     http: reqwest::Client,
     state: Mutex<GrantState>,
+    /// `private_key_jwt` — set only by [`crate::KeycloakClientBuilder`] (the admin lane's provider).
+    assertion: Option<ClientAssertion>,
 }
 
 /// 한 부여의 결과 — 그 부여에 합류한 호출자 모두가 이것을 받는다. 오류는 호출자마다 [`duplicate`] 로 복제한다.
@@ -120,7 +123,14 @@ impl ClientCredentialsTokenProvider {
             token_url,
             http,
             state: Mutex::new(GrantState::default()),
+            assertion: None,
         }
+    }
+
+    /// Wires `private_key_jwt` (the builder's mode) — every grant then carries a fresh `client_assertion`.
+    pub(crate) fn with_client_assertion(mut self, assertion: Option<ClientAssertion>) -> Self {
+        self.assertion = assertion;
+        self
     }
 
     /// 상태 잠금 — 쥔 채 `.await` 하지 않는다. 독(poison)은 무시한다: 잠금 안에서 패닉할 코드가 없고, 상태는 늘 일관된 값이다.
@@ -167,6 +177,13 @@ impl ClientCredentialsTokenProvider {
         if secret.is_none() {
             params.push(("client_id", self.config.client_id.as_str()));
         }
+        // private_key_jwt: 부여마다 새 어서션 — 캐시하는 것은 받은 토큰이지 어서션이 아니다.
+        let assertion = self
+            .assertion
+            .as_ref()
+            .map(ClientAssertion::mint)
+            .transpose()?;
+        params.extend(assertion_fields(assertion.as_deref()));
         let mut req = self.http.post(&self.token_url).form(&params);
         if let Some(secret) = secret {
             req = req.basic_auth(
@@ -242,8 +259,9 @@ impl ClientCredentialsTokenProvider {
             // 문자열이 아닌 `error` 는 코드가 아니다([`oauth_error_member`]). 쓸 수 없는 본문(두 번 댄 `error` 포함)은 코드가
             // 없다 — 문구는 상태가 정한 그대로다([`error_answer_code`]).
             let secret = self.config.client_secret.as_deref().unwrap_or_default();
+            let sent = [secret, assertion.as_deref().unwrap_or_default()];
             let oauth = oauth_error_member(&body)
-                .and_then(|v| error_answer_code(v, &[secret], unusable.is_some()));
+                .and_then(|v| error_answer_code(v, &sent, unusable.is_some()));
             return Err(KeycloakError::Auth {
                 message: "client-credentials failed".into(),
                 oauth_error: oauth,
