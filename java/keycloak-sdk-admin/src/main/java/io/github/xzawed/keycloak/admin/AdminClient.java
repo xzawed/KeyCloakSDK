@@ -182,10 +182,10 @@ public final class AdminClient implements AutoCloseable {
     }.resteasyClientBuilder(builder).build());
     // 동시 파사드 호출이 토큰 그랜트 하나의 결과를 함께 받는다 — admin-client 의 BearerAuthFilter 를 앞뒤로 감싼다(GrantGate)
     GrantGate gate = new GrantGate();
-    // private_key_jwt — 내장 TokenManager 의 그랜트 · 갱신 · logout 폼에 새 client assertion 을 설정한다(ClientAssertionFilter).
-    ClientAssertionFilter assertion = ClientAssertionFilter.forConfig(config);
-    if (assertion != null) builder.register(assertion, ClientAssertionFilter.PRIORITY);
+    // private_key_jwt — 내장 TokenManager 의 그랜트 · 갱신 · logout 폼에 새 client assertion 을 설정한다(ClientAssertionFilter). 늘 등록하고
+    // 방식은 필터가 가른다 — 이 경계 파일에 방식 전용 줄을 두지 않는다(통합 실행은 시크릿 모드다 · scripts/integration-coverage.mjs).
     return builder
+        .register(new ClientAssertionFilter(config), ClientAssertionFilter.PRIORITY)
         .register(gate, GrantGate.PRIORITY)
         .register(gate.after, GrantGate.AFTER_PRIORITY)
         .register(JacksonProvider.class, 100)

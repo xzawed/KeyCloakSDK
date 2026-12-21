@@ -31,20 +31,16 @@ final class ClientAssertionFilter implements ClientRequestFilter {
       "admin token request is not a form; the private_key_jwt client assertion cannot be attached";
   private static final String LOGOUT_PATH_SUFFIX = "/protocol/openid-connect/logout";
 
+  /** private_key_jwt 방식, 그 밖의 설정이면 null — 그때 이 필터는 아무것도 하지 않는다(AdminClient 는 늘 등록한다). */
   private final ClientAuthentication method;
   private final String clientId;
   private final String audience;
 
   ClientAssertionFilter(KeycloakConfig config) {
-    this.method = config.getClientAuthentication();
+    ClientAuthentication m = config.getClientAuthentication();
+    this.method = m != null && "private_key_jwt".equals(m.method()) ? m : null;
     this.clientId = config.getClientId();
     this.audience = issuer(config);
-  }
-
-  /** private_key_jwt 설정이면 필터, 아니면 null(등록하지 않는다). */
-  static ClientAssertionFilter forConfig(KeycloakConfig config) {
-    ClientAuthentication m = config.getClientAuthentication();
-    return m != null && "private_key_jwt".equals(m.method()) ? new ClientAssertionFilter(config) : null;
   }
 
   static boolean inScope(String method, java.net.URI uri) {
@@ -55,7 +51,7 @@ final class ClientAssertionFilter implements ClientRequestFilter {
   @Override
   @SuppressWarnings("unchecked")
   public void filter(ClientRequestContext request) throws IOException {
-    if (!inScope(request.getMethod(), request.getUri())) return;
+    if (method == null || !inScope(request.getMethod(), request.getUri())) return;
     if (!(request.getEntity() instanceof MultivaluedMap<?, ?> entity)) throw new IOException(NOT_A_FORM);
     MultivaluedMap<String, String> form = (MultivaluedMap<String, String>) entity;
     form.putSingle("client_assertion_type", ASSERTION_TYPE);

@@ -2,7 +2,6 @@ package io.github.xzawed.keycloak.admin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -44,7 +43,7 @@ class PrivateKeyJwtFilterTest {
     form.add("grant_type", "client_credentials");
     form.add("client_assertion", "stale");
     form.add("client_assertion", "stale2");
-    ClientAssertionFilter f = ClientAssertionFilter.forConfig(pkjwt());
+    ClientAssertionFilter f = new ClientAssertionFilter(pkjwt());
     f.filter(request("POST", TOKEN, form));
     String first = form.getFirst("client_assertion");
     f.filter(request("POST", TOKEN, form));
@@ -55,7 +54,7 @@ class PrivateKeyJwtFilterTest {
   }
 
   @Test void privateKeyJwt_filter_leavesOtherRequestsAlone_andRefusesANonFormEntity() throws IOException {
-    ClientAssertionFilter f = ClientAssertionFilter.forConfig(pkjwt());
+    ClientAssertionFilter f = new ClientAssertionFilter(pkjwt());
     ClientRequestContext get = request("GET", TOKEN, null);
     ClientRequestContext users = request("POST", "https://kc.example/admin/realms/r/users", "{}");
     f.filter(get);
@@ -67,9 +66,17 @@ class PrivateKeyJwtFilterTest {
     assertEquals(ClientAssertionFilter.NOT_A_FORM, e.getMessage());
   }
 
-  @Test void privateKeyJwt_filter_isRegisteredOnlyForPrivateKeyJwt() {
-    assertNull(ClientAssertionFilter.forConfig(base().build()));
-    assertNull(ClientAssertionFilter.forConfig(base().clientAuthentication(ClientAuthentication.tlsClientAuth()).build()));
+  // AdminClient 는 늘 등록한다 — 방식이 private_key_jwt 가 아니면 토큰 POST 의 폼도 건드리지 않는다.
+  @Test void privateKeyJwt_filter_isANoOpForOtherModes() throws IOException {
+    for (KeycloakConfig c : new KeycloakConfig[] {base().build(), base().clientSecret("s".toCharArray()).build(),
+        base().clientAuthentication(ClientAuthentication.tlsClientAuth()).build()}) {
+      MultivaluedMap<String, String> form = new MultivaluedHashMap<>();
+      form.add("grant_type", "client_credentials");
+      ClientRequestContext token = request("POST", TOKEN, form);
+      new ClientAssertionFilter(c).filter(token);
+      assertEquals(List.of("grant_type"), List.copyOf(form.keySet()));
+      verify(token, never()).getEntity();
+    }
   }
 
   @Test void privateKeyJwt_issuer_followsTheValidatorsRule() {
