@@ -82,7 +82,48 @@ type Config struct {
 	// *ConfigError. The SDK still owns the rest of the transport (timeouts,
 	// redirects refused, response caps). It is not printed by String.
 	TLSConfig *tls.Config
+	// ClientAuthentication selects how a confidential client authenticates to the token, introspection and logout
+	// endpoints. Nil keeps the default: ClientSecret when one is set, and no client authentication (client_id only)
+	// when none is. TLSClientAuth{} authenticates by the client's TLS certificate (RFC 8705 §2): ClientSecret must
+	// then be empty (New refuses both with a *ConfigError), and the requests that need a confidential client — the
+	// client-credentials grant and the admin lane's own grant included — go out without one. The certificate is
+	// usually TLSConfig's, but it may be left unset there when a mesh or proxy presents it.
+	ClientAuthentication ClientAuthentication
 }
+
+// ClientAuthentication is the client authentication method Config.ClientAuthentication selects. It is sealed: the
+// only implementation is TLSClientAuth (later methods, such as private_key_jwt, are added as new types).
+type ClientAuthentication interface {
+	clientAuthenticationMethod() string
+}
+
+// TLSClientAuth is RFC 8705 §2 tls_client_auth: the client authenticates by its TLS client certificate (Keycloak's
+// "X509 Certificate" client authenticator), never by a secret. Every request that identifies the client sends
+// client_id as a form field and no Authorization header or client_secret.
+type TLSClientAuth struct{}
+
+func (TLSClientAuth) clientAuthenticationMethod() string { return methodTLSClientAuth }
+
+// methodTLSClientAuth is TLSClientAuth's method name (RFC 8705 §2, the OAuth registry's token_endpoint_auth_method).
+const methodTLSClientAuth = "tls_client_auth"
+
+// clientAuthMethod is the configured method's name, "" for the default (nil) — and for a typed nil pointer, which check
+// refuses, so that no caller panics on it.
+func (c Config) clientAuthMethod() string {
+	switch m := c.ClientAuthentication.(type) {
+	case nil:
+		return ""
+	case *TLSClientAuth:
+		if m == nil {
+			return ""
+		}
+	}
+	return c.ClientAuthentication.clientAuthenticationMethod()
+}
+
+// tlsClientAuth reports whether the client authenticates by its TLS certificate (TLSClientAuth): then no secret is
+// required where the default mode requires one, and none is ever sent.
+func (c Config) tlsClientAuth() bool { return c.clientAuthMethod() == methodTLSClientAuth }
 
 func (c Config) validate() error { return c.check(true) }
 
@@ -136,6 +177,14 @@ func (c Config) check(requireClientID bool) error {
 	// There is no insecure knob: a TLSConfig that turns verification off is refused, not honoured.
 	if c.TLSConfig != nil && c.TLSConfig.InsecureSkipVerify {
 		return &ConfigError{Msg: "TLSConfig.InsecureSkipVerify is not allowed"}
+	}
+	if p, ok := c.ClientAuthentication.(*TLSClientAuth); ok && p == nil {
+		return &ConfigError{Msg: "invalid config: ClientAuthentication must not be a nil pointer"}
+	}
+	// A secret and certificate authentication contradict each other: which one the server checks is its client
+	// authenticator's choice, not the SDK's. The message names the field, never its value.
+	if c.tlsClientAuth() && c.ClientSecret != "" {
+		return &ConfigError{Msg: "ClientSecret must not be set when client authentication is tls_client_auth"}
 	}
 	return nil
 }
@@ -330,10 +379,15 @@ func (c Config) transport() *http.Transport {
 	}
 }
 
-// String masks the client secret so a config is never logged in plaintext.
+// String masks the client secret so a config is never logged in plaintext. It names the client authentication method
+// when one is set (the default prints as before).
 func (c Config) String() string {
-	return fmt.Sprintf("Config{ServerURL:%q, Realm:%q, ClientID:%q, ClientSecret:%s, Scopes:%v}",
-		c.ServerURL, c.Realm, c.ClientID, mask(c.ClientSecret), c.Scopes)
+	mode := ""
+	if m := c.clientAuthMethod(); m != "" {
+		mode = ", ClientAuthentication:" + m
+	}
+	return fmt.Sprintf("Config{ServerURL:%q, Realm:%q, ClientID:%q, ClientSecret:%s, Scopes:%v%s}",
+		c.ServerURL, c.Realm, c.ClientID, mask(c.ClientSecret), c.Scopes, mode)
 }
 
 // GoString is the `%#v` hook (`GoStringer`). ⚠️ `%#v` does **not use** `Stringer`; it builds a

@@ -47,8 +47,10 @@ RSpec.describe KeycloakSdk::ClientCredentialsTokenProvider, "#access_token (prov
     expect(provider).to eq(auth)
   end
 
-  it "provider matches auth with no client secret (nil is an empty password)" do
+  # 시크릿이 없으면 둘 다 Basic 없이 client_id 를 본문에 싣는다(secretless_client_auth_spec — 예전에는 Basic `id:`).
+  it "provider matches auth with no client secret (secretless: form client_id, no Basic)" do
     auth, provider = sent_by_both(config(client_secret: nil))
+    expect(auth).to eq([nil, [["client_id", "svc:a+b é"], %w[grant_type client_credentials], %w[scope openid]]])
     expect(provider).to eq(auth)
   end
 

@@ -24,12 +24,30 @@ export interface KeycloakTlsConfig {
   readonly key?: string | Buffer
 }
 
+/**
+ * How the client authenticates to the token, introspection and logout endpoints when it holds no client secret.
+ *
+ * `{ method: 'tls_client_auth' }` (RFC 8705 §2) — a confidential client authenticated by its TLS client certificate
+ * (Keycloak's "X509 Certificate" client authenticator). Requests carry `client_id` as a form field and no
+ * `client_secret`, and `KeycloakClient.admin()` no longer requires a secret. `clientSecret` must not be set with it.
+ * The certificate comes from {@link KeycloakTlsConfig} `cert` / `key`, or from whatever terminates TLS in front of the
+ * SDK (a mesh or proxy) — the SDK does not require `tls` to be set.
+ *
+ * A union on `method`, so further methods can be added later.
+ */
+export type ClientAuthentication = { readonly method: 'tls_client_auth' }
+
 /** Immutable configuration. Created only through `defineConfig`. */
 export interface KeycloakConfig {
   readonly serverUrl: string
   readonly realm: string
   readonly clientId: string
   readonly clientSecret?: string
+  /**
+   * Client authentication without a secret ({@link ClientAuthentication}). Unset is the default: a client secret when
+   * one is configured, otherwise a public client (`client_id` only, and no `admin()`).
+   */
+  readonly clientAuthentication?: ClientAuthentication
   readonly scopes: readonly string[]
   /**
    * Bound on the connect phase of every request the SDK sends — the TCP connect and, for `https://`, the TLS
@@ -98,6 +116,13 @@ export interface KeycloakConfigInput {
    * `cert` and `key` must be given together (`KeycloakConfigError`: `tls.cert and tls.key must be given together`).
    */
   tls?: KeycloakTlsConfig
+  /**
+   * Client authentication without a secret — `{ method: 'tls_client_auth' }` authenticates the client by its TLS
+   * certificate ({@link ClientAuthentication}). Unset (or `null`) keeps the default. Setting it together with
+   * `clientSecret` is a `KeycloakConfigError` (`clientSecret must not be set when client authentication is
+   * tls_client_auth`).
+   */
+  clientAuthentication?: ClientAuthentication
 }
 
 /**
@@ -336,6 +361,21 @@ function tlsOf(value: unknown): KeycloakTlsConfig | undefined {
   return Object.freeze(out)
 }
 
+/**
+ * clientAuthentication 의 방어 복사(등록부 client-auth-secret-post-only) — 없음(undefined · null)은 기본 모드다. 아는 method 만
+ * 받아 그 키 하나만 담아 얼린다. 메시지는 필드 이름만 싣는다 — 값을 되울리지 않는다.
+ */
+function clientAuthenticationOf(value: unknown): ClientAuthentication | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new KeycloakConfigError('clientAuthentication must be an object')
+  }
+  if ((value as Record<string, unknown>).method !== 'tls_client_auth') {
+    throw new KeycloakConfigError('clientAuthentication.method is not supported')
+  }
+  return Object.freeze({ method: 'tls_client_auth' })
+}
+
 function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): KeycloakConfig {
   const required = requireClientId
     ? (['serverUrl', 'realm', 'clientId'] as const)
@@ -368,6 +408,15 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
   requireAbsoluteHttpUrl(input.serverUrl, stripTrailingSlashes(input.serverUrl), 'serverUrl')
   const frontendUrl = frontendUrlOf(input.frontendUrl)
   const tls = tlsOf(input.tls)
+  // 비밀이 없음(undefined · null)은 저장도 undefined 다 — null 을 두면 logout 본문이 `client_secret=null` 을 실었다(B1).
+  const clientSecret = input.clientSecret ?? undefined
+  const clientAuthentication = clientAuthenticationOf(input.clientAuthentication)
+  // tls_client_auth 는 비밀 없는 기밀 클라이언트다 — 비밀이 함께 있으면(빈 문자열도) 어느 쪽으로 인증할지 모호하다.
+  if (clientAuthentication !== undefined && clientSecret !== undefined) {
+    throw new KeycloakConfigError(
+      'clientSecret must not be set when client authentication is tls_client_auth',
+    )
+  }
   if (signatureAlgorithms && signatureAlgorithms.length === 0) {
     // 빈 집합은 알고리즘 핀을 무력화한다(핀 없이는 alg 혼동 공격에 노출).
     throw new KeycloakConfigError('signatureAlgorithms must be non-empty')
@@ -400,7 +449,8 @@ function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): Keyc
     serverUrl: canonicalServerUrl(stripTrailingSlashes(input.serverUrl)),
     realm: input.realm,
     clientId: input.clientId,
-    clientSecret: input.clientSecret,
+    clientSecret,
+    clientAuthentication,
     scopes: scopes ?? Object.freeze([]),
     // 올림한 정수 밀리초 — `AbortSignal.timeout` 은 정수가 아닌 지연에 RangeError 를 던진다(logout · admin 파사드 ·
     // raw() · JWKS 가 이 값을 그대로 쓴다). 위 범위 검사는 원래 입력에 하고, 2147483647 이하의 올림은 범위 안이다.

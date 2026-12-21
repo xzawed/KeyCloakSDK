@@ -419,7 +419,15 @@ public class AuthClient {
   // 타입은 KeycloakConfigException이다 — IdP가 거절한 것이 아니라 요청이 전송조차 되지 않는 로컬 구성
   // 미비이며, 같은 조건("clientSecret이 없다")을 admin AdminClient.requireClientSecret()이 이미
   // KeycloakConfigException으로 분류한다(Python KeycloakConfigError·Go *ConfigError 동형).
-  private ClientAuthentication clientAuth(String operation) {
+  // tls_client_auth(RFC 8705 §2.1) 는 시크릿 없는 기밀 클라이언트다 — 거부하지 않고 폼 client_id 만 싣는다(Authorization · client_secret
+  // 없음 — Keycloak 26.6 실측: x509 클라이언트는 Basic `id:` 를 400 · introspection 401 로 거부한다 · TlsClientAuthRequestShapeTest).
+  // 소켓 팩토리는 넘기지 않는다(null) — 인증서는 우리 운송(BoundedTransport)이 설정의 sslContext 로 내밀거나 앞단 프록시가 내민다.
+  // ⚠️ 이 이름의 core 타입(io.github.xzawed.keycloak.core.ClientAuthentication)과 Nimbus 타입이 둘 다 와일드카드로 들어와 단순 이름이 모호하다.
+  private com.nimbusds.oauth2.sdk.auth.ClientAuthentication clientAuth(String operation) {
+    // 설정이 시크릿과 함께 두는 것을 거부하므로(KeycloakConfig.build) 방식이 있으면 시크릿은 없다.
+    if (config.getClientAuthentication() != null) {
+      return new PKITLSClientAuthentication(new ClientID(config.getClientId()), (javax.net.ssl.SSLSocketFactory) null);
+    }
     char[] secret = config.getClientSecret();
     if (secret == null) {
       throw new KeycloakConfigException("Confidential client required: " + operation

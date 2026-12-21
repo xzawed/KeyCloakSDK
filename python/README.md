@@ -57,6 +57,31 @@ with KeycloakClient.create(config) as kc:
 
 `validate()` expects the token's `aud` to contain `client_id` by default, but a stock realm does not put the client id into a client-credentials token. Either set `expected_audience="my-api"` on the config to check the audience your tokens actually carry, or add an audience mapper to the client in Keycloak (Client scopes → dedicated scope → Add mapper → Audience). `expected_audience` applies to access tokens only: the id_token that `exchange_code(..., nonce=...)` verifies must always carry `client_id` in `aud` (OIDC Core §3.1.3.7).
 
+### Client authentication without a secret (`tls_client_auth`)
+
+A confidential client can authenticate by its TLS client certificate instead of a secret (RFC 8705 §2 — the Keycloak client authenticator "X509 Certificate"):
+
+```python
+from keycloak_sdk import KeycloakConfig, TlsClientAuth
+
+config = KeycloakConfig(
+    server_url="https://kc.example.com",
+    realm="myrealm",
+    client_id="my-service",
+    client_authentication=TlsClientAuth(),
+    tls_client_cert="client.pem",  # optional — a proxy or service mesh may present the certificate
+    tls_client_key="client-key.pem",
+)
+```
+
+| `client_authentication` | `client_secret` | What the SDK sends to identify the client |
+|---|---|---|
+| `None` (default) | set | `client_id` and `client_secret` as form fields (unchanged) |
+| `None` (default) | not set | `client_id` only; admin access raises `KeycloakConfigError` |
+| `TlsClientAuth()` | must not be set | `client_id` only; admin access works |
+
+Without a secret, every request that identifies the client — the client-credentials, authorization-code and refresh grants, introspection, logout, and the admin client's own token grant — carries `client_id` as a form field, and never an `Authorization` header or a `client_secret` field. Setting `client_secret` (even `""`) together with `TlsClientAuth()` raises `KeycloakConfigError` when the config is built. `repr()` of the config shows the mode.
+
 ### Async
 
 `keycloak_sdk.aio` is a complete async mirror, with the same method names, value types, and exceptions (the sync `close()` is `aclose()` here). Every network call is awaited, so requests do not block the event loop (FastAPI and friends). Building the clients does block it: `AsyncKeycloakClient.create(config)` and the first access to `kc.admin` build their HTTP clients and load the TLS trust store on the calling thread, which takes a noticeable fraction of a second on Windows. Create one client when the application starts and reuse it:

@@ -119,6 +119,23 @@ def _require_tls_files(ca_file: object, client_cert: object, client_key: object)
 
 
 @dataclass(frozen=True)
+class TlsClientAuth:
+    """Client authentication by the TLS client certificate (`tls_client_auth`, RFC 8705 §2) —
+    the Keycloak client authenticator "X509 Certificate".
+
+    Set it as `KeycloakConfig.client_authentication`. The client is confidential, but no secret is
+    configured: every request that identifies the client (the grants, introspection, logout and
+    admin's own client_credentials grant) sends `client_id` as a form field, with no `client_secret`
+    and no `Authorization` header, and admin access does not require a secret. The certificate is
+    presented by the TLS layer — `tls_client_cert` or a proxy/mesh in front of the SDK."""
+
+    @property
+    def method(self) -> str:
+        """The RFC 8705 / OAuth registry name of this method: `"tls_client_auth"`."""
+        return "tls_client_auth"
+
+
+@dataclass(frozen=True)
 class KeycloakConfig:
     server_url: str
     realm: str
@@ -157,6 +174,12 @@ class KeycloakConfig:
     tls_client_key: str | None = None
     """Path to the PEM private key of `tls_client_cert` (unencrypted). Requires
     `tls_client_cert`."""
+    client_authentication: TlsClientAuth | None = None
+    """How the client authenticates to Keycloak. `None` (the default): with `client_secret` it is
+    sent in the form (`client_secret_post`); without one only `client_id` is sent, and admin
+    access is refused. `TlsClientAuth()`: the client authenticates by its TLS certificate — only
+    `client_id` is sent, admin access works without a secret, and `client_secret` must not be set
+    (a configuration error). No SDK client certificate is required (a proxy may present it)."""
 
     def __post_init__(self) -> None:
         for name in ("server_url", "realm", "client_id"):
@@ -202,10 +225,25 @@ class KeycloakConfig:
         if not math.isfinite(self.clock_skew) or self.clock_skew < 0:
             raise KeycloakConfigError("clock_skew must be >= 0")
         _require_tls_files(self.tls_ca_file, self.tls_client_cert, self.tls_client_key)
+        _require_client_authentication(self.client_authentication, self.client_secret)
 
     def __repr__(self) -> str:
         return (
             f"KeycloakConfig(server_url={self.server_url!r}, realm={self.realm!r}, "
             f"client_id={self.client_id!r}, client_secret={mask(self.client_secret)!r}, "
-            f"scopes={self.scopes!r})"
+            f"scopes={self.scopes!r}, client_authentication={self.client_authentication!r})"
+        )
+
+
+def _require_client_authentication(mode: object, client_secret: str | None) -> None:
+    """`client_authentication` 은 `None` 또는 `TlsClientAuth` — 그 밖의 값은 필드 이름만 싣는다
+    (값을 인용하지 않는다). `TlsClientAuth` 와 비밀은 함께 둘 수 없다 — 빈 문자열도 설정한 값이다
+    (`None` 만 미설정). 오류는 비밀을 싣지 않는다."""
+    if mode is None:
+        return
+    if not isinstance(mode, TlsClientAuth):
+        raise KeycloakConfigError("client_authentication must be TlsClientAuth or None")
+    if client_secret is not None:
+        raise KeycloakConfigError(
+            "client_secret must not be set when client authentication is tls_client_auth"
         )

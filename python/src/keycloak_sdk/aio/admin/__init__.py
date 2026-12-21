@@ -5,9 +5,10 @@ python-keycloak's `KeycloakAdmin`.
 with the client credentials grant, so it needs `config.client_secret`, and its creation is
 deferred until the point where it is actually needed (the first `raw`/resource access) so that
 `AsyncAdminClient` itself can be constructed even with a secretless configuration (supporting
-the case where a public client uses only auth and not admin). Being a network boundary, it is
-excluded from the coverage gate (pyproject `[tool.coverage.run].omit`); the resource facades
-(`users`/`clients`/`realms`/`roles`/`groups`) carry the logic and are unit-verified with mocks.
+the case where a public client uses only auth and not admin). As in sync, `TlsClientAuth` needs
+no secret. Being a network boundary, it is excluded from the coverage gate (pyproject
+`[tool.coverage.run].omit`); the resource facades (`users`/`clients`/`realms`/`roles`/`groups`)
+carry the logic and are unit-verified with mocks.
 """
 
 from __future__ import annotations
@@ -62,7 +63,8 @@ class AsyncAdminClient:
         if self._admin is None:
             if self._closed:
                 raise KeycloakSdkError("AdminClient is closed")
-            if self._config.client_secret is None:
+            # sync 미러와 같다 — `tls_client_auth` 는 비밀 없이 자기 그랜트를 받는다.
+            if self._config.client_secret is None and self._config.client_authentication is None:
                 raise KeycloakConfigError(
                     "admin API access requires client_secret (client-credentials grant)"
                 )

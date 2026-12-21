@@ -47,10 +47,18 @@ public class KeycloakConfig(
      * set; with this unset, the container's policy governs admin TLS as before.
      */
     public val sslContext: SSLContext? = null,
+    /**
+     * How the client authenticates when it is not by [clientSecret] — see [ClientAuthentication]. `null` (the default)
+     * keeps today's behaviour: ClientSecretBasic with a secret, a public client without one.
+     * [ClientAuthentication.TlsClientAuth] makes a confidential client that authenticates by its TLS certificate; setting
+     * a `clientSecret` with it is refused at construction with [KeycloakConfigException].
+     */
+    public val clientAuthentication: ClientAuthentication? = null,
 ) {
     // ⚠️ 1.1.0 소비자 바이너리 호환 — frontendUrl 을 끝에 붙여 주 생성자의 JVM 시그니처(전체 인자 · 합성 `$default`)가 바뀌었다.
     // 옛 꼴을 같은 기본값으로 남기고 Kotlin 소스에서는 숨긴다(HIDDEN — 이름 인자 호출이 두 생성자 사이에서 모호해지지 않는다).
-    // japicmp(kotlin-ci api-compat)가 그 둘의 삭제를 잡는다 · FrontendUrlTest 가 리플렉션으로 부른다.
+    // japicmp(kotlin-ci api-compat)가 그 둘의 삭제를 잡는다 · FrontendUrlTest 가 리플렉션으로 부른다. 그 뒤에 붙은 sslContext ·
+    // clientAuthentication 도 미출시라 같은 하나가 덮는다(기준선은 직전 정식 릴리스 1.1.0 — 미출시 중간 꼴은 숨은 생성자를 두지 않는다).
     @Deprecated("Kept for binary compatibility with 1.1.0; use the constructor with frontendUrl.", level = DeprecationLevel.HIDDEN)
     public constructor(
         serverUrl: String,
@@ -76,6 +84,7 @@ public class KeycloakConfig(
         readTimeout,
         clockSkew,
         jwksMinRefetch,
+        null,
         null,
         null,
     )
@@ -139,6 +148,11 @@ public class KeycloakConfig(
                 throw KeycloakConfigException("sslContext must be an initialised TLS context")
             }
         }
+        // 인증서로 인증하는 클라이언트에 시크릿을 함께 주면 어느 쪽을 보낼지 모호하다 — 구성 시점에 거부한다(빈 배열도 「설정됨」이다).
+        // 메시지는 필드 이름만 싣는다(시크릿 값은 되울리지 않는다).
+        if (clientAuthentication == ClientAuthentication.TlsClientAuth && clientSecret != null) {
+            throw KeycloakConfigException("clientSecret must not be set when client authentication is tls_client_auth")
+        }
     }
 
     private fun requireTimeoutMillis(
@@ -156,7 +170,10 @@ public class KeycloakConfig(
         }
     }
 
-    override fun toString(): String = "KeycloakConfig(serverUrl=$serverUrl, realm=$realm, clientId=$clientId, clientSecret=${mask(secret)})"
+    // 인증 방식은 설정했을 때만 싣는다 — 기본 모드의 문자열은 그대로다.
+    override fun toString(): String =
+        "KeycloakConfig(serverUrl=$serverUrl, realm=$realm, clientId=$clientId, clientSecret=${mask(secret)}" +
+            (clientAuthentication?.let { ", clientAuthentication=${it.method}" } ?: "") + ")"
 }
 
 // serverUrl · realm 규칙의 유일한 구현 — KeycloakConfig 와 공개 `OidcEndpoints.forRealm(serverUrl, realm)` 이 같이 쓴다. 같은 입력이면

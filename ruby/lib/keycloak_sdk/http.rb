@@ -706,12 +706,30 @@ module KeycloakSdk
       raise TransportError, "token endpoint transport error: #{RedactedCause.describe(e)}", cause: RedactedCause.new(e)
     end
 
-    # 토큰 엔드포인트 요청의 클라이언트 인증 머리 — HTTP Basic(id·secret 을 각각 form-url-encode 한 뒤 base64 — RFC 6749
-    # §2.3.1, nil 은 빈 값). `AuthClient` 의 그랜트와 `ClientCredentialsTokenProvider` 가 이것 하나를 쓴다(등록부
-    # client-credentials-implemented-twice — provider 는 id·secret 을 본문에 실었다).
-    def client_basic(config)
+    # 시크릿이 설정됐는가 — nil 과 정확히 "" 는 없다(공백뿐인 값은 시크릿이다). `Config` 의 tls_client_auth 검사와 요청
+    # 모양이 이것 하나를 쓴다.
+    def secret?(secret)
+      !(secret.nil? || secret == "")
+    end
+
+    # 토큰 엔드포인트 요청(세 그랜트 · `ClientCredentialsTokenProvider`)의 클라이언트 인증 — [머리, 본문에 더할 필드].
+    # 시크릿이 있으면 HTTP Basic(id·secret 을 각각 form-url-encode 한 뒤 base64 — RFC 6749 §2.3.1)이고 본문에는 싣지
+    # 않는다(등록부 client-credentials-implemented-twice). 없으면(기본 방식의 공개 클라이언트 · tls_client_auth) 머리 없이
+    # `client_id` 를 본문에 싣는다 — Keycloak 26.6 의 x509 클라이언트는 Basic `id:`(빈 암호)를 400 "Missing client_id
+    # parameter" 로 거부했다(실측 · 예전 모양).
+    def client_auth(config)
+      return [{}, { client_id: config.client_id }] unless secret?(config.client_secret)
+
       pair = [config.client_id, config.client_secret].map { |v| URI.encode_www_form_component(v) }.join(":")
-      { "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }
+      [{ "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }, {}]
+    end
+
+    # introspection · logout 본문의 클라이언트 필드 — `client_id` 와, 시크릿이 있을 때만 `client_secret`(예전에는 nil
+    # 시크릿이 Faraday 의 인코더에서 맨 `client_secret` 키로 나갔다).
+    def client_form(config)
+      form = { client_id: config.client_id }
+      form[:client_secret] = config.client_secret if secret?(config.client_secret)
+      form
     end
 
     # 그랜트 폼에서 보내지 않는 값(nil · 공백뿐인 문자열)을 뺀 폼 — 그래서 빈 scope 는 매개변수째 빠진다. 두 그랜트가 같다.

@@ -84,6 +84,7 @@ from keycloak_sdk import (
     KeycloakNotFoundError,
     KeycloakSdkError,
     KeycloakTransportError,
+    TlsClientAuth,
     TokenKeyError,
     TokenSignatureError,
     TokenValidationError,
@@ -348,6 +349,12 @@ def _sync_roots(
     assert len(ar.code_verifier) >= 43
     assert (vt.subject, ir.active) == ("u1", True)
 
+    # tls_client_auth — 비밀 없는 기밀 클라이언트. admin 의 자기 그랜트가 돈 뒤의 상태를 걷는다.
+    tls_cfg = replace(cfg, client_secret=None, client_authentication=TlsClientAuth())
+    tls = stack.enter_context(KeycloakClient.create(tls_cfg))
+    tls.admin.users.get("u1")
+    assert _cached_admin_token(tls.admin) == ACCESS
+
     bad = stack.enter_context(KeycloakClient.create(replace(cfg, realm="bad")))
     errors: list[tuple[str, Exception, type[Exception]]] = [
         ("auth 401", _caught(bad.auth.client_credentials_token), KeycloakAuthError),
@@ -373,6 +380,11 @@ def _sync_roots(
             ),
             KeycloakConfigError,
         ),
+        (
+            "config tls_client_auth with secret",
+            _caught(lambda: replace(cfg, client_authentication=TlsClientAuth())),
+            KeycloakConfigError,
+        ),
         ("admin 404", _caught(lambda: admin.users.get("missing")), KeycloakNotFoundError),
         (
             "admin 409",
@@ -387,6 +399,7 @@ def _sync_roots(
 
     roots: list[tuple[str, object]] = [
         ("KeycloakClient.create", kc),
+        ("tls_client_auth KeycloakClient", tls),
         ("admin", admin),
         ("admin.users", admin.users),
         ("admin.clients", admin.clients),

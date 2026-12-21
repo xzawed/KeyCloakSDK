@@ -26,6 +26,7 @@ public final class KeycloakConfig {
   private final Duration connectTimeout, readTimeout, clockSkew;
   private final Duration jwksMinRefetch;           // 미해결 kid 재조회 최소 간격(DoS 증폭 상한)
   private final javax.net.ssl.SSLContext sslContext; // nullable — 미설정이면 JVM 기본 TLS
+  private final ClientAuthentication clientAuthentication; // nullable — 미설정이면 기본(시크릿이면 Basic · 없으면 공개 클라이언트)
 
   private KeycloakConfig(Builder b) {
     this.serverUrl = Builder.canonicalServerUrl(b.serverUrl); this.realm = b.realm; this.clientId = b.clientId;
@@ -37,6 +38,7 @@ public final class KeycloakConfig {
     this.connectTimeout = b.connectTimeout; this.readTimeout = b.readTimeout;
     this.clockSkew = b.clockSkew; this.jwksMinRefetch = b.jwksMinRefetch;
     this.sslContext = b.sslContext;
+    this.clientAuthentication = b.clientAuthentication;
   }
   /**
    * The server URL in canonical form — the scheme lowercased, the port without leading zeros and dropped when it is the
@@ -86,6 +88,11 @@ public final class KeycloakConfig {
    * {@link Builder#sslContext}.
    */
   public javax.net.ssl.SSLContext getSslContext() { return sslContext; }
+  /**
+   * How the client authenticates without a secret, or {@code null} (the default) — see
+   * {@link Builder#clientAuthentication}.
+   */
+  public ClientAuthentication getClientAuthentication() { return clientAuthentication; }
 
   public static Builder builder() { return new Builder(); }
 
@@ -101,6 +108,7 @@ public final class KeycloakConfig {
     private Duration clockSkew = Duration.ofSeconds(30);
     private Duration jwksMinRefetch = Duration.ofSeconds(30);   // Nimbus DEFAULT_RATE_LIMIT_MIN_INTERVAL(30s) 동형
     private javax.net.ssl.SSLContext sslContext;
+    private ClientAuthentication clientAuthentication;
 
     public Builder serverUrl(String v) { this.serverUrl = v; return this; }
     /**
@@ -142,6 +150,17 @@ public final class KeycloakConfig {
      * when no context is set; with this unset, the container's policy governs admin TLS as before.
      */
     public Builder sslContext(javax.net.ssl.SSLContext v) { this.sslContext = v; return this; }
+    /**
+     * How the client authenticates when it does not use a client secret. Unset or {@code null} keeps the default — HTTP
+     * Basic with clientSecret, or a public client without one (client_credentials, introspection and the admin client
+     * then refuse with {@link KeycloakConfigException}). {@link ClientAuthentication#tlsClientAuth()} makes the client
+     * confidential through its TLS client certificate (RFC 8705 §2.1): every request that identifies the client sends
+     * {@code client_id} as a form field with no {@code Authorization} header and no {@code client_secret}, and those
+     * operations no longer refuse. The certificate may come from {@link #sslContext} or from a proxy in front of
+     * Keycloak. {@link #build()} refuses it together with a clientSecret:
+     * {@code clientSecret must not be set when client authentication is tls_client_auth}.
+     */
+    public Builder clientAuthentication(ClientAuthentication v) { this.clientAuthentication = v; return this; }
 
     public KeycloakConfig build() {
       require(serverUrl, "serverUrl"); require(realm, "realm"); require(clientId, "clientId");
@@ -165,6 +184,10 @@ public final class KeycloakConfig {
       requireNonNegative(jwksMinRefetch, "jwksMinRefetch");
       requireMillis(jwksMinRefetch, "jwksMinRefetch");
       requireTlsContext(sslContext);
+      // 인증서로 인증하는 기밀 클라이언트에 시크릿을 함께 두면 어느 쪽을 보낼지가 모호하다 — 설정 오류다. 시크릿 값은 싣지 않는다.
+      if (clientAuthentication != null && clientSecret != null)
+        throw new KeycloakConfigException("clientSecret must not be set when client authentication is "
+            + clientAuthentication.method(), null);
       return new KeycloakConfig(this);
     }
     // 핀 밖의 이름은 설정에서 거부한다 — 지나가면 검증기가 만들어진 뒤 모든 토큰이 「algorithm not allowed」 로 거부됐다

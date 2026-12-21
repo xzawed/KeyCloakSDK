@@ -62,13 +62,15 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
         RefreshIntervalSeconds = cfg.JwksMinRefetchSeconds,
     };
 
-    /// <summary>Lazily builds the admin facade (client-credentials). Throws before any network if clientSecret is absent.</summary>
+    /// <summary>Lazily builds the admin facade (client-credentials). Throws before any network if clientSecret is absent —
+    /// unless <see cref="KeycloakConfig.ClientAuthentication"/> is set (<see cref="ClientAuthentication.TlsClientAuth"/>: the
+    /// grant authenticates with the TLS client certificate).</summary>
     /// <exception cref="ObjectDisposedException">This client was disposed — before the call, or while it was building the
     /// facade (the facade it built is then disposed, not returned).</exception>
     public async Task<AdminClient> AdminAsync(CancellationToken ct = default)
     {
         ThrowIfDisposed();
-        if (_config.ClientSecret is null)
+        if (_config.ClientSecret is null && _config.ClientAuthentication is null)
             throw new KeycloakConfigException("clientSecret is required to use the admin client.");
         if (Volatile.Read(ref _admin) is { } cached) return cached;
 

@@ -269,6 +269,9 @@ public sealed class FacadeDumpTests
         var bad = KeycloakClient.Create(cfg with { Realm = "bad" });
         var down = KeycloakClient.Create(cfg with { ServerUrl = "http://127.0.0.1:1" });
         var noSecret = KeycloakClient.Create(cfg with { ClientSecret = null });
+        // tls_client_auth — 시크릿 없는 기밀 클라이언트(RFC 8705 §2). 방식 객체는 설정에만 실린다 — 이 뿌리가 없으면 그 타입이 안 닿는다.
+        var tls = KeycloakClient.Create(cfg with { ClientSecret = null, ClientAuthentication = ClientAuthentication.TlsClientAuth });
+        set.Owned.Add(tls);
         // 형식이 틀린 200 응답 둘 — 하위 예외가 응답을 인용하는 자리(MalformedTokenResponseTests 가 모양 전부를 잰다).
         var form = KeycloakClient.Create(cfg with { Realm = "form" });
         var junk = KeycloakClient.Create(cfg with { Realm = "junk" });
@@ -345,6 +348,7 @@ public sealed class FacadeDumpTests
             ("AdminClient.CreateAsync (injected provider)", injected), ("KeycloakClient.Create", kc),
             ("KeycloakConfig", cfg), ("OidcEndpoints.For", ep), ("JwtValidatorOptions", opts),
             ("JwtValidator (public ctor)", validator), ("AuthClient (public ctor)", lowLevel),
+            ("KeycloakClient.Create (tls_client_auth)", tls),
         });
         set.Roots.AddRange(errors.Select(e => (e.Name, (object)e.Error)));
 

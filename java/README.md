@@ -96,6 +96,10 @@ try (KeycloakClient client = KeycloakClient.create(config)) {
 
 > **Audience on a default realm** — `validate()` requires the token's `aud` to contain `expectedAudience`, which defaults to your `clientId`. A stock Keycloak realm does *not* put the client id into a client-credentials token's `aud`, so on a default realm step 2 fails. To fix it, either set `.expectedAudience("my-api")` to the audience your realm actually issues (also the right setting when the token targets a resource server rather than the requesting client), or add an *Audience* protocol mapper to the client in Keycloak.
 
+### Client authentication without a secret (`tls_client_auth`)
+
+For a confidential client that Keycloak authenticates by its TLS client certificate (client authenticator *X509 Certificate*, RFC 8705 §2.1), set `.clientAuthentication(ClientAuthentication.tlsClientAuth())` (in `io.github.xzawed.keycloak.core`) and no `clientSecret`. Every request that identifies the client — client credentials, code exchange, refresh, introspection, logout, `ClientCredentialsTokenProvider` and the admin client's own grant — then sends `client_id` as a form field, with no `Authorization` header and no `client_secret`, and client credentials, introspection and `admin()` no longer refuse for lack of a secret. Present the certificate with `.sslContext(...)` (its key managers), or let a proxy in front of Keycloak present it — the SDK does not require an `SSLContext`. Setting both a `clientSecret` and `tlsClientAuth()` fails `build()` with `KeycloakConfigException` (`clientSecret must not be set when client authentication is tls_client_auth`). Unset (`null`, the default) behaves as before; without a secret, requests already sent `client_id` in the form and never an `Authorization` header.
+
 ## Security defaults
 
 - **Algorithm pinning** — the accepted signature algorithms are fixed by config (`RS256` by default); `alg: none` and header-supplied algorithms are rejected.

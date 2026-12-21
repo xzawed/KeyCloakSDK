@@ -19,6 +19,7 @@ export {
 // 설정
 export {
   defineConfig,
+  type ClientAuthentication,
   type KeycloakConfig,
   type KeycloakConfigInput,
   type KeycloakTlsConfig,

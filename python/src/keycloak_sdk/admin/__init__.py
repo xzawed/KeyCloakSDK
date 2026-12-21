@@ -4,9 +4,10 @@
 needs `config.client_secret`, and its creation is deferred until the point where it is actually
 needed (the first `raw`/resource access) so that `AdminClient` itself can be constructed even
 with a secretless configuration (supporting the case where a public client uses only auth and
-not admin). Being a network boundary, it is excluded from the coverage gate (pyproject
-`[tool.coverage.run].omit`); the resource facades (4.2 through 4.4) carry the logic and are
-unit-verified with mocks.
+not admin). With `client_authentication=TlsClientAuth()` no secret is needed: the grant sends
+`client_id` only and the TLS client certificate authenticates. Being a network boundary, it is
+excluded from the coverage gate (pyproject `[tool.coverage.run].omit`); the resource facades
+(4.2 through 4.4) carry the logic and are unit-verified with mocks.
 
 The resource accessors (`users`/`clients`/`realms`/`roles`/`groups`) are added step by step in
 WBS 4.2 through 4.4.
@@ -59,7 +60,10 @@ class AdminClient:
         if self._admin is None:
             if self._closed:
                 raise KeycloakSdkError("AdminClient is closed")
-            if self._config.client_secret is None:
+            # `tls_client_auth` 는 비밀 없는 기밀 클라이언트다 — 거부하지 않고, 비밀 없이 만든
+            # `KeycloakAdmin` 의 자기 그랜트가 폼에 client_id 만 싣는다(python-keycloak 7.1.1
+            # `_add_secret_key` · 헤더 없음 — test_tls_client_auth).
+            if self._config.client_secret is None and self._config.client_authentication is None:
                 raise KeycloakConfigError(
                     "admin API access requires client_secret (client-credentials grant)"
                 )

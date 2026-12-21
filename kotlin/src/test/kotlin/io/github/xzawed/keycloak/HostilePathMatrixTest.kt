@@ -159,11 +159,11 @@ private val HP_UNDETERMINED_EXEMPT: Map<String, String> =
             "fetch 는 소비자가 주는 suspend 부여 함수라 타입으로 합성하지 않는다 — 생성자는 받아 저장만 하고(tokenprovider.kt), " +
             "그 함수를 부르는 부여는 accessToken 행(TOKEN_GRANT, 빌더가 auth.clientCredentialsToken 으로 배선)이 잰다",
         "KeycloakConfig.<init>(String,String,String,CharArray?,List,String?,List,Duration,Duration,Duration,Duration,String?," +
-            "SSLContext?)" to
+            "SSLContext?,ClientAuthentication?)" to
             "URL 자리가 둘(serverUrl · frontendUrl)이라 문자열 자리를 하나씩 바꾸는 대안 탐색으로는 둘 다 절대 URL 이 되지 않는다 — " +
-            "같은 본문을 frontendUrl = null · sslContext = null 로 부르는 숨은 1.1.0 생성자(11 인자) 행이 NONE 으로 분류되고, " +
-            "frontendUrl 이 든 값 생성 · 요청 없음은 FrontendUrlTest, sslContext 가 든 값 생성은 AuthMtlsTest 가 잰다(설정 생성자는 " +
-            "네트워크에 닿지 않는다)",
+            "같은 본문을 frontendUrl = null · sslContext = null · clientAuthentication = null 로 부르는 숨은 1.1.0 생성자(11 인자) 행이 " +
+            "NONE 으로 분류되고, frontendUrl 이 든 값 생성 · 요청 없음은 FrontendUrlTest, sslContext 가 든 값 생성은 AuthMtlsTest, " +
+            "clientAuthentication 이 든 값 생성 · 시크릿과의 충돌은 TlsClientAuthTest 가 잰다(설정 생성자는 네트워크에 닿지 않는다)",
     )
 
 /**

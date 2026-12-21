@@ -71,9 +71,9 @@ use keycloak_sdk::types::{
     UserRepresentation,
 };
 use keycloak_sdk::{
-    AdminClient, AuthClient, ClientCredentialsTokenProvider, JwtValidator, KeycloakClient,
-    KeycloakClientBuilder, KeycloakConfig, KeycloakError, OidcEndpoints, TokenProvider, TokenSet,
-    reqwest,
+    AdminClient, AuthClient, ClientAuthentication, ClientCredentialsTokenProvider, JwtValidator,
+    KeycloakClient, KeycloakClientBuilder, KeycloakConfig, KeycloakError, OidcEndpoints,
+    TokenProvider, TokenSet, reqwest,
 };
 use serde_json::{Value, json};
 use source_scan::{FnDecl, Scan, fn_body, read_sources, scan};
@@ -534,6 +534,7 @@ synth_const! {
     RealmRepresentation => Default::default(), Default::default();
     RoleRepresentation => Default::default(), Default::default();
     GroupRepresentation => Default::default(), Default::default();
+    ClientAuthentication => ClientAuthentication::TlsClientAuth, ClientAuthentication::TlsClientAuth;
 }
 
 impl<'c> Synth<'c> for reqwest::Client {
@@ -816,8 +817,16 @@ fn drivers() -> Vec<Driver> {
             Builder,
             |b, c| own(b).tls_identity_pem(c.a::<String>())
         ),
+        drv!(
+            "KeycloakClientBuilder::client_authentication",
+            Builder,
+            |b, c| own(b).client_authentication(c.a())
+        ),
         drv!("KeycloakClientBuilder::build", Builder, |b, c| own(b)
             .build()),
+        drv!("ClientAuthentication::method", Unit, |_, c| {
+            ClientAuthentication::TlsClientAuth.method()
+        }),
         drv!("KeycloakConfig::new", Unit, |_, c| {
             KeycloakConfig::new(c.a::<&str>(), c.a::<&str>(), c.a::<&str>())
         }),

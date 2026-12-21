@@ -468,8 +468,12 @@ public sealed class HostilePathMatrixTests
             else if (dumpTypes.Contains(t))
             {
                 // 어느 뿌리에도 안 닿는 타입(값 타입·오류 타입)은 영값 수신자다 — 상태가 필요한 새 타입이면 그 호출이 요청 없이 실패해
-                // UNDETERMINED 로 드러난다(Go 의 영값 수신자와 같다).
-                recv = RuntimeHelpers.GetUninitializedObject(t);
+                // UNDETERMINED 로 드러난다(Go 의 영값 수신자와 같다). 추상 타입(ClientAuthentication)은 만들 수 없으므로 걷기가 닿은
+                // 구체 하위 타입의 영값이다 — 전체 이름 순서로 첫 것.
+                var concrete = t.IsAbstract
+                    ? dumpTypes.Where(d => !d.IsAbstract && t.IsAssignableFrom(d)).OrderBy(d => d.FullName, StringComparer.Ordinal).First()
+                    : t;
+                recv = RuntimeHelpers.GetUninitializedObject(concrete);
                 recvName = "zero";
             }
         }

@@ -32,10 +32,10 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use keycloak_sdk::jwks::JwksStore;
 use keycloak_sdk::types::UserRepresentation;
 use keycloak_sdk::{
-    AdminClient, AdminError, AuthClient, AuthorizationRequest, ClientCredentialsTokenProvider,
-    IntrospectionResult, JwtValidator, KeycloakAdmin, KeycloakClient, KeycloakClientBuilder,
-    KeycloakConfig, KeycloakError, OidcEndpoints, SdkTokenSupplier, TokenProvider, TokenSet,
-    ValidatedToken, reqwest,
+    AdminClient, AdminError, AuthClient, AuthorizationRequest, ClientAuthentication,
+    ClientCredentialsTokenProvider, IntrospectionResult, JwtValidator, KeycloakAdmin,
+    KeycloakClient, KeycloakClientBuilder, KeycloakConfig, KeycloakError, OidcEndpoints,
+    SdkTokenSupplier, TokenProvider, TokenSet, ValidatedToken, reqwest,
 };
 use serde_json::json;
 use source_scan::{Scan, is_ident_char, read_sources, scan};
@@ -455,6 +455,7 @@ struct Fixture {
     cfg: KeycloakConfig,
     client: KeycloakClient,
     builder: KeycloakClientBuilder,
+    client_authentication: ClientAuthentication,
     injected: AdminClient,
     provider: Arc<ClientCredentialsTokenProvider>,
     low_auth: AuthClient,
@@ -795,7 +796,9 @@ async fn fixture() -> Fixture {
         builder: KeycloakClient::builder(cfg.clone())
             .frontend_url("https://kc-public.example")
             .tls_root_certificates_pem(TLS_ROOTS)
-            .tls_identity_pem(TLS_IDENTITY),
+            .tls_identity_pem(TLS_IDENTITY)
+            .client_authentication(ClientAuthentication::TlsClientAuth),
+        client_authentication: ClientAuthentication::TlsClientAuth,
         cfg,
         client,
         injected,
@@ -836,6 +839,7 @@ enum Node<'a> {
     AdminError(&'a AdminError),
     Client(&'a KeycloakClient),
     Builder(&'a KeycloakClientBuilder),
+    ClientAuth(&'a ClientAuthentication),
     Auth(&'a AuthClient),
     Admin(&'a AdminClient),
     Provider(&'a ClientCredentialsTokenProvider),
@@ -849,6 +853,10 @@ fn roots(fx: &Fixture) -> Vec<(String, Node<'_>)> {
         ("KeycloakConfig::new".into(), Node::Config(&fx.cfg)),
         ("KeycloakClient::new".into(), Node::Client(&fx.client)),
         ("KeycloakClient::builder".into(), Node::Builder(&fx.builder)),
+        (
+            "ClientAuthentication::TlsClientAuth".into(),
+            Node::ClientAuth(&fx.client_authentication),
+        ),
         (
             "AdminClient::new (injected)".into(),
             Node::Admin(&fx.injected),
@@ -976,6 +984,7 @@ impl Walker {
             Node::AdminError(v) => floors!(v),
             Node::Client(v) => floors!(v),
             Node::Builder(v) => floors!(v),
+            Node::ClientAuth(v) => floors!(v),
             Node::Auth(v) => floors!(v),
             Node::Admin(v) => floors!(v),
             Node::Provider(v) => floors!(v),

@@ -22,8 +22,15 @@ internal class AdminStubIdp(
         val authorization: String?,
     )
 
+    // 토큰 엔드포인트가 받은 요청 — Authorization 머리(없으면 null)와 폼 본문 그대로(클라이언트 인증 모양 시험이 읽는다).
+    data class Grant(
+        val authorization: String?,
+        val body: String,
+    )
+
     val grants = AtomicInteger()
     val seen: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
+    val grantRequests: MutableList<Grant> = Collections.synchronizedList(mutableListOf())
 
     private val server: HttpServer =
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
@@ -49,9 +56,10 @@ internal class AdminStubIdp(
         )
 
     private fun answer(ex: HttpExchange) {
-        ex.requestBody.readAllBytes()
+        val sent = String(ex.requestBody.readAllBytes(), Charsets.UTF_8)
         val (status, body) =
             if (ex.requestURI.path.endsWith("/protocol/openid-connect/token")) {
+                grantRequests += Grant(ex.requestHeaders.getFirst("Authorization"), sent)
                 grant(grants.incrementAndGet())
             } else {
                 val s = Seen(ex.requestMethod, ex.requestURI.toString(), ex.requestHeaders.getFirst("Authorization"))
