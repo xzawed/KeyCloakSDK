@@ -63,6 +63,11 @@ public sealed record KeycloakConfig
     /// makes); loading it from PKCS#12 gives it a persisted key.</para></summary>
     public X509Certificate2Collection? ClientCertificates { get; init; }
 
+    /// <summary>How the client authenticates when not with <see cref="ClientSecret"/> — see <see cref="Xzawed.Keycloak.ClientAuthentication"/>.
+    /// Unset (<c>null</c>) is today's behaviour. <see cref="Xzawed.Keycloak.ClientAuthentication.TlsClientAuth"/> refuses a
+    /// <see cref="ClientSecret"/> (any non-null value, <c>""</c> included).</summary>
+    public ClientAuthentication? ClientAuthentication { get; init; }
+
     /// <summary>Validates required fields, ServerUrl and FrontendUrl (when set), and returns a normalized copy
     /// (both URLs canonical, trailing '/' stripped; a FrontendUrl of exactly "" becomes null).</summary>
     public KeycloakConfig Normalized() => NormalizedCore(requireClientId: true);
@@ -81,6 +86,11 @@ public sealed record KeycloakConfig
             throw new KeycloakConfigException($"{nameof(Realm)} cannot be \".\" or \"..\"");
         if (requireClientId)
             Require(ClientId, nameof(ClientId));
+        // tls_client_auth 는 인증서로 인증한다 — 시크릿을 함께 두면 어느 쪽을 보낼지 모호하다. 값은 싣지 않는다. "" 도 설정이다
+        // (보내면 Basic `id:` · `client_secret=` 이 되어 그 모양이 바로 거부 대상이다).
+        if (ClientAuthentication is TlsClientAuthentication && ClientSecret is not null)
+            throw new KeycloakConfigException(
+                $"{nameof(ClientSecret)} must not be set when client authentication is {ClientAuthentication.Method}");
         if (SignatureAlgorithms.Count == 0)
             throw new KeycloakConfigException("SignatureAlgorithms must be non-empty");
         // 검증기가 공개 JWK 로 검증하지 못하는 이름(대소문자 다름 · none · HS · 오타 · EdDSA)은 모든 토큰을 거부한다 — 여기서 거부한다.
@@ -218,7 +228,8 @@ public sealed record KeycloakConfig
     public override string ToString() =>
         $"KeycloakConfig {{ ServerUrl = {ServerUrl}, Realm = {Realm}, ClientId = {ClientId}, " +
         $"ClientSecret = {(ClientSecret is null ? "(none)" : Masking.Mask(ClientSecret))}, " +
-        $"Scopes = [{string.Join(", ", Scopes)}] }}";
+        $"Scopes = [{string.Join(", ", Scopes)}], " +
+        $"ClientAuthentication = {ClientAuthentication?.Method ?? "(default)"} }}";
 }
 
 /// <summary>Masks clientSecret when a KeycloakConfig is JSON-serialized via System.Text.Json.
@@ -240,6 +251,8 @@ internal sealed class KeycloakConfigJsonConverter : JsonConverter<KeycloakConfig
         writer.WriteStartArray("scopes");
         foreach (var s in value.Scopes) writer.WriteStringValue(s);
         writer.WriteEndArray();
+        if (value.ClientAuthentication is null) writer.WriteNull("clientAuthentication");
+        else writer.WriteString("clientAuthentication", value.ClientAuthentication.Method);
         writer.WriteEndObject();
     }
 }

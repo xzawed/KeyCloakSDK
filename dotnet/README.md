@@ -60,6 +60,8 @@ Console.WriteLine($"created userId={userId}");
 
 > **Audience** — validation requires the token's `aud` to contain `ClientId`. A stock realm does *not* put the client id in a client-credentials token's `aud`, so on a default realm either set `ExpectedAudience = "my-api"` to the audience your realm issues, or add an *Audience* protocol mapper to the client in Keycloak.
 
+> **Client authentication** — with `ClientSecret` set, the grants and introspection send it as HTTP Basic and logout sends it in the form. With no secret (a public client), every request that names the client sends `client_id` in the form and neither an `Authorization` header nor a `client_secret` field. A confidential client that proves itself with its TLS client certificate (RFC 8705 `tls_client_auth`, Keycloak's *X509 Certificate* client authenticator) sets `ClientAuthentication = ClientAuthentication.TlsClientAuth` and leaves `ClientSecret` unset: requests take that same secretless shape, and `AdminAsync` builds without a secret. Setting both is a `KeycloakConfigException` (`ClientSecret must not be set when client authentication is tls_client_auth`). The certificate comes from `ClientCertificates`, or from a mesh or proxy in front of the SDK — the SDK does not require one.
+
 Dependency injection is **optional** — `KeycloakClient.Create(config)` works standalone. If you do use a container, register the client as a singleton:
 
 ```csharp

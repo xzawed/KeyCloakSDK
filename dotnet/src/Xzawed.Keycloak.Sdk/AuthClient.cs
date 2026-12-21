@@ -85,6 +85,14 @@ public sealed class AuthClient : ITokenSource
         return new AuthorizationRequest(url, codeVerifier, state, nonce);
     }
 
+    /// <summary>Where the grants and introspection put the client's credentials. With a secret: HTTP Basic, as always. With
+    /// none (a public client, or <see cref="ClientAuthentication.TlsClientAuth"/>): <c>client_id</c> alone in the form — Duende's
+    /// default style sent Basic <c>id:</c> there, which Keycloak's <c>client-x509</c> authenticator refuses (400 on the grant,
+    /// 401 on introspection, measured on 26.6). With <see cref="ClientCredentialStyle.PostBody"/> and a null secret Duende adds
+    /// no <c>client_secret</c> field (<c>TlsClientAuthTests</c>).</summary>
+    private ClientCredentialStyle CredentialStyle =>
+        _cfg.ClientSecret is null ? ClientCredentialStyle.PostBody : ClientCredentialStyle.AuthorizationHeader;
+
     public async Task<TokenSet> ClientCredentialsTokenAsync(CancellationToken ct = default)
     {
         var issuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -96,6 +104,7 @@ public sealed class AuthClient : ITokenSource
                 Address = _ep.Token,
                 ClientId = _cfg.ClientId,
                 ClientSecret = _cfg.ClientSecret,
+                ClientCredentialStyle = CredentialStyle,
                 Scope = _cfg.Scopes.Count > 0 ? string.Join(' ', _cfg.Scopes) : null,
             }, ct).ConfigureAwait(false);
         }
@@ -118,6 +127,7 @@ public sealed class AuthClient : ITokenSource
                 Address = _ep.Token,
                 ClientId = _cfg.ClientId,
                 ClientSecret = _cfg.ClientSecret,
+                ClientCredentialStyle = CredentialStyle,
                 Code = code,
                 RedirectUri = redirectUri,
                 CodeVerifier = codeVerifier,
@@ -163,6 +173,7 @@ public sealed class AuthClient : ITokenSource
                 Address = _ep.Token,
                 ClientId = _cfg.ClientId,
                 ClientSecret = _cfg.ClientSecret,
+                ClientCredentialStyle = CredentialStyle,
                 RefreshToken = refreshToken,
             }, ct).ConfigureAwait(false);
         }
@@ -180,6 +191,7 @@ public sealed class AuthClient : ITokenSource
             Address = _ep.Introspection,
             ClientId = _cfg.ClientId,
             ClientSecret = _cfg.ClientSecret,
+            ClientCredentialStyle = CredentialStyle,
             Token = token,
         };
         var arrival = ResponseArrival.On(request);
