@@ -148,7 +148,16 @@ class HostilePathMatrixTest {
   static final Map<String, String> UNDETERMINED_EXEMPT = Map.of(
       "KeycloakConfig.Builder.build()",
       "설정 검증 — 새 빌더는 serverUrl 이 없어 요청 없이 KeycloakConfigException 으로 거부된다(KeycloakConfig.java"
-          + " require). 네트워크 경로가 아니다");
+          + " require). 네트워크 경로가 아니다",
+      "ClientAuthentication.privateKeyJwt(String)",
+      "설정 검증 — 합성 문자열은 PKCS#8 PEM 이 아니라 요청 없이 KeycloakConfigException 으로 거부된다"
+          + "(ClientAssertionSigner.parse). 네트워크 경로가 아니다",
+      "ClientAuthentication.privateKeyJwt(String,String,String)",
+      "설정 검증 — 합성 알고리즘 문자열이 허용 목록 밖이라 요청 없이 KeycloakConfigException 으로 거부된다"
+          + "(ClientAssertionSigner.parse). 네트워크 경로가 아니다",
+      "ClientAuthentication.newClientAssertion(String,String)",
+      "로컬 서명 — 닿는 수신자(tls_client_auth)는 assertion 이 없어 IllegalStateException 이고, private_key_jwt 여도 요청을"
+          + " 보내지 않는다(PrivateKeyJwtConfigTest). 요청은 그것을 부르는 AuthClient · admin 그랜트 행이 잰다");
 
   /**
    * W3b 에서 빠져도 되는 CODE_EXCHANGE 행과 그 이유. nonce 대상은 **서명의 파라미터 이름**으로 파생하므로, nonce 를 다른

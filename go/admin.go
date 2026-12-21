@@ -49,7 +49,8 @@ func (a AdminClient) Format(f fmt.State, verb rune) { formatMasked(f, verb, a, a
 
 // newAdminClient builds the gocloak client, injects the read timeout, and
 // authenticates via client-credentials (single-flight cached). clientSecret is
-// required unless ClientAuthentication is TLSClientAuth; without it the call fails before any network access.
+// required unless ClientAuthentication is TLSClientAuth or PrivateKeyJWT; without it the call fails before any network
+// access.
 // newAdminTransport builds the hardened gocloak client both construction paths share.
 //
 // ⚠️ **This must stay the single place that applies the hardening.** The default path and the
@@ -128,7 +129,8 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 	// tls_client_auth authenticates the grant by the TLS client certificate, so it needs no secret. With an empty secret
 	// gocloak's GetToken sends no Authorization header and form client_id only (ClientSecret is `json:"-"` in its
 	// TokenOptions) — the shape Keycloak's X509 client authenticator accepts; Basic "id:" it refuses with 400.
-	if cfg.ClientSecret == "" && !cfg.tlsClientAuth() {
+	// private_key_jwt needs none either: its grant carries a fresh client assertion instead (adminGrant).
+	if cfg.ClientSecret == "" && !cfg.secretlessConfidential() {
 		return nil, &ConfigError{Msg: "clientSecret is required for admin client-credentials"}
 	}
 	gc, tr := newAdminTransport(cfg)
@@ -145,7 +147,9 @@ func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
 		ctx, kept := withLoginBody(ctx)
 		// The realm goes in as its issuer segment, so this grant targets the auth lane's token URL exactly
 		// (`/realms/%252e%252e/...`); the raw name sent `/realms/%2e%2e/...`, which Keycloak 26.6 answers 400.
-		jwt, err := gc.LoginClient(ctx, cfg.ClientID, cfg.ClientSecret, issuerSegment(cfg.Realm))
+		// adminGrant (client_assertion.go) is LoginClient, or with PrivateKeyJWT the same grant carrying a fresh client
+		// assertion; a signing failure comes back before any request and loginRefused hands it on unchanged.
+		jwt, err := adminGrant(ctx, gc, cfg)
 		// Not toSDKError: gocloak flattened the token response's error body into the message, and it reports a 2xx that
 		// carries an OAuth `error`, or a body without an access token, as a success (loginRefused, cause.go).
 		if refusal := loginRefused(jwt, err, capped, refused, below, kept, cfg.ClientSecret); refusal != nil {

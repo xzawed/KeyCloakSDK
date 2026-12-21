@@ -93,9 +93,21 @@ public sealed class AuthClient : ITokenSource
     private ClientCredentialStyle CredentialStyle =>
         _cfg.ClientSecret is null ? ClientCredentialStyle.PostBody : ClientCredentialStyle.AuthorizationHeader;
 
+    /// <summary>The <c>client_assertion</c> for one request under <see cref="ClientAuthentication.PrivateKeyJwt"/> — signed
+    /// fresh on every call, never cached (a reused jti is refused, measured on Keycloak 26.6); its audience is the realm issuer
+    /// the validator expects in <c>iss</c> (the frontend one when <see cref="KeycloakConfig.FrontendUrl"/> is set). An empty
+    /// <see cref="ClientAssertion"/> otherwise, which Duende leaves out of the form. With <see cref="CredentialStyle"/>
+    /// <see cref="ClientCredentialStyle.PostBody"/> (a secret is refused in this mode) Duende sends the two fields and
+    /// <c>client_id</c>, no <c>Authorization</c> header (<c>PrivateKeyJwtTests</c>).</summary>
+    /// <exception cref="KeycloakAuthException">Signing failed — <c>private_key_jwt client assertion could not be signed</c>.</exception>
+    private ClientAssertion Assertion() => _cfg.ClientAuthentication is PrivateKeyJwtAuthentication pk
+        ? new ClientAssertion { Type = PrivateKeyJwtAuthentication.AssertionType, Value = pk.CreateAssertion(_cfg.ClientId, _ep.Issuer) }
+        : new ClientAssertion();
+
     public async Task<TokenSet> ClientCredentialsTokenAsync(CancellationToken ct = default)
     {
         var issuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var assertion = Assertion();
         TokenResponse resp;
         try
         {
@@ -105,6 +117,7 @@ public sealed class AuthClient : ITokenSource
                 ClientId = _cfg.ClientId,
                 ClientSecret = _cfg.ClientSecret,
                 ClientCredentialStyle = CredentialStyle,
+                ClientAssertion = assertion,
                 Scope = _cfg.Scopes.Count > 0 ? string.Join(' ', _cfg.Scopes) : null,
             }, ct).ConfigureAwait(false);
         }
@@ -112,13 +125,14 @@ public sealed class AuthClient : ITokenSource
         {
             throw new KeycloakTransportException("token request timed out", ex);
         }
-        return ToTokenSet(resp, "Client credentials grant failed", issuedAt, _cfg.ClientSecret);
+        return ToTokenSet(resp, "Client credentials grant failed", issuedAt, _cfg.ClientSecret, assertion.Value);
     }
 
     public async Task<TokenSet> ExchangeCodeAsync(string code, string redirectUri, string codeVerifier,
                                                   string? nonce = null, CancellationToken ct = default)
     {
         var issuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var assertion = Assertion();
         TokenResponse resp;
         try
         {
@@ -128,6 +142,7 @@ public sealed class AuthClient : ITokenSource
                 ClientId = _cfg.ClientId,
                 ClientSecret = _cfg.ClientSecret,
                 ClientCredentialStyle = CredentialStyle,
+                ClientAssertion = assertion,
                 Code = code,
                 RedirectUri = redirectUri,
                 CodeVerifier = codeVerifier,
@@ -137,7 +152,8 @@ public sealed class AuthClient : ITokenSource
         {
             throw new KeycloakTransportException("token request timed out", ex);
         }
-        var tokens = ToTokenSet(resp, "Authorization code exchange failed", issuedAt, _cfg.ClientSecret, code, codeVerifier);
+        var tokens = ToTokenSet(resp, "Authorization code exchange failed", issuedAt, _cfg.ClientSecret, code, codeVerifier,
+                                assertion.Value);
 
         // NONCE: Duende does not auto-validate the id_token (unlike openid-client). Fully validate it with
         // ValidateIdTokenAsync — the one id_token check, public too (signature/alg pin/iss/exp on the hardened
@@ -165,6 +181,7 @@ public sealed class AuthClient : ITokenSource
     public async Task<TokenSet> RefreshAsync(string refreshToken, CancellationToken ct = default)
     {
         var issuedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var assertion = Assertion();
         TokenResponse resp;
         try
         {
@@ -174,6 +191,7 @@ public sealed class AuthClient : ITokenSource
                 ClientId = _cfg.ClientId,
                 ClientSecret = _cfg.ClientSecret,
                 ClientCredentialStyle = CredentialStyle,
+                ClientAssertion = assertion,
                 RefreshToken = refreshToken,
             }, ct).ConfigureAwait(false);
         }
@@ -181,7 +199,7 @@ public sealed class AuthClient : ITokenSource
         {
             throw new KeycloakTransportException("token request timed out", ex);
         }
-        return ToTokenSet(resp, "Token refresh failed", issuedAt, _cfg.ClientSecret, refreshToken);
+        return ToTokenSet(resp, "Token refresh failed", issuedAt, _cfg.ClientSecret, refreshToken, assertion.Value);
     }
 
     public async Task<IntrospectionResult> IntrospectAsync(string token, CancellationToken ct = default)
@@ -192,6 +210,7 @@ public sealed class AuthClient : ITokenSource
             ClientId = _cfg.ClientId,
             ClientSecret = _cfg.ClientSecret,
             ClientCredentialStyle = CredentialStyle,
+            ClientAssertion = Assertion(),
             Token = token,
         };
         var arrival = ResponseArrival.On(request);
@@ -234,7 +253,7 @@ public sealed class AuthClient : ITokenSource
         // A 200 that does not name an OAuth error is a result only when its media type is application/json. When the
         // parser threw, a non-JSON 200 was already refused above. Otherwise the label is judged inside ThrowIfError,
         // before a body that is not UTF-8 or not JSON, and after a usable error (I2 · I3).
-        ThrowIfError(resp, "Token introspection failed", "introspection transport failure", new[] { _cfg.ClientSecret, token },
+        ThrowIfError(resp, "Token introspection failed", "introspection transport failure", new[] { _cfg.ClientSecret, token, request.ClientAssertion.Value },
             IntroNotJson, "introspection response names a member more than once");
 
         var claims = resp.Claims.GroupBy(c => c.Type)
@@ -252,6 +271,11 @@ public sealed class AuthClient : ITokenSource
             ["refresh_token"] = refreshToken,
         };
         if (_cfg.ClientSecret is { } secret) form["client_secret"] = secret;
+        if (Assertion() is { Type: { } assertionType, Value: { } assertion })
+        {
+            form["client_assertion_type"] = assertionType;
+            form["client_assertion"] = assertion;
+        }
 
         HttpResponseMessage resp;
         try

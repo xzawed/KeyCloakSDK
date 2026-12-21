@@ -717,18 +717,26 @@ module KeycloakSdk
     # 않는다(등록부 client-credentials-implemented-twice). 없으면(기본 방식의 공개 클라이언트 · tls_client_auth) 머리 없이
     # `client_id` 를 본문에 싣는다 — Keycloak 26.6 의 x509 클라이언트는 Basic `id:`(빈 암호)를 400 "Missing client_id
     # parameter" 로 거부했다(실측 · 예전 모양).
+    # private_key_jwt 는 시크릿이 없으므로(Config 가 함께 두기를 거부한다) 머리 없이 `client_form` 의 단언 필드를 싣는다.
     def client_auth(config)
-      return [{}, { client_id: config.client_id }] unless secret?(config.client_secret)
+      return [{}, client_form(config)] unless secret?(config.client_secret)
 
       pair = [config.client_id, config.client_secret].map { |v| URI.encode_www_form_component(v) }.join(":")
       [{ "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }, {}]
     end
 
-    # introspection · logout 본문의 클라이언트 필드 — `client_id` 와, 시크릿이 있을 때만 `client_secret`(예전에는 nil
-    # 시크릿이 Faraday 의 인코더에서 맨 `client_secret` 키로 나갔다).
+    # introspection · logout 본문의(그리고 시크릿 없는 토큰 요청의) 클라이언트 필드 — `client_id` 와, private_key_jwt 면 그
+    # 요청마다 새로 서명한 `client_assertion_type` · `client_assertion`(aud 는 SDK 의 issuer — frontend_url 이 있으면 그
+    # 공개 주소), 시크릿이 있을 때만 `client_secret`(예전에는 nil 시크릿이 Faraday 의 인코더에서 맨 `client_secret` 키로
+    # 나갔다).
     def client_form(config)
       form = { client_id: config.client_id }
-      form[:client_secret] = config.client_secret if secret?(config.client_secret)
+      auth = config.client_authentication
+      if auth.is_a?(PrivateKeyJwt)
+        form.merge!(auth.__send__(:form_fields, config.client_id, OidcEndpoints.from_config(config).issuer))
+      elsif secret?(config.client_secret)
+        form[:client_secret] = config.client_secret
+      end
       form
     end
 

@@ -28,5 +28,6 @@
   <ItemGroup>
     <None Update="testdata/it-realm-realm.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
     <None Update="testdata/tls/*.pem"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
+    <None Update="testdata/pkjwt/*.pem"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
   </ItemGroup>
 </Project>

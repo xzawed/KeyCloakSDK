@@ -73,7 +73,7 @@ use keycloak_sdk::types::{
 use keycloak_sdk::{
     AdminClient, AuthClient, ClientAuthentication, ClientCredentialsTokenProvider, JwtValidator,
     KeycloakClient, KeycloakClientBuilder, KeycloakConfig, KeycloakError, OidcEndpoints,
-    TokenProvider, TokenSet, reqwest,
+    PrivateKeyJwt, TokenProvider, TokenSet, reqwest,
 };
 use serde_json::{Value, json};
 use source_scan::{FnDecl, Scan, fn_body, read_sources, scan};
@@ -104,12 +104,20 @@ const CERTS_SUFFIX: &str = "/protocol/openid-connect/certs";
 
 /// 구동이 없어도(= UNDETERMINED) 되는 선언과 그 이유. **이유 없는 면제는 넣지 않는다.** 선언 집합에 없거나
 /// 구동이 생긴 항목은 낡은 면제로 실패한다.
-const UNDETERMINED_EXEMPT: &[(&str, &str)] = &[(
-    "<SdkTokenSupplier as KeycloakTokenSupplier>::get",
-    "admin→토큰 어댑터(admin.rs) — 소비자가 값을 얻을 길이 없다(공개 생성자가 없고 KeycloakAdmin 의 \
-     token_supplier 필드는 비공개). 그것이 내는 토큰 요청은 부른 AdminClient 메서드의 행에 잡히고, \
-     raw() 로 닿는 길은 §4(b) 의 foreign 메서드뿐이다",
-)];
+const UNDETERMINED_EXEMPT: &[(&str, &str)] = &[
+    (
+        "<SdkTokenSupplier as KeycloakTokenSupplier>::get",
+        "admin→토큰 어댑터(admin.rs) — 소비자가 값을 얻을 길이 없다(공개 생성자가 없고 KeycloakAdmin 의 \
+         token_supplier 필드는 비공개). 그것이 내는 토큰 요청은 부른 AdminClient 메서드의 행에 잡히고, \
+         raw() 로 닿는 길은 §4(b) 의 foreign 메서드뿐이다",
+    ),
+    (
+        "PrivateKeyJwt::new",
+        "키를 파싱만 하는 생성자(private_key_jwt.rs) — 네트워크가 없다. 합성 인자(JWS 문자열 · Some(JWS))는 규칙 1 \
+         (알고리즘 허용 목록)이 요청 없이 거부해 「요청 없는 실패」로 읽힌다. 거부 규칙 다섯과 순서는 \
+         tests/private_key_jwt.rs 가, 그 키가 서명하는 요청은 같은 파일의 그랜트 · admin 행이 잰다",
+    ),
+];
 
 /// 선언 집합에서 **규칙으로** 빼는 트레이트 impl — 이름 목록이 아니라 트레이트로. 렌더링(`fmt`)이고, 그
 /// 출력의 비밀 누출은 `facade_dump.rs` 가 판정한다.
@@ -826,6 +834,9 @@ fn drivers() -> Vec<Driver> {
             .build()),
         drv!("ClientAuthentication::method", Unit, |_, c| {
             ClientAuthentication::TlsClientAuth.method()
+        }),
+        drv!("PrivateKeyJwt::new", Unit, |_, c| {
+            PrivateKeyJwt::new(c.a::<&str>(), c.a(), c.a())
         }),
         drv!("KeycloakConfig::new", Unit, |_, c| {
             KeycloakConfig::new(c.a::<&str>(), c.a::<&str>(), c.a::<&str>())

@@ -35,7 +35,7 @@ use keycloak_sdk::{
     AdminClient, AdminError, AuthClient, AuthorizationRequest, ClientAuthentication,
     ClientCredentialsTokenProvider, IntrospectionResult, JwtValidator, KeycloakAdmin,
     KeycloakClient, KeycloakClientBuilder, KeycloakConfig, KeycloakError, OidcEndpoints,
-    SdkTokenSupplier, TokenProvider, TokenSet, ValidatedToken, reqwest,
+    PrivateKeyJwt, SdkTokenSupplier, TokenProvider, TokenSet, ValidatedToken, reqwest,
 };
 use serde_json::json;
 use source_scan::{Scan, is_ident_char, read_sources, scan};
@@ -59,6 +59,19 @@ const PASSWORD: &str = "ADMIN-PASSWORD-CANARY-DUMP";
 /// `KeycloakClient::builder` 가 쥔 PEM — 신원 PEM 은 개인 키를 담는다. `build` 전까지는 파싱하지 않으므로 아무 바이트나 된다.
 const TLS_IDENTITY: &str = "TLS-IDENTITY-PEM-CANARY-DUMP";
 const TLS_ROOTS: &str = "TLS-ROOTS-PEM-CANARY-DUMP";
+
+/// A `private_key_jwt` test key (`tests/fixtures/pkjwt`, `TESTING KEY` marker swapped back) and its PEM body — the
+/// canary: the base64 body lines joined, so any 8-byte window of the key material counts.
+fn pkjwt_pem(name: &str) -> (String, String) {
+    let pem = std::fs::read_to_string(format!(
+        "{}/tests/fixtures/pkjwt/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("pkjwt fixture")
+    .replace("TESTING KEY", "PRIVATE KEY");
+    let body = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+    (pem, body)
+}
 const REALM: &str = "r";
 const CLIENT_ID: &str = "c";
 
@@ -224,6 +237,14 @@ fn secret_fields() -> Vec<(&'static str, SecretField)> {
             SecretField::Exempt(
                 "토큰 엔드포인트 URL 이다 — 낱말 `token` 이 겹친 이름뿐인 일치이고 비밀이 아니다. 비공개 필드라 공개 \
                  접근자가 없다",
+            ),
+        ),
+        (
+            "PrivateKeyJwt.key_pair",
+            SecretField::Exempt(
+                "개인 키(`ring` 키 쌍)다 — 공개 접근자가 없다(의도). 손 `Debug` 가 방식 · alg · kid 만 찍고, 뿌리 \
+                 `PrivateKeyJwt::new` · `ClientAuthentication::PrivateKeyJwt` 가 그 PEM 본문을 카나리아(`PKJWT_PEM`)로 \
+                 심어 어느 8자 조각도 안 찍힘을 잰다",
             ),
         ),
         (
@@ -456,6 +477,8 @@ struct Fixture {
     client: KeycloakClient,
     builder: KeycloakClientBuilder,
     client_authentication: ClientAuthentication,
+    pkjwt_authentication: ClientAuthentication,
+    private_key_jwt: PrivateKeyJwt,
     injected: AdminClient,
     provider: Arc<ClientCredentialsTokenProvider>,
     low_auth: AuthClient,
@@ -518,6 +541,15 @@ async fn fixture() -> Fixture {
     let client = KeycloakClient::new(cfg.clone()).expect("client");
     let http = reqwest::Client::new();
     let mut errors = Vec::new();
+    let (pkjwt, pkjwt_body) = pkjwt_pem("rsa2048.pem");
+    let private_key_jwt = PrivateKeyJwt::new(&pkjwt, Some("PS256"), Some("k1")).expect("pkjwt key");
+    // 거부된 키(1024 비트)의 오류도 뿌리다 — 그 PEM 도 카나리아다.
+    let (small, small_body) = pkjwt_pem("rsa1024.pem");
+    errors.push(fail_as!(
+        "PrivateKeyJwt::new (rsa1024)",
+        PrivateKeyJwt::new(&small, None, None),
+        KeycloakError::Config(_)
+    ));
 
     // ── 기본 경로 admin: 내부 provider 가 토큰을 캐시한 **뒤**라야 그 캐시가 뿌리에 들어 있다.
     errors.push(fail_as!(
@@ -790,6 +822,8 @@ async fn fixture() -> Fixture {
             ("PASSWORD", PASSWORD.to_string()),
             ("TLS_IDENTITY", TLS_IDENTITY.to_string()),
             ("TLS_ROOTS", TLS_ROOTS.to_string()),
+            ("PKJWT_PEM", pkjwt_body),
+            ("PKJWT_SMALL_PEM", small_body),
             ("VERIFIER", ar.code_verifier.clone()),
             ("VERIFIER2", ar2.code_verifier.clone()),
         ],
@@ -799,6 +833,8 @@ async fn fixture() -> Fixture {
             .tls_identity_pem(TLS_IDENTITY)
             .client_authentication(ClientAuthentication::TlsClientAuth),
         client_authentication: ClientAuthentication::TlsClientAuth,
+        pkjwt_authentication: ClientAuthentication::PrivateKeyJwt(private_key_jwt.clone()),
+        private_key_jwt,
         cfg,
         client,
         injected,
@@ -840,6 +876,7 @@ enum Node<'a> {
     Client(&'a KeycloakClient),
     Builder(&'a KeycloakClientBuilder),
     ClientAuth(&'a ClientAuthentication),
+    PrivateKeyJwt(&'a PrivateKeyJwt),
     Auth(&'a AuthClient),
     Admin(&'a AdminClient),
     Provider(&'a ClientCredentialsTokenProvider),
@@ -856,6 +893,14 @@ fn roots(fx: &Fixture) -> Vec<(String, Node<'_>)> {
         (
             "ClientAuthentication::TlsClientAuth".into(),
             Node::ClientAuth(&fx.client_authentication),
+        ),
+        (
+            "ClientAuthentication::PrivateKeyJwt".into(),
+            Node::ClientAuth(&fx.pkjwt_authentication),
+        ),
+        (
+            "PrivateKeyJwt::new".into(),
+            Node::PrivateKeyJwt(&fx.private_key_jwt),
         ),
         (
             "AdminClient::new (injected)".into(),
@@ -906,6 +951,9 @@ fn children(node: Node<'_>) -> Vec<(&'static str, Node<'_>)> {
             (".auth()", Node::Auth(c.auth())),
             (".admin()", Node::Admin(c.admin())),
         ],
+        Node::ClientAuth(ClientAuthentication::PrivateKeyJwt(k)) => {
+            vec![(".0", Node::PrivateKeyJwt(k))]
+        }
         _ => Vec::new(),
     }
 }
@@ -985,6 +1033,7 @@ impl Walker {
             Node::Client(v) => floors!(v),
             Node::Builder(v) => floors!(v),
             Node::ClientAuth(v) => floors!(v),
+            Node::PrivateKeyJwt(v) => floors!(v),
             Node::Auth(v) => floors!(v),
             Node::Admin(v) => floors!(v),
             Node::Provider(v) => floors!(v),

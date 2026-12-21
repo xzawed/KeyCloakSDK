@@ -271,7 +271,7 @@ def test_tls_client_auth_with_client_secret_is_a_config_error(secret: str) -> No
 def test_tls_client_auth_unknown_client_authentication_is_a_config_error(value: object) -> None:
     with pytest.raises(KeycloakConfigError) as exc:
         KeycloakConfig(**_BASE, client_authentication=value)  # type: ignore[arg-type]
-    assert str(exc.value) == "client_authentication must be TlsClientAuth or None"
+    assert str(exc.value) == "client_authentication must be TlsClientAuth, PrivateKeyJwt or None"
     assert "canary-mode-7c1" not in repr(exc.value)
 
 

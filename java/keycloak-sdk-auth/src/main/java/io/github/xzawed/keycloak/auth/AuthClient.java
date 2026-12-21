@@ -190,7 +190,7 @@ public class AuthClient {
         requestValue("Authorization code exchange", "code", () -> new AuthorizationCode(code)), redirectUri,
         requestValue("Authorization code exchange", "code_verifier",
             () -> new com.nimbusds.oauth2.sdk.pkce.CodeVerifier(codeVerifier)));
-    TokenRequest tr = config.getClientSecret() != null
+    TokenRequest tr = ClientAuthMethods.authenticatesPublicFlows(config)
         ? new TokenRequest.Builder(metadata.getTokenEndpoint(),
             clientAuth("authorization code exchange"), grant).build()
         : new TokenRequest.Builder(metadata.getTokenEndpoint(), new ClientID(config.getClientId()), grant).build();
@@ -247,7 +247,7 @@ public class AuthClient {
   HTTPRequest buildRefreshRequest(String refreshToken) {
     RefreshTokenGrant grant = new RefreshTokenGrant(
         requestValue("Token refresh", "refresh_token", () -> new RefreshToken(refreshToken)));
-    TokenRequest tr = config.getClientSecret() != null
+    TokenRequest tr = ClientAuthMethods.authenticatesPublicFlows(config)
         ? new TokenRequest.Builder(metadata.getTokenEndpoint(), clientAuth("token refresh"), grant).build()
         : new TokenRequest.Builder(metadata.getTokenEndpoint(), new ClientID(config.getClientId()), grant).build();
     return tr.toHTTPRequest();
@@ -276,14 +276,17 @@ public class AuthClient {
       req.setEntityContentType(ContentType.APPLICATION_URLENCODED);
       Map<String, List<String>> params = new LinkedHashMap<>();
       // 공개 클라이언트도 로그아웃할 수 있다(실측: 204, 이후 같은 토큰 "Session not active") —
-      // 시크릿이 없으면 Basic 대신 client_id 를 본문에 싣는다.
-      if (config.getClientSecret() != null) {
-        clientAuth("logout").applyTo(req);
-      } else {
+      // 시크릿이 없으면 Basic 대신 client_id 를 본문에 싣는다. ⚠️ 인증은 본문을 지은 **뒤에** 건다 — private_key_jwt 의 applyTo 는
+      // 지금 본문에 assertion 두 필드를 더해 다시 쓴다(먼저 걸면 아래 setBody 가 그것을 지운다). Basic 은 헤더라 순서와 무관하다.
+      boolean authenticated = ClientAuthMethods.authenticatesPublicFlows(config);
+      if (!authenticated) {
         params.put("client_id", Collections.singletonList(config.getClientId()));
       }
       params.put("refresh_token", Collections.singletonList(refreshToken));
       req.setBody(URLUtils.serializeParameters(params));
+      if (authenticated) {
+        clientAuth("logout").applyTo(req);
+      }
       return req;
     } catch (java.net.MalformedURLException e) {
       throw new KeycloakAuthException("Logout request error", null, e);
@@ -419,15 +422,13 @@ public class AuthClient {
   // 타입은 KeycloakConfigException이다 — IdP가 거절한 것이 아니라 요청이 전송조차 되지 않는 로컬 구성
   // 미비이며, 같은 조건("clientSecret이 없다")을 admin AdminClient.requireClientSecret()이 이미
   // KeycloakConfigException으로 분류한다(Python KeycloakConfigError·Go *ConfigError 동형).
-  // tls_client_auth(RFC 8705 §2.1) 는 시크릿 없는 기밀 클라이언트다 — 거부하지 않고 폼 client_id 만 싣는다(Authorization · client_secret
-  // 없음 — Keycloak 26.6 실측: x509 클라이언트는 Basic `id:` 를 400 · introspection 401 로 거부한다 · TlsClientAuthRequestShapeTest).
-  // 소켓 팩토리는 넘기지 않는다(null) — 인증서는 우리 운송(BoundedTransport)이 설정의 sslContext 로 내밀거나 앞단 프록시가 내민다.
+  // 시크릿 없는 기밀 클라이언트의 방식(tls_client_auth · private_key_jwt)은 ClientAuthMethods 가 Nimbus 인증으로 바꾼다 — 방식별 판정을
+  // 이 경계 파일에 두지 않는다(통합 실행은 시크릿 모드라 그 줄을 한 번도 돌리지 않는다 · scripts/integration-coverage.mjs).
   // ⚠️ 이 이름의 core 타입(io.github.xzawed.keycloak.core.ClientAuthentication)과 Nimbus 타입이 둘 다 와일드카드로 들어와 단순 이름이 모호하다.
   private com.nimbusds.oauth2.sdk.auth.ClientAuthentication clientAuth(String operation) {
     // 설정이 시크릿과 함께 두는 것을 거부하므로(KeycloakConfig.build) 방식이 있으면 시크릿은 없다.
-    if (config.getClientAuthentication() != null) {
-      return new PKITLSClientAuthentication(new ClientID(config.getClientId()), (javax.net.ssl.SSLSocketFactory) null);
-    }
+    com.nimbusds.oauth2.sdk.auth.ClientAuthentication byMethod = ClientAuthMethods.of(config, metadata.getIssuer());
+    if (byMethod != null) return byMethod;
     char[] secret = config.getClientSecret();
     if (secret == null) {
       throw new KeycloakConfigException("Confidential client required: " + operation

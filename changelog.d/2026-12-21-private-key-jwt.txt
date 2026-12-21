@@ -1,0 +1,4 @@
+langs: java python node go dotnet php rust ruby kotlin
+section: Added
+---
+`private_key_jwt`(RFC 7523 §2.2) — 클라이언트 개인키로 서명한 assertion 으로 인증: Java `ClientAuthentication.privateKeyJwt(pem[, alg, kid])`, Kotlin `ClientAuthentication.PrivateKeyJwt(pem, …)`, Go `keycloak.PrivateKeyJWT{…}`, .NET `ClientAuthentication.PrivateKeyJwt(pem, …)`, Node `{ method: 'private_key_jwt', privateKeyPem }`, Python `PrivateKeyJwt(pem)`, Ruby `KeycloakSdk::PrivateKeyJwt.new(private_key_pem:)`, PHP `ClientAuthentication::privateKeyJwt($pem)`, Rust `ClientAuthentication::PrivateKeyJwt(PrivateKeyJwt::new(pem, …)?)`. 키는 암호화 안 된 PKCS#8 PEM, 알고리즘은 RS256(기본) · RS384 · RS512 · PS256–512 · ES256 · ES384. 요청마다 새 assertion(aud = realm issuer, 60초)을 그랜트 · introspection · 로그아웃 · admin 토큰 요청에 싣습니다. 시크릿과 함께 주면 설정 오류입니다.

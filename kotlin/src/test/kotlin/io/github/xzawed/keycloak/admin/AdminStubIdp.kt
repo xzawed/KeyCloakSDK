@@ -32,6 +32,9 @@ internal class AdminStubIdp(
     val seen: MutableList<Seen> = Collections.synchronizedList(mutableListOf())
     val grantRequests: MutableList<Grant> = Collections.synchronizedList(mutableListOf())
 
+    // logout 엔드포인트가 받은 요청(admin 이 닫힐 때 TokenManager 가 보낸다) — [seen] 에도 그대로 적힌다. 폼 본문을 클라이언트 인증 시험이 읽는다.
+    val logoutRequests: MutableList<Grant> = Collections.synchronizedList(mutableListOf())
+
     private val server: HttpServer =
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
             // 동시 호출 시험이 부여와 자원 요청을 한 스레드에 줄 세우지 않게 한다
@@ -63,6 +66,7 @@ internal class AdminStubIdp(
                 grant(grants.incrementAndGet())
             } else {
                 val s = Seen(ex.requestMethod, ex.requestURI.toString(), ex.requestHeaders.getFirst("Authorization"))
+                if (ex.requestURI.path.endsWith("/protocol/openid-connect/logout")) logoutRequests += Grant(s.authorization, sent)
                 seen += s
                 resource(s)
             }

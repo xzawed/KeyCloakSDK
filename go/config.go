@@ -87,12 +87,18 @@ type Config struct {
 	// when none is. TLSClientAuth{} authenticates by the client's TLS certificate (RFC 8705 §2): ClientSecret must
 	// then be empty (New refuses both with a *ConfigError), and the requests that need a confidential client — the
 	// client-credentials grant and the admin lane's own grant included — go out without one. The certificate is
-	// usually TLSConfig's, but it may be left unset there when a mesh or proxy presents it.
+	// usually TLSConfig's, but it may be left unset there when a mesh or proxy presents it. PrivateKeyJWT{...}
+	// authenticates with a JWT signed by the client's private key (private_key_jwt): ClientSecret must then be empty
+	// as well, and New refuses a key or algorithm PrivateKeyJWT does not accept.
 	ClientAuthentication ClientAuthentication
+
+	// assertionKey is the parsed PrivateKeyJWT key New keeps (nil in the other modes); the built client signs every
+	// client assertion from it and holds no PEM (withAssertionKey).
+	assertionKey *assertionKey
 }
 
 // ClientAuthentication is the client authentication method Config.ClientAuthentication selects. It is sealed: the
-// only implementation is TLSClientAuth (later methods, such as private_key_jwt, are added as new types).
+// implementations are TLSClientAuth and PrivateKeyJWT (a value or a non-nil pointer of either).
 type ClientAuthentication interface {
 	clientAuthenticationMethod() string
 }
@@ -107,29 +113,83 @@ func (TLSClientAuth) clientAuthenticationMethod() string { return methodTLSClien
 // methodTLSClientAuth is TLSClientAuth's method name (RFC 8705 §2, the OAuth registry's token_endpoint_auth_method).
 const methodTLSClientAuth = "tls_client_auth"
 
-// clientAuthMethod is the configured method's name, "" for the default (nil) — and for a typed nil pointer, which check
-// refuses, so that no caller panics on it.
-func (c Config) clientAuthMethod() string {
+// clientAuthMode is the configured mode with a pointer dereferenced: nil for the default, and nilPointer true for a typed
+// nil pointer (which check refuses), so that no caller panics on it.
+func (c Config) clientAuthMode() (mode ClientAuthentication, nilPointer bool) {
 	switch m := c.ClientAuthentication.(type) {
-	case nil:
-		return ""
 	case *TLSClientAuth:
 		if m == nil {
-			return ""
+			return nil, true
 		}
+		return *m, false
+	case *PrivateKeyJWT:
+		if m == nil {
+			return nil, true
+		}
+		return *m, false
 	}
-	return c.ClientAuthentication.clientAuthenticationMethod()
+	return c.ClientAuthentication, false
 }
 
-// tlsClientAuth reports whether the client authenticates by its TLS certificate (TLSClientAuth): then no secret is
-// required where the default mode requires one, and none is ever sent.
-func (c Config) tlsClientAuth() bool { return c.clientAuthMethod() == methodTLSClientAuth }
+// clientAuthMethod is the configured method's name, "" for the default (nil) and for a typed nil pointer.
+func (c Config) clientAuthMethod() string {
+	if m, _ := c.clientAuthMode(); m != nil {
+		return m.clientAuthenticationMethod()
+	}
+	return ""
+}
+
+// secretlessConfidential reports whether the client authenticates without a secret (TLSClientAuth, PrivateKeyJWT): then
+// no secret is required where the default mode requires one, and none is ever sent.
+func (c Config) secretlessConfidential() bool { return c.clientAuthMethod() != "" }
 
 func (c Config) validate() error { return c.check(true) }
 
 // check is validate's body. NewAdminClient runs it with requireClientID false: the injected path needs no client id
 // (the provider replaces client credentials), but it builds the same admin URLs from ServerURL and Realm.
 func (c Config) check(requireClientID bool) error {
+	_, err := c.checked(requireClientID)
+	return err
+}
+
+// checked is check returning the parsed PrivateKeyJWT key (nil in the other modes) — New keeps it, so the key is
+// parsed once, here, and never at request time.
+func (c Config) checked(requireClientID bool) (*assertionKey, error) {
+	if err := c.checkFields(requireClientID); err != nil {
+		return nil, err
+	}
+	mode, nilPointer := c.clientAuthMode()
+	if nilPointer {
+		return nil, &ConfigError{Msg: "invalid config: ClientAuthentication must not be a nil pointer"}
+	}
+	var key *assertionKey
+	if p, ok := mode.(PrivateKeyJWT); ok {
+		k, err := p.check()
+		if err != nil {
+			return nil, err
+		}
+		key = k
+	}
+	// A secret and a secretless method contradict each other: which one the server checks is its client
+	// authenticator's choice, not the SDK's. The message names the field, never its value.
+	if m := c.clientAuthMethod(); m != "" && c.ClientSecret != "" {
+		return nil, &ConfigError{Msg: "ClientSecret must not be set when client authentication is " + m}
+	}
+	return key, nil
+}
+
+// withAssertionKey stores a checked PrivateKeyJWT key and replaces the configured value by one without the PEM (the
+// resolved algorithm and the key id stay for String). Without a key it returns c unchanged.
+func (c Config) withAssertionKey(k *assertionKey) Config {
+	if k != nil {
+		c.assertionKey = k
+		c.ClientAuthentication = PrivateKeyJWT{Algorithm: string(k.alg), KeyID: k.keyID}
+	}
+	return c
+}
+
+// checkFields is checked's part that does not concern ClientAuthentication.
+func (c Config) checkFields(requireClientID bool) error {
 	for _, f := range []struct{ name, val string }{
 		{"ServerURL", c.ServerURL}, {"Realm", c.Realm}, {"ClientID", c.ClientID},
 	} {
@@ -177,14 +237,6 @@ func (c Config) check(requireClientID bool) error {
 	// There is no insecure knob: a TLSConfig that turns verification off is refused, not honoured.
 	if c.TLSConfig != nil && c.TLSConfig.InsecureSkipVerify {
 		return &ConfigError{Msg: "TLSConfig.InsecureSkipVerify is not allowed"}
-	}
-	if p, ok := c.ClientAuthentication.(*TLSClientAuth); ok && p == nil {
-		return &ConfigError{Msg: "invalid config: ClientAuthentication must not be a nil pointer"}
-	}
-	// A secret and certificate authentication contradict each other: which one the server checks is its client
-	// authenticator's choice, not the SDK's. The message names the field, never its value.
-	if c.tlsClientAuth() && c.ClientSecret != "" {
-		return &ConfigError{Msg: "ClientSecret must not be set when client authentication is tls_client_auth"}
 	}
 	return nil
 }

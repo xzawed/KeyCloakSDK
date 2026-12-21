@@ -84,6 +84,7 @@ from keycloak_sdk import (
     KeycloakNotFoundError,
     KeycloakSdkError,
     KeycloakTransportError,
+    PrivateKeyJwt,
     TlsClientAuth,
     TokenKeyError,
     TokenSignatureError,
@@ -99,6 +100,13 @@ REFRESH = "CANARY-DUMP-REFRESH-TOKEN"
 ID_TOKEN = "CANARY-DUMP-ID-TOKEN"
 GARBAGE = "CANARY-DUMP-GARBAGE-TOKEN"
 PASSWORD = "CANARY-DUMP-ADMIN-PASSWORD"
+#: private_key_jwt 의 PKCS#8 키(시험 키 — `TESTING KEY` 표지를 되돌린다)와 그 본문 한 줄(카나리아).
+PKJWT_PEM = (
+    (Path(__file__).parent / "fixtures" / "pkjwt" / "rsa2048.pem")
+    .read_text(encoding="ascii")
+    .replace("TESTING KEY", "PRIVATE KEY")
+)
+PKJWT_BODY = PKJWT_PEM.splitlines()[3]
 
 #: 걷기에 안 닿아도 되는 선언과 그 이유. ⚠️ 이유 없는 면제는 넣지 않는다.
 EXEMPT: dict[str, str] = {
@@ -355,6 +363,15 @@ def _sync_roots(
     tls.admin.users.get("u1")
     assert _cached_admin_token(tls.admin) == ACCESS
 
+    # private_key_jwt — 파싱된 키를 쥔 설정. auth 그랜트와 admin 자기 그랜트가 assertion 을
+    # 서명한 뒤를 걷는다(PEM 본문 한 줄이 카나리아다).
+    pkjwt_auth = PrivateKeyJwt(PKJWT_PEM, key_id="kid-dump")
+    pkjwt_cfg = replace(cfg, client_secret=None, client_authentication=pkjwt_auth)
+    pkjwt = stack.enter_context(KeycloakClient.create(pkjwt_cfg))
+    pkjwt.admin.users.get("u1")
+    assert _cached_admin_token(pkjwt.admin) == ACCESS
+    pkjwt.auth.client_credentials_token()
+
     bad = stack.enter_context(KeycloakClient.create(replace(cfg, realm="bad")))
     errors: list[tuple[str, Exception, type[Exception]]] = [
         ("auth 401", _caught(bad.auth.client_credentials_token), KeycloakAuthError),
@@ -385,6 +402,16 @@ def _sync_roots(
             _caught(lambda: replace(cfg, client_authentication=TlsClientAuth())),
             KeycloakConfigError,
         ),
+        (
+            "config private_key_jwt with secret",
+            _caught(lambda: replace(cfg, client_authentication=pkjwt_auth)),
+            KeycloakConfigError,
+        ),
+        (
+            "config private_key_jwt bad key",
+            _caught(lambda: PrivateKeyJwt(PKJWT_PEM, algorithm="ES256")),
+            KeycloakConfigError,
+        ),
         ("admin 404", _caught(lambda: admin.users.get("missing")), KeycloakNotFoundError),
         (
             "admin 409",
@@ -400,6 +427,8 @@ def _sync_roots(
     roots: list[tuple[str, object]] = [
         ("KeycloakClient.create", kc),
         ("tls_client_auth KeycloakClient", tls),
+        ("private_key_jwt KeycloakClient", pkjwt),
+        ("private_key_jwt value", pkjwt_auth),
         ("admin", admin),
         ("admin.users", admin.users),
         ("admin.clients", admin.clients),
@@ -412,7 +441,7 @@ def _sync_roots(
         ("validate", vt),
         *((name, e) for name, e, _ in errors),
     ]
-    return roots, {"VERIFIER": ar.code_verifier}
+    return roots, {"VERIFIER": ar.code_verifier, "PKJWT_PEM": PKJWT_BODY}
 
 
 async def _aio_roots(

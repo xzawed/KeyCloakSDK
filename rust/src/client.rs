@@ -4,11 +4,12 @@ use crate::admin::AdminClient;
 use crate::auth::AuthClient;
 pub use crate::client_builder::KeycloakClientBuilder;
 use crate::client_builder::TlsParts;
-use crate::config::KeycloakConfig;
+use crate::config::{ClientAuthentication, KeycloakConfig};
 use crate::error::{KeycloakError, Result};
 use crate::jwks::JwksStore;
 use crate::jwt::JwtValidator;
 use crate::oidc::OidcEndpoints;
+use crate::private_key_jwt::ClientAssertion;
 use crate::token_provider::{ClientCredentialsTokenProvider, TokenProvider};
 use keycloak::prelude::reqwest;
 use std::sync::Arc;
@@ -89,6 +90,7 @@ impl KeycloakClient {
         mut config: KeycloakConfig,
         frontend_url: &str,
         tls: &TlsParts,
+        mode: Option<&ClientAuthentication>,
     ) -> Result<Self> {
         // server_url 은 pub 필드라 KeycloakConfig::new 뒤에 바뀔 수 있다 — 같은 판정을 다시 걸고 정규형으로 바꾼다
         // (config.rs) — auth · token provider · admin 이 모두 그 값을 받는다.
@@ -98,21 +100,28 @@ impl KeycloakClient {
         // frontend_url("" = 없음)은 issuer · 인가 URL 만 바꾼다 — 보내는 요청은 전부 server_url 이다(oidc.rs).
         let endpoints = OidcEndpoints::with_frontend_url(&config, frontend_url)?;
         let http = build_http(&config, Decompress::AsBuilt, tls)?;
+        // private_key_jwt 의 aud 는 검증기가 기대하는 issuer 다 — frontend_url 이 있으면 공개 주소(Keycloak 이 내부 주소로
+        // 지은 aud 를 거부한다, 실측 26.6).
+        let assertion = ClientAssertion::for_mode(mode, &config.client_id, endpoints.issuer());
 
         let jwks = JwksStore::new(endpoints.jwks(), http.clone(), config.jwks_min_refetch_secs);
         let validator = JwtValidator::new(&config, &endpoints, jwks)?;
-        let auth = Arc::new(AuthClient::new(
-            config.clone(),
-            OidcEndpoints::with_frontend_url(&config, frontend_url)?,
-            http.clone(),
-            validator,
-        )?);
+        let auth = Arc::new(
+            AuthClient::new(
+                config.clone(),
+                OidcEndpoints::with_frontend_url(&config, frontend_url)?,
+                http.clone(),
+                validator,
+            )?
+            .with_client_assertion(assertion.clone()),
+        );
         // admin은 캐싱 client-credentials TokenProvider를 쓴다(§4 캐시 불변식 — 만료 전 재사용·
         // single-flight). 우회 없이 AuthClient를 주입하면 admin 호출마다 토큰을 재발급(무캐시)한다.
         // 부여는 공유 `http` 로(토큰 레인 — 상한이 푼 바이트를 센다), admin 요청은 압축을 풀지 않는 자기 클라이언트로
         // 보낸다([`Decompress::Never`]). 두 클라이언트 모두 같은 TLS 설정을 싣는다.
         let admin_token_provider: Arc<dyn TokenProvider> = Arc::new(
-            ClientCredentialsTokenProvider::new(config.clone(), http.clone()),
+            ClientCredentialsTokenProvider::new(config.clone(), http.clone())
+                .with_client_assertion(assertion),
         );
         let admin_http = build_http(&config, Decompress::Never, tls)?;
         let admin = AdminClient::new(&config, admin_http, admin_token_provider);

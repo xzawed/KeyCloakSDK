@@ -137,7 +137,9 @@ func (a *AuthClient) ClientCredentialsToken(ctx context.Context) (*TokenSet, err
 		TokenURL: a.ep.token, Scopes: a.cfg.Scopes, AuthStyle: oauth2.AuthStyleInParams,
 	}
 	octx, capped, refused, below := a.oauthCtx(ctx)
-	tok, err := below.at200(cc.Token(octx)) // x/oauth2 takes any 2xx as success; only 200 is one (cause.go at200)
+	// x/oauth2 takes any 2xx as success; only 200 is one (cause.go at200). The client assertion, when there is one, is
+	// added by clientCredentialsGrant (client_assertion.go).
+	tok, err := below.at200(a.clientCredentialsGrant(octx, cc))
 	if err != nil {
 		return nil, grantFailed("client credentials grant failed", err, capped, refused, below, a.cfg.ClientSecret)
 	}
@@ -160,7 +162,7 @@ func (a *AuthClient) ClientCredentialsToken(ctx context.Context) (*TokenSet, err
 // (custom no-nonce flows).
 func (a *AuthClient) ExchangeCode(ctx context.Context, code, redirectURI, codeVerifier, expectedNonce string) (*TokenSet, error) {
 	octx, capped, refused, below := a.oauthCtx(ctx)
-	tok, err := below.at200(a.codeConfig(redirectURI).Exchange(octx, code, oauth2.VerifierOption(codeVerifier)))
+	tok, err := below.at200(a.exchangeGrant(octx, a.codeConfig(redirectURI), code, codeVerifier))
 	if err != nil {
 		return nil, grantFailed("authorization code exchange failed", err, capped, refused, below,
 			a.cfg.ClientSecret, code, codeVerifier)
@@ -198,7 +200,7 @@ func (a *AuthClient) verifyNonce(ctx context.Context, idToken, expectedNonce str
 func (a *AuthClient) Refresh(ctx context.Context, refreshToken string) (*TokenSet, error) {
 	octx, capped, refused, below := a.oauthCtx(ctx)
 	src := a.codeConfig("").TokenSource(octx, &oauth2.Token{RefreshToken: refreshToken})
-	tok, err := below.at200(src.Token())
+	tok, err := below.at200(a.refreshGrant(octx, src, refreshToken))
 	if err != nil {
 		return nil, grantFailed("token refresh failed", err, capped, refused, below, a.cfg.ClientSecret, refreshToken)
 	}
@@ -234,7 +236,7 @@ func (a *AuthClient) Introspect(ctx context.Context, token string) (*Introspecti
 	if a.cfg.ClientSecret != "" {
 		form.Set("client_secret", a.cfg.ClientSecret)
 	}
-	body, status, ctype, err := a.postForm(ctx, a.ep.introspection, form, statusIs200)
+	body, status, ctype, err := a.postClientForm(ctx, a.ep.introspection, form, statusIs200)
 	if err != nil {
 		// A refused status carries the code its body names, as the grants' does (tokencap.go withOAuthError — registry
 		// oauth-error-code-surface-divergent).
@@ -273,7 +275,7 @@ func (a *AuthClient) Logout(ctx context.Context, refreshToken string) error {
 	if a.cfg.ClientSecret != "" {
 		form.Set("client_secret", a.cfg.ClientSecret)
 	}
-	_, _, _, err := a.postForm(ctx, a.ep.endSession, form, statusIs204)
+	_, _, _, err := a.postClientForm(ctx, a.ep.endSession, form, statusIs204)
 	return err
 }
 

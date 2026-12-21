@@ -148,15 +148,16 @@ jobs:
       - uses: taiki-e/install-action@3e67821ec5b3a2f80d412686dab9e9d496ea6a23 # cargo-audit
       # RUSTSEC-2023-0071(rsa "Marvin" — 개인키 연산의 타이밍 사이드채널, 고친 판 >= 0.10.0)은 rsa 0.9 가 jsonwebtoken ·
       # openidconnect 경유로 **런타임 트리에 있지만**(`cargo tree -e normal -i rsa`) 출하 코드는 공개키 서명검증만 한다 —
-      # 개인키 연산(서명 · 복호)은 #[cfg(test)] 안뿐이라 새는 비밀이 없다. ⚠️ 되살릴 조건(무시를 지운다): `cargo tree -i rsa`
-      # 에 0.9 가 없어질 때, 또는 출하 코드가 RSA 개인키로 서명 · 복호할 때(private_key_jwt 포함) — 그 PR 에서 지운다.
+      # rsa 크레이트의 개인키 연산(서명 · 복호)은 #[cfg(test)] 안뿐이라 새는 비밀이 없다 — private_key_jwt 의 서명은 ring 이
+      # 한다(`src/private_key_jwt.rs` · rsa 는 dev 의존). ⚠️ 되살릴 조건(무시를 지운다): `cargo tree -i rsa` 에 0.9 가
+      # 없어질 때, 또는 출하 코드가 rsa 크레이트로 서명 · 복호할 때 — 그 PR 에서 지운다.
       # RUSTSEC-2026-0387(crypto-bigint 0.5 의 「상수 시간」 연산이 비밀에 따라 갈라진다)도 같은 이유다 —
       # elliptic-curve 0.13 → p256·p384 → jsonwebtoken·openidconnect 로 들어오고, 출하 코드는 ES256·ES384
       # 를 공개키 **검증**에만 쓴다(서명·키 생성·ECDH 없음 — encode·EncodingKey 는 #[cfg(test)] 안뿐)
       # → 그 연산에 비밀 정수가 지나가지 않는다. 고친 판(>= 0.7.6)은 elliptic-curve 0.14 가 있어야 해
       # semver 안에서 올릴 수 없다. ⚠️ 되살릴 조건(무시를 지운다): 이 무시 없이 `cargo audit` 가 통과할 때
-      # (고친 판이 트리에 들어옴 — `cargo tree -i crypto-bigint`), 또는 출하 코드가 서명(private_key_jwt·
-      # DPoP 포함)·키 생성·ECDH 를 하게 될 때 — 그 변경과 같은 PR 에서 지운다.
+      # (고친 판이 트리에 들어옴 — `cargo tree -i crypto-bigint`), 또는 출하 코드가 p256 · p384 로 서명(DPoP 포함) ·
+      # 키 생성 · ECDH 를 하게 될 때 — 그 변경과 같은 PR 에서 지운다(private_key_jwt 의 ES256 · ES384 서명은 ring).
       # RUSTSEC-2026-0620(curve25519-dalek AVX-512 백엔드의 스칼라 곱 오류)은 4.1.3 만 남는다 — jsonwebtoken 11 →
       # ed25519-dalek 2 경유이고, 고친 판(>= 5.1.0)은 jsonwebtoken 12 가 있어야 한다(재노출한 `Jwk` 가 바뀌는 메이저).
       # 5.x 경로(openidconnect → ed25519-dalek 3)는 락을 5.1.0 으로 올렸다. 권고 원문: 4.1.3 의 AVX-512 백엔드는 nightly

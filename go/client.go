@@ -10,7 +10,7 @@ import (
 )
 
 // Client is the unified SDK entry point. New assembles Auth immediately; Admin
-// is created lazily on first Admin call (it requires clientSecret, or TLSClientAuth). Close
+// is created lazily on first Admin call (it requires clientSecret, TLSClientAuth or PrivateKeyJWT). Close
 // releases created sub-resources.
 type Client struct {
 	cfg  Config
@@ -35,10 +35,11 @@ func (c *Client) Format(f fmt.State, verb rune) { formatMasked(f, verb, c, c.Str
 // New validates the config and assembles the auth facade. Admin is deferred, so
 // a public/PKCE client without a secret can still use Auth.
 func New(cfg Config) (*Client, error) {
-	if err := cfg.validate(); err != nil {
+	key, err := cfg.checked(true)
+	if err != nil {
 		return nil, err
 	}
-	cfg = cfg.withDefaults()
+	cfg = cfg.withDefaults().withAssertionKey(key)
 	ep := oidcEndpoints(cfg)
 	v := newValidator(validatorOptions{
 		// withDefaults has already resolved ExpectedAudience to ClientID when unset.
@@ -57,7 +58,8 @@ func New(cfg Config) (*Client, error) {
 
 // Admin returns the admin facade, creating and authenticating it on first call
 // and caching it thereafter. Concurrent first calls collapse via single-flight;
-// a failed creation is not cached (retryable). Requires clientSecret, or ClientAuthentication TLSClientAuth.
+// a failed creation is not cached (retryable). Requires clientSecret, or ClientAuthentication TLSClientAuth or
+// PrivateKeyJWT.
 func (c *Client) Admin(ctx context.Context) (*AdminClient, error) {
 	c.mu.Lock()
 	a := c.admin

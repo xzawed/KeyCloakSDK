@@ -135,6 +135,8 @@ from .admin_upload import aupload, upload
 from .bearer import SENDING, sendable
 from .bearer import bearer_parts as _bearer_parts
 from .bearer import header_text as _text
+from .client_assertion import AssertionFields, asserting
+from .client_assertion import missing as _no_assertion
 from .frames import reachable
 from .openid_watch import HARDENERS, watched_type
 from .redirects import _refuse_redirects, _require, _unsupported
@@ -173,6 +175,9 @@ _OWN_UPLOAD = KeycloakAdmin.upload_certificate
 _OWN_AUPLOAD = KeycloakAdmin.a_upload_certificate
 _ABSENT = object()
 _GRANT = "admin token grant"
+#: admin 인스턴스에 둔 private_key_jwt assertion 의 폼 필드 생성기(`arm_admin`) — 감시 클래스의
+#: `connection` 게터가 무장할 때마다 그랜트 객체의 `_add_secret_key` 훅으로 건다(`_plan`).
+_ASSERTION = "__kcsdk_client_assertion__"
 #: 그랜트 연결의 자리(메시지용) — 중첩 `KeycloakOpenID` 의 `connection`.
 _GRANTED = "connection.keycloak_openid.connection"
 #: RFC 9110 §5.1 — 헤더 이름도 대소문자를 가리지 않는다.
@@ -443,8 +448,22 @@ def _plan_watch(hooks: list[_Hook], nested: Any) -> None:
         hooks.append((nested, _CLASS, watched, "connection.keycloak_openid"))
 
 
-def _plan(conn: Any) -> list[_Hook]:
-    """`conn` 그래프에서 빠진 훅. 하나라도 걸 수 없으면 아무것도 바꾸기 전에 거부한다."""
+def _plan_assertion(hooks: list[_Hook], nested: Any, assertion: AssertionFields | None) -> None:
+    """private_key_jwt — 그랜트 객체의 `_add_secret_key`(python-keycloak 이 그랜트 넷 모두의 폼에
+    클라이언트 자격을 싣는 자리)가 그랜트마다 새 assertion 을 **설정**하게 한다
+    (`client_assertion.py`). 첫 그랜트 · 만료 갱신 · 401 재시도 · 폴백이 전부 이 자리를 지난다."""
+    if assertion is None:
+        return
+    name = "_add_secret_key"
+    if not callable(getattr(nested, name, None)):
+        raise _no_assertion("admin token grant")
+    at = f"connection.keycloak_openid.{name}"
+    _plan_wrap(hooks, nested, name, _GRANT, at, lambda add: asserting(add, assertion))
+
+
+def _plan(conn: Any, assertion: AssertionFields | None = None) -> list[_Hook]:
+    """`conn` 그래프에서 빠진 훅. 하나라도 걸 수 없으면 아무것도 바꾸기 전에 거부한다.
+    `assertion` 이 있으면 그랜트 객체에 private_key_jwt 훅도 건다(`_plan_assertion`)."""
     hooks: list[_Hook] = []
     rest = "admin REST call"
     rest_session = _require(conn, "_s", what=rest)
@@ -512,6 +531,7 @@ def _plan(conn: Any) -> list[_Hook]:
     for name in ASYNC_SENDS:
         at = f"connection.{name}"
         _plan_wrap(hooks, conn, name, resend, at, lambda send: aresent(conn, send), _REJECTED)
+    _plan_assertion(hooks, nested, assertion)
     _plan_watch(hooks, nested)
     return hooks
 
@@ -621,10 +641,10 @@ def _read_connection(read: Callable[[], Any]) -> Any:
         raise _refused("reading the admin's connection", exc) from exc
 
 
-def arm_connection(conn: Any) -> None:
+def arm_connection(conn: Any, assertion: AssertionFields | None = None) -> None:
     """`conn` 그래프에 빠진 훅을 건다(전부이거나 아무것도). 다 걸려 있으면 아무것도 안 한다."""
     with _LOCK:
-        _install(lambda: _plan(conn))
+        _install(lambda: _plan(conn, assertion))
 
 
 def arm_grant_connection(conn: Any) -> None:
@@ -689,7 +709,7 @@ def _watched_type(cls: type[KeycloakAdmin]) -> type[KeycloakAdmin]:
 
     def connection(self: KeycloakAdmin) -> Any:
         conn = _read_connection(lambda: prop.__get__(self, type(self)))  # 생성 때와 같은 거부
-        arm_connection(conn)
+        arm_connection(conn, vars(self).get(_ASSERTION))
         return conn
 
     # 머리 주석 6 · 7 — 읽기가 무장이다(던지면 아무것도 바뀌지 않았다). 감싼 클래스의 것을 부를
@@ -749,16 +769,20 @@ def _watched_type(cls: type[KeycloakAdmin]) -> type[KeycloakAdmin]:
     return _WATCHED.setdefault(cls, watched)
 
 
-def arm_admin(admin: KeycloakAdmin) -> None:
+def arm_admin(admin: KeycloakAdmin, assertion: AssertionFields | None = None) -> None:
     """생성 때 부른다 — 지금 연결 그래프에 훅을 다 걸고(전부이거나 아무것도), 진짜
     `KeycloakAdmin` 이면 이후 `connection` 을 읽을 때마다 다시 보게 클래스를 바꾼다.
-    실패는 `KeycloakConfigError` 다."""
+    `assertion`(private_key_jwt)이 있으면 admin 에 적어 두어 그 뒤의 무장마다 그랜트 객체에
+    건다. 실패는 `KeycloakConfigError` 다."""
     cls = type(admin)
     with _LOCK:
         watched = _watched_type(cls) if issubclass(cls, KeycloakAdmin) else cls
         # 읽기는 설치 **밖**이다 — 이미 감시 중인 admin 이면 읽기가 곧 무장(설치)이다.
         conn = _read_connection(lambda: admin.connection)
-        done = _install(lambda: _plan(conn))
+        done = _install(lambda: _plan(conn, assertion))
+        if assertion is not None:
+            done.append((admin, _ASSERTION, vars(admin).get(_ASSERTION, _ABSENT)))
+            vars(admin)[_ASSERTION] = assertion
         # 이미 감시 중이거나 진짜 KeycloakAdmin 이 아니다. 목에 `__class__` 를 쓰면 클래스가
         # 아니라 spec 이 바뀌어 `isinstance` 가 깨진다.
         if watched is cls:

@@ -104,6 +104,30 @@ const client = KeycloakClient.create({
 
 Without a secret, in either mode, no request carries a `client_secret` field or an `Authorization` header.
 
+### Client authentication by signed JWT (`private_key_jwt`)
+
+For a confidential client that Keycloak authenticates by a JWT signed with the client's private key (Client authenticator: *Signed JWT*, RFC 7523 `private_key_jwt`), pass the key and leave `clientSecret` unset:
+
+```ts
+const client = KeycloakClient.create({
+  serverUrl: 'https://keycloak.example.com',
+  realm: 'my-realm',
+  clientId: 'my-client',
+  clientAuthentication: {
+    method: 'private_key_jwt',
+    privateKeyPem, // unencrypted PKCS#8: -----BEGIN PRIVATE KEY-----
+    algorithm: 'RS256', // optional, default RS256
+    keyId: 'my-key-id', // optional: sent as the JWT `kid` header
+  },
+})
+```
+
+- Every request that identifies the client (the three grants, introspection, logout, the token provider and the admin token grant) carries a fresh `client_assertion` with `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, plus `client_id`. No `client_secret` field and no `Authorization` header. `admin()` works without a secret.
+- The assertion is signed per request and never reused: `iss` = `sub` = `clientId`, `aud` = the realm issuer (the `frontendUrl` one when set, the same value the SDK expects in token `iss`), a random `jti`, `iat` = now and `exp` = `iat` + 60 seconds.
+- `algorithm` is one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 and must match the key: an RSA key of at least 2048 bits for RS\*/PS\*, a P-256 / P-384 key for ES256 / ES384 (ES512 is not supported). Use the algorithm the client's *Signature algorithm* setting in Keycloak names, and register the matching certificate or public key there (with a `kid` only if Keycloak knows it).
+- The key is parsed once, by `defineConfig`. `privateKeyPem` must be exactly one `PRIVATE KEY` block (surrounding whitespace is ignored, any other text is not). A key that is not an unencrypted PKCS#8 PEM (PKCS#1 `RSA PRIVATE KEY`, SEC1 `EC PRIVATE KEY` or an encrypted key) throws `KeycloakConfigError` — convert it with `openssl pkcs8 -topk8 -nocrypt`. So does a key that does not match `algorithm`, or setting `clientSecret` as well. No message quotes the key.
+- The configuration keeps only the parsed key, not the PEM: `JSON.stringify` and `util.inspect` of the configuration show `{ method: 'private_key_jwt', algorithm, keyId }`.
+
 ## Security defaults
 
 Hardened JWT validation, not the unsafe library defaults:

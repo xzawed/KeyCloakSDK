@@ -5,8 +5,11 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
+from typing import NoReturn
 from urllib.parse import urlsplit
 
+from ._internal.client_assertion import SigningKey, parse_signing_key
+from ._internal.frames import scrub_frames
 from ._internal.jwt import VERIFIABLE_SIGNATURE_ALGORITHMS
 from ._internal.secrets import mask
 from .exceptions import KeycloakConfigError
@@ -135,6 +138,72 @@ class TlsClientAuth:
         return "tls_client_auth"
 
 
+class PrivateKeyJwt:
+    """Client authentication by a signed JWT (`private_key_jwt`, RFC 7523 §2.2 / OIDC Core §9) —
+    the Keycloak client authenticator "Signed JWT".
+
+    Set it as `KeycloakConfig.client_authentication`. `private_key_pem` is the client's private key
+    as an unencrypted PKCS#8 PEM (`-----BEGIN PRIVATE KEY-----`; convert other forms with
+    `openssl pkcs8 -topk8 -nocrypt`) — one block, nothing else around it. `algorithm` is one of
+    RS256, RS384, RS512, PS256, PS384, PS512 (an `rsaEncryption` RSA key of at least 2048 bits),
+    ES256 (P-256) or ES384 (P-384).
+    `key_id`, when set, is sent as the assertion's `kid` header — it must match the key Keycloak
+    holds for the client (leave it unset when Keycloak has an uploaded certificate without one).
+
+    The key is parsed and checked here, once; a bad value raises `KeycloakConfigError` without
+    quoting it. Only the parsed key is kept — not the PEM — and no string form shows it.
+
+    Every request that identifies the client (the grants, introspection, logout and admin's own
+    token grants) then sends `client_assertion_type` and a new `client_assertion` — `iss` and
+    `sub` the client id, `aud` the realm issuer (`frontend_url`-based when set), a random `jti`,
+    `iat` now and `exp` 60 seconds later — with no `client_secret` and no `Authorization` header.
+    Admin access does not require a secret. Values compare by identity and cannot be pickled."""
+
+    __slots__ = ("_algorithm", "_key", "_key_id")
+
+    # 실패한 생성의 traceback 프레임이 PEM(인자)과 반쯤 만든 `self` 를 쥔다 — 오류 수집기의 프레임
+    # 로컬로 닿지 않게 뗀다(`_internal/frames.py`).
+    @scrub_frames
+    def __init__(
+        self, private_key_pem: str, algorithm: str = "RS256", key_id: str | None = None
+    ) -> None:
+        key = parse_signing_key(private_key_pem, algorithm)
+        if key_id is not None and not isinstance(key_id, str):
+            raise KeycloakConfigError("private_key_jwt key_id must be a string or None")
+        if key_id == "":
+            raise KeycloakConfigError("private_key_jwt key_id must not be empty")
+        self._algorithm: str = algorithm
+        self._key: SigningKey = key
+        self._key_id: str | None = key_id
+
+    @property
+    def method(self) -> str:
+        """The OAuth registry name of this method: `"private_key_jwt"`."""
+        return "private_key_jwt"
+
+    @property
+    def algorithm(self) -> str:
+        """The JWS algorithm the client assertion is signed with."""
+        return self._algorithm
+
+    @property
+    def key_id(self) -> str | None:
+        """The `kid` header of the client assertion, or `None` for none."""
+        return self._key_id
+
+    def __repr__(self) -> str:
+        return f"PrivateKeyJwt(algorithm={self._algorithm!r}, key_id={self._key_id!r})"
+
+    def __copy__(self) -> PrivateKeyJwt:
+        return self  # immutable
+
+    def __deepcopy__(self, memo: object) -> PrivateKeyJwt:
+        return self  # immutable — and the key is not copied anywhere
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("PrivateKeyJwt cannot be pickled")
+
+
 @dataclass(frozen=True)
 class KeycloakConfig:
     server_url: str
@@ -174,12 +243,14 @@ class KeycloakConfig:
     tls_client_key: str | None = None
     """Path to the PEM private key of `tls_client_cert` (unencrypted). Requires
     `tls_client_cert`."""
-    client_authentication: TlsClientAuth | None = None
+    client_authentication: TlsClientAuth | PrivateKeyJwt | None = None
     """How the client authenticates to Keycloak. `None` (the default): with `client_secret` it is
     sent in the form (`client_secret_post`); without one only `client_id` is sent, and admin
     access is refused. `TlsClientAuth()`: the client authenticates by its TLS certificate — only
     `client_id` is sent, admin access works without a secret, and `client_secret` must not be set
-    (a configuration error). No SDK client certificate is required (a proxy may present it)."""
+    (a configuration error). No SDK client certificate is required (a proxy may present it).
+    `PrivateKeyJwt(...)`: the client authenticates by a signed JWT assertion — admin access works
+    without a secret, and `client_secret` must not be set (a configuration error)."""
 
     def __post_init__(self) -> None:
         for name in ("server_url", "realm", "client_id"):
@@ -236,14 +307,16 @@ class KeycloakConfig:
 
 
 def _require_client_authentication(mode: object, client_secret: str | None) -> None:
-    """`client_authentication` 은 `None` 또는 `TlsClientAuth` — 그 밖의 값은 필드 이름만 싣는다
-    (값을 인용하지 않는다). `TlsClientAuth` 와 비밀은 함께 둘 수 없다 — 빈 문자열도 설정한 값이다
-    (`None` 만 미설정). 오류는 비밀을 싣지 않는다."""
+    """`client_authentication` 은 `None` · `TlsClientAuth` · `PrivateKeyJwt` — 그 밖의 값은 필드
+    이름만 싣는다(값을 인용하지 않는다). 방식과 비밀은 함께 둘 수 없다 — 빈 문자열도 설정한
+    값이다(`None` 만 미설정). 오류는 비밀을 싣지 않는다."""
     if mode is None:
         return
-    if not isinstance(mode, TlsClientAuth):
-        raise KeycloakConfigError("client_authentication must be TlsClientAuth or None")
+    if not isinstance(mode, (TlsClientAuth, PrivateKeyJwt)):
+        raise KeycloakConfigError(
+            "client_authentication must be TlsClientAuth, PrivateKeyJwt or None"
+        )
     if client_secret is not None:
         raise KeycloakConfigError(
-            "client_secret must not be set when client authentication is tls_client_auth"
+            f"client_secret must not be set when client authentication is {mode.method}"
         )

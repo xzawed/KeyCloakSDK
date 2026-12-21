@@ -402,6 +402,25 @@ internal suspend fun dumpRoots(
         assertFailsWith<KeycloakConfigException> {
             KeycloakConfig(server.baseUrl(), "r", "c", DUMP_SECRET.toCharArray(), clientAuthentication = ClientAuthentication.TlsClientAuth)
         }
+    // private_key_jwt 설정의 auth(그랜트 하나 뒤)와 admin(자원 호출 하나 뒤 — 단언 필터가 그 클라이언트에 걸린다) — 쥔 키(PEM 본문 조각
+    // 카나리아)도 보낸 단언(카나리아)도 표현에 없어야 한다. 시크릿 충돌 · 키와 알고리즘 불일치의 설정 오류도 뿌리다.
+    val pkJwt = ClientAuthentication.PrivateKeyJwt(PkjwtFixtures.pem("rsa2048"), "RS256", "dump-kid")
+    val pkConfig = KeycloakConfig(server.baseUrl(), "r", "c", clientAuthentication = pkJwt)
+    val pkAuth = AuthClient(pkConfig).also { closing += it }
+    server.resetRequests()
+    pkAuth.clientCredentialsToken()
+    val assertion =
+        PkjwtFixtures
+            .form(server.findAll(postRequestedFor(urlEqualTo("$DUMP_OIDC/token"))).single().bodyAsString)
+            .single { it.first == "client_assertion" }
+            .second
+    val pkAdmin = AdminClient(pkConfig).also { closing += it }
+    runCatching { pkAdmin.users().get("missing") }
+    val pkSecretError =
+        assertFailsWith<KeycloakConfigException> {
+            KeycloakConfig(server.baseUrl(), "r", "c", DUMP_SECRET.toCharArray(), clientAuthentication = pkJwt)
+        }
+    val pkKeyError = assertFailsWith<KeycloakConfigException> { ClientAuthentication.PrivateKeyJwt(PkjwtFixtures.pem("rsa2048"), "ES256") }
 
     val roots =
         listOf(
@@ -429,6 +448,10 @@ internal suspend fun dumpRoots(
             "token response that is not UTF-8 error" to notUtf8Auth,
             "tls_client_auth AuthClient" to tlsClientAuth,
             "tls_client_auth with clientSecret config error" to tlsSecretError,
+            "private_key_jwt AuthClient" to pkAuth,
+            "private_key_jwt admin" to pkAdmin,
+            "private_key_jwt with clientSecret config error" to pkSecretError,
+            "private_key_jwt key mismatch config error" to pkKeyError,
             "admin 404" to notFound,
             "admin 409" to conflict,
             "admin 403" to forbidden,
@@ -447,6 +470,9 @@ internal suspend fun dumpRoots(
             "JWT" to rawJwt,
             // introspect 의 Basic 헤더 값 — 시크릿의 인코딩된 형태도 비밀이다(위 verify 가 실제 값임을 보였다).
             "BASIC" to basic,
+            // private_key_jwt — 쥔 키의 PEM 본문 조각과 보낸 단언
+            "PEM" to PkjwtFixtures.bodyFragment("rsa2048"),
+            "ASSERTION" to assertion,
         )
     return DumpRoots(roots, canaries)
 }

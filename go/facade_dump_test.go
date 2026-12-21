@@ -241,6 +241,16 @@ func dumpRoots(t *testing.T) ([]dumpRoot, []string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = tlsc.Close() })
+	// private_key_jwt 모드 — 설정 값(PEM 을 쥔 PrivateKeyJWT)과 그것으로 만든 클라이언트(파싱한 키 assertionKey 만 쥔다)를
+	// 걷기에 닿게 한다. PEM 본문 한 줄이 카나리아다(어느 렌더에도 나오면 안 된다).
+	pkPEM := pkjwtPEM(t, "rsa2048.pem")
+	pkCfg := Config{ServerURL: srv.URL, Realm: "r", ClientID: "c",
+		ClientAuthentication: PrivateKeyJWT{PrivateKeyPEM: pkPEM, Algorithm: "RS256", KeyID: "dump-kid"}}
+	pkc, err := New(pkCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pkc.Close() })
 	for name, e := range map[string]error{"auth": authErr, "validation": valErr, "admin": adminErr, "transport": transportErr, "config": cfgErr} {
 		if e == nil {
 			t.Fatalf("%s 오류 뿌리를 못 만들었다 — 가짜 IdP 가 실패를 안 냈다", name)
@@ -252,10 +262,10 @@ func dumpRoots(t *testing.T) ([]dumpRoot, []string) {
 		{"Introspect", ir}, {"Validate", vt}, {"NewClientCredentialsTokenProvider", prov},
 		{"NewAdminClient", injected}, {"AuthError", authErr}, {"TokenValidationError", valErr},
 		{"AdminError", adminErr}, {"TransportError", transportErr}, {"ConfigError", cfgErr},
-		{"New(TLSClientAuth)", tlsc},
+		{"New(TLSClientAuth)", tlsc}, {"Config(PrivateKeyJWT)", pkCfg}, {"New(PrivateKeyJWT)", pkc},
 	}
 	canaries := []string{dumpCanarySecret, dumpCanaryAccess, dumpCanaryRefresh, dumpCanaryID,
-		dumpCanaryGarbage, ar.CodeVerifier, raw}
+		dumpCanaryGarbage, ar.CodeVerifier, raw, pkjwtCanary(t, pkPEM)}
 	return roots, canaries
 }
 

@@ -64,7 +64,8 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
 
     /// <summary>Lazily builds the admin facade (client-credentials). Throws before any network if clientSecret is absent —
     /// unless <see cref="KeycloakConfig.ClientAuthentication"/> is set (<see cref="ClientAuthentication.TlsClientAuth"/>: the
-    /// grant authenticates with the TLS client certificate).</summary>
+    /// grant authenticates with the TLS client certificate; <see cref="ClientAuthentication.PrivateKeyJwt"/>: with a signed
+    /// client assertion).</summary>
     /// <exception cref="ObjectDisposedException">This client was disposed — before the call, or while it was building the
     /// facade (the facade it built is then disposed, not returned).</exception>
     public async Task<AdminClient> AdminAsync(CancellationToken ct = default)

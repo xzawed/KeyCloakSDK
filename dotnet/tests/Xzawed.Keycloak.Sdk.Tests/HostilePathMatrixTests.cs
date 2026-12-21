@@ -104,6 +104,10 @@ public sealed class HostilePathMatrixTests
             "internal invoker — Duende 가 만든 요청(토큰 · introspection 엔드포인트의 절대 URI)만 보낸다. 합성 요청은 절대 URI 가 없어 " +
             "HttpClient 가 보내기 전에 거부한다. 이것이 내는 요청은 전부 그것을 모는 공개 메서드(세 그랜트 · IntrospectAsync · " +
             "AdminAsync 의 토큰 요청)의 행에 이미 잡힌다",
+        ["ClientAuthentication.PrivateKeyJwt(String, String, String)"] =
+            "정적 팩터리 — 키를 한 번 파싱할 뿐 HttpClient 를 쥐지도 요청을 내지도 않는다. 합성 문자열(JWS)은 허용 알고리즘이 아니라 " +
+            "규칙 1 의 KeycloakConfigException 으로 거부된다. 그 값이 실린 설정의 요청(세 그랜트 · introspection · logout · 공급자 · " +
+            "admin 자기 그랜트)은 PrivateKeyJwtTests 가 자리마다 잰다",
         ["AuthorizationRequestJsonConverter.*"] = JsonConverterReason,
         ["KeycloakConfigJsonConverter.*"] = JsonConverterReason,
         ["TokenSetJsonConverter.*"] = JsonConverterReason,
