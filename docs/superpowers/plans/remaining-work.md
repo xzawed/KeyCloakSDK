@@ -524,7 +524,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `reused-conn-post-resend` **[M/S · 닫힘 2026-12-20 · P2]** GET 만 재전송 · 재판정: `reused.?conn.*post`
 - [x] `audit-1218-dead-code` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `admin.?injected.?provider.?no.?secret` · 남은 것 아래 줄
 - [ ] `audit-1218-major-removals` **[L/S · 유예 — 다음 메이저]** java `TokenStore`(폐기 표시) · 비지 않는 `Optional` · .NET `Issuer` · go `Validator` 비공개화 · go 0 값 표현 · php `read()` 의 `$detectVersion`
-- [ ] `audit-1218-duplication` **[L/S · P3 · 묶음]** go 인코더 2벌 · 소문자화 3벌 · kotlin · .NET · php · ruby · node · python 복제 로직
+- [x] `audit-1218-duplication` **[L/S · 닫힘 2026-12-22 · P3]** 인코더 하나(5) · php `Scalar` · 둔 것은 PR 본문 · 재측정: jscpd
 - [x] `audit-1218-lifecycle-races` **[L/S · 닫힘 2026-12-19 · P2]** 닫은 뒤 admin 은 예외 · 재판정: `admin.?after.?(close|dispose)`
 - [ ] `audit-1218-reparse` **[L/S · P3 · 묶음]** 키 재파싱(php · ruby 고침 · java 3.8 µs · rust 0.29 µs 둠 · 재판정 `jwk.?parsed.?once`) · 토큰 응답 다중 파싱(node 17.9 µs 둠 · 셋 미측정) · admin 본문 다중 직렬화 · kotlin 캐시 적중의 디스패처 전환(16.9 µs)
 - [ ] `audit-1218-extensibility` **[L/M · P3 · 묶음]** node 로그인 추가 파라미터 · `AbortSignal` · JVM 다른 realm 관리 · rust `#[non_exhaustive]` · `Transport(String)` · .NET IOptions · go testcontainers 직접 require
