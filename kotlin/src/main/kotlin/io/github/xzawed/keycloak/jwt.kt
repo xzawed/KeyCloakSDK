@@ -304,6 +304,7 @@ public class JwtValidator private constructor(
                 NoRedirectResourceRetriever(
                     config.connectTimeout.toMillis().toInt(),
                     config.readTimeout.toMillis().toInt(),
+                    BoundedTransport.socketFactory(config.sslContext), // 설정한 TLS(사설 CA · mTLS) — 미설정이면 null
                 )
             // ⚠️ OidcEndpoints 는 공개 data class 라 jwks 가 무엇이든 올 수 있다 — URI 로 안 읽히면 URISyntaxException,
             // 절대가 아니면 toURL() 이 IllegalArgumentException 이다. 셋 다 SDK 예외로 바꾼다(§4 · 실측: URISyntaxException 이 샜다).

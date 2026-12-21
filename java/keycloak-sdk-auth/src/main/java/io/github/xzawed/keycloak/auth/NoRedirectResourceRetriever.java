@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLSocketFactory;
 import org.apache.http.Header;
 import org.apache.http.client.methods.HttpGet;
 
@@ -48,13 +49,22 @@ import org.apache.http.client.methods.HttpGet;
  *
  * <p>⚠️ 운송이 HttpURLConnection 이던 때는 본문 상한을 넘은 청크 응답을 닫으며 쌓인 바이트를 풀었고(리눅스에서 끝없는 1 바이트
  * 청크 본문 하나에 조회가 30 초 넘게 돌아오지 않았다) 짧은 본문 뒤 트레일러를 한도 없이 담았다(한 줄 1 MiB 에 4–5 초 — 실측
- * {@code ResponseFramingBoundsTest}). 그 둘은 이제 {@link BoundedTransport} 가 끊고 묶는다. TLS 근원은 HttpURLConnection 의
- * 전역 기본값({@code HttpsURLConnection.getDefaultSSLSocketFactory()}·검증기 — 조회 때마다 읽는다)으로 Nimbus 의 기본 리트리버가
- * 쓰던 그대로다.
+ * {@code ResponseFramingBoundsTest}). 그 둘은 이제 {@link BoundedTransport} 가 끊고 묶는다. TLS 근원은 설정한 컨텍스트
+ * ({@code KeycloakConfig.getSslContext()} — 사설 CA · mTLS, {@code AuthMtlsTest})가 있으면 그 소켓 팩토리, 없으면 HttpURLConnection 의
+ * 전역 기본값({@code HttpsURLConnection.getDefaultSSLSocketFactory()} — 조회 때마다 읽는다)으로 Nimbus 의 기본 리트리버가 쓰던
+ * 그대로다. 검증기는 어느 쪽이든 전역 기본값이다.
  */
 final class NoRedirectResourceRetriever extends DefaultResourceRetriever {
+  /** 설정한 TLS 컨텍스트의 소켓 팩토리 — null 이면 조회 때마다 HttpURLConnection 의 전역 기본값을 읽는다(오늘 그대로). */
+  private final SSLSocketFactory tls;
+
   NoRedirectResourceRetriever(int connectTimeoutMs, int readTimeoutMs) {
+    this(connectTimeoutMs, readTimeoutMs, null);
+  }
+
+  NoRedirectResourceRetriever(int connectTimeoutMs, int readTimeoutMs, SSLSocketFactory tls) {
     super(connectTimeoutMs, readTimeoutMs, JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT);
+    this.tls = tls;
   }
 
   @Override
@@ -143,7 +153,7 @@ final class NoRedirectResourceRetriever extends DefaultResourceRetriever {
     BoundedTransport.addHeaders(get, Objects.requireNonNullElse(getHeaders(), Map.of()));
     BoundedTransport.addJdkDefaults(get, url);
     int limit = getSizeLimit();
-    return BoundedTransport.exchange(get, HttpsURLConnection.getDefaultSSLSocketFactory(),
+    return BoundedTransport.exchange(get, tls != null ? tls : HttpsURLConnection.getDefaultSSLSocketFactory(),
         HttpsURLConnection.getDefaultHostnameVerifier(), getConnectTimeout(), getReadTimeout(), limit, (head, body) -> {
           int status = head.getStatusLine().getStatusCode();
           if (status / 100 != 2) throw new IOException("JWKS endpoint returned HTTP " + status);

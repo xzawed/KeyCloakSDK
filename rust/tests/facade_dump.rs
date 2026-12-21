@@ -33,9 +33,9 @@ use keycloak_sdk::jwks::JwksStore;
 use keycloak_sdk::types::UserRepresentation;
 use keycloak_sdk::{
     AdminClient, AdminError, AuthClient, AuthorizationRequest, ClientCredentialsTokenProvider,
-    IntrospectionResult, JwtValidator, KeycloakAdmin, KeycloakClient, KeycloakConfig,
-    KeycloakError, OidcEndpoints, SdkTokenSupplier, TokenProvider, TokenSet, ValidatedToken,
-    reqwest,
+    IntrospectionResult, JwtValidator, KeycloakAdmin, KeycloakClient, KeycloakClientBuilder,
+    KeycloakConfig, KeycloakError, OidcEndpoints, SdkTokenSupplier, TokenProvider, TokenSet,
+    ValidatedToken, reqwest,
 };
 use serde_json::json;
 use source_scan::{Scan, is_ident_char, read_sources, scan};
@@ -56,6 +56,9 @@ const ACCESS: &str = "ACCESS-TOKEN-CANARY-DUMP";
 const REFRESH: &str = "REFRESH-TOKEN-CANARY-DUMP";
 const GARBAGE: &str = "GARBAGE-TOKEN-CANARY-DUMP";
 const PASSWORD: &str = "ADMIN-PASSWORD-CANARY-DUMP";
+/// `KeycloakClient::builder` 가 쥔 PEM — 신원 PEM 은 개인 키를 담는다. `build` 전까지는 파싱하지 않으므로 아무 바이트나 된다.
+const TLS_IDENTITY: &str = "TLS-IDENTITY-PEM-CANARY-DUMP";
+const TLS_ROOTS: &str = "TLS-ROOTS-PEM-CANARY-DUMP";
 const REALM: &str = "r";
 const CLIENT_ID: &str = "c";
 
@@ -451,6 +454,7 @@ async fn mount_idp(server: &MockServer, key: &Key, id_token: &str) {
 struct Fixture {
     cfg: KeycloakConfig,
     client: KeycloakClient,
+    builder: KeycloakClientBuilder,
     injected: AdminClient,
     provider: Arc<ClientCredentialsTokenProvider>,
     low_auth: AuthClient,
@@ -783,9 +787,15 @@ async fn fixture() -> Fixture {
             ("JWT", raw_jwt),
             ("GARBAGE", GARBAGE.to_string()),
             ("PASSWORD", PASSWORD.to_string()),
+            ("TLS_IDENTITY", TLS_IDENTITY.to_string()),
+            ("TLS_ROOTS", TLS_ROOTS.to_string()),
             ("VERIFIER", ar.code_verifier.clone()),
             ("VERIFIER2", ar2.code_verifier.clone()),
         ],
+        builder: KeycloakClient::builder(cfg.clone())
+            .frontend_url("https://kc-public.example")
+            .tls_root_certificates_pem(TLS_ROOTS)
+            .tls_identity_pem(TLS_IDENTITY),
         cfg,
         client,
         injected,
@@ -825,6 +835,7 @@ enum Node<'a> {
     Error(&'a KeycloakError),
     AdminError(&'a AdminError),
     Client(&'a KeycloakClient),
+    Builder(&'a KeycloakClientBuilder),
     Auth(&'a AuthClient),
     Admin(&'a AdminClient),
     Provider(&'a ClientCredentialsTokenProvider),
@@ -837,6 +848,7 @@ fn roots(fx: &Fixture) -> Vec<(String, Node<'_>)> {
     let mut out: Vec<(String, Node<'_>)> = vec![
         ("KeycloakConfig::new".into(), Node::Config(&fx.cfg)),
         ("KeycloakClient::new".into(), Node::Client(&fx.client)),
+        ("KeycloakClient::builder".into(), Node::Builder(&fx.builder)),
         (
             "AdminClient::new (injected)".into(),
             Node::Admin(&fx.injected),
@@ -963,6 +975,7 @@ impl Walker {
             Node::Error(v) => floors!(v),
             Node::AdminError(v) => floors!(v),
             Node::Client(v) => floors!(v),
+            Node::Builder(v) => floors!(v),
             Node::Auth(v) => floors!(v),
             Node::Admin(v) => floors!(v),
             Node::Provider(v) => floors!(v),

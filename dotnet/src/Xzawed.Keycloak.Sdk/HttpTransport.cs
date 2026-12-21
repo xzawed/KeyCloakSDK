@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
 namespace Xzawed.Keycloak;
 
 /// <summary>Shared transport handler factory. Both the facade HttpClient and the admin
@@ -5,7 +8,32 @@ namespace Xzawed.Keycloak;
 /// between them.</summary>
 internal static class HttpTransport
 {
-    internal static SocketsHttpHandler CreateHandler(KeycloakConfig cfg) => new()
+    internal static SocketsHttpHandler CreateHandler(KeycloakConfig cfg)
+    {
+        var handler = CreateBaseHandler(cfg);
+        // TLS (registry http-tls-client-injection-absent) — on both handlers, so every lane presents the same identity and
+        // trusts the same roots. Unset leaves SslOptions exactly as before.
+        if (cfg.ClientCertificates is { } certs)
+            handler.SslOptions.ClientCertificates = new X509CertificateCollection(certs);
+        if (cfg.TrustedRootCertificates is { } roots)
+        {
+            // A chain policy carries its own revocation mode (default Online) and SslStream then ignores
+            // CertificateRevocationCheckMode, so copy the handler's (NoCheck by default): giving roots changes what is trusted,
+            // not whether revocation is checked. The server-auth EKU is required as without a policy. Hostname verification is
+            // separate from the chain and stays on.
+            var policy = new X509ChainPolicy
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                RevocationMode = handler.SslOptions.CertificateRevocationCheckMode,
+            };
+            policy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+            policy.CustomTrustStore.AddRange(roots);
+            handler.SslOptions.CertificateChainPolicy = policy;
+        }
+        return handler;
+    }
+
+    private static SocketsHttpHandler CreateBaseHandler(KeycloakConfig cfg) => new()
     {
         // PooledConnectionLifetime recycles connections so a long-lived client still picks up
         // DNS changes (the IHttpClientFactory concern).

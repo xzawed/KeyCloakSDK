@@ -17,7 +17,12 @@ export {
 } from './admin/index.js'
 
 // 설정
-export { defineConfig, type KeycloakConfig, type KeycloakConfigInput } from './config.js'
+export {
+  defineConfig,
+  type KeycloakConfig,
+  type KeycloakConfigInput,
+  type KeycloakTlsConfig,
+} from './config.js'
 
 // 예외 계급 + HTTP 매핑
 export * from './errors.js'

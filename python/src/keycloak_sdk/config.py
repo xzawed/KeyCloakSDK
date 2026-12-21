@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -90,6 +91,33 @@ def _require_absolute_http_url(url: str, field: str = "server_url") -> None:
         raise _url_error(field, "userinfo not allowed")
 
 
+def _require_readable_file(value: object, field: str) -> None:
+    """경로가 읽을 수 있는 파일인가 — 오류는 필드 이름만 싣는다(경로·내용을 인용하지 않는다).
+    열어 보는 것으로 잰다(`os.access` 는 Windows ACL 을 보지 않는다). `isfile` 이 먼저다 —
+    디렉터리 · FIFO(열기가 쓰는 쪽을 기다린다) · 빈 문자열 · NUL 이 든 경로를 거른다."""
+    if isinstance(value, str) and os.path.isfile(value):
+        try:
+            with open(value, "rb"):
+                return
+        except OSError:
+            pass
+    raise KeycloakConfigError(f"{field} is not a readable file")
+
+
+def _require_tls_files(ca_file: object, client_cert: object, client_key: object) -> None:
+    """TLS 신뢰 앵커·클라이언트 신원 경로(아홉 언어 계약의 경로 언어 몫 — Python·PHP·Ruby).
+    키만 있고 인증서가 없으면 거부한다. 인증서만은 받는다(키를 함께 담은 PEM)."""
+    if client_key is not None and client_cert is None:
+        raise KeycloakConfigError("tls_client_key requires tls_client_cert")
+    for value, field in (
+        (ca_file, "tls_ca_file"),
+        (client_cert, "tls_client_cert"),
+        (client_key, "tls_client_key"),
+    ):
+        if value is not None:
+            _require_readable_file(value, field)
+
+
 @dataclass(frozen=True)
 class KeycloakConfig:
     server_url: str
@@ -118,6 +146,17 @@ class KeycloakConfig:
     it; token, introspection, logout, JWKS and admin requests still go to `server_url`. Only that
     one issuer is accepted. Unset (`None`) or exactly `""` means `server_url`. It is validated and
     canonicalised like `server_url` (same refusals, same canonical form)."""
+    tls_ca_file: str | None = None
+    """Path to a PEM file of CA certificates the SDK trusts for every HTTPS request (auth, JWKS,
+    admin). When set it **replaces** the default trust store — only these CAs are trusted.
+    Certificate and hostname verification always stay on. Unset (`None`) keeps the default
+    trust."""
+    tls_client_cert: str | None = None
+    """Path to a PEM client certificate (chain) presented on every HTTPS request (mutual TLS). It
+    may also hold the private key; otherwise set `tls_client_key`."""
+    tls_client_key: str | None = None
+    """Path to the PEM private key of `tls_client_cert` (unencrypted). Requires
+    `tls_client_cert`."""
 
     def __post_init__(self) -> None:
         for name in ("server_url", "realm", "client_id"):
@@ -162,6 +201,7 @@ class KeycloakConfig:
             raise KeycloakConfigError("read_timeout must be > 0")
         if not math.isfinite(self.clock_skew) or self.clock_skew < 0:
             raise KeycloakConfigError("clock_skew must be >= 0")
+        _require_tls_files(self.tls_ca_file, self.tls_client_cert, self.tls_client_key)
 
     def __repr__(self) -> str:
         return (

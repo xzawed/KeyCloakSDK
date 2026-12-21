@@ -112,7 +112,7 @@ dev(테스트 csproj — **앵커 있음**):
 
 **Rust 확정 의존성(Cargo.toml, 정확 핀 없음 — 크레이트별로 캐럿/틸드 + 커밋된 `Cargo.lock`)**:
 
-<!-- doc-guard: kind=dep source=rust/Cargo.toml min=5 undocumented=9 -->
+<!-- doc-guard: kind=dep source=rust/Cargo.toml min=5 undocumented=10 -->
 | 의존성 | 크레이트 | 버전 |
 |---|---|---|
 | Admin | `keycloak`(`default-features = false`, features: `tags-all`·`resource-builder`·`reqwest12`) | `~26.6.2` |

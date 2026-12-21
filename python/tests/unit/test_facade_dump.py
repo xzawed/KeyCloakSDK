@@ -146,7 +146,14 @@ KNOWN_LEAKS: dict[str, str] = {}
 #: 비밀 이름인데 닿은 인스턴스가 전부 빈 값이어도 되는 필드 — `"<타입>.<필드>"` → 이유.
 #: ⚠️ 이유 없는 면제는 넣지 않는다. 더는 「닿고 · 빈 값만」이 아니면(비지 않은 값이
 #: 보였거나 닿지 않으면) 낡은 면제다.
-EMPTY_SECRET_EXEMPT: dict[str, str] = {}
+EMPTY_SECRET_EXEMPT: dict[str, str] = {
+    "keycloak_sdk.config.KeycloakConfig.tls_client_key": (
+        "경로이지 비밀이 아니다 — 키 바이트는 Python 값으로 쥐지 않는다: "
+        "httpx 쪽은 ssl.SSLContext 가 OpenSSL 안에 싣고(repr 에 없다) "
+        "requests 쪽은 urllib3 가 연결 때 파일에서 읽는다. "
+        "뿌리는 TLS 를 설정하지 않아 늘 None 으로 닿는다(설정한 경로는 test_mtls 가 잰다)."
+    ),
+}
 
 _OC = "/protocol/openid-connect"
 #: JWKS 바이트 상한(`_internal/jwks_fetch.py` 의 51 200)을 넘는 본문 — `_TooBig` 경로를 연다.

@@ -61,6 +61,9 @@ public class AuthClient internal constructor(
     private val introspectionSender = CappedResponseSender("introspection response", strict = true)
     private val logoutSender = CappedResponseSender("logout response")
 
+    // 설정한 TLS 컨텍스트의 소켓 팩토리(미설정이면 null = 오늘의 기본값) — 쥐고 있어야 풀의 연결이 다시 쓰인다(BoundedTransport.socketFactory).
+    private val tls: javax.net.ssl.SSLSocketFactory? = BoundedTransport.socketFactory(config.sslContext)
+
     /**
      * Builds the start URL of a PKCE (S256) authorization-code flow (non-suspend, no network). Computing the S256
      * code_challenge is delegated to Nimbus `AuthenticationRequest.Builder.codeChallenge(CodeVerifier, S256)`
@@ -350,6 +353,9 @@ public class AuthClient internal constructor(
             // 반환**한다 — 호출자는 세션이 폐기됐다고 믿지만 살아 있다(실측으로 확인된 동작).
             // Java·Rust·Ruby·Go·.NET과 동형. authorization-code의 redirect_uri와는 무관하다.
             followRedirects = false
+            // 설정한 TLS(사설 CA 신뢰 · 클라이언트 인증서)도 이 병목 한 곳에서 모든 송신에 건다 — CappedResponseSender 가 요청의 팩토리를
+            // 읽는다. 미설정이면 건드리지 않는다(오늘의 기본값 그대로). 이름 검증기는 바꾸지 않는다.
+            tls?.let { sslSocketFactory = it }
         }
 
     // 기밀 클라이언트(clientSecret 설정됨)를 요구하는 흐름(client-credentials/introspect — 서버도 공개

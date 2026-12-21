@@ -39,7 +39,8 @@ import org.apache.http.entity.ByteArrayEntity;
  * <p>운송은 {@link BoundedTransport} 다 — JDK 의 HttpURLConnection 은 트레일러에 한도가 없었고 상한을 넘은 청크 본문을 닫으며 쌓인
  * 바이트를 제곱 비용으로 풀었다(그 클래스 설명). 요청은 Nimbus 가 이 요청으로 HttpURLConnection 에 실었을 그대로 만든다({@link
  * #toApache}): 메서드·URL·헤더 표(제한 헤더는 HttpURLConnection 처럼 버린다)·POST/PUT 의 Content-Type 과 본문(플랫폼 기본 문자셋 —
- * Nimbus 의 {@code OutputStreamWriter} 와 같다)·연결/읽기 타임아웃. TLS 근원은 이 요청의 소켓 팩토리와 검증기이고, 없으면 Nimbus 의
+ * Nimbus 의 {@code OutputStreamWriter} 와 같다)·연결/읽기 타임아웃. TLS 근원은 이 요청의 소켓 팩토리(설정한 {@code sslContext} 가
+ * 있으면 {@code AuthClient.applyTimeouts} 가 건다)와 검증기이고, 없으면 Nimbus 의
  * 기본값이다({@code HTTPRequest.getDefaultSSLSocketFactory()} — Nimbus 가 클래스 초기화 때 잡아 둔 값, 오늘 그대로). ⚠️ 리다이렉트는
  * 요청의 플래그와 무관하게 따르지 않는다 — 모든 호출부가 {@code AuthClient.applyTimeouts} 로 끄는 값이고(SSRF 하드닝), 이 송신은
  * 그것을 따르는 길을 아예 두지 않는다. 요청의 프록시({@code HTTPRequest.setProxy})는 보지 않는다 — SDK 가 설정하지 않는 값이고,

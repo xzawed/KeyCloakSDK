@@ -77,7 +77,8 @@ export class AdminClient {
     // realm ".." · serverUrl "ftp://…" 이 생성을 통과했다(실측: 첫 호출에서야 KeycloakTransportError). 정규화한 사본을 쓴다.
     const cfg = revalidateForAdmin(config)
     // 이 AdminClient 의 연결 풀 — 파사드와 `raw()` 가 함께 쓰고 `close` 가 닫는다. 연결 단계는 connectTimeoutMs 로 묶인다.
-    const pool = new ConnectPool(cfg.connectTimeoutMs)
+    // tls(신뢰 앵커 · 클라이언트 인증서)도 이 풀에 실린다 — 파사드와 `raw()` 가 같은 풀을 쓴다.
+    const pool = new ConnectPool(cfg.connectTimeoutMs, cfg.tls)
     const kc = new KcAdminClient({
       baseUrl: cfg.serverUrl,
       realmName: cfg.realm,

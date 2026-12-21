@@ -1,4 +1,5 @@
 import { Agent } from 'undici'
+import type { KeycloakTlsConfig } from './config.js'
 
 /**
  * The connection pool one SDK client owns, built with `connectTimeoutMs` as its connect timeout (registry
@@ -22,8 +23,24 @@ export class ConnectPool {
   readonly #agent: Agent
   #closed?: Promise<void>
 
-  constructor(connectTimeoutMs: number) {
-    this.#agent = new Agent({ connect: { timeout: connectTimeoutMs } })
+  /**
+   * `tls` (registry `http-tls-client-injection-absent`) goes to the connect options of every socket this pool opens —
+   * only the fields that were given, so an unset `ca` keeps Node's default trust and an unset identity sends no
+   * client certificate. A given `ca` replaces the default trust anchors (Node `tls.connect` semantics); certificate
+   * and hostname verification stay on.
+   */
+  constructor(connectTimeoutMs: number, tls?: KeycloakTlsConfig) {
+    const connect: {
+      timeout: number
+      ca?: string | Buffer | Array<string | Buffer>
+      cert?: string | Buffer
+      key?: string | Buffer
+    } = { timeout: connectTimeoutMs }
+    if (tls?.ca !== undefined)
+      connect.ca = typeof tls.ca === 'string' || Buffer.isBuffer(tls.ca) ? tls.ca : [...tls.ca]
+    if (tls?.cert !== undefined) connect.cert = tls.cert
+    if (tls?.key !== undefined) connect.key = tls.key
+    this.#agent = new Agent({ connect })
   }
 
   /** `init` with this pool as the fetch `dispatcher` — a new object; `init` is not changed. */

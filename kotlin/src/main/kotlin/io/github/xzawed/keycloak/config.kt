@@ -5,6 +5,7 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.time.Duration
 import java.util.Locale
+import javax.net.ssl.SSLContext
 
 // config = 일반 class(⚠️ data class 금지: CharArray identity + 시크릿 누출)·named-arg·init 검증·trimEnd·방어복사
 public class KeycloakConfig(
@@ -33,6 +34,19 @@ public class KeycloakConfig(
     // 동형) — DoS 증폭 상한. 위조 kid를 연속 주입해도 이 간격보다 자주 IdP를 때리지 못한다.
     public val jwksMinRefetch: Duration = Duration.ofSeconds(30),
     frontendUrl: String? = null,
+    /**
+     * The TLS context for every HTTP request the SDK sends — token, refresh, code exchange, introspection and logout
+     * requests, the JWKS fetch, and the admin client (its own client-credentials grant included). Use it to trust a private
+     * CA (its trust managers replace the JVM default trust anchors) and to present a client certificate (mTLS, through its
+     * key managers). Certificate and hostname verification stay on; the SDK keeps building its own transport (redirects
+     * off, timeouts and response caps unchanged). `null` (the default) means the JVM default, exactly as before. An
+     * uninitialised context is refused at construction with [KeycloakConfigException].
+     *
+     * When a RESTEasy `ClientConfigProvider` is on the classpath (for example WildFly Elytron), RESTEasy 6.2 still uses
+     * this context for the admin client's TLS sockets — the provider's `SSLContext` is consulted only when no context is
+     * set; with this unset, the container's policy governs admin TLS as before.
+     */
+    public val sslContext: SSLContext? = null,
 ) {
     // ⚠️ 1.1.0 소비자 바이너리 호환 — frontendUrl 을 끝에 붙여 주 생성자의 JVM 시그니처(전체 인자 · 합성 `$default`)가 바뀌었다.
     // 옛 꼴을 같은 기본값으로 남기고 Kotlin 소스에서는 숨긴다(HIDDEN — 이름 인자 호출이 두 생성자 사이에서 모호해지지 않는다).
@@ -62,6 +76,7 @@ public class KeycloakConfig(
         readTimeout,
         clockSkew,
         jwksMinRefetch,
+        null,
         null,
     )
 
@@ -114,6 +129,15 @@ public class KeycloakConfig(
         // Java 자매). 5 분 이상은 JwtValidator 가 이미 거부한다 — 여기서는 표현 가능성만 본다(이 상한 이하면 안 넘친다).
         if (jwksMinRefetch > Duration.ofMillis(Long.MAX_VALUE)) {
             throw KeycloakConfigException("jwksMinRefetch is too large")
+        }
+        // ⚠️ 초기화되지 않은 SSLContext(IllegalStateException) · DTLS 컨텍스트(UnsupportedOperationException)는 여기서 거부한다 — 안
+        // 그러면 첫 요청에서 JDK 예외가 공개 API 로 샌다(§4, Java 자매 동형). 메시지는 필드만 싣는다.
+        if (sslContext != null) {
+            try {
+                sslContext.socketFactory
+            } catch (e: RuntimeException) {
+                throw KeycloakConfigException("sslContext must be an initialised TLS context")
+            }
         }
     }
 

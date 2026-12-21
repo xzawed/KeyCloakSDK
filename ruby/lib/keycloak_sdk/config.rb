@@ -38,10 +38,24 @@ module KeycloakSdk
     # @return [String, nil]
     attr_reader :frontend_url
 
+    # Path to a PEM file of CA certificates trusted for every HTTPS request the SDK sends (auth, JWKS, admin). When
+    # set it **replaces** the default trust store — only these CAs are trusted. Certificate and hostname verification
+    # always stay on. nil (the default) keeps the default trust.
+    # @return [String, nil]
+    attr_reader :tls_ca_file
+    # Path to a PEM client certificate (chain) presented on every HTTPS request (mutual TLS). It may also hold the
+    # private key; otherwise set `tls_client_key`.
+    # @return [String, nil]
+    attr_reader :tls_client_cert
+    # Path to the PEM private key of `tls_client_cert` (unencrypted). Requires `tls_client_cert`.
+    # @return [String, nil]
+    attr_reader :tls_client_key
+
     def initialize(server_url:, realm:, client_id:, client_secret: nil,
                    scopes: ["openid"], signature_algorithms: ["RS256"],
                    connect_timeout: 10, read_timeout: 10, clock_skew: DEFAULT_CLOCK_SKEW,
-                   jwks_min_refetch: DEFAULT_JWKS_MIN_REFETCH, expected_audience: nil, frontend_url: nil)
+                   jwks_min_refetch: DEFAULT_JWKS_MIN_REFETCH, expected_audience: nil, frontend_url: nil,
+                   tls_ca_file: nil, tls_client_cert: nil, tls_client_key: nil)
       # A relative URL ("kc.example.com") went out as RuntimeError "No Host Info" on the first token request, and a URL
       # with a space in it ("http://kc example.com") as URI::InvalidURIError. Neither is a ConfigError — both are
       # exceptions leaking out of the public API — so they are closed off at construction, and the canonical form is
@@ -74,6 +88,7 @@ module KeycloakSdk
       # Exactly "" means unset (client_id), as in go and python — "" is truthy, so it used to reach the validator as
       # the audience. A whitespace-only value stays literal.
       @expected_audience = expected_audience == "" ? nil : expected_audience
+      assign_tls(tls_ca_file, tls_client_cert, tls_client_key)
       freeze
     end
 
@@ -85,6 +100,32 @@ module KeycloakSdk
     alias to_s inspect
 
     private
+
+    # TLS 신뢰 앵커 · 클라이언트 신원 경로(아홉 언어 계약의 경로 언어 몫 — Python · PHP · Ruby). 키만 있고 인증서가 없으면
+    # 거부하고, 인증서만은 받는다(키를 함께 담은 PEM). 각 경로는 읽을 수 있는 파일이어야 한다 — 오류는 필드 이름만 싣는다.
+    # PEM 해석은 전송을 지을 때다(`Http.tls_options`).
+    def assign_tls(ca_file, client_cert, client_key)
+      raise ConfigError, "tls_client_key requires tls_client_cert" if !client_key.nil? && client_cert.nil?
+
+      @tls_ca_file = readable_file("tls_ca_file", ca_file)
+      @tls_client_cert = readable_file("tls_client_cert", client_cert)
+      @tls_client_key = readable_file("tls_client_key", client_key)
+    end
+
+    # 열어 보는 것으로 잰다(`File.readable?` 는 Windows ACL 을 보지 않는다). 경로 · 내용은 메시지에도 원인에도 싣지 않는다.
+    def readable_file(field, value)
+      return nil if value.nil?
+
+      ok = value.is_a?(String) && !value.empty? && File.file?(value) &&
+           begin
+             File.open(value, "rb") { true }
+           rescue SystemCallError, IOError
+             false
+           end
+      raise ConfigError, "#{field} is not a readable file", cause: nil unless ok
+
+      value.dup.freeze
+    end
 
     # 후행 슬래시 제거. 정규식(`sub(%r{/+\z}, "")`)이 아니라 선형 스캔인 이유는 **동형성**이다 —
     # 같은 일을 하는 아홉 언어 중 go(`TrimRight`)·dotnet(`TrimEnd`)·php(`rtrim`)·rust

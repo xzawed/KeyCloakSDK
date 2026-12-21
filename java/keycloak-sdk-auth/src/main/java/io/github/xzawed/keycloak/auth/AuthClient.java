@@ -26,6 +26,8 @@ import java.util.Map;
 public class AuthClient {
   private final KeycloakConfig config; private final OidcMetadata metadata;
   private volatile JwtValidator jwtValidator;   // 지연 생성 + 캐시 (WBS 3.6)
+  // 설정한 TLS 컨텍스트의 소켓 팩토리(미설정이면 null = 오늘의 기본값) — 쥐고 있어야 풀의 연결이 다시 쓰인다(BoundedTransport.socketFactory).
+  private final javax.net.ssl.SSLSocketFactory tls;
   public AuthClient(KeycloakConfig config, OidcMetadata metadata) {
     this(config, metadata, null);
   }
@@ -34,6 +36,7 @@ public class AuthClient {
   // (Kotlin AuthClient injectedValidator 동형). null이면 validate() 첫 호출 시 지연 생성된다.
   AuthClient(KeycloakConfig config, OidcMetadata metadata, JwtValidator injectedValidator) {
     this.config = config; this.metadata = metadata; this.jwtValidator = injectedValidator;
+    this.tls = BoundedTransport.socketFactory(config.getSslContext());
   }
 
   // JWKS 기반 서명·issuer·audience·만료 검증 + 액세스 토큰의 종류: 페이로드 typ 이 Bearer · DPoP(ASCII 대소문자 무시)인 토큰만
@@ -83,6 +86,9 @@ public class AuthClient {
     // Rust(redirect::Policy::none())·Ruby·Go(ErrUseLastResponse)·.NET(AllowAutoRedirect=false)과 동형.
     // ⚠️ OIDC authorization-code의 redirect_uri는 브라우저 front-channel 개념이라 무관하다.
     req.setFollowRedirects(false);
+    // 설정한 TLS(사설 CA 신뢰 · 클라이언트 인증서)도 이 병목 한 곳에서 다섯 송신 모두에 건다 — CappedResponseSender 가 요청의 팩토리를
+    // 읽는다. 미설정이면 건드리지 않는다(오늘의 기본값 그대로). 이름 검증기는 바꾸지 않는다.
+    if (tls != null) req.setSSLSocketFactory(tls);
     return req;
   }
   public AuthorizationUrlRequest createAuthorizationRequest(URI redirectUri) {

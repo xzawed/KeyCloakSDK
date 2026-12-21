@@ -2,6 +2,8 @@
 //! provider, and gives admin its own client with the same settings and decompression off.
 use crate::admin::AdminClient;
 use crate::auth::AuthClient;
+pub use crate::client_builder::KeycloakClientBuilder;
+use crate::client_builder::TlsParts;
 use crate::config::KeycloakConfig;
 use crate::error::{KeycloakError, Result};
 use crate::jwks::JwksStore;
@@ -30,12 +32,18 @@ enum Decompress {
     Never,
 }
 
-fn build_http(config: &KeycloakConfig, decompress: Decompress) -> Result<reqwest::Client> {
-    // SSRF 하드닝(redirect none) + 타임아웃 + rustls(TLS on).
-    let builder = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(config.connect_timeout)
-        .timeout(config.read_timeout);
+fn build_http(
+    config: &KeycloakConfig,
+    decompress: Decompress,
+    tls: &TlsParts,
+) -> Result<reqwest::Client> {
+    // SSRF 하드닝(redirect none) + 타임아웃 + rustls(TLS on) + 소비자의 신뢰 앵커 · 클라이언트 신원(있으면).
+    let builder = tls.apply(
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(config.connect_timeout)
+            .timeout(config.read_timeout),
+    );
     let builder = match decompress {
         Decompress::AsBuilt => builder,
         Decompress::Never => builder
@@ -55,7 +63,12 @@ fn build_http(config: &KeycloakConfig, decompress: Decompress) -> Result<reqwest
 
 impl KeycloakClient {
     pub fn new(config: KeycloakConfig) -> Result<Self> {
-        Self::build(config, "")
+        Self::builder(config).build()
+    }
+
+    /// Starts a [`KeycloakClientBuilder`] — for a public `frontend_url` or TLS trust anchors / client identity.
+    pub fn builder(config: KeycloakConfig) -> KeycloakClientBuilder {
+        KeycloakClientBuilder::new(config)
     }
 
     /// Like [`Self::new`], with a separate public URL. `frontend_url` is the public URL browsers use and that Keycloak
@@ -66,12 +79,17 @@ impl KeycloakClient {
     /// client as [`Self::new`]. It is validated and canonicalised like `server_url` — else
     /// `Config("frontend_url must be an absolute http(s) URL: <reason>")`, a message that never carries the input.
     /// Low-level wiring passes [`OidcEndpoints::with_frontend_url`] to `AuthClient::new` / `JwtValidator::new`.
+    /// Equivalent to `KeycloakClient::builder(config).frontend_url(frontend_url).build()`.
     pub fn with_frontend_url(config: KeycloakConfig, frontend_url: &str) -> Result<Self> {
         // KeycloakConfig 필드가 아니라 인자다 — 그 구조체는 망라형이라 필드 추가가 semver MAJOR 다(2.0 `#[non_exhaustive]`).
-        Self::build(config, frontend_url)
+        Self::builder(config).frontend_url(frontend_url).build()
     }
 
-    fn build(mut config: KeycloakConfig, frontend_url: &str) -> Result<Self> {
+    pub(crate) fn assemble(
+        mut config: KeycloakConfig,
+        frontend_url: &str,
+        tls: &TlsParts,
+    ) -> Result<Self> {
         // server_url 은 pub 필드라 KeycloakConfig::new 뒤에 바뀔 수 있다 — 같은 판정을 다시 걸고 정규형으로 바꾼다
         // (config.rs) — auth · token provider · admin 이 모두 그 값을 받는다.
         crate::config::check_server_url(&config.server_url)?;
@@ -79,7 +97,7 @@ impl KeycloakClient {
         crate::config::check_read_timeout(&config)?;
         // frontend_url("" = 없음)은 issuer · 인가 URL 만 바꾼다 — 보내는 요청은 전부 server_url 이다(oidc.rs).
         let endpoints = OidcEndpoints::with_frontend_url(&config, frontend_url)?;
-        let http = build_http(&config, Decompress::AsBuilt)?;
+        let http = build_http(&config, Decompress::AsBuilt, tls)?;
 
         let jwks = JwksStore::new(endpoints.jwks(), http.clone(), config.jwks_min_refetch_secs);
         let validator = JwtValidator::new(&config, &endpoints, jwks)?;
@@ -92,11 +110,11 @@ impl KeycloakClient {
         // admin은 캐싱 client-credentials TokenProvider를 쓴다(§4 캐시 불변식 — 만료 전 재사용·
         // single-flight). 우회 없이 AuthClient를 주입하면 admin 호출마다 토큰을 재발급(무캐시)한다.
         // 부여는 공유 `http` 로(토큰 레인 — 상한이 푼 바이트를 센다), admin 요청은 압축을 풀지 않는 자기 클라이언트로
-        // 보낸다([`Decompress::Never`]).
+        // 보낸다([`Decompress::Never`]). 두 클라이언트 모두 같은 TLS 설정을 싣는다.
         let admin_token_provider: Arc<dyn TokenProvider> = Arc::new(
             ClientCredentialsTokenProvider::new(config.clone(), http.clone()),
         );
-        let admin_http = build_http(&config, Decompress::Never)?;
+        let admin_http = build_http(&config, Decompress::Never, tls)?;
         let admin = AdminClient::new(&config, admin_http, admin_token_provider);
         Ok(Self { auth, admin })
     }
@@ -326,7 +344,7 @@ mod tests {
             .with_client_secret("s");
         // 두 레인의 클라이언트 모두(admin 은 자기 클라이언트다).
         for decompress in [Decompress::AsBuilt, Decompress::Never] {
-            let http = build_http(&cfg, decompress).unwrap();
+            let http = build_http(&cfg, decompress, &TlsParts::default()).unwrap();
             let resp = http
                 .get(format!("{}/start", server.uri()))
                 .send()
