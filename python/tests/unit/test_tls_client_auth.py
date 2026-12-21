@@ -26,7 +26,7 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from keycloak_sdk import KeycloakClient, KeycloakConfig, KeycloakConfigError
+from keycloak_sdk import KeycloakClient, KeycloakConfig, KeycloakConfigError, TlsClientAuth
 from keycloak_sdk.aio import AsyncKeycloakClient
 
 LANES = ("sync", "aio")
@@ -122,6 +122,7 @@ def _fake_idp() -> Iterator[_Idp]:
 #: mode → the config fields beyond server_url · realm · client_id.
 MODES: dict[str, dict[str, Any]] = {
     "secretless": {},
+    "tls_client_auth": {"client_authentication": TlsClientAuth()},
     "secret": {"client_secret": "s3cret-post"},
 }
 
@@ -189,6 +190,27 @@ async def test_secretless_default_mode_sends_client_id_only(lane: str, site: str
 
 @pytest.mark.parametrize("lane", LANES)
 @pytest.mark.parametrize("site", list(SITES))
+async def test_tls_client_auth_sends_client_id_only(lane: str, site: str) -> None:
+    # admin included — in this mode its own grant is not refused (no secret is expected).
+    _assert_secretless_shape(await _identifying_request(lane, "tls_client_auth", site))
+
+
+@pytest.mark.parametrize("lane", LANES)
+async def test_tls_client_auth_admin_uses_the_grant_it_obtained(lane: str) -> None:
+    # The admin REST call that follows carries the bearer from that secretless grant — the header
+    # capture above is live (a `None` there is not a broken recorder).
+    with _fake_idp() as idp:
+        async with _client(lane, _config(idp.url, "tls_client_auth")) as kc:
+            assert await _call(lane, lambda: kc.admin.users.search()) == []
+        sent = idp.seen()
+    assert [(s.method, s.path, s.authorization) for s in sent] == [
+        ("POST", _OC + "/token", None),
+        ("GET", "/admin/realms/r/users", "Bearer tok-tls"),
+    ]
+
+
+@pytest.mark.parametrize("lane", LANES)
+@pytest.mark.parametrize("site", list(SITES))
 async def test_secretless_contrast_secret_stays_in_the_form(lane: str, site: str) -> None:
     # With a secret configured the placement is today's: in the form, no header.
     request = await _identifying_request(lane, "secret", site)
@@ -205,3 +227,55 @@ async def test_secretless_default_mode_admin_still_refuses(lane: str) -> None:
                 await _call(lane, lambda: kc.admin.users.search())
         assert idp.seen() == []
     assert str(exc.value) == "admin API access requires client_secret (client-credentials grant)"
+
+
+# --- configuration ---------------------------------------------------------------------------
+
+_BASE = {"server_url": "https://kc.example", "realm": "r", "client_id": "c"}
+
+
+def test_tls_client_auth_value() -> None:
+    mode = TlsClientAuth()
+    assert mode.method == "tls_client_auth"
+    assert mode == TlsClientAuth()
+    assert hash(mode) == hash(TlsClientAuth())
+    assert repr(mode) == "TlsClientAuth()"
+
+
+def test_tls_client_auth_is_off_by_default() -> None:
+    assert KeycloakConfig(**_BASE).client_authentication is None
+
+
+def test_tls_client_auth_without_tls_client_cert_is_allowed() -> None:
+    # A mesh or proxy may present the certificate — the SDK does not require its own.
+    cfg = KeycloakConfig(**_BASE, client_authentication=TlsClientAuth())
+    assert cfg.client_authentication == TlsClientAuth()
+    assert cfg.tls_client_cert is None
+
+
+@pytest.mark.parametrize("secret", ["canary-secret-9f2", ""])
+def test_tls_client_auth_with_client_secret_is_a_config_error(secret: str) -> None:
+    with pytest.raises(KeycloakConfigError) as exc:
+        KeycloakConfig(**_BASE, client_secret=secret, client_authentication=TlsClientAuth())
+    assert str(exc.value) == (
+        "client_secret must not be set when client authentication is tls_client_auth"
+    )
+    assert exc.value.__cause__ is None
+    assert exc.value.__context__ is None
+    if secret:
+        assert secret not in repr(exc.value)
+        assert secret not in str(exc.value.args)
+
+
+@pytest.mark.parametrize("value", ["tls_client_auth", "canary-mode-7c1", object()])
+def test_tls_client_auth_unknown_client_authentication_is_a_config_error(value: object) -> None:
+    with pytest.raises(KeycloakConfigError) as exc:
+        KeycloakConfig(**_BASE, client_authentication=value)  # type: ignore[arg-type]
+    assert str(exc.value) == "client_authentication must be TlsClientAuth or None"
+    assert "canary-mode-7c1" not in repr(exc.value)
+
+
+def test_tls_client_auth_shows_in_config_repr() -> None:
+    shown = repr(KeycloakConfig(**_BASE, client_authentication=TlsClientAuth()))
+    assert "client_authentication=TlsClientAuth()" in shown
+    assert "client_authentication=None" in repr(KeycloakConfig(**_BASE))
