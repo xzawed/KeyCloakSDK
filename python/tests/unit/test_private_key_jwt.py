@@ -324,7 +324,7 @@ def _other_families() -> dict[str, str]:
         "ed25519": _pkcs8(ed25519.Ed25519PrivateKey.generate()),
         "x25519": _pkcs8(x25519.X25519PrivateKey.generate()),
         "dsa": _pkcs8(dsa.generate_private_key(2048)),
-        "p224": _pkcs8(ec.generate_private_key(ec.SECP224R1())),
+        "secp256k1": _pkcs8(ec.generate_private_key(ec.SECP256K1())),
         "rsassa-pss": _rsassa_pss_only(),
     }
 

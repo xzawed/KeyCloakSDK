@@ -359,7 +359,9 @@ final class PrivateKeyJwtTest extends TestCase
     }
 
     /**
-     * @param \ReflectionClass<object> $rc
+     * @template T of object
+     *
+     * @param \ReflectionClass<T> $rc
      * @return list<string>
      */
     private static function publicNonMagic(\ReflectionClass $rc): array
