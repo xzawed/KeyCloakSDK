@@ -23,18 +23,7 @@ pub(crate) fn authorization_scopes(configured: &[String]) -> Vec<Scope> {
 /// The realm is a NAME — a pre-encoded `my%20realm` is encoded again. Not the admin path segment
 /// (`path_segment::segment`): that one also encodes `'`, and admin paths stay as they are.
 fn realm_issuer_segment(realm: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::with_capacity(realm.len());
-    for &b in realm.as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'\'') {
-            out.push(char::from(b));
-        } else {
-            out.push('%');
-            out.push(char::from(HEX[usize::from(b >> 4)]));
-            out.push(char::from(HEX[usize::from(b & 0x0F)]));
-        }
-    }
-    out
+    crate::path_segment::percent_encode(realm, true)
 }
 
 /// The realm's issuer and its OIDC endpoints. The issuer is `{server_url}/realms/{segment}` — or

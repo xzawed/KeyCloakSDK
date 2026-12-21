@@ -19,10 +19,20 @@ pub(crate) fn segment(value: &str) -> Result<String> {
     if value == "." || value == ".." {
         return Err(KeycloakError::Transport(DOT_SEGMENT.into()));
     }
+    Ok(percent_encode(value, false))
+}
+
+/// `value`'s UTF-8 bytes with RFC 3986 unreserved (`A-Z a-z 0-9 - . _ ~`) kept — and `'` too when `keep_apostrophe` —
+/// and every other byte as `%XX`, uppercase hex. The one encoder behind [`segment`] (admin paths) and the realm's
+/// issuer segment (`oidc`), which differ only in `'`.
+pub(crate) fn percent_encode(value: &str, keep_apostrophe: bool) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(value.len());
     for &b in value.as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+        if b.is_ascii_alphanumeric()
+            || matches!(b, b'-' | b'.' | b'_' | b'~')
+            || (keep_apostrophe && b == b'\'')
+        {
             out.push(char::from(b));
         } else {
             out.push('%');
@@ -30,7 +40,7 @@ pub(crate) fn segment(value: &str) -> Result<String> {
             out.push(char::from(HEX[usize::from(b & 0x0F)]));
         }
     }
-    Ok(out)
+    out
 }
 
 /// The value one percent-encoded path segment names — how a create reads the id from its `Location` (registry
