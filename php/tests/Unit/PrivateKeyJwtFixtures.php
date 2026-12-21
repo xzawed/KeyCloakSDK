@@ -108,6 +108,10 @@ trait PrivateKeyJwtFixtures
 
     private static function derLen(int $n): string
     {
+        if ($n < 0 || $n > 0xFF) {
+            throw new \LogicException("DER length {$n} needs more than one length octet");
+        }
+
         return $n < 0x80 ? \chr($n) : "\x81" . \chr($n);
     }
 

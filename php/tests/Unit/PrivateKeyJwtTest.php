@@ -282,7 +282,9 @@ final class PrivateKeyJwtTest extends TestCase
         foreach (self::ALGS as $alg) {
             self::assertSame('private_key_jwt', self::pkjwt($alg)->method(), $alg);
         }
-        $crlf = "\r\n  " . str_replace("\n", "\r\n", self::pem('rsa2048')) . "\r\n";
+        // Normalise first — a Windows checkout (core.autocrlf) already gives the fixture CRLF.
+        $lf = str_replace("\r\n", "\n", self::pem('rsa2048'));
+        $crlf = "\r\n  " . str_replace("\n", "\r\n", $lf) . "\r\n";
         self::assertSame('private_key_jwt', ClientAuthentication::privateKeyJwt($crlf)->method());
     }
 
