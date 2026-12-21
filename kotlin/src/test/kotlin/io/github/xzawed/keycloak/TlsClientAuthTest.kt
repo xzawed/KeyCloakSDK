@@ -127,6 +127,98 @@ internal class TlsClientAuthTest {
             }
         }
 
+    // ── tls_client_auth (RFC 8705 §2) — 기밀 클라이언트지만 TLS 인증서로 인증한다. 요청 모양은 위 B1 그대로이고, 시크릿이 없어서 나던
+    // 거부(client_credentials · introspection · 공급자)는 나지 않는다. SDK 에 클라이언트 인증서가 없어도 된다(B4 — 메시·프록시가 낸다).
+
+    private fun tlsClientAuth(): KeycloakConfig =
+        KeycloakConfig(
+            serverUrl = server.baseUrl(),
+            realm = "r",
+            clientId = CLIENT,
+            clientAuthentication = ClientAuthentication.TlsClientAuth,
+        )
+
+    @Test
+    fun `tls_client_auth - client_credentials sends form client_id only and does not refuse`() =
+        runTest {
+            val token = AuthClient(tlsClientAuth()).use { it.clientCredentialsToken() }
+            assertEquals("AT", token.accessToken)
+            assertSecretlessShape(TOKEN)
+            assertEquals("client_credentials", received(TOKEN).second["grant_type"])
+        }
+
+    @Test
+    fun `tls_client_auth - introspection sends form client_id only and does not refuse`() =
+        runTest {
+            val result = AuthClient(tlsClientAuth()).use { it.introspect("tok") }
+            assertTrue(result.active)
+            assertSecretlessShape(INTROSPECT)
+            assertEquals("tok", received(INTROSPECT).second["token"])
+        }
+
+    @Test
+    fun `tls_client_auth - token provider grants with form client_id only`() =
+        runTest {
+            AuthClient(tlsClientAuth()).use { auth ->
+                val provider = ClientCredentialsTokenProvider(fetch = { auth.clientCredentialsToken() })
+                assertEquals("AT", provider.accessToken())
+            }
+            assertSecretlessShape(TOKEN)
+        }
+
+    @Test
+    fun `tls_client_auth - code exchange refresh and logout send form client_id only`() =
+        runTest {
+            AuthClient(tlsClientAuth()).use { auth ->
+                auth.exchangeCode("code-1", VERIFIER, "http://localhost/cb")
+                assertSecretlessShape(TOKEN)
+                server.resetRequests()
+                auth.refresh("rt-1")
+                assertSecretlessShape(TOKEN)
+                server.resetRequests()
+                auth.logout("rt-1")
+                assertSecretlessShape(LOGOUT)
+            }
+        }
+
+    // B3 — 시크릿과 tls_client_auth 를 함께 주면 설정 오류다. 문구는 고정이고 시크릿 값은 어디에도 실리지 않는다.
+    @Test
+    fun `tls_client_auth with a clientSecret is a configuration error that never echoes the secret`() {
+        for (secret in listOf(SECRET, "")) {
+            val e =
+                assertFailsWith<KeycloakConfigException> {
+                    KeycloakConfig(
+                        serverUrl = server.baseUrl(),
+                        realm = "r",
+                        clientId = CLIENT,
+                        clientSecret = secret.toCharArray(),
+                        clientAuthentication = ClientAuthentication.TlsClientAuth,
+                    )
+                }
+            assertEquals("clientSecret must not be set when client authentication is tls_client_auth", e.message)
+            assertNull(e.cause)
+            if (secret.isNotEmpty()) assertFalse(secret in e.stackTraceToString())
+        }
+    }
+
+    @Test
+    fun `tls_client_auth - the setting reads back and names its method`() {
+        assertEquals("tls_client_auth", ClientAuthentication.TlsClientAuth.method)
+        assertEquals(ClientAuthentication.TlsClientAuth, tlsClientAuth().clientAuthentication)
+        assertNull(secretless().clientAuthentication)
+        assertNull(tlsClientAuth().clientSecret)
+    }
+
+    // B5 — 설정의 toString 은 serverUrl · realm · clientId · 마스킹된 시크릿을 찍는다. 모드도 찍고(설정했을 때만 — 기본 모드의 문자열은
+    // 오늘 그대로다), 시크릿 자리는 여전히 빈 마스크다.
+    @Test
+    fun `tls_client_auth - config toString shows the mode only when set`() {
+        val text = tlsClientAuth().toString()
+        assertTrue(text.contains("clientAuthentication=tls_client_auth"), text)
+        assertFalse(secretless().toString().contains("clientAuthentication"), secretless().toString())
+        assertEquals("TlsClientAuth", ClientAuthentication.TlsClientAuth.toString())
+    }
+
     private companion object {
         const val CLIENT = "x509-app"
         const val SECRET = "TlsCanarySecret-0123"
