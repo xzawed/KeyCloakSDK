@@ -30,7 +30,8 @@ import java.util.UUID;
 final class ClientAssertionSigner {
   static final String METHOD = "private_key_jwt";
   static final List<String> ALGORITHMS =
-      List.of("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512");
+      // ⚠️ ES512 는 아홉 언어 모두 뺐다(Rust 가 새 크레이트 없이 P-521 로 서명하지 못한다 — 나중에 넓히는 것은 깨지 않는다).
+      List.of("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384");
   static final String BAD_ALGORITHM = "private_key_jwt algorithm must be one of " + String.join(", ", ALGORITHMS);
   static final String BAD_PEM = "private_key_jwt key must be an unencrypted PKCS#8 PEM private key"
       + " (convert with: openssl pkcs8 -topk8 -nocrypt)";
@@ -105,11 +106,7 @@ final class ClientAssertionSigner {
   }
 
   private static String curveOf(String alg) {
-    switch (alg) {
-      case "ES256": return "secp256r1";
-      case "ES384": return "secp384r1";
-      default: return "secp521r1";
-    }
+    return "ES256".equals(alg) ? "secp256r1" : "secp384r1"; // 허용 목록의 ES 는 둘뿐이다
   }
 
   // 이름 붙은 곡선과 정확히 같은가 — 체 크기만 보면 secp256k1 도 256 비트다. 곡선(체 · a · b) · 생성점 · 위수 · 여인수를 본다.

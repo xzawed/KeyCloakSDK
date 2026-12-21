@@ -51,10 +51,11 @@ public final class ClientAuthentication {
    * <p>The key is parsed and checked here, once; failures throw
    * {@link io.github.xzawed.keycloak.core.exception.KeycloakConfigException} without quoting the input.
    *
-   * @param privateKeyPem an unencrypted PKCS#8 PEM private key ({@code -----BEGIN PRIVATE KEY-----}); convert other
-   *     forms with {@code openssl pkcs8 -topk8 -nocrypt}
+   * @param privateKeyPem exactly one unencrypted PKCS#8 PEM private key block ({@code -----BEGIN PRIVATE KEY-----});
+   *     surrounding whitespace is ignored, any other text is refused; convert other forms with
+   *     {@code openssl pkcs8 -topk8 -nocrypt}
    * @param algorithm one of RS256, RS384, RS512, PS256, PS384, PS512 (RSA key, at least 2048 bits), ES256 (P-256),
-   *     ES384 (P-384), ES512 (P-521); {@code null} means RS256
+   *     ES384 (P-384); {@code null} means RS256
    * @param keyId the JWS header {@code kid}, or {@code null} to send none (must not be empty)
    */
   public static ClientAuthentication privateKeyJwt(String privateKeyPem, String algorithm, String keyId) {

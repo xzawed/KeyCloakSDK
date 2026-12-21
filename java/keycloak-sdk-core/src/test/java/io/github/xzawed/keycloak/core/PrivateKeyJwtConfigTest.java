@@ -63,13 +63,13 @@ class PrivateKeyJwtConfigTest {
   }
 
   private static final String ALGS = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512,"
-      + " ES256, ES384, ES512";
+      + " ES256, ES384";
   private static final String PEM = "private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with:"
       + " openssl pkcs8 -topk8 -nocrypt)";
 
   // T4 — 규칙 1: 허용 목록 밖(대소문자 구분 · HS · none · 빈 값).
   @Test void privateKeyJwt_rejectsAnAlgorithmOutsideTheAllowlist() {
-    for (String alg : new String[] {"rs256", "HS256", "none", "", "EdDSA", "RS256 "}) {
+    for (String alg : new String[] {"rs256", "HS256", "none", "", "EdDSA", "RS256 ", "ES512"}) {
       assertEquals(ALGS, configError(() -> ClientAuthentication.privateKeyJwt(pem("rsa2048"), alg, null)), alg);
     }
   }
@@ -101,7 +101,7 @@ class PrivateKeyJwtConfigTest {
   @Test void privateKeyJwt_rejectsAKeyThatDoesNotMatchTheAlgorithm() throws Exception {
     String[][] cases = {
         {"ec-p256", "RS256"}, {"ec-p256", "PS256"}, {"rsa2048", "ES256"}, {"ec-p384", "ES256"}, {"ec-p256", "ES384"},
-        {"ec-p521", "ES384"}, {"ec-p256", "ES512"}};
+        {"ec-p521", "ES384"}, {"ec-p521", "ES256"}};
     for (String[] c : cases) {
       assertEquals("private_key_jwt key does not match algorithm " + c[1],
           configError(() -> ClientAuthentication.privateKeyJwt(pem(c[0]), c[1], null)), c[0] + "/" + c[1]);
@@ -248,12 +248,24 @@ class PrivateKeyJwtConfigTest {
     }
   }
 
-  @Test void privateKeyJwt_es384AndEs512_sign() throws Exception {
-    for (String[] c : new String[][] {{"ec-p384", "ES384"}, {"ec-p521", "ES512"}}) {
-      String jwt = ClientAuthentication.privateKeyJwt(pem(c[0]), c[1], null).newClientAssertion("app", ISSUER);
-      int want = c[1].equals("ES384") ? 96 : 132;  // P1363 r||s
-      assertEquals(want, Base64.getUrlDecoder().decode(jwt.substring(jwt.lastIndexOf('.') + 1)).length);
-    }
+  @Test void privateKeyJwt_es384_signs() {
+    String jwt = ClientAuthentication.privateKeyJwt(pem("ec-p384"), "ES384", null).newClientAssertion("app", ISSUER);
+    assertEquals(96, Base64.getUrlDecoder().decode(jwt.substring(jwt.lastIndexOf('.') + 1)).length);  // P1363 r||s
+  }
+
+  // PEM 엄격성 — 앞뒤 공백을 걷어낸 입력은 PRIVATE KEY 블록 하나이고 그 밖에 아무것도 없어야 한다.
+  @Test void privateKeyJwt_pem_acceptsSurroundingWhitespace_refusesAnyOtherText() {
+    String key = pem("rsa2048").strip();
+    assertEquals("private_key_jwt",
+        ClientAuthentication.privateKeyJwt("\r\n \t" + key + "\n\n  \t\r\n").method());
+    assertEquals("private_key_jwt", ClientAuthentication.privateKeyJwt(key.replace("\n", "\r\n")).method());
+    Map<String, String> bad = new java.util.LinkedHashMap<>();
+    bad.put("text before", "zq7 comment\n" + key);
+    bad.put("text after", key + "\nzq7 trailer");
+    bad.put("bag attributes before", "Bag Attributes\n    localKeyID: 01\n" + key);
+    bad.put("two blocks", key + "\n" + key);
+    bad.put("certificate after", key + "\n-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----");
+    bad.forEach((name, value) -> assertEquals(PEM, configError(() -> ClientAuthentication.privateKeyJwt(value)), name));
   }
 
   // 서명 실패(검증 뒤에는 일어나지 않아야 한다)는 고정 메시지의 SDK 오류이고 원인을 달지 않는다.
