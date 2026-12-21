@@ -100,7 +100,7 @@ module KeycloakSdk
     # or the token sent — an error status too, as the grants and the provider do (registry
     # oauth-error-code-surface-divergent: it was nil there).
     def introspect(token)
-      form = form!("introspection", token: token, client_id: @config.client_id, client_secret: @config.client_secret)
+      form = form!("introspection", token: token, **TokenResponse.client_form(@config))
       resp = TokenResponse.decode_token(Http.read_capped(@http, :post, @endpoints.introspection,
                                                          body: form, max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES,
                                                          what: "introspection"), what: "introspection")
@@ -123,8 +123,7 @@ module KeycloakSdk
     # so it is not parsed: a body that claims to be JSON but is not is no longer a TransportError (d1 · d2 · e4 in
     # hostile_token_response_spec).
     def logout(refresh_token:)
-      form = form!("logout", client_id: @config.client_id, client_secret: @config.client_secret,
-                             refresh_token: refresh_token)
+      form = form!("logout", **TokenResponse.client_form(@config), refresh_token: refresh_token)
       resp = Http.read_capped(@http, :post, @endpoints.end_session,
                               body: form, max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES, what: "logout")
       raise AuthError, "logout failed: HTTP #{resp.status}" unless resp.status == 204
@@ -204,15 +203,15 @@ module KeycloakSdk
             cause: RedactedCause.new(refusal)
     end
 
-    # 그랜트를 SDK 커넥션으로 보낸다 — 클라이언트 인증은 HTTP Basic(id·secret 을 각각 form-url-encode 한 뒤 base64 —
-    # RFC 6749 §2.3.1)이고, 빈 값(nil · 공백뿐인 문자열)은 보내지 않는다.
+    # 그랜트를 SDK 커넥션으로 보낸다 — 클라이언트 인증은 `TokenResponse.client_auth`(시크릿이 있으면 HTTP Basic, 없으면
+    # 본문의 `client_id`)이고, 빈 값(nil · 공백뿐인 문자열)은 보내지 않는다.
     # 본문은 `TOKEN_RESPONSE_MAX_BYTES` 까지만 읽는다. 못 읽는 200 은 `TokenResponse` 의 AuthError 이고(`rescue Error`
     # 가 그대로 올린다), 그 밖의 상태(201–299 도)의 못 읽는 본문은 날 바이트로 남아 `oauth_token` 이 상태로 판정한다.
     def post_grant(operation, params)
-      form = TokenResponse.sendable_form(form!(operation, **params))
-      basic = TokenResponse.client_basic(@config)
+      headers, client = TokenResponse.client_auth(@config)
+      form = TokenResponse.sendable_form(form!(operation, **params, **client))
       # 보내다 · 읽다 난 하위 예외는 `TokenResponse.read` 가 TransportError 로 바꾼다(응답이 오지 않았다).
-      TokenResponse.decode_token(TokenResponse.read(@http, @endpoints.token, body: form, headers: basic))
+      TokenResponse.decode_token(TokenResponse.read(@http, @endpoints.token, body: form, headers: headers))
     end
 
     # 그랜트 응답의 판정 — 성공은 200 하나이고(`TokenResponse.granted?` · 등록부 token-success-status-range-divergent),

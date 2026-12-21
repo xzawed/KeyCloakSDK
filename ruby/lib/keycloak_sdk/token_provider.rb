@@ -185,14 +185,16 @@ module KeycloakSdk
     # token-success-status-range-divergent · 예전에는 `success?`, 어느 2xx 든). 200 이라도 OAuth `error` 를 실은 본문은 오류
     # 상태와 같은 실패이고, 어느 쪽이든 그 토큰은 캐시하지도 admin 요청에 싣지도 않는다(등록부 auth-2xx-error-code-divergent).
     # 요청과 token_type 판정은 `AuthClient#client_credentials_token` 과 같다(등록부 client-credentials-implemented-twice —
-    # `client_credentials_parity_spec.rb`): 클라이언트 인증은 HTTP Basic(`TokenResponse.client_basic` — 본문에 id·secret 을
-    # 싣지 않는다), 빈 scope 는 보내지 않고(`TokenResponse.sendable_form`), token_type 이 bearer(대소문자 무시)가 아닌 객체
-    # 응답은 auth 와 같은 문구의 AuthError 다(토큰을 캐시하지 않는다). 예전에는 id·secret 을 본문에 싣고 `scope=` 를 보냈고
-    # token_type 을 보지 않았다.
+    # `client_credentials_parity_spec.rb`): 클라이언트 인증은 `TokenResponse.client_auth`(시크릿이 있으면 HTTP Basic — 본문에
+    # id·secret 을 싣지 않는다, 없으면 본문의 `client_id` 만), 빈 scope 는 보내지 않고(`TokenResponse.sendable_form`),
+    # token_type 이 bearer(대소문자 무시)가 아닌 객체 응답은 auth 와 같은 문구의 AuthError 다(토큰을 캐시하지 않는다).
+    # 예전에는 id·secret 을 본문에 싣고 `scope=` 를 보냈고 token_type 을 보지 않았다.
     def request_token
-      form = TokenResponse.sendable_form({ grant_type: "client_credentials", scope: @config.scopes.join(" ") })
+      headers, client = TokenResponse.client_auth(@config)
+      form = TokenResponse.sendable_form({ grant_type: "client_credentials", scope: @config.scopes.join(" "),
+                                           **client })
       resp = TokenResponse.decode_token(Http.read_capped(@http, :post, @token_url,
-                                                         body: form, headers: TokenResponse.client_basic(@config),
+                                                         body: form, headers: headers,
                                                          max_bytes: Http::TOKEN_RESPONSE_MAX_BYTES, what: "token"))
       refuse(resp) unless resp.status == 200 && !TokenResponse.names_error?(resp.body)
       require_bearer!(resp.body)

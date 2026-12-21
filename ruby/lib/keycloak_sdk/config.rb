@@ -51,11 +51,20 @@ module KeycloakSdk
     # @return [String, nil]
     attr_reader :tls_client_key
 
+    # How the client authenticates to the token, introspection and logout endpoints. nil (the default) is a client
+    # secret when `client_secret` is set, and a client that sends only its `client_id` when it is not.
+    # `:tls_client_auth` (RFC 8705 §2) is a confidential client that authenticates with its TLS client certificate: no
+    # secret is sent (setting `client_secret` too is a ConfigError) and every request carries `client_id` as a form
+    # field. The certificate can come from `tls_client_cert` or from a proxy or mesh in front of the SDK. Any other
+    # value is a ConfigError.
+    # @return [Symbol, nil]
+    attr_reader :client_authentication
+
     def initialize(server_url:, realm:, client_id:, client_secret: nil,
                    scopes: ["openid"], signature_algorithms: ["RS256"],
                    connect_timeout: 10, read_timeout: 10, clock_skew: DEFAULT_CLOCK_SKEW,
                    jwks_min_refetch: DEFAULT_JWKS_MIN_REFETCH, expected_audience: nil, frontend_url: nil,
-                   tls_ca_file: nil, tls_client_cert: nil, tls_client_key: nil)
+                   tls_ca_file: nil, tls_client_cert: nil, tls_client_key: nil, client_authentication: nil)
       # A relative URL ("kc.example.com") went out as RuntimeError "No Host Info" on the first token request, and a URL
       # with a space in it ("http://kc example.com") as URI::InvalidURIError. Neither is a ConfigError — both are
       # exceptions leaking out of the public API — so they are closed off at construction, and the canonical form is
@@ -88,28 +97,41 @@ module KeycloakSdk
       # Exactly "" means unset (client_id), as in go and python — "" is truthy, so it used to reach the validator as
       # the audience. A whitespace-only value stays literal.
       @expected_audience = expected_audience == "" ? nil : expected_audience
-      assign_tls(tls_ca_file, tls_client_cert, tls_client_key)
+      assign_client_identity(tls_ca_file, tls_client_cert, tls_client_key, client_authentication)
       freeze
     end
 
     def inspect
       "#<KeycloakSdk::Config server_url=#{@server_url.inspect} realm=#{@realm.inspect} " \
         "client_id=#{@client_id.inspect} client_secret=#{Masking.mask(@client_secret).inspect} " \
-        "scopes=#{@scopes.inspect}>"
+        "scopes=#{@scopes.inspect} client_authentication=#{@client_authentication.inspect}>"
     end
     alias to_s inspect
 
     private
 
+    # 받는 값은 nil 과 :tls_client_auth 뿐이다(값을 되울리지 않는다). 뒤에 private_key_jwt(키 · 알고리즘 · kid)가 오면 그
+    # 값(객체)을 더 받을 뿐이라 이 키워드도 리더도 깨지 않는다. 시크릿과 함께면 ConfigError — 시크릿 값은 싣지 않는다.
+    # 「시크릿이 있다」의 판정은 요청 모양과 하나다(`TokenResponse.secret?` — nil 과 정확히 "" 는 없다).
+    def checked_client_authentication(value)
+      return nil if value.nil?
+      raise ConfigError, "client_authentication must be nil or :tls_client_auth" unless :tls_client_auth.equal?(value)
+      return value unless TokenResponse.secret?(@client_secret)
+
+      raise ConfigError, "client_secret must not be set when client authentication is tls_client_auth"
+    end
+
     # TLS 신뢰 앵커 · 클라이언트 신원 경로(아홉 언어 계약의 경로 언어 몫 — Python · PHP · Ruby). 키만 있고 인증서가 없으면
     # 거부하고, 인증서만은 받는다(키를 함께 담은 PEM). 각 경로는 읽을 수 있는 파일이어야 한다 — 오류는 필드 이름만 싣는다.
-    # PEM 해석은 전송을 지을 때다(`Http.tls_options`).
-    def assign_tls(ca_file, client_cert, client_key)
+    # PEM 해석은 전송을 지을 때다(`Http.tls_options`). 클라이언트 인증 방식(`checked_client_authentication`)도 여기서 둔다 —
+    # 시크릿 검사라 `@client_secret` 뒤여야 한다.
+    def assign_client_identity(ca_file, client_cert, client_key, client_authentication)
       raise ConfigError, "tls_client_key requires tls_client_cert" if !client_key.nil? && client_cert.nil?
 
       @tls_ca_file = readable_file("tls_ca_file", ca_file)
       @tls_client_cert = readable_file("tls_client_cert", client_cert)
       @tls_client_key = readable_file("tls_client_key", client_key)
+      @client_authentication = checked_client_authentication(client_authentication)
     end
 
     # 열어 보는 것으로 잰다(`File.readable?` 는 Windows ACL 을 보지 않는다). 경로 · 내용은 메시지에도 원인에도 싣지 않는다.
