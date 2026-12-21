@@ -235,6 +235,12 @@ func dumpRoots(t *testing.T) ([]dumpRoot, []string) {
 	// 닿지 않는 IdP 는 모든 인증 레인에서 TransportError 다(#935 — 그랜트도, 예전에는 AuthError 였다). 뿌리는 introspect 의 것을 쓴다.
 	_, transportErr := down.Auth.Introspect(ctx, dumpCanaryAccess)
 	_, cfgErr := New(Config{})
+	// tls_client_auth 모드의 클라이언트 — Config.ClientAuthentication 이 쥐는 TLSClientAuth 를 걷기에 닿게 한다(비밀은 없다).
+	tlsc, err := New(Config{ServerURL: srv.URL, Realm: "r", ClientID: "c", ClientAuthentication: TLSClientAuth{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tlsc.Close() })
 	for name, e := range map[string]error{"auth": authErr, "validation": valErr, "admin": adminErr, "transport": transportErr, "config": cfgErr} {
 		if e == nil {
 			t.Fatalf("%s 오류 뿌리를 못 만들었다 — 가짜 IdP 가 실패를 안 냈다", name)
@@ -246,6 +252,7 @@ func dumpRoots(t *testing.T) ([]dumpRoot, []string) {
 		{"Introspect", ir}, {"Validate", vt}, {"NewClientCredentialsTokenProvider", prov},
 		{"NewAdminClient", injected}, {"AuthError", authErr}, {"TokenValidationError", valErr},
 		{"AdminError", adminErr}, {"TransportError", transportErr}, {"ConfigError", cfgErr},
+		{"New(TLSClientAuth)", tlsc},
 	}
 	canaries := []string{dumpCanarySecret, dumpCanaryAccess, dumpCanaryRefresh, dumpCanaryID,
 		dumpCanaryGarbage, ar.CodeVerifier, raw}

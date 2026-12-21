@@ -10,7 +10,7 @@ import (
 )
 
 // Client is the unified SDK entry point. New assembles Auth immediately; Admin
-// is created lazily on first Admin call (it requires clientSecret). Close
+// is created lazily on first Admin call (it requires clientSecret, or TLSClientAuth). Close
 // releases created sub-resources.
 type Client struct {
 	cfg  Config
@@ -57,7 +57,7 @@ func New(cfg Config) (*Client, error) {
 
 // Admin returns the admin facade, creating and authenticating it on first call
 // and caching it thereafter. Concurrent first calls collapse via single-flight;
-// a failed creation is not cached (retryable). Requires clientSecret.
+// a failed creation is not cached (retryable). Requires clientSecret, or ClientAuthentication TLSClientAuth.
 func (c *Client) Admin(ctx context.Context) (*AdminClient, error) {
 	c.mu.Lock()
 	a := c.admin

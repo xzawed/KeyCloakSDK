@@ -49,7 +49,7 @@ func (a AdminClient) Format(f fmt.State, verb rune) { formatMasked(f, verb, a, a
 
 // newAdminClient builds the gocloak client, injects the read timeout, and
 // authenticates via client-credentials (single-flight cached). clientSecret is
-// required; without it the call fails before any network access.
+// required unless ClientAuthentication is TLSClientAuth; without it the call fails before any network access.
 // newAdminTransport builds the hardened gocloak client both construction paths share.
 //
 // ⚠️ **This must stay the single place that applies the hardening.** The default path and the
@@ -125,7 +125,10 @@ func injectedAdmin(ctx context.Context, cfg Config, tp TokenProvider) (*AdminCli
 }
 
 func newAdminClient(ctx context.Context, cfg Config) (*AdminClient, error) {
-	if cfg.ClientSecret == "" {
+	// tls_client_auth authenticates the grant by the TLS client certificate, so it needs no secret. With an empty secret
+	// gocloak's GetToken sends no Authorization header and form client_id only (ClientSecret is `json:"-"` in its
+	// TokenOptions) — the shape Keycloak's X509 client authenticator accepts; Basic "id:" it refuses with 400.
+	if cfg.ClientSecret == "" && !cfg.tlsClientAuth() {
 		return nil, &ConfigError{Msg: "clientSecret is required for admin client-credentials"}
 	}
 	gc, tr := newAdminTransport(cfg)

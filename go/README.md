@@ -73,7 +73,7 @@ func main() {
 	}
 	fmt.Println(vt.Subject, vt.Audience)
 
-	// 3) admin API (created lazily on first call; requires ClientSecret).
+	// 3) admin API (created lazily on first call; requires ClientSecret, or TLSClientAuth — see Client authentication).
 	admin, err := client.Admin(ctx)
 	if err != nil {
 		panic(err)
@@ -95,6 +95,25 @@ Errors are values, not panics. Use `errors.Is` to match the sentinel errors `Err
 When an admin facade request is answered with HTTP 401, the call fails with its `*AdminError` (no retry), and the facade hands the bearer that request sent to the provider's optional `TokenInvalidator` hook (`InvalidateToken(token string)`). The SDK's own provider drops that token if it is still the cached one, so the next admin call fetches a new token; a provider you pass to `NewAdminClient` can implement the hook to do the same. Requests made through `Raw()` do not call it.
 
 `admin.Users.Search(ctx, username, first, max)` matches the username as a substring. For one user by exact username use `admin.Users.FindByUsername(ctx, username)`: it returns `(nil, nil)` when there is none, the user when there is one, and `*AdminError` HTTP 409 (`ErrConflict`) if Keycloak ever returns two.
+
+## Client authentication
+
+`Config.ClientAuthentication` selects how the client authenticates to the token, introspection and logout endpoints.
+
+| Value | Behaviour |
+|---|---|
+| `nil` (default) | With `ClientSecret` set, the secret is sent as before (form `client_secret` on the auth lane, HTTP Basic on the admin lane's own grant). Without it, requests send form `client_id` only — a public client; `client.Admin` then refuses with `*ConfigError`. |
+| `keycloak.TLSClientAuth{}` | RFC 8705 §2 `tls_client_auth` (Keycloak's *X509 Certificate* client authenticator): the client is confidential and authenticates by its TLS client certificate. Every request that identifies the client — the client-credentials, authorization-code and refresh grants, introspection, logout and the admin lane's own grant — sends form `client_id` and no `Authorization` header or `client_secret`. `client.Admin` does not require a secret. |
+
+With `TLSClientAuth{}`, `ClientSecret` must be empty — `New` and `NewAdminClient` refuse both with `*ConfigError` (`ClientSecret must not be set when client authentication is tls_client_auth`). The certificate is normally `Config.TLSConfig.Certificates`, but the SDK does not require it there, because a service mesh or proxy may present it. `Config.String()` names the method when one is set.
+
+```go
+client, err := keycloak.New(keycloak.Config{
+	ServerURL: "https://kc.example.com", Realm: "myrealm", ClientID: "my-service",
+	ClientAuthentication: keycloak.TLSClientAuth{},
+	TLSConfig:            &tls.Config{Certificates: []tls.Certificate{clientCert}},
+})
+```
 
 ## Security defaults
 
