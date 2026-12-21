@@ -1,7 +1,7 @@
 package io.github.xzawed.keycloak.admin
 
 import io.github.xzawed.keycloak.AdminJsonBody
-import io.github.xzawed.keycloak.ClientAuthentication
+import io.github.xzawed.keycloak.ClientAssertionFilter
 import io.github.xzawed.keycloak.KeycloakAdminException
 import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
@@ -232,10 +232,9 @@ public class AdminClient internal constructor(
                 ).resteasyClientBuilder(builder)
                     .build(),
             )
-            // private_key_jwt — TokenManager 의 부여 · 갱신 · logout 폼에 새 단언을 설정한다([ClientAssertionFilter]).
-            (config.clientAuthentication as? ClientAuthentication.PrivateKeyJwt)?.let {
-                builder.register(ClientAssertionFilter(config, it), ClientAssertionFilter.PRIORITY)
-            }
+            // private_key_jwt — TokenManager 의 부여 · 갱신 · logout 폼에 새 단언을 설정한다([ClientAssertionFilter]). 늘 등록하고 방식은 필터가
+            // 가른다 — 이 경계 파일에 방식 전용 줄을 두지 않는다(통합 실행은 시크릿 모드다 · scripts/integration-coverage.mjs).
+            builder.register(ClientAssertionFilter(config), ClientAssertionFilter.PRIORITY)
             return builder
                 .register(JacksonProvider::class.java, 100)
                 .register(StreamMessageBodyReader::class.java)
@@ -774,8 +773,9 @@ private const val GRANT_CAUSE_DEPTH = 16
  */
 internal fun grantFailure(e: ProcessingException): String? {
     for (t in generateSequence(e.cause) { it.cause }.take(GRANT_CAUSE_DEPTH)) {
-        // private_key_jwt 단언을 서명하지 못했다([ClientAssertionFilter]) — 요청 전의 SDK 인증 오류 그대로(그 메시지는 상수다)
-        if (t is KeycloakAuthException) return t.message
+        // private_key_jwt 단언을 서명하지 못했다 — 요청 전의 SDK 인증 오류 그대로(그 메시지는 상수다). 판정은 단위 게이트가 재는
+        // [ClientAssertionFilter.signingFailure] 에 있다 — 고리마다 무조건 부른다(경계 파일에 방식 전용 줄을 두지 않는다).
+        ClientAssertionFilter.signingFailure(t)?.let { return it }
         if (t is OAuthErrorTokenResponse) return "$GRANT_FAILED ${t.status}"
         if (t is RefusedTokenResponse) return t.grantMessage
         if (t is UnusableTokenResponse) return "$GRANT_FAILED ${t.status} (unusable token response)"

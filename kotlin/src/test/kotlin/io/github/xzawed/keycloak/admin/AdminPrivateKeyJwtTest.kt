@@ -8,7 +8,6 @@ import io.github.xzawed.keycloak.PkjwtFixtures
 import io.github.xzawed.keycloak.PkjwtFixtures.assertAssertionClaims
 import io.github.xzawed.keycloak.PkjwtFixtures.assertAssertionShape
 import kotlinx.coroutines.runBlocking
-import java.net.URI
 import java.security.Provider
 import java.time.Duration
 import kotlin.test.Test
@@ -119,27 +118,7 @@ internal class AdminPrivateKeyJwtTest {
             }
         }
 
-    // 단언은 설정한 serverUrl 의 그 realm 의 token · logout POST 에만 간다 — 다른 realm · 다른 호스트 · 다른 메서드 · admin 자원은 아니다.
-    @Test
-    fun `admin private_key_jwt - the filter targets only the own realm token and logout endpoints`() {
-        val config =
-            KeycloakConfig(
-                serverUrl = "https://kc.example:8443/base",
-                realm = "my realm",
-                clientId = "c",
-                clientAuthentication = ClientAuthentication.PrivateKeyJwt(PkjwtFixtures.pem("rsa2048")),
-            )
-        val filter = ClientAssertionFilter(config, config.clientAuthentication as ClientAuthentication.PrivateKeyJwt)
-        val own = "https://kc.example:8443/base/realms/my%20realm/protocol/openid-connect"
-        assertTrue(filter.targetsOwnRealm("POST", URI("$own/token")))
-        assertTrue(filter.targetsOwnRealm("POST", URI("$own/logout")))
-        assertFalse(filter.targetsOwnRealm("GET", URI("$own/token")))
-        assertFalse(filter.targetsOwnRealm("POST", URI("$own/token/introspect")))
-        assertFalse(filter.targetsOwnRealm("POST", URI("https://kc.example:8443/base/realms/other/protocol/openid-connect/token")))
-        assertFalse(filter.targetsOwnRealm("POST", URI("https://evil.example:8443/base/realms/my%20realm/protocol/openid-connect/token")))
-        assertFalse(filter.targetsOwnRealm("POST", URI("http://kc.example:8443/base/realms/my%20realm/protocol/openid-connect/token")))
-        assertFalse(filter.targetsOwnRealm("POST", URI("https://kc.example:8443/base/admin/realms/my%20realm/users")))
-    }
+    // 필터 자체의 판정(대상 · putSingle · 다른 방식의 no-op · 서명 실패 메시지)은 ClientAssertionFilterTest 가 직접 잰다.
 
     private class EmptyProvider : Provider("KcsdkEmpty", "1", "no services")
 }

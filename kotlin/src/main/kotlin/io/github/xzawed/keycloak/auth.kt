@@ -14,7 +14,6 @@ import com.nimbusds.oauth2.sdk.TokenRequest
 import com.nimbusds.oauth2.sdk.TokenResponse
 import com.nimbusds.oauth2.sdk.auth.ClientAuthentication
 import com.nimbusds.oauth2.sdk.auth.ClientSecretBasic
-import com.nimbusds.oauth2.sdk.auth.PKITLSClientAuthentication
 import com.nimbusds.oauth2.sdk.auth.Secret
 import com.nimbusds.oauth2.sdk.http.HTTPRequest
 import com.nimbusds.oauth2.sdk.id.ClientID
@@ -65,12 +64,8 @@ public class AuthClient internal constructor(
     // 설정한 TLS 컨텍스트의 소켓 팩토리(미설정이면 null = 오늘의 기본값) — 쥐고 있어야 풀의 연결이 다시 쓰인다(BoundedTransport.socketFactory).
     private val tls: javax.net.ssl.SSLSocketFactory? = BoundedTransport.socketFactory(config.sslContext)
 
-    // private_key_jwt 설정(없으면 null) — 클라이언트를 밝히는 요청마다 새 단언을 싣는다([clientAuth]).
-    private val privateKeyJwt = config.clientAuthentication as? io.github.xzawed.keycloak.ClientAuthentication.PrivateKeyJwt
-
-    // 코드 교환 · refresh · logout 이 클라이언트 인증(시크릿의 Basic · 서명한 단언)을 싣는가 — 아니면 폼 client_id 만이다(공개 클라이언트 ·
-    // tls_client_auth).
-    private val authenticatesClient: Boolean get() = config.clientSecret != null || privateKeyJwt != null
+    // ⚠️ 클라이언트 인증 방식(tls_client_auth · private_key_jwt)별 판정은 이 파일에 두지 않는다 — clientAuthMethods.kt 의 도우미를 무조건
+    // 부르기만 한다. 이 파일은 네트워크 경계라 실서버 통합 실행(시크릿 모드)만 재므로, 방식 전용 줄은 통합이 한 번도 실행하지 않는 줄이 된다.
 
     /**
      * Builds the start URL of a PKCE (S256) authorization-code flow (non-suspend, no network). Computing the S256
@@ -335,11 +330,11 @@ public class AuthClient internal constructor(
         req: HTTPRequest,
         vararg inputs: String,
     ): List<String?> =
-        listOf(config.clientSecret?.let { String(it) }, req.authorization?.substringAfter(' ', ""), sentAssertion(req)) + inputs
-
-    // 이 요청이 폼에 실어 보낸 client_assertion(private_key_jwt) — 그것도 보낸 비밀이다(admin 레인의 ADMIN_SECRET_PARAMS 와 같은 집합).
-    private fun sentAssertion(req: HTTPRequest): String? =
-        if (privateKeyJwt == null) null else req.body?.let { URLUtils.parseParameters(it)["client_assertion"]?.firstOrNull() }
+        listOf(
+            config.clientSecret?.let { String(it) },
+            req.authorization?.substringAfter(' ', ""),
+            sentClientAssertion(config, req),
+        ) + inputs
 
     // Nimbus Tokens → SDK 소유 TokenSet 매핑(Java toTokenSet 동형). tokens가 OIDCTokens(=id_token 포함
     // 가능)이면 id_token도 실어 나른다 — 코드 교환은 nonce 검증에, refresh 는 소비자(로그아웃 힌트)에게.
@@ -380,16 +375,10 @@ public class AuthClient internal constructor(
     // Java `AuthClient.clientAuth`/`AdminClient.requireClientSecret`·Python `KeycloakConfigError`·
     // Go `*ConfigError`가 모두 그렇게 분류한다(오류 분류 체계는 첫 배포에서 고정되므로 지금 맞춘다).
     // operation을 받는 이유도 동형성 — 어떤 흐름이 기밀 클라이언트를 요구하는지 메시지가 지목해야 한다.
-    // tls_client_auth(RFC 8705 §2)이면 시크릿 없이 PKITLSClientAuthentication — 폼에 client_id 만 싣고 Authorization 은 싣지 않는다(Keycloak
-    // 26.6 client-x509 실측: Basic `id:` 는 400/401, 폼 client_id 는 200). 인증서는 applyTimeouts 가 거는 설정 TLS(없으면 JVM 기본 ·
-    // 메시)가 낸다 — 같은 팩토리를 넘긴다(null 이면 Nimbus 는 요청의 팩토리를 건드리지 않는다).
-    // private_key_jwt(RFC 7523 §2.2)이면 부를 때마다 새 단언(aud = realm issuer — frontendUrl 이 있으면 그 공개 주소)을 지은 PrivateKeyJWT —
-    // 폼에 client_assertion_type · client_assertion 만 싣고 Authorization · client_id · client_secret 은 싣지 않는다.
+    // 시크릿이 아닌 방식(tls_client_auth · private_key_jwt)이 설정됐으면 그 방식의 인증이다 — 판정은 [methodClientAuthentication]
+    // (clientAuthMethods.kt)에 있고, 이 줄은 모든 방식이 지난다.
     private fun clientAuth(operation: String): ClientAuthentication {
-        privateKeyJwt?.let { return it.clientAssertion(config.clientId, endpoints.issuer) }
-        if (config.clientAuthentication == io.github.xzawed.keycloak.ClientAuthentication.TlsClientAuth) {
-            return PKITLSClientAuthentication(ClientID(config.clientId), tls)
-        }
+        methodClientAuthentication(config, endpoints.issuer, tls)?.let { return it }
         val secret =
             config.clientSecret
                 ?: throw KeycloakConfigException(
@@ -421,7 +410,7 @@ public class AuthClient internal constructor(
                 requestValue("Authorization code exchange", "code_verifier") { CodeVerifier(codeVerifier) },
             )
         val builder =
-            if (authenticatesClient) {
+            if (authenticatesClient(config)) {
                 TokenRequest.Builder(URI(endpoints.token), clientAuth("authorization code exchange"), grant)
             } else {
                 TokenRequest.Builder(URI(endpoints.token), ClientID(config.clientId), grant)
@@ -442,7 +431,7 @@ public class AuthClient internal constructor(
     internal fun buildRefreshRequest(refreshToken: String): HTTPRequest {
         val grant = RefreshTokenGrant(requestValue("Token refresh", "refresh_token") { RefreshToken(refreshToken) })
         val tr =
-            if (authenticatesClient) {
+            if (authenticatesClient(config)) {
                 TokenRequest.Builder(URI(endpoints.token), clientAuth("token refresh"), grant).build()
             } else {
                 TokenRequest.Builder(URI(endpoints.token), ClientID(config.clientId), grant).build()
@@ -504,7 +493,7 @@ public class AuthClient internal constructor(
         val params = linkedMapOf<String, List<String>>()
         // 공개 클라이언트도 로그아웃할 수 있다(실측: 204, 이후 같은 토큰 "Session not active") —
         // 클라이언트 인증이 없으면 Basic · 단언 대신 client_id 를 본문에 싣는다.
-        val auth = if (authenticatesClient) clientAuth("logout") else null
+        val auth = if (authenticatesClient(config)) clientAuth("logout") else null
         if (auth == null) params["client_id"] = listOf(config.clientId)
         params["refresh_token"] = listOf(refreshToken)
         req.setBody(URLUtils.serializeParameters(params))
