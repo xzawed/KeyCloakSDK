@@ -64,8 +64,9 @@ public sealed record KeycloakConfig
     public X509Certificate2Collection? ClientCertificates { get; init; }
 
     /// <summary>How the client authenticates when not with <see cref="ClientSecret"/> — see <see cref="Xzawed.Keycloak.ClientAuthentication"/>.
-    /// Unset (<c>null</c>) is today's behaviour. <see cref="Xzawed.Keycloak.ClientAuthentication.TlsClientAuth"/> refuses a
-    /// <see cref="ClientSecret"/> (any non-null value, <c>""</c> included).</summary>
+    /// Unset (<c>null</c>) is today's behaviour. <see cref="Xzawed.Keycloak.ClientAuthentication.TlsClientAuth"/> and
+    /// <see cref="Xzawed.Keycloak.ClientAuthentication.PrivateKeyJwt"/> refuse a <see cref="ClientSecret"/> (any non-null value,
+    /// <c>""</c> included).</summary>
     public ClientAuthentication? ClientAuthentication { get; init; }
 
     /// <summary>Validates required fields, ServerUrl and FrontendUrl (when set), and returns a normalized copy
@@ -86,9 +87,9 @@ public sealed record KeycloakConfig
             throw new KeycloakConfigException($"{nameof(Realm)} cannot be \".\" or \"..\"");
         if (requireClientId)
             Require(ClientId, nameof(ClientId));
-        // tls_client_auth 는 인증서로 인증한다 — 시크릿을 함께 두면 어느 쪽을 보낼지 모호하다. 값은 싣지 않는다. "" 도 설정이다
-        // (보내면 Basic `id:` · `client_secret=` 이 되어 그 모양이 바로 거부 대상이다).
-        if (ClientAuthentication is TlsClientAuthentication && ClientSecret is not null)
+        // tls_client_auth 는 인증서로, private_key_jwt 는 서명한 assertion 으로 인증한다 — 시크릿을 함께 두면 어느 쪽을 보낼지
+        // 모호하다. 값은 싣지 않는다. "" 도 설정이다(보내면 Basic `id:` · `client_secret=` 이 되어 그 모양이 바로 거부 대상이다).
+        if (ClientAuthentication is not null && ClientSecret is not null)
             throw new KeycloakConfigException(
                 $"{nameof(ClientSecret)} must not be set when client authentication is {ClientAuthentication.Method}");
         if (SignatureAlgorithms.Count == 0)
