@@ -25,6 +25,8 @@ from keycloak import KeycloakOpenID
 
 from .._internal.authorization_scope import authorization_scope
 from .._internal.backoff import JwksFailureBackoff
+from .._internal.client_assertion import assertion_fields
+from .._internal.client_assertion import install as install_assertion
 from .._internal.frames import ascrub_frames, scrub_frames
 from .._internal.jwks_cache import JwksKeyCache
 from .._internal.jwks_fetch import afetch_jwks
@@ -56,7 +58,7 @@ from .._internal.token_cap import Answered, answering, cap_openid
 from .._internal.upstream_url import upstream_server_url
 from .._internal.wire import bound_reads
 from ..auth import AuthorizationUrl, _generate_pkce_pair
-from ..config import KeycloakConfig
+from ..config import KeycloakConfig, PrivateKeyJwt
 from ..exceptions import (
     KeycloakAuthError,
     KeycloakTransportError,
@@ -107,6 +109,13 @@ class AsyncAuthClient:
         if openid is None:
             # TLS 신뢰 앵커·클라이언트 신원 — 하드닝보다 먼저(sync 미러와 같다, `_internal/tls.py`).
             apply_tls(self._openid.connection, config)
+        mode = config.client_authentication
+        if isinstance(mode, PrivateKeyJwt):
+            # private_key_jwt — 클라이언트를 밝히는 요청마다 새 assertion(aud = 검증기가 기대하는
+            # issuer). 주입된 인스턴스도 같다(`_internal/client_assertion.py`).
+            install_assertion(
+                self._openid, assertion_fields(mode, config.client_id, endpoints.issuer)
+            )
         # async 전송(httpx)은 오늘 안전하지만, 이 객체는 쓰이지 않는 sync requests 세션도
         # 함께 들고 있다. 지금은 어떤 `a_*`도 sync `raw_*`로 내려가지 않음을 확인했으나,
         # 한 줄로 그 경로가 생길 가능성을 미리 닫아둔다(비용 0의 심층방어).

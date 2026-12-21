@@ -12,7 +12,7 @@ from importlib import metadata as _metadata
 
 from ._internal.secrets import mask
 from .client import KeycloakClient
-from .config import KeycloakConfig, TlsClientAuth
+from .config import KeycloakConfig, PrivateKeyJwt, TlsClientAuth
 from .exceptions import (
     KeycloakAdminError,
     KeycloakAuthError,
@@ -54,6 +54,7 @@ __all__ = [
     "KeycloakNotFoundError",
     "KeycloakSdkError",
     "KeycloakTransportError",
+    "PrivateKeyJwt",
     "TlsClientAuth",
     "TokenKeyError",
     "TokenSet",

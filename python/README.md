@@ -79,8 +79,36 @@ config = KeycloakConfig(
 | `None` (default) | set | `client_id` and `client_secret` as form fields (unchanged) |
 | `None` (default) | not set | `client_id` only; admin access raises `KeycloakConfigError` |
 | `TlsClientAuth()` | must not be set | `client_id` only; admin access works |
+| `PrivateKeyJwt(...)` | must not be set | `client_id`, `client_assertion_type` and a signed `client_assertion`; admin access works |
 
 Without a secret, every request that identifies the client — the client-credentials, authorization-code and refresh grants, introspection, logout, and the admin client's own token grant — carries `client_id` as a form field, and never an `Authorization` header or a `client_secret` field. Setting `client_secret` (even `""`) together with `TlsClientAuth()` raises `KeycloakConfigError` when the config is built. `repr()` of the config shows the mode.
+
+### Client authentication with a signed JWT (`private_key_jwt`)
+
+A confidential client can authenticate with a JWT it signs with its own private key (RFC 7523 §2.2, OIDC Core §9 — the Keycloak client authenticator "Signed JWT"). Register the matching public key or certificate on the client in Keycloak (Credentials → Signed JWT, or a JWKS URL), then:
+
+```python
+from pathlib import Path
+
+from keycloak_sdk import KeycloakConfig, PrivateKeyJwt
+
+config = KeycloakConfig(
+    server_url="https://kc.example.com",
+    realm="myrealm",
+    client_id="my-service",
+    client_authentication=PrivateKeyJwt(
+        Path("client-key.pem").read_text(),  # unencrypted PKCS#8: -----BEGIN PRIVATE KEY-----
+        algorithm="RS256",  # the default
+        key_id=None,        # set it when the key Keycloak holds has a kid
+    ),
+)
+```
+
+- **Key.** An unencrypted PKCS#8 PEM. A PKCS#1 (`RSA PRIVATE KEY`), SEC1 (`EC PRIVATE KEY`) or encrypted key is refused — convert it with `openssl pkcs8 -topk8 -nocrypt -in key.pem -out client-key.pem`.
+- **Algorithm.** One of `RS256` `RS384` `RS512` `PS256` `PS384` `PS512` (an RSA key of at least 2048 bits), `ES256` (P-256), `ES384` (P-384) or `ES512` (P-521). If the Keycloak client pins a signature algorithm, use the same one.
+- **Checked once.** `PrivateKeyJwt(...)` parses and checks the key when it is created and raises `KeycloakConfigError` (never quoting the key) on a bad value; only the parsed key is kept. `repr()` shows the algorithm and key id, never the key. The value cannot be pickled.
+- **On the wire.** Every request that identifies the client — the three grants, introspection, logout, and the admin client's own token grants (including its refresh) — carries `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and a newly signed `client_assertion`, with no `client_secret` and no `Authorization` header. The assertion's `iss` and `sub` are `client_id`, `aud` is the realm issuer (from `frontend_url` when set, as for token validation), `jti` is random, and it expires 60 seconds after `iat`. It is never cached or reused.
+- Setting `client_secret` (even `""`) together with `PrivateKeyJwt(...)` raises `KeycloakConfigError("client_secret must not be set when client authentication is private_key_jwt")`.
 
 ### Async
 

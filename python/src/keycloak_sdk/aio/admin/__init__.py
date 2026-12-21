@@ -18,13 +18,15 @@ import threading
 from keycloak import KeycloakAdmin
 
 from ..._internal.admin_guard import arm_admin, unarmed_connection
+from ..._internal.client_assertion import AssertionFields, assertion_fields
 from ..._internal.frames import scrub_frames
 from ..._internal.realm_segment import realm_segment
 from ..._internal.sdk_keycloak_admin import SdkKeycloakAdmin
 from ..._internal.tls import apply_to_admin as apply_tls
 from ..._internal.upstream_url import upstream_server_url
-from ...config import KeycloakConfig
+from ...config import KeycloakConfig, PrivateKeyJwt
 from ...exceptions import KeycloakConfigError, KeycloakSdkError
+from ...oidc import OidcEndpoints
 from .clients import AsyncClientsResource
 from .groups import AsyncGroupsResource
 from .realms import AsyncRealmsResource
@@ -32,6 +34,14 @@ from .roles import AsyncRolesResource
 from .users import AsyncUsersResource
 
 __all__ = ["AsyncAdminClient"]
+
+
+def _assertion(config: KeycloakConfig) -> AssertionFields | None:
+    """private_key_jwt — the self-grant's assertion fields (aud = the realm issuer), else None."""
+    mode = config.client_authentication
+    if not isinstance(mode, PrivateKeyJwt):
+        return None
+    return assertion_fields(mode, config.client_id, OidcEndpoints.for_realm(config).issuer)
 
 
 class AsyncAdminClient:
@@ -45,7 +55,7 @@ class AsyncAdminClient:
     def __init__(self, config: KeycloakConfig, admin: KeycloakAdmin | None = None) -> None:
         self._config = config
         if admin is not None:
-            arm_admin(admin)  # sync 미러와 같다(`_internal/admin_guard.py`)
+            arm_admin(admin, _assertion(config))  # sync 미러와 같다(`_internal/admin_guard.py`)
         self._admin = admin
         # sync 미러와 같다 — 스레드가 함께 쓸 수 있으므로 `threading.Lock`(쥔 채 await 하지 않는다).
         self._lock = threading.Lock()
@@ -81,7 +91,8 @@ class AsyncAdminClient:
                 timeout=self._config.read_timeout,  # type: ignore[arg-type]
             )
             apply_tls(admin, self._config)  # sync 미러와 같다 — 무장보다 먼저
-            arm_admin(admin)  # sync 미러와 같다 — 무장이 실패하면 캐시하지 않는다
+            # sync 미러와 같다 — 무장이 실패하면 캐시하지 않는다
+            arm_admin(admin, _assertion(self._config))
             self._admin = admin
         return self._admin
 

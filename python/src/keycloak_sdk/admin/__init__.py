@@ -20,18 +20,28 @@ import threading
 from keycloak import KeycloakAdmin
 
 from .._internal.admin_guard import arm_admin, unarmed_connection
+from .._internal.client_assertion import AssertionFields, assertion_fields
 from .._internal.frames import scrub_frames
 from .._internal.realm_segment import realm_segment
 from .._internal.sdk_keycloak_admin import SdkKeycloakAdmin
 from .._internal.tls import apply_to_admin as apply_tls
 from .._internal.upstream_url import upstream_server_url
-from ..config import KeycloakConfig
+from ..config import KeycloakConfig, PrivateKeyJwt
 from ..exceptions import KeycloakConfigError, KeycloakSdkError
+from ..oidc import OidcEndpoints
 from .clients import ClientsResource
 from .groups import GroupsResource
 from .realms import RealmsResource
 from .roles import RolesResource
 from .users import UsersResource
+
+
+def _assertion(config: KeycloakConfig) -> AssertionFields | None:
+    """private_key_jwt — the self-grant's assertion fields (aud = the realm issuer), else None."""
+    mode = config.client_authentication
+    if not isinstance(mode, PrivateKeyJwt):
+        return None
+    return assertion_fields(mode, config.client_id, OidcEndpoints.for_realm(config).issuer)
 
 
 class AdminClient:
@@ -41,7 +51,9 @@ class AdminClient:
     def __init__(self, config: KeycloakConfig, admin: KeycloakAdmin | None = None) -> None:
         self._config = config
         if admin is not None:
-            arm_admin(admin)  # 주입도 생성과 같은 하드닝 — `_internal/admin_guard.py`
+            arm_admin(
+                admin, _assertion(config)
+            )  # 주입도 생성과 같은 하드닝 — `_internal/admin_guard.py`
         self._admin = admin
         # 지연 생성은 한 번 — 두 스레드가 각자 만들면 하나가 `close()` 에서 빠졌다. 닫힌 뒤에는 새로
         # 만들지 않는다(만든 것은 그대로 돌려준다 — `close()` 는 캐시를 버리지 않는다).
@@ -92,7 +104,7 @@ class AdminClient:
             # 리다이렉트 하드닝·그랜트 응답 검사·보낼 bearer 검사를 걸고, 이후 admin 요청마다
             # 살아 있는 연결에 다시 본다(`_internal/admin_guard.py`). 무장이 실패하면 캐시하지
             # 않는다 — 실패한 객체를 다음 `raw` 가 무방비로 돌려주면 안 된다.
-            arm_admin(admin)
+            arm_admin(admin, _assertion(self._config))
             self._admin = admin
         return self._admin
 

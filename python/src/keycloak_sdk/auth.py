@@ -23,6 +23,8 @@ from keycloak import KeycloakOpenID
 
 from ._internal.authorization_scope import authorization_scope
 from ._internal.backoff import JwksFailureBackoff
+from ._internal.client_assertion import assertion_fields
+from ._internal.client_assertion import install as install_assertion
 from ._internal.frames import scrub_frames
 from ._internal.jwks_cache import JwksKeyCache
 from ._internal.jwks_fetch import fetch_jwks
@@ -54,7 +56,7 @@ from ._internal.tls import apply as apply_tls
 from ._internal.token_cap import Answered, answering, cap_openid
 from ._internal.upstream_url import upstream_server_url
 from ._internal.wire import bound_reads
-from .config import KeycloakConfig
+from .config import KeycloakConfig, PrivateKeyJwt
 from .exceptions import (
     KeycloakAuthError,
     KeycloakTransportError,
@@ -137,6 +139,13 @@ class AuthClient:
             # TLS 신뢰 앵커·클라이언트 신원 — 아래 하드닝보다 먼저(`async_s` 를 갈아 끼운다,
             # `_internal/tls.py`). 주입된 인스턴스는 소비자의 것이라 손대지 않는다.
             apply_tls(self._openid.connection, config)
+        mode = config.client_authentication
+        if isinstance(mode, PrivateKeyJwt):
+            # private_key_jwt — 클라이언트를 밝히는 요청마다 새 assertion(aud = 검증기가 기대하는
+            # issuer). 주입된 인스턴스도 같다(`_internal/client_assertion.py`).
+            install_assertion(
+                self._openid, assertion_fields(mode, config.client_id, endpoints.issuer)
+            )
         # 백채널은 3xx를 따라가지 않는다 — 주입된 인스턴스도 동일하게 막는다(주입 경로가
         # 프로덕션 경로보다 느슨해지면 테스트가 증명하는 것이 실제와 달라진다).
         harden_openid(self._openid)

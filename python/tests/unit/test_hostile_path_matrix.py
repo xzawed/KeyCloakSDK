@@ -95,7 +95,7 @@ import types
 import typing
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -106,15 +106,15 @@ from joserfc import jwt as jjwt
 from joserfc.jwk import KeySet, RSAKey
 
 import keycloak_sdk
-from keycloak_sdk import KeycloakClient, KeycloakConfig
+from keycloak_sdk import KeycloakClient, KeycloakConfig, PrivateKeyJwt
 from keycloak_sdk import exceptions as sdk_exceptions
 from keycloak_sdk.aio import AsyncKeycloakClient
 from keycloak_sdk.oidc import OidcEndpoints
 
 from . import test_tokens as tokens_tests
 from .test_facade_dump import EXEMPT as _WALK_EXEMPT
-from .test_facade_dump import _fake_idp as _dump_idp
 from .test_facade_dump import (
+    PKJWT_PEM,
     _is_own,
     _QuietServer,
     _sign_jwts,
@@ -122,6 +122,7 @@ from .test_facade_dump import (
     _walk_everything,
     _Walker,
 )
+from .test_facade_dump import _fake_idp as _dump_idp
 from .test_token_response_leaks import (
     _PREFIX,
     ADMIN,
@@ -171,6 +172,14 @@ _UNDETERMINED_EXEMPT: dict[str, str] = {
         "네트워크 없는 설정(config.py) — 합성 인자(서명한 JWS)는 절대 http(s) URL 이 아니라 "
         "계약대로 server_url 에서 KeycloakConfigError 다. 거부 · 수용 벡터는 "
         "test_config.py 의 test_config_server_url_vectors 가 잰다"
+    ),
+    "keycloak_sdk.config.PrivateKeyJwt.__init__": (
+        "네트워크 없는 설정(config.py) — 합성 인자(서명한 JWS)는 PKCS#8 PEM 이 아니라 계약대로 "
+        "KeycloakConfigError 다. 규칙 · 순서 · 수용 벡터는 test_private_key_jwt.py 가 잰다"
+    ),
+    "keycloak_sdk.config.PrivateKeyJwt.__reduce__": (
+        "네트워크 없는 값(config.py) — 파싱된 개인 키를 직렬화하지 않으려고 계약대로 언제나 "
+        "TypeError 다. test_private_key_jwt.py 의 test_private_key_jwt_copy_and_pickle 이 잰다"
     ),
     "keycloak_sdk.auth.AuthClient.authorization_url": (
         "네트워크 없는 URL 조립(auth.py) — 합성 인자(서명한 JWS)는 절대 URI 가 아니라 "
@@ -677,6 +686,17 @@ def _aio_roots(cfg: KeycloakConfig) -> dict[str, object]:
     return {"client": AsyncKeycloakClient.create(cfg)}
 
 
+def _pkjwt_roots(cfg: KeycloakConfig) -> dict[str, object]:
+    """private_key_jwt 설정의 클라이언트 — `PrivateKeyJwt` 는 합성 인자(서명한 JWS)로 만들 수 없는
+    값(PKCS#8 키)이라 이 뿌리에서 닿는다."""
+    auth = PrivateKeyJwt(PKJWT_PEM)
+    return {
+        "client": KeycloakClient.create(
+            replace(cfg, client_secret=None, client_authentication=auth)
+        )
+    }
+
+
 def _aio_admin_roots(cfg: KeycloakConfig) -> dict[str, object]:
     akc = AsyncKeycloakClient.create(cfg)
     admin = akc.admin
@@ -692,6 +712,7 @@ _BUILDERS: list[tuple[str, Callable[[KeycloakConfig], dict[str, object]]]] = [
     ("create+admin", _sync_admin_roots),
     ("aio.create", _aio_roots),
     ("aio.create+admin", _aio_admin_roots),
+    ("create private_key_jwt", _pkjwt_roots),
 ]
 
 
