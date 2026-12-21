@@ -240,18 +240,11 @@ fn secret_fields() -> Vec<(&'static str, SecretField)> {
             ),
         ),
         (
-            "PrivateKeyJwt.encoding_key",
+            "PrivateKeyJwt.key_pair",
             SecretField::Exempt(
-                "개인 키다 — 공개 접근자가 없다(의도). 손 `Debug` 가 방식 · alg · kid 만 찍고, 뿌리 \
+                "개인 키(`ring` 키 쌍)다 — 공개 접근자가 없다(의도). 손 `Debug` 가 방식 · alg · kid 만 찍고, 뿌리 \
                  `PrivateKeyJwt::new` · `ClientAuthentication::PrivateKeyJwt` 가 그 PEM 본문을 카나리아(`PKJWT_PEM`)로 \
                  심어 어느 8자 조각도 안 찍힘을 잰다",
-            ),
-        ),
-        (
-            "Parsed.encoding_key",
-            SecretField::Exempt(
-                "`PrivateKeyJwt::new` 안에서만 사는 비공개 파싱 결과다 — 도달 가능한 값이 쥐지 않고, 그 키는 \
-                 `PrivateKeyJwt.encoding_key` 로 옮겨진다",
             ),
         ),
         (

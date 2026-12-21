@@ -117,14 +117,13 @@ no `kid`. It refuses, in this order, with `Config`, never quoting the key:
 
 | Input | Message |
 |---|---|
-| algorithm outside RS256 · RS384 · RS512 · PS256 · PS384 · PS512 · ES256 · ES384 · ES512 (exact) | `private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512` |
-| not an unencrypted PKCS#8 `-----BEGIN PRIVATE KEY-----` (PKCS#1, SEC1, encrypted, public key, certificate) | `private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)` |
-| key family does not fit (RS*/PS* need RSA, ES256 P-256, ES384 P-384, ES512 P-521) | `private_key_jwt key does not match algorithm <ALG>` |
+| algorithm outside RS256 · RS384 · RS512 · PS256 · PS384 · PS512 · ES256 · ES384 (exact; ES512 too) | `private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384` |
+| anything but exactly one unencrypted PKCS#8 `-----BEGIN PRIVATE KEY-----` block, surrounding whitespace aside (PKCS#1, SEC1, encrypted, public key, certificate, text before or after it, a second block) | `private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)` |
+| key family does not fit (RS*/PS* need RSA, ES256 P-256, ES384 P-384; a P-521 key fits none) | `private_key_jwt key does not match algorithm <ALG>` |
 | RSA modulus under 2048 bits | `private_key_jwt RSA key must be at least 2048 bits` |
 | `key_id` `Some("")` | `private_key_jwt key_id must not be empty` |
-| ES512 with a P-521 key | `private_key_jwt algorithm ES512 is not supported by the Rust SDK` |
 
-⚠️ **ES512 is not available in the Rust SDK** — its JWT library has no P-521 signer. Use ES256 or ES384, or an RSA key.
+The assertion is signed with `ring`, the library the TLS stack already uses.
 `build` refuses `PrivateKeyJwt` together with a `client_secret` (an empty one too) with
 `Config("client_secret must not be set when client authentication is private_key_jwt")`. `Debug` shows the method,
 algorithm and key id, never the key.

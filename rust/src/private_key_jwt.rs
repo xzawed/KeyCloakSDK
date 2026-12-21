@@ -1,17 +1,23 @@
 //! `private_key_jwt` client authentication (RFC 7523 §2.2 · OIDC Core §9) — the key is parsed and checked once, when
 //! [`PrivateKeyJwt::new`] runs, and every request that identifies the client signs a fresh assertion with it.
 //!
-//! ⚠️ The PEM is parsed here, not by `jsonwebtoken`'s `from_rsa_pem`/`from_ec_pem` — those also take PKCS#1
-//! (`RSA PRIVATE KEY`) and report neither the RSA modulus size nor the EC curve. `rsa`'s `pkcs8`/`der` (already in the
-//! tree through `jsonwebtoken`'s `rust_crypto`) read the label, the PKCS#8 structure, the algorithm OID and the curve
-//! OID; `rsa` decodes the RSA key (modulus size), and every RSA and P-256/P-384 key is probe-signed once, so a key that
-//! parses but cannot sign fails here, not at request time. ⚠️ **ES512 is refused** — `jsonwebtoken` 11 has no ES512
-//! signer and no P-521 implementation is in the dependency tree.
+//! ⚠️ **Every private-key operation is `ring`'s** (`RsaKeyPair` · `EcdsaKeyPair`, already in the tree through rustls).
+//! Never sign with `jsonwebtoken`'s `encode`/`EncodingKey` here: with `rust_crypto` that is `rsa` 0.9 (RUSTSEC-2023-0071,
+//! Marvin timing) and `p256`/`p384` on `crypto-bigint` 0.5 (RUSTSEC-2026-0387, not constant time) — `rust-ci.yml`'s
+//! `cargo audit` ignores both only because shipped code does no private-key operation with them. The PEM label, the
+//! PKCS#8 structure, the algorithm / curve OIDs and the RSA modulus length are read with `pkcs8`/`der` (decoding only,
+//! no arithmetic on secret values), so the rule order holds before `ring` sees the key. The JWS is built here:
+//! base64url(header) `.` base64url(claims), signed, and the signature appended.
 use crate::error::{KeycloakError, Result};
-use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use rsa::pkcs8::der::SecretDocument;
-use rsa::pkcs8::{DecodePrivateKey, ObjectIdentifier, PrivateKeyInfo};
-use rsa::traits::PublicKeyParts;
+use pkcs8::der::asn1::{AnyRef, UintRef};
+use pkcs8::der::{Decode, SliceReader, Tag, Tagged};
+use pkcs8::{ObjectIdentifier, PrivateKeyInfo, SecretDocument};
+use ring::rand::SystemRandom;
+use ring::signature::{
+    ECDSA_P256_SHA256_FIXED_SIGNING, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair,
+    EcdsaSigningAlgorithm, RSA_PKCS1_SHA256, RSA_PKCS1_SHA384, RSA_PKCS1_SHA512, RSA_PSS_SHA256,
+    RSA_PSS_SHA384, RSA_PSS_SHA512, RsaEncoding, RsaKeyPair,
+};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,90 +40,133 @@ pub(crate) fn assertion_fields(jwt: Option<&str>) -> Vec<(&'static str, &str)> {
 const LIFETIME_SECS: u64 = 60;
 
 const NOT_PKCS8: &str = "private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)";
+const BEGIN: &str = "-----BEGIN PRIVATE KEY-----";
+const END: &str = "-----END PRIVATE KEY-----";
 
 const RSA_ENCRYPTION: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.1.1");
 const EC_PUBLIC_KEY: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.2.1");
 const P256: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.10045.3.1.7");
 const P384: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.34");
-const P521: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.132.0.35");
 
-/// The key family an algorithm needs — and what a parsed PKCS#8 key is.
+/// The key family an algorithm needs — and what a parsed PKCS#8 key is (P-521, Ed25519 and the rest are `Other`).
 #[derive(Clone, Copy, PartialEq)]
 enum Family {
     Rsa,
     P256,
     P384,
-    P521,
     Other,
 }
 
-/// The cross-language allowlist, in its message order: name, key family, `jsonwebtoken` algorithm (`None` = allowed by
-/// the contract but not signable here — ES512).
-const ALLOWED: [(&str, Family, Option<Algorithm>); 9] = [
-    ("RS256", Family::Rsa, Some(Algorithm::RS256)),
-    ("RS384", Family::Rsa, Some(Algorithm::RS384)),
-    ("RS512", Family::Rsa, Some(Algorithm::RS512)),
-    ("PS256", Family::Rsa, Some(Algorithm::PS256)),
-    ("PS384", Family::Rsa, Some(Algorithm::PS384)),
-    ("PS512", Family::Rsa, Some(Algorithm::PS512)),
-    ("ES256", Family::P256, Some(Algorithm::ES256)),
-    ("ES384", Family::P384, Some(Algorithm::ES384)),
-    ("ES512", Family::P521, None),
+/// The cross-language allowlist, in its message order.
+const ALLOWED: [(&str, Family); 8] = [
+    ("RS256", Family::Rsa),
+    ("RS384", Family::Rsa),
+    ("RS512", Family::Rsa),
+    ("PS256", Family::Rsa),
+    ("PS384", Family::Rsa),
+    ("PS512", Family::Rsa),
+    ("ES256", Family::P256),
+    ("ES384", Family::P384),
 ];
 
-/// A parsed key: its family, the RSA modulus size (0 otherwise) and the `jsonwebtoken` key (`None` when this SDK
-/// cannot sign with that family).
-struct Parsed {
-    family: Family,
-    bits: usize,
-    encoding_key: Option<EncodingKey>,
+/// `ring`'s RSA padding for an RS*/PS* name (only called with an allowlisted RSA name).
+fn rsa_padding(alg: &str) -> &'static dyn RsaEncoding {
+    match alg {
+        "RS384" => &RSA_PKCS1_SHA384,
+        "RS512" => &RSA_PKCS1_SHA512,
+        "PS256" => &RSA_PSS_SHA256,
+        "PS384" => &RSA_PSS_SHA384,
+        "PS512" => &RSA_PSS_SHA512,
+        _ => &RSA_PKCS1_SHA256,
+    }
+}
+
+/// A `ring` key pair — the only holder of the private key.
+enum KeyPair {
+    Rsa(RsaKeyPair, &'static dyn RsaEncoding),
+    Ec(EcdsaKeyPair),
 }
 
 fn config(message: impl Into<String>) -> KeycloakError {
     KeycloakError::Config(message.into())
 }
 
-/// Signs `()` once — a key that parsed but cannot sign is refused now, with the PKCS#8 message.
-fn probe(alg: Algorithm, encoding_key: EncodingKey) -> Result<EncodingKey> {
-    encode(&Header::new(alg), &(), &encoding_key).map_err(|_| config(NOT_PKCS8))?;
-    Ok(encoding_key)
-}
-
-/// Rule 2 — an unencrypted PKCS#8 `PRIVATE KEY` PEM whose key decodes (and, for the families this SDK can sign,
-/// signs). Never quotes the input.
-fn parse(pem: &str) -> Result<Parsed> {
-    let (label, doc) = SecretDocument::from_pem(pem).map_err(|_| config(NOT_PKCS8))?;
-    if label != "PRIVATE KEY" {
+/// Rule 2's shape: after trimming ASCII whitespace, exactly one `PRIVATE KEY` block and nothing else; the base64 body
+/// decodes (pem-rfc7468, strict). Never quotes the input.
+fn decode_pem(pem: &str) -> Result<SecretDocument> {
+    let pem = pem.trim_matches(|c: char| c.is_ascii_whitespace());
+    let body = pem
+        .strip_prefix(BEGIN)
+        .and_then(|rest| rest.strip_suffix(END))
+        .ok_or_else(|| config(NOT_PKCS8))?;
+    if body.contains("-----") {
         return Err(config(NOT_PKCS8));
     }
+    match SecretDocument::from_pem(pem) {
+        Ok(("PRIVATE KEY", doc)) => Ok(doc),
+        _ => Err(config(NOT_PKCS8)),
+    }
+}
+
+/// The bit length of the modulus of a PKCS#1 `RSAPrivateKey` (`SEQUENCE { version, modulus, … }`) — DER decoding of
+/// the public modulus only.
+fn modulus_bits(pkcs1: &[u8]) -> Option<usize> {
+    let seq = AnyRef::from_der(pkcs1)
+        .ok()
+        .filter(|a| a.tag() == Tag::Sequence)?;
+    let mut reader = SliceReader::new(seq.value()).ok()?;
+    UintRef::decode(&mut reader).ok()?;
+    let modulus = UintRef::decode(&mut reader).ok()?;
+    let bytes = modulus.as_bytes();
+    let first = bytes.iter().position(|b| *b != 0)?;
+    Some((bytes.len() - first - 1) * 8 + (8 - bytes[first].leading_zeros() as usize))
+}
+
+/// A parsed key: its family, the RSA modulus length (0 otherwise), and the `ring` key pair — `None` for a family this
+/// SDK does not sign or an RSA key under 2048 bits (rule 4 refuses it; `ring` would too).
+type Parsed = (Family, usize, Option<KeyPair>);
+
+/// Rule 2 — the PEM shape, a PKCS#8 `PrivateKeyInfo`, and a key `ring` accepts. Never quotes the input.
+fn parse(pem: &str, rsa_padding: &'static dyn RsaEncoding) -> Result<Parsed> {
+    let doc = decode_pem(pem)?;
     let der = doc.as_bytes();
     let info = PrivateKeyInfo::try_from(der).map_err(|_| config(NOT_PKCS8))?;
-    let parsed = |family, bits, encoding_key| Parsed {
-        family,
-        bits,
-        encoding_key,
-    };
+    let rejected = |_| config(NOT_PKCS8);
     if info.algorithm.oid == RSA_ENCRYPTION {
-        let decoded = rsa::RsaPrivateKey::from_pkcs8_der(der).map_err(|_| config(NOT_PKCS8))?;
-        // jsonwebtoken's RSA signer reads PKCS#1 — the PKCS#8 `privateKey` octets.
-        let signer = probe(
-            Algorithm::RS256,
-            EncodingKey::from_rsa_der(info.private_key),
-        )?;
-        return Ok(parsed(Family::Rsa, decoded.n().bits(), Some(signer)));
+        let bits = modulus_bits(info.private_key).ok_or_else(|| config(NOT_PKCS8))?;
+        if bits < 2048 {
+            return Ok((Family::Rsa, bits, None));
+        }
+        let pair = RsaKeyPair::from_pkcs8(der).map_err(rejected)?;
+        return Ok((Family::Rsa, bits, Some(KeyPair::Rsa(pair, rsa_padding))));
     }
     if info.algorithm.oid != EC_PUBLIC_KEY {
-        return Ok(parsed(Family::Other, 0, None));
+        return Ok((Family::Other, 0, None));
     }
-    let (family, alg) = match info.algorithm.parameters_oid().ok() {
-        Some(curve) if curve == P256 => (Family::P256, Algorithm::ES256),
-        Some(curve) if curve == P384 => (Family::P384, Algorithm::ES384),
-        Some(curve) if curve == P521 => return Ok(parsed(Family::P521, 0, None)),
-        _ => return Ok(parsed(Family::Other, 0, None)),
-    };
-    // jsonwebtoken's ECDSA signer reads the whole PKCS#8 document.
-    let signer = probe(alg, EncodingKey::from_ec_der(der))?;
-    Ok(parsed(family, 0, Some(signer)))
+    let (family, alg): (Family, &'static EcdsaSigningAlgorithm) =
+        match info.algorithm.parameters_oid().ok() {
+            Some(curve) if curve == P256 => (Family::P256, &ECDSA_P256_SHA256_FIXED_SIGNING),
+            Some(curve) if curve == P384 => (Family::P384, &ECDSA_P384_SHA384_FIXED_SIGNING),
+            _ => return Ok((Family::Other, 0, None)),
+        };
+    let pair = EcdsaKeyPair::from_pkcs8(alg, der, &SystemRandom::new()).map_err(rejected)?;
+    Ok((family, 0, Some(KeyPair::Ec(pair))))
+}
+
+/// RFC 7515 base64url without padding.
+fn b64url(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..=chunk.len() {
+            out.push(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]));
+        }
+    }
+    out
 }
 
 /// `private_key_jwt` client authentication (RFC 7523 §2.2): every request that identifies the client — the token grants,
@@ -130,64 +179,55 @@ fn parse(pem: &str) -> Result<Parsed> {
 #[derive(Clone)]
 pub struct PrivateKeyJwt {
     alg_name: &'static str,
-    algorithm: Algorithm,
     kid: Option<String>,
-    encoding_key: Arc<EncodingKey>,
+    key_pair: Arc<KeyPair>,
 }
 
 impl PrivateKeyJwt {
     /// Parses and checks the signing key. `algorithm` `None` is `RS256`; `key_id` `None` sends no `kid` header.
     ///
     /// Refused, in this order, with `Config`, never quoting the input:
-    /// 1. an algorithm other than RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 (exact) —
-    ///    `private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512`;
-    /// 2. a PEM that is not an unencrypted PKCS#8 private key (`-----BEGIN PRIVATE KEY-----`) —
-    ///    `private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)`;
-    /// 3. a key that does not fit the algorithm (RS*/PS* need RSA, ES256 P-256, ES384 P-384, ES512 P-521) —
+    /// 1. an algorithm other than RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 (exact) —
+    ///    `private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384`;
+    /// 2. anything but exactly one unencrypted PKCS#8 `-----BEGIN PRIVATE KEY-----` block (surrounding whitespace
+    ///    aside) holding a usable key — `private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert
+    ///    with: openssl pkcs8 -topk8 -nocrypt)`;
+    /// 3. a key that does not fit the algorithm (RS*/PS* need RSA, ES256 P-256, ES384 P-384) —
     ///    `private_key_jwt key does not match algorithm <ALG>`;
     /// 4. an RSA modulus under 2048 bits — `private_key_jwt RSA key must be at least 2048 bits`;
-    /// 5. `key_id` `Some("")` — `private_key_jwt key_id must not be empty`;
-    /// 6. ES512, which this SDK cannot sign (no P-521 signer) —
-    ///    `private_key_jwt algorithm ES512 is not supported by the Rust SDK`.
+    /// 5. `key_id` `Some("")` — `private_key_jwt key_id must not be empty`.
     pub fn new(
         private_key_pem: &str,
         algorithm: Option<&str>,
         key_id: Option<&str>,
     ) -> Result<PrivateKeyJwt> {
         let wanted = algorithm.unwrap_or("RS256");
-        let Some(&(alg_name, family, signable)) = ALLOWED.iter().find(|(n, ..)| *n == wanted)
-        else {
+        let Some(&(alg_name, family)) = ALLOWED.iter().find(|(n, _)| *n == wanted) else {
             return Err(config(
-                "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512",
+                "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384",
             ));
         };
-        let parsed = parse(private_key_pem)?;
-        if parsed.family != family {
+        let (parsed_family, bits, key_pair) = parse(private_key_pem, rsa_padding(alg_name))?;
+        if parsed_family != family {
             return Err(config(format!(
                 "private_key_jwt key does not match algorithm {alg_name}"
             )));
         }
-        if family == Family::Rsa && parsed.bits < 2048 {
+        let Some(key_pair) = key_pair.filter(|_| family != Family::Rsa || bits >= 2048) else {
             return Err(config("private_key_jwt RSA key must be at least 2048 bits"));
-        }
+        };
         if key_id == Some("") {
             return Err(config("private_key_jwt key_id must not be empty"));
         }
-        let (Some(algorithm), Some(encoding_key)) = (signable, parsed.encoding_key) else {
-            return Err(config(format!(
-                "private_key_jwt algorithm {alg_name} is not supported by the Rust SDK"
-            )));
-        };
         Ok(PrivateKeyJwt {
             alg_name,
-            algorithm,
             kid: key_id.map(str::to_owned),
-            encoding_key: Arc::new(encoding_key),
+            key_pair: Arc::new(key_pair),
         })
     }
 
     /// A new signed assertion: header `alg` (and `kid` when set); claims `iss` = `sub` = `client_id`, `aud` =
-    /// `audience` (one string), a random `jti`, `iat` = now, `exp` = `iat` + 60.
+    /// `audience` (one string), a random `jti`, `iat` = now, `exp` = `iat` + 60 — no other member.
     fn sign(&self, client_id: &str, audience: &str) -> Result<String> {
         let iat = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -195,6 +235,10 @@ impl PrivateKeyJwt {
             .unwrap_or(0);
         // 16 bytes from oauth2's CSPRNG (`rand::thread_rng`), base64url — 128 bits, ≥ the 122 of a UUIDv4.
         let jti = openidconnect::CsrfToken::new_random_len(16).into_secret();
+        let mut header = serde_json::json!({ "alg": self.alg_name });
+        if let Some(kid) = &self.kid {
+            header["kid"] = serde_json::Value::from(kid.as_str());
+        }
         let claims = serde_json::json!({
             "iss": client_id,
             "sub": client_id,
@@ -203,12 +247,27 @@ impl PrivateKeyJwt {
             "iat": iat,
             "exp": iat + LIFETIME_SECS,
         });
-        let mut header = Header::new(self.algorithm);
-        header.kid = self.kid.clone();
-        encode(&header, &claims, &self.encoding_key).map_err(|_| KeycloakError::Auth {
+        let input = format!(
+            "{}.{}",
+            b64url(header.to_string().as_bytes()),
+            b64url(claims.to_string().as_bytes())
+        );
+        let rng = SystemRandom::new();
+        let signature = match &*self.key_pair {
+            KeyPair::Rsa(pair, padding) => {
+                let mut out = vec![0; pair.public().modulus_len()];
+                pair.sign(*padding, &rng, input.as_bytes(), &mut out)
+                    .map(|()| out)
+            }
+            KeyPair::Ec(pair) => pair
+                .sign(&rng, input.as_bytes())
+                .map(|s| s.as_ref().to_vec()),
+        }
+        .map_err(|_| KeycloakError::Auth {
             message: "private_key_jwt client assertion could not be signed".into(),
             oauth_error: None,
-        })
+        })?;
+        Ok(format!("{input}.{}", b64url(&signature)))
     }
 }
 
@@ -265,15 +324,18 @@ mod tests {
             .replace("TESTING KEY", "PRIVATE KEY")
     }
 
+    fn family(name: &str) -> (Family, usize, bool) {
+        let (f, bits, pair) = parse(&fixture(name), &RSA_PKCS1_SHA256).unwrap();
+        (f, bits, pair.is_some())
+    }
+
     #[test]
     fn private_key_jwt_families_from_fixtures() {
-        let rsa = parse(&fixture("rsa2048.pem")).unwrap();
-        assert!(rsa.family == Family::Rsa && rsa.bits == 2048);
-        assert_eq!(parse(&fixture("rsa1024.pem")).unwrap().bits, 1024);
-        assert!(parse(&fixture("ec-p256.pem")).unwrap().family == Family::P256);
-        assert!(parse(&fixture("ec-p384.pem")).unwrap().family == Family::P384);
-        let p521 = parse(&fixture("ec-p521.pem")).unwrap();
-        assert!(p521.family == Family::P521 && p521.encoding_key.is_none());
+        assert!(family("rsa2048.pem") == (Family::Rsa, 2048, true));
+        assert!(family("rsa1024.pem") == (Family::Rsa, 1024, false));
+        assert!(family("ec-p256.pem") == (Family::P256, 0, true));
+        assert!(family("ec-p384.pem") == (Family::P384, 0, true));
+        assert!(family("ec-p521.pem") == (Family::Other, 0, false));
     }
 
     /// Structurally valid PKCS#8 keys no allowed algorithm fits — secp256k1 (EC, unknown curve) and Ed25519 (not EC or
@@ -290,14 +352,49 @@ mod tests {
             -----END TESTING KEY-----\n";
         for pem in [secp256k1, ed25519] {
             let pem = pem.replace("TESTING KEY", "PRIVATE KEY");
-            let parsed = parse(&pem).unwrap();
-            assert!(parsed.family == Family::Other && parsed.encoding_key.is_none());
+            let (f, _, pair) = parse(&pem, &RSA_PKCS1_SHA256).unwrap();
+            assert!(f == Family::Other && pair.is_none());
             let err = PrivateKeyJwt::new(&pem, Some("ES256"), None).unwrap_err();
             assert_eq!(
                 err.to_string(),
                 "configuration error: private_key_jwt key does not match algorithm ES256"
             );
         }
+    }
+
+    #[test]
+    fn private_key_jwt_modulus_bits_reads_only_a_pkcs1_sequence() {
+        assert_eq!(modulus_bits(b""), None);
+        // SEQUENCE { INTEGER 0 } — no modulus.
+        assert_eq!(modulus_bits(&[0x30, 0x03, 0x02, 0x01, 0x00]), None);
+        // SEQUENCE { INTEGER 0, INTEGER 0 } — a zero modulus has no bits.
+        assert_eq!(
+            modulus_bits(&[0x30, 0x06, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00]),
+            None
+        );
+        // SEQUENCE { INTEGER 0, INTEGER 0x0101 } — 9 bits.
+        assert_eq!(
+            modulus_bits(&[0x30, 0x07, 0x02, 0x01, 0x00, 0x02, 0x02, 0x01, 0x01]),
+            Some(9)
+        );
+        // An INTEGER where the SEQUENCE belongs.
+        assert_eq!(modulus_bits(&[0x02, 0x01, 0x00]), None);
+    }
+
+    #[test]
+    fn private_key_jwt_b64url_matches_rfc4648_vectors() {
+        for (input, want) in [
+            ("", ""),
+            ("f", "Zg"),
+            ("fo", "Zm8"),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg"),
+            ("fooba", "Zm9vYmE"),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(b64url(input.as_bytes()), want);
+        }
+        assert_eq!(b64url(&[0xfb, 0xff, 0xbf]), "-_-_");
     }
 
     #[test]

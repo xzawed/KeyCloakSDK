@@ -46,9 +46,11 @@ async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
-# private_key_jwt: reads the PKCS#8 label · structure · OIDs and the RSA modulus size (jsonwebtoken reports neither and
-# also takes PKCS#1). Already in the tree through jsonwebtoken's `rust_crypto` with these default features — no new crate.
-rsa = "0.9"
+# private_key_jwt — both already in the normal tree, no new package. `ring` (via rustls) does every private-key
+# operation: rsa 0.9 / p256 / p384 are audit-ignored only because shipped code never signs with them (rust-ci.yml).
+# `pkcs8` (via jsonwebtoken's p256/rsa) only decodes the PEM, PKCS#8 structure, OIDs and RSA modulus length.
+ring = { version = "0.17", default-features = false, features = ["alloc"] }
+pkcs8 = { version = "0.10", features = ["pem"] }
 
 [dev-dependencies]
 tokio = { version = "1.52", features = ["rt-multi-thread", "macros", "time", "sync", "test-util", "net", "io-util"] }
@@ -57,5 +59,6 @@ tokio = { version = "1.52", features = ["rt-multi-thread", "macros", "time", "sy
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 wiremock = "0.6"
 testcontainers = "0.28.0"
+rsa = "0.9"
 rand = "0.8"
 base64 = "0.23"

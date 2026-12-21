@@ -354,20 +354,28 @@ fn config_error(result: Result<PrivateKeyJwt, KeycloakError>) -> String {
     }
 }
 
-const ALG_RULE: &str = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512";
+const ALG_RULE: &str = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384";
 const PKCS8_RULE: &str = "private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)";
 
-/// T4 rule 1 — the allowlist is exact and case-sensitive.
+/// T4 rule 1 — the allowlist is exact and case-sensitive. ES512 is not on it (all nine SDKs), with a P-521 key too.
 #[test]
 fn private_key_jwt_rule_1_unsupported_algorithm() {
     let pem = fixture("rsa2048.pem");
-    for alg in ["HS256", "rs256", "none", "", "EdDSA", "RS256 "] {
+    for alg in ["HS256", "rs256", "none", "", "EdDSA", "RS256 ", "ES512"] {
         assert_eq!(
             config_error(PrivateKeyJwt::new(&pem, Some(alg), None)),
             ALG_RULE,
             "{alg:?}"
         );
     }
+    assert_eq!(
+        config_error(PrivateKeyJwt::new(
+            &fixture("ec-p521.pem"),
+            Some("ES512"),
+            None
+        )),
+        ALG_RULE
+    );
 }
 
 /// T4 rule 2 — only an unencrypted PKCS#8 private key; the message never echoes the input.
@@ -383,6 +391,7 @@ fn private_key_jwt_rule_2_not_pkcs8() {
         .take(4)
         .collect::<Vec<_>>()
         .join("\n");
+    let good = fixture("rsa2048.pem");
     let cases = [
         ("PKCS#1", fixture("rsa2048-pkcs1.pem")),
         ("encrypted PKCS#8", fixture("rsa2048-encrypted.pem")),
@@ -400,6 +409,13 @@ fn private_key_jwt_rule_2_not_pkcs8() {
             "label without a key",
             "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n".into(),
         ),
+        ("text before the block", format!("key:\n{good}")),
+        ("text after the block", format!("{good}trailer\n")),
+        ("two blocks", format!("{good}{good}")),
+        (
+            "the key after a certificate",
+            format!("{}{good}", fixture("rsa2048-pub.pem")),
+        ),
     ];
     for (name, pem) in cases {
         let message = config_error(PrivateKeyJwt::new(&pem, None, None));
@@ -416,9 +432,9 @@ fn private_key_jwt_rule_3_key_does_not_match_algorithm() {
         ("rsa2048.pem", "ES256"),
         ("ec-p384.pem", "ES256"),
         ("ec-p256.pem", "ES384"),
+        ("ec-p521.pem", "ES256"),
         ("ec-p521.pem", "ES384"),
-        ("ec-p256.pem", "ES512"),
-        ("rsa2048.pem", "ES512"),
+        ("ec-p521.pem", "RS256"),
     ];
     for (file, alg) in cases {
         assert_eq!(
@@ -451,20 +467,6 @@ fn private_key_jwt_rule_5_empty_key_id() {
     assert_eq!(
         config_error(PrivateKeyJwt::new(&fixture("rsa2048.pem"), None, Some(""))),
         "private_key_jwt key_id must not be empty"
-    );
-}
-
-/// ES512 passes the cross-language checks but this SDK has no P-521 signer — refused at construction, after rules 1–5.
-#[test]
-fn private_key_jwt_es512_is_refused_after_the_five_rules() {
-    let p521 = fixture("ec-p521.pem");
-    assert_eq!(
-        config_error(PrivateKeyJwt::new(&p521, Some("ES512"), Some(""))),
-        "private_key_jwt key_id must not be empty"
-    );
-    assert_eq!(
-        config_error(PrivateKeyJwt::new(&p521, Some("ES512"), None)),
-        "private_key_jwt algorithm ES512 is not supported by the Rust SDK"
     );
 }
 
@@ -515,6 +517,9 @@ fn private_key_jwt_accepts_each_signable_algorithm() {
     // CRLF line endings (a PEM saved on Windows) are the same key.
     let crlf = fixture("rsa2048.pem").replace('\n', "\r\n");
     assert!(PrivateKeyJwt::new(&crlf, None, None).is_ok());
+    // Whitespace around the one block is trimmed.
+    let padded = format!(" \t\r\n{}\n\n", fixture("rsa2048.pem").trim());
+    assert!(PrivateKeyJwt::new(&padded, None, None).is_ok());
 }
 
 /// T4 — a secret (an empty one too) with private_key_jwt is refused at `build`, never quoting the secret.
