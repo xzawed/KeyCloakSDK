@@ -1,4 +1,0 @@
-langs: node
-section: Fixed
----
-Node 의 defineConfig(와 AdminClient.create 의 설정 재검사)가 scopes · signatureAlgorithms 를 복사해 얼린 배열로 보관합니다. 전에는 넘긴 배열을 그대로 보관해, defineConfig 뒤에 그 배열을 바꾸면 설정이 바뀌었고 클라이언트를 만들기 전에 넣은 HS256 이 알고리즘 검사를 지나쳤습니다. 또 JS 호출자가 serverUrl · realm · clientId 에 문자열이 아닌 값을 주면 KeycloakConfigError("<키> must be a string"), scopes · signatureAlgorithms 에 문자열 배열이 아닌 값을 주면 KeycloakConfigError("<키> must be an array of strings") 로 거부하고 값은 메시지에 싣지 않습니다. 전에는 SDK 밖의 TypeError 가 새거나(숫자 serverUrl), 문자열 scopes 가 설정을 지나 createAuthorizationRequest 에서 TypeError 가 됐습니다. 빈·공백 문자열과 없음(undefined · null)의 기존 메시지, 배열을 빼거나 null 로 둘 때의 기본값, 공개 타입은 그대로입니다.

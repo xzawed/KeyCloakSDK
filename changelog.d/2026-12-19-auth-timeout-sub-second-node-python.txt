@@ -1,4 +1,0 @@
-langs: node python
-section: Fixed
----
-auth 레인(그랜트 · refresh · introspection, python 은 logout 도)이 설정한 읽기 타임아웃을 그대로 씁니다 — node `readTimeoutMs`, python `read_timeout`(sync · aio). 이전에는 정수 초로 반올림하고 1 초를 하한으로 둬서, 응답하지 않는 IdP 에 0.4 초를 설정해도 1 초가 지나서야 `KeycloakTransportError` 로 실패했고(실측 1,004~1,028 ms → 이제 401~429 ms) 1.4 초는 1 초에 끊겼습니다. admin 레인은 이미 설정값 그대로였고 바뀌지 않습니다. node 의 `readTimeoutMs` · `connectTimeoutMs` 는 정수가 아니면 설정에서 1 ms 단위로 올림합니다 — 전에는 `readTimeoutMs: 400.5` 에서 logout 이 `KeycloakAuthError`, admin 파사드 호출이 SDK 오류가 아닌 `RangeError` 로 즉시 실패했고, 이제 401 ms 에 `KeycloakTransportError` 입니다.

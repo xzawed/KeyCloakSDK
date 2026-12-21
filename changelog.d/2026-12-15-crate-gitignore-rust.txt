@@ -1,4 +1,0 @@
-langs: rust
-section: Changed
----
-Rust: the `.crate` no longer ships the repository's `.gitignore`.

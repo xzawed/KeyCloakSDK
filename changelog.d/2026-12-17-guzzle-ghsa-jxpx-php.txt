@@ -1,4 +1,0 @@
-langs: php
-section: Security
----
-PHP: guzzlehttp/guzzle 하한을 ^7.19.1 로 올렸습니다 — 그 아래 판은 CLI 앱 서버에서 들어온 `Proxy` 요청 헤더를 HTTP 프록시로 씁니다(GHSA-jxpx-53gf-mvvw, high). 잠금 파일도 7.19.1 · guzzlehttp/psr7 2.13.8 로 갱신했습니다.

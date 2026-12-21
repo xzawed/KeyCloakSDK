@@ -1,4 +1,0 @@
-langs: node
-section: Fixed
----
-Node: `new AuthClient(cfg)` 에 `defineConfig` 를 거치지 않은 설정 객체를 직접 넘겨도 이제 생성자가 `defineConfig` 와 같은 검사를 다시 돌립니다 — 잘못된 값은 같은 메시지의 `KeycloakConfigError` 로 생성 단계에서 거부되고, 생략한 선택 필드는 기본값으로 채워지며, `scopes` · `signatureAlgorithms` 는 얼린 복사본으로 보관되고, `serverUrl` 은 같은 정규형으로 쓰입니다. 전에는 그런 객체를 그대로 보관해 `scopes: "openid profile"` 같은 값이 `createAuthorizationRequest` 에서 SDK 밖의 `TypeError` 로 새었고, 생략한 배열은 생성자에서 `TypeError` 였으며, 넘긴 배열을 나중에 바꾸면 인가 URL 이 따라 바뀌었습니다. `defineConfig` 로 만든 설정은 전과 같이 동작하고 공개 타입 선언은 바뀌지 않았습니다.

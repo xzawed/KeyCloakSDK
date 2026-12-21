@@ -1,4 +1,0 @@
-langs: go
-section: Fixed
----
-Go: admin 파사드 요청이 HTTP 401 을 받으면 그 요청이 보낸 bearer 를 provider 의 선택적 훅 `TokenInvalidator`(`InvalidateToken(token string)`, 새 공개 인터페이스)에 넘깁니다. SDK 의 `NewClientCredentialsTokenProvider` 는 캐시한 토큰이 그 값과 같을 때만 버리므로(그사이 새로 받은 토큰은 유지) 다음 admin 호출이 새 토큰을 받습니다. 전에는 서버가 거부한(폐기 · 세션 로그아웃 등) 토큰을 만료 때까지 계속 보내 그동안의 admin 호출이 모두 401 로 실패했습니다. 401 을 받은 호출 자체는 전과 같은 `*AdminError` 로 실패하고 재시도하지 않으며, 훅이 없는 소비자 provider 와 `Raw()` 요청은 그대로입니다.

@@ -1,4 +1,0 @@
-langs: ruby
-section: Fixed
----
-`admin.roles.create` 가 보낸 역할 이름을 그대로 돌려줍니다(`realms.create` 가 보낸 realm 을 돌려주듯). 전에는 201 `Location` 원문의 마지막 `/` 조각을 돌려줘, 공백이나 `%` 를 품은 이름은 퍼센트 인코딩된 채(`a b%` → `a%20b%25`), `/` 를 품은 이름은 마지막 조각만, `Location` 이 없으면 nil 이 돌아와 그 값으로 부른 `roles.get` 이 404 였습니다.

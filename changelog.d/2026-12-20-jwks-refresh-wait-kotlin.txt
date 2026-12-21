@@ -1,4 +1,0 @@
-langs: kotlin
-section: Fixed
----
-Kotlin: 다른 검증이 JWKS 를 가져오는 동안 뒤에서 기다리는 검증의 대기 상한이 Nimbus 기본 15초 고정에서 설정의 `connectTimeout + readTimeout`(기본 40초, 최대 270초 — 키 집합 수명 300초에서 앞당김 30초를 뺀 값)으로 바뀌었습니다. 전에는 설정 타임아웃이 허용하는 느린 JWKS 조회가 끝나기 전에 기다리던 검증이 15초에 `TokenValidationException` 으로 실패했습니다. 조회 자체의 타임아웃과 공개 API 는 그대로입니다.

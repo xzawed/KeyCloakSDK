@@ -1,4 +1,0 @@
-langs: dotnet
-section: Added
----
-.NET admin 에 Users.FindByUsernameAsync(username) 가 생겼습니다 — 사용자 이름이 정확히 같은 사용자 한 명을 GET …/users(exact=true · first=0 · max=2 · username) 로 찾아, 없으면 null, 하나면 그 사용자, 둘이면 첫 번째를 고르지 않고 KeycloakConflictException(409) 을 던집니다. 지금까지는 Users.SearchAsync 만 있었고 그것은 Keycloak 의 부분 문자열 일치라 "al" 이 alice 와 sally 를 함께 돌려주었습니다(SearchAsync 의 동작은 그대로입니다). 오류는 SearchAsync 와 같은 타입 클라이언트 경계를 지나 같은 예외 클래스와 메시지가 됩니다.

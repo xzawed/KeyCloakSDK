@@ -1,4 +1,0 @@
-langs: php
-section: Fixed
----
-PHP admin 이 manage-users 만 가진 서비스 계정에서도 동작합니다. 전에는 하위 라이브러리가 호출마다 GET /admin/serverinfo 로 서버 버전을 감지했고, Keycloak 26.4+ 는 manage-realm 이 없는 계정에 그 버전을 숨겨 모든 admin 호출이 KeycloakAdminError("admin request failed unexpectedly")로 실패했습니다. 이제 KeycloakConfig 의 새 인자 adminServerVersion(기본 '26.6.0', x.y.z 가 아니면 KeycloakConfigError)을 넘겨 serverinfo 를 부르지 않습니다.

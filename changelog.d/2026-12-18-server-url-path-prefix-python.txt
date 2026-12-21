@@ -1,4 +1,0 @@
-langs: python
-section: Fixed
----
-`server_url` 에 경로 접두가 있으면(`https://host/auth` 처럼 끝 `/` 없이) 토큰 그랜트 · `refresh` · `exchange_code` · `introspect` · `logout` · admin 요청이 그 접두를 지킵니다(sync · `aio` 둘 다). 이전에는 python-keycloak 이 `urljoin` 으로 URL 을 만들면서 마지막 경로 조각을 버려 이 요청들이 `/auth` 없이 `/realms/…` · `/admin/realms/…` 로 갔습니다 — issuer 와 JWKS 만 `/auth` 를 지켰습니다. 끝에 `/` 를 붙인 `server_url` 은 이전에도 올바르게 동작했습니다.

@@ -1,4 +1,0 @@
-langs: node
-section: Added
----
-`users.findByUsername(username)` 를 더했습니다 — username 정확일치(`exact=true&first=0&max=2&username=<u>`)로 한 명을 찾아, 없으면 `null`, 한 명이면 그 사용자, 서버가 두 명을 돌려주면 첫 사람을 고르지 않고 `KeycloakConflictError` 를 던집니다. 빈 이름도 `username=` 으로 보내 거르지 않은 목록이 되지 않습니다. 이전에는 `users.search(username)` 만 있었고 그것은 부분일치라(`alice` 가 `malice` 도 찾습니다) 첫 결과를 고르면 다른 사용자를 잡을 수 있었습니다.

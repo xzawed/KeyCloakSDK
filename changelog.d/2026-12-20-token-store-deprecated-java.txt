@@ -1,4 +1,0 @@
-langs: java
-section: Deprecated
----
-Java: `TokenStore` 와 `InMemoryTokenStore`(keycloak-sdk-core)가 `@Deprecated(forRemoval = true)` 로 표시됐습니다 — SDK 의 어떤 경로도 이 둘을 읽거나 쓰지 않으며 2.0 에서 뺍니다. 토큰은 소비자 쪽 저장소에 두십시오. 동작과 바이너리 호환은 그대로입니다.

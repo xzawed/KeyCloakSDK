@@ -1,4 +1,0 @@
-langs: php
-section: Changed
----
-PHP: `introspect()` 가 introspection 폼에 `token_type_hint=access_token` 을 더 싣지 않고 `token` 하나만 보냅니다 — 다른 여덟 SDK 와 같습니다. 힌트는 RFC 7662 §2.1 에서 선택이라 결과는 같고, 전에는 refresh token 을 넣어도 `access_token` 이라고 알렸습니다. Basic 인증 · 응답 판정 · 오류 형은 그대로입니다.

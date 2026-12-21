@@ -1,4 +1,0 @@
-langs: rust
-section: Fixed
----
-Rust: `AuthClient` 그랜트(코드 교환 · client_credentials · refresh)의 `TokenSet::token_type` 이 서버가 보낸 문자열 그대로입니다 — 전에는 oauth2 열거형의 디버그 표기라 `DPoP` 토큰이 `Extension("dpop")` 였습니다(`token_provider` 와 다른 여덟 SDK 는 이미 서버 값이었습니다). 공개 API 는 그대로입니다.

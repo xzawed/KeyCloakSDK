@@ -40,7 +40,7 @@
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Languages](https://img.shields.io/badge/languages-9-brightgreen)
 ![Published](https://img.shields.io/badge/published-9%2F9%20registries-brightgreen)
-![Status](https://img.shields.io/badge/status-1.1-brightgreen)
+![Status](https://img.shields.io/badge/status-1.2-brightgreen)
 ![Keycloak](https://img.shields.io/badge/Keycloak-26.6-informational)
 ![Guards](https://github.com/xzawed/KeyCloakSDK/actions/workflows/repo-hygiene.yml/badge.svg?branch=main)
 
@@ -49,7 +49,7 @@
 </div>
 
 > [!NOTE]
-> **아홉 언어 모두 정식 버전을 출시했고, 버전 번호는 언어마다 다릅니다** — PHP `1.6.0`, Ruby `1.5.0`, Java · Go `1.3.0`, Rust `1.2.0`, Python · .NET · Node · Kotlin `1.1.0`. 모든 언어의 버전을 한꺼번에 올리지 않습니다. 사용자에게 보이는 변경이 있는 언어만 새 버전을 내고, 모든 배포는 사람이 승인합니다. 버전을 올리는 방법은 [업데이트](#업데이트)에 있습니다.
+> **아홉 언어 모두 정식 버전을 출시했고, 버전 번호는 언어마다 다릅니다** — PHP `1.7.0`, Ruby `1.6.0`, Java · Go `1.4.0`, Rust `1.3.0`, Python · .NET · Node · Kotlin `1.2.0`. 모든 언어의 버전을 한꺼번에 올리지 않습니다. 사용자에게 보이는 변경이 있는 언어만 새 버전을 내고, 모든 배포는 사람이 승인합니다. 버전을 올리는 방법은 [업데이트](#업데이트)에 있습니다.
 
 ## 한눈에 보기
 
@@ -111,7 +111,7 @@
 ```bash
 pip install keycloak-sdk                              # Python
 npm install @xzawed/keycloak-sdk                      # Node
-go get github.com/xzawed/KeyCloakSDK/go@v1.3.0        # Go
+go get github.com/xzawed/KeyCloakSDK/go@v1.4.0        # Go
 dotnet add package Xzawed.Keycloak.Sdk                # C# / .NET
 composer require xzawed/keycloak-sdk                  # PHP
 cargo add keycloak-sdk                                # Rust
@@ -121,8 +121,8 @@ gem install keycloak-sdk                              # Ruby
 Java와 Kotlin은 빌드 파일에 좌표를 추가합니다.
 
 ```
-io.github.xzawed:keycloak-sdk:1.3.0                   # Java   (Maven Central)
-io.github.xzawed:keycloak-sdk-kotlin:1.1.0            # Kotlin (Maven Central)
+io.github.xzawed:keycloak-sdk:1.4.0                   # Java   (Maven Central)
+io.github.xzawed:keycloak-sdk-kotlin:1.2.0            # Kotlin (Maven Central)
 ```
 
 빌드 도구별 전체 예시(Maven XML · Gradle Kotlin DSL · `Gemfile` · `Cargo.toml`)는 [시작 가이드](docs/guides/getting-started.md)에 있습니다.

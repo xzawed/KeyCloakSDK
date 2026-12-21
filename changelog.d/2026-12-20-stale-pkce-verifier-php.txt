@@ -1,4 +1,0 @@
-langs: php
-section: Fixed
----
-PHP: `createAuthorizationRequest()` 가 만든 PKCE verifier 와 `exchangeCode()` 가 넘겨받은 verifier 가 같은 `AuthClient` 의 다음 `clientCredentialsToken()` · `refresh()` 요청 본문에 `code_verifier` 로 실려 나갔습니다 — league 가 provider 에 남은 verifier 를 모든 그랜트에 싣습니다. 이제 verifier 는 provider 에 남지 않고 코드 교환 요청에만 실립니다. 공개 API 는 그대로입니다.

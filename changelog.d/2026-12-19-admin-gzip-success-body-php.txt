@@ -1,4 +1,0 @@
-langs: php
-section: Security
----
-PHP 의 admin 요청은 이제 Accept-Encoding: identity 를 보내고 응답 본문의 압축을 풀지 않습니다. 전에는 Guzzle 기본값이 모든 압축을 풀어, 64 KB 남짓한 gzip 성공 응답이 64 MiB 넘는 사용자 목록으로 풀려 그대로 반환됐습니다(최대 메모리 약 70 MB). 그래도 압축되어 온 2xx 본문은 이제 JSON 이 아닌 본문과 같은 KeycloakAdminError 로 실패합니다. raw() 가 받는 오류 본문도 풀지 않은 바이트 그대로(Content-Encoding 유지) 상한까지 남습니다. 성공 본문의 크기 상한은 두지 않으며, 토큰 부여 요청은 바뀌지 않습니다.

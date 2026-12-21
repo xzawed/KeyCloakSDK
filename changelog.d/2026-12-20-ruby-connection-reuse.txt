@@ -1,4 +1,0 @@
-langs: ruby
-section: Changed
----
-Ruby: SDK 가 만드는 HTTP 연결(auth · JWKS · admin)이 keep-alive 연결을 다시 씁니다 — 전에는 요청마다 TCP · TLS 를 새로 열고 닫았습니다. 놀던 연결은 net-http 가 보내기 전에 살핍니다(2 초 넘게 놀았거나 서버가 닫았으면 새로 엽니다). 보낸 뒤 응답 없이 끊긴 POST 는 다시 보내지 않고 전송 오류입니다(다른 SDK 와 같습니다). `KeycloakClient#close` 가 남은 유휴 연결을 닫습니다.

@@ -1,4 +1,0 @@
-langs: rust
-section: Fixed
----
-Rust: `KeycloakConfig::new` · `KeycloakClient::new` · `AuthClient::new` 가 `server_url` 을 같은 규칙으로 검사합니다(`http://`·`https://` · host · 포트 1–65535 · `?`·`#`·공백·제어 문자 없음, 아니면 `Config("server_url must be an absolute http(s) URL: …")`). 전에는 `ftp://`·`kc.example:8080`·`http://` 가 생성을 지나 호출에서 `Transport` 가 됐습니다. `KeycloakClient::new` 는 `read_timeout` 0 을 `Config` 로 거부합니다(실측: 모든 호출이 서버에 닿지 못하고 실패). `with_expected_audience("")` 는 이제 미설정과 같습니다.

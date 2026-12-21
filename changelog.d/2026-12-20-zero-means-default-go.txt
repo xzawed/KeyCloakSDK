@@ -1,4 +1,0 @@
-langs: go
-section: Changed
----
-Go: 문서만 — `Config.ClockSkew` · `Config.JwksMinRefetch` 의 필드 문서와 README 가 0 이 기본값(30 초)을 뜻해 명시적인 0 은 다음 메이저 전에는 표현할 수 없다고 적습니다. `Validator` 의 문서는 내보낸 생성자가 없고(`AuthClient.Validate` · `ValidateIDToken` 으로 검증한다) 영값은 쓸 수 없다고 적습니다. 동작은 바뀌지 않았습니다.

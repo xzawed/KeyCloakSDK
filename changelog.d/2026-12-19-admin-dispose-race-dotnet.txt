@@ -1,4 +1,0 @@
-langs: dotnet
-section: Fixed
----
-.NET: `KeycloakClient` 를 `Dispose`/`DisposeAsync` 한 뒤의 `AdminAsync` 는 이제 언제나 `ObjectDisposedException`(ObjectName `KeycloakClient`)을 던집니다 — 동작이 바뀌는 곳은 이것 하나입니다. 전에는 이미 만든 admin 파사드가 있으면 폐기된 그것을 돌려주고, 없으면 내부 `SemaphoreSlim` 의 예외가 새어 나왔습니다. admin 을 만드는 도중에 Dispose 되면 새로 만든 파사드가 폐기되지 않은 채 남고 만든 호출은 세마포어의 `ObjectDisposedException` 으로 파사드를 잃었는데, 이제 그 파사드는 정확히 한 번 폐기되고 그 호출(과 뒤에 줄 선 호출)은 `ObjectDisposedException` 을 받습니다. `Dispose`/`DisposeAsync` 는 여러 번 · 동시에 불러도 안전하며, dispose 전의 `AdminAsync` 와 `Auth` 동작은 그대로입니다.

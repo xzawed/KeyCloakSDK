@@ -1,4 +1,0 @@
-langs: java python node go dotnet php rust ruby kotlin
-section: Added
----
-`tls_client_auth`(RFC 8705 §2) — 시크릿 없이 TLS 클라이언트 인증서로 인증하는 기밀 클라이언트: Java `clientAuthentication(ClientAuthentication.tlsClientAuth())`, Kotlin `ClientAuthentication.TlsClientAuth`, Go `keycloak.TLSClientAuth{}`, .NET `ClientAuthentication.TlsClientAuth`, Node `{ method: 'tls_client_auth' }`, Python `TlsClientAuth()`, Ruby `:tls_client_auth`, PHP `ClientAuthentication::tlsClientAuth()`, Rust 빌더 `client_authentication(ClientAuthentication::TlsClientAuth)`. 그랜트 · introspection · 로그아웃 · admin 토큰 요청이 폼 `client_id` 만 보내고, 시크릿 없이도 client_credentials · introspection · admin 이 동작합니다. 시크릿과 함께 주면 설정 오류입니다. 인증서는 SDK 의 TLS 설정이나 앞단 프록시가 제시합니다.

@@ -1,4 +1,0 @@
-langs: go
-section: Security
----
-Go: `New` 가 `ServerURL` 을 검사합니다 — `http://`·`https://` 로 시작하고 host 가 있으며 포트가 1–65535 이고 `?`·`#`·공백·제어 문자가 없어야 하고, 아니면 입력을 싣지 않은 `*ConfigError` 입니다(전에는 첫 호출의 `*TransportError` 가 URL 을 인용했습니다). `NewAdminClient` 도 이제 `New` 와 같은 설정 검사(ClientID 요구만 뺀)를 거칩니다 — 전에는 아무것도 보지 않아 `Realm: ".."` 이 `/admin/realms/../users/…` 로 나갔습니다.

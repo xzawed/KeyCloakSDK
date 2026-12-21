@@ -1,4 +1,0 @@
-langs: rust
-section: Fixed
----
-Rust: `server_url` 에서 만드는 모든 URL(issuer · OIDC 엔드포인트 · JWKS · admin 기준 URL · admin 자체 부여 토큰 URL)이 정규형을 씁니다 — 스킴 소문자, host 는 그대로, 포트는 앞자리 0 을 뗀 10진 값이고 기본 포트(http 80 · https 443)면 뺍니다. `KeycloakConfig::new` 가 정규형을 저장하고, pub 필드로 바꾼 값도 `KeycloakClient::new` · `AuthClient::new` · `OidcEndpoints::new` 가 같은 정규형으로 씁니다. Keycloak 은 `iss` 를 이 꼴로 쓰므로 전에는 `HTTP://kc`·`http://kc:80`·`http://kc:080` 설정에서 모든 토큰이 issuer 불일치로 거부됐습니다. userinfo 가 든 `server_url` 은 입력을 싣지 않은 `Config("… userinfo not allowed")`, 빈 포트(`host:`)는 포트 0 과 같은 `port out of range` 로 거부합니다.
