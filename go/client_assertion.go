@@ -1,6 +1,7 @@
 package keycloak
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -13,6 +14,7 @@ import (
 	"log/slog"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -26,15 +28,16 @@ import (
 // exp = iat + 60 s); none is cached or reused.
 //
 // New (and NewAdminClient) check it and refuse a value that fails with a *ConfigError that never quotes the key: the
-// Algorithm must be on the allowlist, the PEM an unencrypted PKCS#8 private key ("-----BEGIN PRIVATE KEY-----") of the
-// algorithm's type (RSA for RS*/PS*, at least 2048 bits; EC P-256/P-384/P-521 for ES256/ES384/ES512), and ClientSecret
-// must be empty. The client then holds the parsed key, not the PEM. String, GoString, Format, LogValue and MarshalJSON
-// show the method, Algorithm and KeyID, never the key.
+// Algorithm must be on the allowlist, the PEM exactly one unencrypted PKCS#8 private key block
+// ("-----BEGIN PRIVATE KEY-----", nothing else but surrounding whitespace) of the algorithm's type (RSA for RS*/PS*, at
+// least 2048 bits; EC P-256/P-384 for ES256/ES384), and ClientSecret must be empty. The client then holds the parsed
+// key, not the PEM. String, GoString, Format, LogValue and MarshalJSON show the method, Algorithm and KeyID, never the
+// key.
 type PrivateKeyJWT struct {
 	// PrivateKeyPEM is the client's private key as unencrypted PKCS#8 PEM (convert with: openssl pkcs8 -topk8 -nocrypt).
 	PrivateKeyPEM string
-	// Algorithm is the JWS algorithm: RS256 (the default when ""), RS384, RS512, PS256, PS384, PS512, ES256, ES384 or
-	// ES512 — exact case. It must match the client's "token.endpoint.auth.signing.alg" when Keycloak pins one.
+	// Algorithm is the JWS algorithm: RS256 (the default when ""), RS384, RS512, PS256, PS384, PS512, ES256 or ES384 —
+	// exact case. It must match the client's "token.endpoint.auth.signing.alg" when Keycloak pins one.
 	Algorithm string
 	// KeyID is the JWS header kid; "" sends none. Keycloak refuses a kid that names none of the client's keys.
 	KeyID string
@@ -75,13 +78,15 @@ const clientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bea
 const clientAssertionLifetime int64 = 60
 
 // privateKeyJWTAlgorithms is the allowlist, in the order the refusal names it.
-var privateKeyJWTAlgorithms = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"}
+// ES512 is not on it in any of the nine SDKs (one of them cannot sign P-521 without a new dependency); adding it later
+// does not break anyone.
+var privateKeyJWTAlgorithms = []string{"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384"}
 
 // privateKeyJWTCurves is the curve each ES algorithm signs with.
-var privateKeyJWTCurves = map[string]elliptic.Curve{"ES256": elliptic.P256(), "ES384": elliptic.P384(), "ES512": elliptic.P521()}
+var privateKeyJWTCurves = map[string]elliptic.Curve{"ES256": elliptic.P256(), "ES384": elliptic.P384()}
 
 const (
-	msgPrivateKeyJWTAlgorithm = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512"
+	msgPrivateKeyJWTAlgorithm = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384"
 	msgPrivateKeyJWTKey       = "private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)"
 	msgPrivateKeyJWTRSABits   = "private_key_jwt RSA key must be at least 2048 bits"
 	msgPrivateKeyJWTSigning   = "private_key_jwt client assertion could not be signed"
@@ -125,6 +130,7 @@ func (p PrivateKeyJWT) check() (*assertionKey, error) {
 		return nil, err
 	}
 	mismatch := &ConfigError{Msg: "private_key_jwt key does not match algorithm " + alg}
+	var signer crypto.Signer
 	switch k := key.(type) {
 	case *rsa.PrivateKey:
 		if alg[0] == 'E' {
@@ -133,35 +139,42 @@ func (p PrivateKeyJWT) check() (*assertionKey, error) {
 		if k.N.BitLen() < 2048 {
 			return nil, &ConfigError{Msg: msgPrivateKeyJWTRSABits}
 		}
+		signer = k
 	case *ecdsa.PrivateKey:
 		if want := privateKeyJWTCurves[alg]; want == nil || k.Curve != want {
-			return nil, mismatch
+			return nil, mismatch // P-521 included: ES512 is not on the allowlist
 		}
-	default: // Ed25519 and anything else PKCS#8 holds: no allowlist algorithm signs with it
+		signer = k
+	default: // a PKCS#8 key of another family (Ed25519, X25519 …): no allowlist algorithm signs with it
 		return nil, mismatch
 	}
-	return &assertionKey{key: key, alg: jose.SignatureAlgorithm(alg), keyID: p.KeyID}, nil
+	return &assertionKey{key: signer, alg: jose.SignatureAlgorithm(alg), keyID: p.KeyID}, nil
 }
 
-// parsePrivateKeyJWTKey reads exactly one form: a PEM block of type "PRIVATE KEY" with no headers (an encrypted legacy PEM
-// carries Proc-Type/DEK-Info) holding PKCS#8 DER. PKCS#1 "RSA PRIVATE KEY", SEC1 "EC PRIVATE KEY", "ENCRYPTED PRIVATE KEY",
-// public keys, certificates and anything else are refused with one message; the parser's own error (which may describe
-// the input) is dropped.
-func parsePrivateKeyJWTKey(pemText string) (crypto.Signer, error) {
+// pemPrivateKeyBegin is the one PEM header PrivateKeyJWT accepts.
+const pemPrivateKeyBegin = "-----BEGIN PRIVATE KEY-----"
+
+// parsePrivateKeyJWTKey reads exactly one form: after trimming leading and trailing whitespace, the input is one PEM block
+// of type "PRIVATE KEY" with no headers (an encrypted legacy PEM carries Proc-Type/DEK-Info) holding PKCS#8 DER, and
+// nothing else. pem.Decode skips text before a block and leaves what follows it in rest, so both are checked here: text
+// before or after the block and a second block are refused, like PKCS#1 "RSA PRIVATE KEY", SEC1 "EC PRIVATE KEY",
+// "ENCRYPTED PRIVATE KEY", public keys and certificates — with one message; the parser's own error (which may describe the
+// input) is dropped. It returns the parsed key whatever its family — check matches it against the algorithm.
+func parsePrivateKeyJWTKey(pemText string) (any, error) {
 	refused := &ConfigError{Msg: msgPrivateKeyJWTKey}
-	block, _ := pem.Decode([]byte(pemText))
-	if block == nil || block.Type != "PRIVATE KEY" || len(block.Headers) != 0 {
+	trimmed := strings.TrimSpace(pemText)
+	if !strings.HasPrefix(trimmed, pemPrivateKeyBegin) {
+		return nil, refused
+	}
+	block, rest := pem.Decode([]byte(trimmed))
+	if block == nil || block.Type != "PRIVATE KEY" || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 {
 		return nil, refused
 	}
 	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
 		return nil, refused
 	}
-	signer, ok := key.(crypto.Signer)
-	if !ok { // *ecdh.PrivateKey (X25519) is not a signer
-		return nil, refused
-	}
-	return signer, nil
+	return key, nil
 }
 
 // assertion signs a fresh client assertion for clientID, audienced at the realm issuer. A failure (unreachable after

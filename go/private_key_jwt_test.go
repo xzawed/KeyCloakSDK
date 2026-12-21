@@ -2,6 +2,7 @@ package keycloak
 
 import (
 	"context"
+	"crypto"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -298,7 +299,7 @@ func TestPrivateKeyJWTAlgorithmsProduceVerifiableAssertions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return k.Public()
+		return k.(crypto.Signer).Public()
 	}
 	for _, tc := range []struct {
 		alg, file string
@@ -307,7 +308,6 @@ func TestPrivateKeyJWTAlgorithmsProduceVerifiableAssertions(t *testing.T) {
 		{"RS256", "rsa2048.pem", rsaPub}, {"RS384", "rsa2048.pem", rsaPub}, {"RS512", "rsa2048.pem", rsaPub},
 		{"PS256", "rsa2048.pem", rsaPub}, {"PS384", "rsa2048.pem", rsaPub}, {"PS512", "rsa2048.pem", rsaPub},
 		{"ES256", "ec-p256.pem", ecPub}, {"ES384", "ec-p384.pem", ecKey("ec-p384.pem")},
-		{"ES512", "ec-p521.pem", ecKey("ec-p521.pem")},
 	} {
 		t.Run(tc.alg, func(t *testing.T) {
 			p := newClientAuthIdP(t)
@@ -322,7 +322,7 @@ func TestPrivateKeyJWTAlgorithmsProduceVerifiableAssertions(t *testing.T) {
 // T4 — each validation rule, in order, by New and by NewAdminClient, with the exact message and no key material in it.
 func TestPrivateKeyJWTValidationRules(t *testing.T) {
 	const (
-		algMsg  = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512"
+		algMsg  = "private_key_jwt algorithm must be one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384"
 		pemMsg  = "private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)"
 		bitsMsg = "private_key_jwt RSA key must be at least 2048 bits"
 	)
@@ -334,6 +334,7 @@ func TestPrivateKeyJWTValidationRules(t *testing.T) {
 		withHeader = strings.Replace(rsa, "-----BEGIN PRIVATE KEY-----\r\n", "-----BEGIN PRIVATE KEY-----\r\nProc-Type: 4,ENCRYPTED\r\n\r\n", 1)
 	}
 	corrupt := strings.Replace(rsa, pkjwtCanary(t, rsa), strings.Repeat("A", len(pkjwtCanary(t, rsa))), 1)
+	ec := pkjwtPEM(t, "ec-p256.pem")
 	for _, tc := range []struct {
 		name string
 		m    PrivateKeyJWT
@@ -344,6 +345,7 @@ func TestPrivateKeyJWTValidationRules(t *testing.T) {
 		{"none", PrivateKeyJWT{PrivateKeyPEM: rsa, Algorithm: "none"}, algMsg},
 		{"EdDSA", PrivateKeyJWT{PrivateKeyPEM: rsa, Algorithm: "EdDSA"}, algMsg},
 		{"padded alg", PrivateKeyJWT{PrivateKeyPEM: rsa, Algorithm: " RS256"}, algMsg},
+		{"ES512 (not on the allowlist)", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p521.pem"), Algorithm: "ES512"}, algMsg},
 		{"order: bad alg and garbage PEM", PrivateKeyJWT{PrivateKeyPEM: "garbage", Algorithm: "HS256"}, algMsg},
 		{"empty PEM", PrivateKeyJWT{}, pemMsg},
 		{"garbage", PrivateKeyJWT{PrivateKeyPEM: "not a key"}, pemMsg},
@@ -353,6 +355,12 @@ func TestPrivateKeyJWTValidationRules(t *testing.T) {
 		{"corrupt body", PrivateKeyJWT{PrivateKeyPEM: corrupt}, pemMsg},
 		{"public key", PrivateKeyJWT{PrivateKeyPEM: pub}, pemMsg},
 		{"certificate", PrivateKeyJWT{PrivateKeyPEM: cert}, pemMsg},
+		{"text before the block", PrivateKeyJWT{PrivateKeyPEM: "my key:\n" + rsa}, pemMsg},
+		{"text after the block", PrivateKeyJWT{PrivateKeyPEM: rsa + "\ntrailing text\n"}, pemMsg},
+		{"two blocks", PrivateKeyJWT{PrivateKeyPEM: rsa + "\n" + rsa}, pemMsg},
+		{"key then a certificate", PrivateKeyJWT{PrivateKeyPEM: rsa + cert}, pemMsg},
+		{"certificate then a key", PrivateKeyJWT{PrivateKeyPEM: cert + rsa}, pemMsg},
+		{"two blocks ES256", PrivateKeyJWT{PrivateKeyPEM: ec + ec, Algorithm: "ES256"}, pemMsg},
 		{"SEC1 EC", PrivateKeyJWT{PrivateKeyPEM: strings.Replace(string(mtlsPEM(t, "client-key.pem")),
 			"PRIVATE KEY", "EC PRIVATE KEY", 2)}, pemMsg},
 		{"RSA key for ES256", PrivateKeyJWT{PrivateKeyPEM: rsa, Algorithm: "ES256"}, "private_key_jwt key does not match algorithm ES256"},
@@ -360,7 +368,9 @@ func TestPrivateKeyJWTValidationRules(t *testing.T) {
 		{"EC key for PS384", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p256.pem"), Algorithm: "PS384"}, "private_key_jwt key does not match algorithm PS384"},
 		{"P-384 for ES256", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p384.pem"), Algorithm: "ES256"}, "private_key_jwt key does not match algorithm ES256"},
 		{"P-256 for ES384", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p256.pem"), Algorithm: "ES384"}, "private_key_jwt key does not match algorithm ES384"},
-		{"P-256 for ES512", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p256.pem"), Algorithm: "ES512"}, "private_key_jwt key does not match algorithm ES512"},
+		{"P-521 for ES256", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p521.pem"), Algorithm: "ES256"}, "private_key_jwt key does not match algorithm ES256"},
+		{"P-521 for ES384", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p521.pem"), Algorithm: "ES384"}, "private_key_jwt key does not match algorithm ES384"},
+		{"P-521 for RS256", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "ec-p521.pem")}, "private_key_jwt key does not match algorithm RS256"},
 		{"order: 1024-bit RSA for ES256", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "rsa1024.pem"), Algorithm: "ES256"}, "private_key_jwt key does not match algorithm ES256"},
 		{"1024-bit RSA", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "rsa1024.pem")}, bitsMsg},
 		{"1024-bit RSA PS256", PrivateKeyJWT{PrivateKeyPEM: pkjwtPEM(t, "rsa1024.pem"), Algorithm: "PS256"}, bitsMsg},
@@ -389,8 +399,8 @@ func TestPrivateKeyJWTValidationRules(t *testing.T) {
 	}
 }
 
-// T4 — PKCS#8 keys no allowlist algorithm signs with: Ed25519 is a key-type mismatch (it is a signing key), X25519 is not
-// a signing key at all and fails the key rule.
+// T4 — valid PKCS#8 keys of a family no allowlist algorithm signs with (Ed25519, X25519) fail the key-type rule, not the
+// PEM rule.
 func TestPrivateKeyJWTRefusesEd25519AndX25519Keys(t *testing.T) {
 	pkcs8 := func(key any) string {
 		der, err := x509.MarshalPKCS8PrivateKey(key)
@@ -410,8 +420,8 @@ func TestPrivateKeyJWTRefusesEd25519AndX25519Keys(t *testing.T) {
 	for _, tc := range []struct{ name, pem, alg, want string }{
 		{"Ed25519", pkcs8(ed), "RS256", "private_key_jwt key does not match algorithm RS256"},
 		{"Ed25519 ES256", pkcs8(ed), "ES256", "private_key_jwt key does not match algorithm ES256"},
-		{"X25519", pkcs8(x), "",
-			"private_key_jwt key must be an unencrypted PKCS#8 PEM private key (convert with: openssl pkcs8 -topk8 -nocrypt)"},
+		{"X25519", pkcs8(x), "", "private_key_jwt key does not match algorithm RS256"},
+		{"X25519 ES384", pkcs8(x), "ES384", "private_key_jwt key does not match algorithm ES384"},
 	} {
 		_, err := New(Config{ServerURL: "https://kc", Realm: "r", ClientID: "c",
 			ClientAuthentication: PrivateKeyJWT{PrivateKeyPEM: tc.pem, Algorithm: tc.alg}})
@@ -433,15 +443,16 @@ func TestPrivateKeyJWTEmptyRefreshTokenSendsNothing(t *testing.T) {
 	}
 }
 
-// T4 — the accepted forms: every allowlist algorithm with a key of its type, "" meaning RS256, CRLF line endings.
+// T4 — the accepted forms: every allowlist algorithm with a key of its type, "" meaning RS256, CRLF line endings, and
+// whitespace (only) around the one block.
 func TestPrivateKeyJWTValidKeysAreAccepted(t *testing.T) {
 	rsa := pkjwtPEM(t, "rsa2048.pem")
 	for _, m := range []PrivateKeyJWT{
 		{PrivateKeyPEM: rsa}, {PrivateKeyPEM: rsa, Algorithm: "RS384"}, {PrivateKeyPEM: rsa, Algorithm: "PS512"},
 		{PrivateKeyPEM: strings.ReplaceAll(strings.ReplaceAll(rsa, "\r\n", "\n"), "\n", "\r\n")},
+		{PrivateKeyPEM: " \t\r\n\n" + rsa + "\n\n \t"}, {PrivateKeyPEM: strings.TrimSpace(rsa)},
 		{PrivateKeyPEM: pkjwtPEM(t, "ec-p256.pem"), Algorithm: "ES256"},
-		{PrivateKeyPEM: pkjwtPEM(t, "ec-p384.pem"), Algorithm: "ES384"},
-		{PrivateKeyPEM: pkjwtPEM(t, "ec-p521.pem"), Algorithm: "ES512", KeyID: "k"},
+		{PrivateKeyPEM: pkjwtPEM(t, "ec-p384.pem"), Algorithm: "ES384", KeyID: "k"},
 	} {
 		if _, err := New(Config{ServerURL: "https://kc", Realm: "r", ClientID: "c", ClientAuthentication: m}); err != nil {
 			t.Errorf("%v: %v", m, err)
