@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Xzawed\Keycloak\Token;
 
 use Xzawed\Keycloak\Exception\KeycloakAuthError;
+use Xzawed\Keycloak\Internal\Scalar;
 use Xzawed\Keycloak\Masking;
 
 /**
@@ -58,24 +59,15 @@ final readonly class TokenSet implements \JsonSerializable
 
         return new self(
             accessToken: $accessToken,
-            tokenType: isset($r['token_type']) ? self::toStr($r['token_type']) : 'Bearer',
+            tokenType: isset($r['token_type']) ? Scalar::toStr($r['token_type']) : 'Bearer',
             expiresIn: $expiresIn,
-            refreshToken: isset($r['refresh_token']) ? self::toStr($r['refresh_token']) : null,
-            idToken: isset($r['id_token']) ? self::toStr($r['id_token']) : null,
-            scope: isset($r['scope']) ? self::toStr($r['scope']) : null,
+            refreshToken: isset($r['refresh_token']) ? Scalar::toStr($r['refresh_token']) : null,
+            idToken: isset($r['id_token']) ? Scalar::toStr($r['id_token']) : null,
+            scope: isset($r['scope']) ? Scalar::toStr($r['scope']) : null,
             expiresAt: $expiresIn > 0 ? $now + $expiresIn : null,
         );
     }
 
-    /** mixed 값을 문자열로 안전하게 좁힌다(신뢰된 OAuth 응답의 스칼라 값만 통과). */
-    private static function toStr(mixed $v, string $default = ''): string
-    {
-        return match (true) {
-            \is_string($v) => $v,
-            \is_int($v), \is_float($v), \is_bool($v) => (string) $v,
-            default => $default,
-        };
-    }
 
     /** mixed 값을 정수로 안전하게 좁힌다. */
     private static function toInt(mixed $v, int $default = 0): int

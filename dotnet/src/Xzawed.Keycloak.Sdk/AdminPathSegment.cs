@@ -46,11 +46,20 @@ internal static class AdminPathSegment
         {
             throw new KeycloakTransportException(UnencodableSegment);
         }
+        return PercentEncode(bytes, keepApostrophe: false);
+    }
+
+    /// <summary><paramref name="bytes"/> with RFC 3986 unreserved (<c>A-Z a-z 0-9 - . _ ~</c>) kept — and <c>'</c> too when
+    /// <paramref name="keepApostrophe"/> — and every other byte as uppercase <c>%XX</c>. The one encoder behind
+    /// <see cref="Encode"/> (admin paths) and <see cref="OidcEndpoints.IssuerSegment"/> (the realm in <c>iss</c>), which
+    /// differ only in <c>'</c>.</summary>
+    internal static string PercentEncode(byte[] bytes, bool keepApostrophe)
+    {
         var segment = new StringBuilder(bytes.Length);
         foreach (var b in bytes)
         {
             if (b is >= (byte)'A' and <= (byte)'Z' or >= (byte)'a' and <= (byte)'z' or >= (byte)'0' and <= (byte)'9'
-                or (byte)'-' or (byte)'.' or (byte)'_' or (byte)'~')
+                or (byte)'-' or (byte)'.' or (byte)'_' or (byte)'~' || keepApostrophe && b == (byte)'\'')
                 segment.Append((char)b);
             else
                 segment.Append('%').Append(Hex[b >> 4]).Append(Hex[b & 15]);

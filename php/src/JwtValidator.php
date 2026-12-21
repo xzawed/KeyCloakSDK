@@ -11,6 +11,7 @@ use Firebase\JWT\Key;
 use Xzawed\Keycloak\Exception\KeycloakConfigError;
 use Xzawed\Keycloak\Exception\SanitizedCause;
 use Xzawed\Keycloak\Exception\TokenValidationError;
+use Xzawed\Keycloak\Internal\Scalar;
 use Xzawed\Keycloak\Jwks\JwksStore;
 use Xzawed\Keycloak\Token\ValidatedToken;
 
@@ -232,11 +233,11 @@ final class JwtValidator
         }
 
         // (3) firebase는 서명·exp(있으면)·nbf만 검증한다 — exp 필수·iss 정확일치·aud 포함은 우리가 강제.
-        $claims = self::stringKeyed((array) $payload);
+        $claims = Scalar::stringKeyed((array) $payload);
         if (!isset($claims['exp'])) {
             throw new TokenValidationError('exp claim is required');
         }
-        $iss = isset($claims['iss']) ? self::toStr($claims['iss']) : '';
+        $iss = isset($claims['iss']) ? Scalar::toStr($claims['iss']) : '';
         if ($iss !== $this->endpoints->issuer()) {
             throw new TokenValidationError('issuer mismatch');   // iss 는 토큰의 값 — 인용하지 않는다
         }
@@ -248,7 +249,7 @@ final class JwtValidator
         // (4) 매핑 — 'exp'는 위에서 존재를 이미 강제했으므로(재차 isset하면 PHPStan이 "always exists"로
         // 지적) 바로 접근한다. 'iat'는 선택 클레임이라 isset로 방어한다.
         return new ValidatedToken(
-            subject: isset($claims['sub']) ? self::toStr($claims['sub']) : '',
+            subject: isset($claims['sub']) ? Scalar::toStr($claims['sub']) : '',
             audience: $aud,
             issuer: $iss,
             expiresAt: self::toInt($claims['exp']),
@@ -290,7 +291,7 @@ final class JwtValidator
             throw new TokenValidationError('invalid JWT header');
         }
 
-        return self::stringKeyed($decoded);
+        return Scalar::stringKeyed($decoded);
     }
 
     /** @return list<string> */
@@ -300,21 +301,12 @@ final class JwtValidator
             return [$aud];
         }
         if (is_array($aud)) {
-            return array_values(array_map(static fn (mixed $a): string => self::toStr($a), $aud));
+            return array_values(array_map(static fn (mixed $a): string => Scalar::toStr($a), $aud));
         }
 
         return [];
     }
 
-    /** mixed 값을 문자열로 안전하게 좁힌다(신뢰된 클레임의 스칼라 값만 통과). */
-    private static function toStr(mixed $v, string $default = ''): string
-    {
-        return match (true) {
-            \is_string($v) => $v,
-            \is_int($v), \is_float($v), \is_bool($v) => (string) $v,
-            default => $default,
-        };
-    }
 
     /** mixed 값을 정수로 안전하게 좁힌다(신뢰할 수 없는 클레임 값은 null). */
     private static function toInt(mixed $v): ?int
@@ -325,26 +317,5 @@ final class JwtValidator
             \is_string($v) && \is_numeric($v) => (int) $v,
             default => null,
         };
-    }
-
-    /**
-     * json_decode(..., true)의 배열은 키 타입이 array-key(int|string)로만 추론된다(숫자문자열 키는
-     * PHP가 배열 키를 int로 강제 변환하는 관용 때문). JWT 헤더/클레임의 키는 항상 문자열이므로
-     * 정수 키(있다면, 비표준 클레임명)를 걸러 string-keyed로 좁힌다(T5/T6의 stringKeyed와 동일 패턴 —
-     * 로컬 헬퍼로 중복 유지, 공용화는 범위 밖).
-     *
-     * @param array<array-key, mixed> $a
-     * @return array<string, mixed>
-     */
-    private static function stringKeyed(array $a): array
-    {
-        $out = [];
-        foreach ($a as $k => $v) {
-            if (is_string($k)) {
-                $out[$k] = $v;
-            }
-        }
-
-        return $out;
     }
 }

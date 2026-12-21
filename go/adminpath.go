@@ -30,17 +30,25 @@ func pathSegment(value string) (string, error) {
 	if !utf8.ValidString(value) {
 		return "", &TransportError{Msg: unencodableSegment}
 	}
+	return percentEncode(value, false), nil
+}
+
+// percentEncode writes s's bytes with RFC 3986 unreserved (A-Z a-z 0-9 - . _ ~) kept — and ' too when keepApostrophe —
+// and every other byte as uppercase %XX. The one encoder behind pathSegment (admin paths) and issuerSegment (the realm
+// in `iss`), which differ only in '.
+func percentEncode(s string, keepApostrophe bool) string {
 	const hex = "0123456789ABCDEF"
-	out := make([]byte, 0, len(value))
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~' {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'A' <= c && c <= 'Z' || 'a' <= c && c <= 'z' || '0' <= c && c <= '9' ||
+			c == '-' || c == '.' || c == '_' || c == '~' || c == '\'' && keepApostrophe {
 			out = append(out, c)
 			continue
 		}
 		out = append(out, '%', hex[c>>4], hex[c&15])
 	}
-	return string(out), nil
+	return string(out)
 }
 
 // realmPath is the configured realm as the path segment every realm-scoped facade call (users · clients · roles · groups)

@@ -66,16 +66,7 @@ final class ClientAssertionFilter implements ClientRequestFilter {
     String base = config.getFrontendUrl() != null ? config.getFrontendUrl() : config.getServerUrl();
     int end = base.length();
     while (end > 0 && base.charAt(end - 1) == '/') end--;
-    StringBuilder out = new StringBuilder(base.substring(0, end)).append("/realms/");
-    for (byte b : config.getRealm().getBytes(StandardCharsets.UTF_8)) {
-      int c = b & 0xFF;
-      if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
-          || c == '-' || c == '.' || c == '_' || c == '~' || c == '\'') {
-        out.append((char) c);
-      } else {
-        out.append('%').append("0123456789ABCDEF".charAt(c >> 4)).append("0123456789ABCDEF".charAt(c & 0xF));
-      }
-    }
-    return out.toString();
+    return base.substring(0, end) + "/realms/"
+        + AdminPath.percentEncode(config.getRealm().getBytes(StandardCharsets.UTF_8), true);
   }
 }

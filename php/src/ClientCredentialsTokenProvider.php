@@ -21,6 +21,7 @@ use Xzawed\Keycloak\Internal\JsonMembers;
 use Xzawed\Keycloak\Internal\OAuthErrorCode;
 use Xzawed\Keycloak\Internal\ResponseFailure;
 use Xzawed\Keycloak\Internal\ResponseStalled;
+use Xzawed\Keycloak\Internal\Scalar;
 use Xzawed\Keycloak\Internal\TokenContentType;
 use Xzawed\Keycloak\Internal\TokenResponseCap;
 
@@ -144,7 +145,7 @@ final class ClientCredentialsTokenProvider implements TokenProvider
 
             throw new KeycloakAuthError('client-credentials failed' . $why);
         }
-        $set = TokenSet::fromArray(self::stringKeyed($json));
+        $set = TokenSet::fromArray(Scalar::stringKeyed($json));
         // Bearer 문법(`BearerToken`) — 밖이면 캐시하지 않는다(다음 호출이 다시 묻는다). 안이면 다듬은 값을 캐시한다.
         $token = BearerToken::sendable($set->accessToken);
         if ($token === null) {
@@ -160,23 +161,5 @@ final class ClientCredentialsTokenProvider implements TokenProvider
             scope: $set->scope,
             expiresAt: $set->expiresAt,
         );
-    }
-
-    /**
-     * json_decode(..., true)의 배열은 키 타입이 array-key(int|string)로만 추론된다.
-     * 신뢰된 OAuth 토큰 응답은 항상 문자열 키이므로 정수 키(있다면)를 걸러 string-keyed로 좁힌다.
-     *
-     * @param array<array-key, mixed> $a
-     * @return array<string, mixed>
-     */
-    private static function stringKeyed(array $a): array
-    {
-        $out = [];
-        foreach ($a as $k => $v) {
-            if (is_string($k)) {
-                $out[$k] = $v;
-            }
-        }
-        return $out;
     }
 }

@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 290건 (열림 19)
+## C. 품질 부채 — 290건 (열림 18)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -524,9 +524,9 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `reused-conn-post-resend` **[M/S · 닫힘 2026-12-20 · P2]** GET 만 재전송 · 재판정: `reused.?conn.*post`
 - [x] `audit-1218-dead-code` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `admin.?injected.?provider.?no.?secret` · 남은 것 아래 줄
 - [ ] `audit-1218-major-removals` **[L/S · 유예 — 다음 메이저]** java `TokenStore`(폐기 표시) · 비지 않는 `Optional` · .NET `Issuer` · go `Validator` 비공개화 · go 0 값 표현 · php `read()` 의 `$detectVersion`
-- [ ] `audit-1218-duplication` **[L/S · P3 · 묶음]** go 인코더 2벌 · 소문자화 3벌 · kotlin · .NET · php · ruby · node · python 복제 로직
+- [x] `audit-1218-duplication` **[L/S · 닫힘 2026-12-22 · P3]** 인코더 하나(5) · php `Scalar` · 둔 것은 PR 본문 · 재측정: jscpd
 - [x] `audit-1218-lifecycle-races` **[L/S · 닫힘 2026-12-19 · P2]** 닫은 뒤 admin 은 예외 · 재판정: `admin.?after.?(close|dispose)`
-- [ ] `audit-1218-reparse` **[L/S · P3 · 묶음]** 키 재파싱(php · ruby 고침 · java 3.8 µs · rust 0.29 µs 둠 · 재판정 `jwk.?parsed.?once`) · 토큰 응답 다중 파싱(node 17.9 µs 둠 · 셋 미측정) · admin 본문 다중 직렬화 · kotlin 캐시 적중의 디스패처 전환(16.9 µs)
+- [ ] `audit-1218-reparse` **[L/S · P3]** 남은 것 kotlin 캐시 적중 디스패처 전환(16.9 µs · Nimbus 캐시 조회가 비공개라 설계부터) · 둠: 키(java 3.8 µs · rust 0.29 µs · 재판정 `jwk.?parsed.?once`) · 토큰 응답(그랜트마다 · node 17.9 µs · 셋 안 잼) · admin 본문(go 3.0 µs)
 - [ ] `audit-1218-extensibility` **[L/M · P3 · 묶음]** node 로그인 추가 파라미터 · `AbortSignal` · JVM 다른 realm 관리 · rust `#[non_exhaustive]` · `Transport(String)` · .NET IOptions · go testcontainers 직접 require
 - [x] `audit-1218-correctness-misc` **[L/S · 닫힘 2026-12-19 · P2]** 판정은 PR 본문 · 재판정: `non_finite` · `single_string` · `expires_in_overflow` · `admin.?path.?segment` · `clock.?skew.?overflow` · `config.?(array.?copied|non.?string)`
 - [x] `node-authclient-direct-config-unchecked` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `AuthClient direct config`

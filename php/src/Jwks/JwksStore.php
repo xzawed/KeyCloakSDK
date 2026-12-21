@@ -13,6 +13,7 @@ use Xzawed\Keycloak\Exception\KeycloakTransportError;
 use Xzawed\Keycloak\Exception\SanitizedCause;
 use Xzawed\Keycloak\KeycloakConfig;
 use Xzawed\Keycloak\Exception\TokenValidationError;
+use Xzawed\Keycloak\Internal\Scalar;
 
 /**
  * DoS-safe JWKS store: caches by kid; within the lifetime (300 seconds) it refetches only for an unresolved kid, and the
@@ -311,7 +312,7 @@ final class JwksStore
             if (!is_array($key)) {
                 continue;
             }
-            $jwk = self::stringKeyed($key);
+            $jwk = Scalar::stringKeyed($key);
             // ⚠️ 대칭(oct) 키는 검증 키가 아니다 — JWKS 는 공개 문서라 그 비밀은 비밀이 아니고, HS 를 허용한 소비자에게 그 키로
             // 서명한 위조 토큰이 통과했다(실측). Keycloak 은 oct 를 내지 않는다. 아래 「스키마 검사로 번지지 않는다」와 다른
             // 축이다 — 읽을 수 있느냐가 아니라 공개 문서의 키를 비밀 키로 쓰느냐다.
@@ -379,23 +380,5 @@ final class JwksStore
         }
 
         return $buf;
-    }
-
-    /**
-     * json_decode(..., true)의 배열은 키 타입이 array-key(int|string)로만 추론된다.
-     * 신뢰된 JWKS 키 객체는 항상 문자열 키이므로 정수 키(있다면)를 걸러 string-keyed로 좁힌다.
-     *
-     * @param array<array-key, mixed> $a
-     * @return array<string, mixed>
-     */
-    private static function stringKeyed(array $a): array
-    {
-        $out = [];
-        foreach ($a as $k => $v) {
-            if (is_string($k)) {
-                $out[$k] = $v;
-            }
-        }
-        return $out;
     }
 }

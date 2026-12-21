@@ -48,10 +48,21 @@ internal fun adminPathSegment(value: String): String {
         } catch (_: CharacterCodingException) {
             throw KeycloakTransportException(UNENCODABLE_SEGMENT)
         }
+    return percentEncode(bytes, keepApostrophe = false)
+}
+
+/**
+ * [bytes] 중 RFC 3986 unreserved(`A-Z a-z 0-9 - . _ ~`) — [keepApostrophe] 면 `'` 도 — 는 그대로, 나머지는 대문자 `%XX`. admin 경로
+ * 조각([adminPathSegment])과 issuer 의 realm 조각(`OidcEndpoints`)이 함께 쓰는 하나뿐인 인코더다 — 둘은 `'` 하나만 다르다.
+ */
+internal fun percentEncode(
+    bytes: ByteArray,
+    keepApostrophe: Boolean,
+): String {
     val out = StringBuilder(bytes.size * 3)
     for (b in bytes) {
         val c = b.toInt() and 0xFF
-        if (UNRESERVED.indexOf(c.toChar()) >= 0) {
+        if (UNRESERVED.indexOf(c.toChar()) >= 0 || (keepApostrophe && c == '\''.code)) {
             out.append(c.toChar())
         } else {
             out.append('%').append(HEX[c shr 4]).append(HEX[c and 0xF])

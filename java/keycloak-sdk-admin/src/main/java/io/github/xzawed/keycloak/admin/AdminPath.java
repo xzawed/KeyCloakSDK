@@ -66,10 +66,19 @@ final class AdminPath {
     } catch (CharacterCodingException e) {
       throw new KeycloakTransportException(UNENCODABLE_SEGMENT, null);
     }
+    return percentEncode(bytes, false);
+  }
+
+  /**
+   * {@code bytes} 중 RFC 3986 unreserved({@code A-Z a-z 0-9 - . _ ~}) — {@code keepApostrophe} 면 {@code '} 도 — 는 그대로, 나머지는
+   * 대문자 {@code %XX}. admin 경로 조각({@link #segment})과 레인 issuer 의 realm 조각({@code ClientAssertionFilter.issuer})이 함께 쓰는
+   * 이 모듈의 하나뿐인 인코더다 — 둘은 {@code '} 하나만 다르다.
+   */
+  static String percentEncode(byte[] bytes, boolean keepApostrophe) {
     StringBuilder out = new StringBuilder(bytes.length * 3);
     for (byte b : bytes) {
       int c = b & 0xFF;
-      if (UNRESERVED.indexOf(c) >= 0) {
+      if (UNRESERVED.indexOf(c) >= 0 || (keepApostrophe && c == '\'')) {
         out.append((char) c);
       } else {
         out.append('%').append(HEX[c >> 4]).append(HEX[c & 0xF]);
