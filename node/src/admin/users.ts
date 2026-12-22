@@ -1,3 +1,5 @@
+import type GroupRepresentation from '@keycloak/keycloak-admin-client/lib/defs/groupRepresentation.js'
+import type RoleRepresentation from '@keycloak/keycloak-admin-client/lib/defs/roleRepresentation.js'
 import type UserRepresentation from '@keycloak/keycloak-admin-client/lib/defs/userRepresentation.js'
 import { KeycloakConflictError } from '../errors.js'
 import { call, requireFound } from './call.js'
@@ -84,4 +86,54 @@ export class UsersResource {
   async delete(id: string): Promise<void> {
     await call(() => write(this.http, 'DELETE', adminPath(this.realm, 'users', id), {}))
   }
+
+  /**
+   * The realm roles mapped **directly** to the user (`/role-mappings/realm`) — roles reached through a composite role or
+   * a group are not listed.
+   */
+  async realmRoles(userId: string): Promise<RoleRepresentation[]> {
+    return call(() => read<RoleRepresentation[]>(this.http, realmRolesPath(this.realm, userId)))
+  }
+
+  /**
+   * Maps realm roles to the user. Pass the representations a lookup returned (`roles.get(name)` — `id` and `name`);
+   * the SDK does not resolve names.
+   */
+  async addRealmRoles(userId: string, roles: RoleRepresentation[]): Promise<void> {
+    await call(() => write(this.http, 'POST', realmRolesPath(this.realm, userId), roles))
+  }
+
+  /** Removes realm role mappings from the user — the same representations {@link addRealmRoles} takes. */
+  async removeRealmRoles(userId: string, roles: RoleRepresentation[]): Promise<void> {
+    await call(() => write(this.http, 'DELETE', realmRolesPath(this.realm, userId), roles))
+  }
+
+  /** The groups the user is a member of (pagination first/max). */
+  async groups(userId: string, first = 0, max = 100): Promise<GroupRepresentation[]> {
+    return call(() =>
+      read<GroupRepresentation[]>(this.http, adminPath(this.realm, 'users', userId, 'groups'), [
+        ['first', first],
+        ['max', max],
+      ]),
+    )
+  }
+
+  /** Adds the user to the group. */
+  async joinGroup(userId: string, groupId: string): Promise<void> {
+    await call(() =>
+      write(this.http, 'PUT', adminPath(this.realm, 'users', userId, 'groups', groupId), {}),
+    )
+  }
+
+  /** Removes the user from the group. */
+  async leaveGroup(userId: string, groupId: string): Promise<void> {
+    await call(() =>
+      write(this.http, 'DELETE', adminPath(this.realm, 'users', userId, 'groups', groupId), {}),
+    )
+  }
+}
+
+/** `/users/{id}/role-mappings/realm` — the user's direct realm role mappings. */
+function realmRolesPath(realm: string, userId: string): string {
+  return adminPath(realm, 'users', userId, 'role-mappings', 'realm')
 }

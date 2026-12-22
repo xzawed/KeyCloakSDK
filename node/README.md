@@ -79,6 +79,17 @@ try {
 
 `admin.users.search(username)` matches `username` as a substring (`alice` also finds `malice`). For one user by exact username use `admin.users.findByUsername(username)`: it returns the user, or `null` when there is none, and throws `KeycloakConflictError` rather than pick one if the server returns two.
 
+Role mappings and group membership go through the facade too. Pass the role as `roles.get` returns it (the SDK does not resolve names); `realmRoles` lists the user's direct realm role mappings only, not roles reached through a composite or a group:
+
+```ts
+const role = await admin.roles.get('editor')
+await admin.users.addRealmRoles(userId, [role]) // removeRealmRoles takes the same array
+const roles = await admin.users.realmRoles(userId)
+await admin.users.joinGroup(userId, groupId) // leaveGroup(userId, groupId) undoes it
+const groups = await admin.users.groups(userId) // first = 0, max = 100
+const members = await admin.groups.members(groupId) // first = 0, max = 100
+```
+
 When an admin facade call (not `raw()`) is answered HTTP 401, the SDK passes the Bearer that call sent to the token provider's optional `invalidate(token)`. The built-in `ClientCredentialsTokenProvider` then drops its cached token if it is still that one, so the next call obtains a new token; the 401 call itself still fails with its usual `KeycloakAdminError` and is not retried. A custom `TokenProvider` can implement the same hook.
 
 `KeycloakClient` implements `AsyncDisposable`, so `await using client = KeycloakClient.create(…)` cleans up when the scope exits.

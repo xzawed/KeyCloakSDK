@@ -676,6 +676,8 @@ const CLIENT: ClientRepresentation = { clientId: 'c 1', redirectUris: ['https://
 const REALM: RealmRepresentation = { realm: 'new name', enabled: true }
 const ROLE: RoleRepresentation = { name: 'new role', description: 'd' }
 const GROUP: GroupRepresentation = { name: 'g 1' }
+/** 역할 매핑의 역할 — `roles.get` 이 돌려주는 모양(id · name). admin-client 의 매핑 payload 타입도 둘을 요구한다. */
+const ROLE_REF = { id: 'ro 1', name: 'new role' }
 
 type Facade = (a: AdminClient, arg: string) => Promise<unknown>
 type Twin = (kc: KcAdminClient, realm: string, arg: string) => Promise<unknown>
@@ -893,6 +895,86 @@ const PAIRS: ReadonlyArray<readonly [string, readonly string[], Facade, Twin]> =
     async (kc, realm, id) => {
       await call(() => kc.groups.del({ id, realm }))
     },
+  ],
+  // 관계 메서드 일곱 — 고치기 전 파사드에 없었다. 쌍둥이는 같은 요청을 보내는 admin-client 메서드를 `raw()` 위에서 부른
+  // 것이다(역할 매핑 · 그룹 가입 · 그룹 멤버). 기본 인자는 파사드의 것(0·100)을 넘긴다.
+  [
+    'users.realmRoles',
+    ARGS,
+    (a, id) => a.users.realmRoles(id),
+    (kc, realm, id) => call(() => kc.users.listRealmRoleMappings({ id, realm })),
+  ],
+  [
+    'users.addRealmRoles',
+    ARGS,
+    (a, id) => a.users.addRealmRoles(id, [ROLE_REF]),
+    async (kc, realm, id) => {
+      await call(() => kc.users.addRealmRoleMappings({ id, realm, roles: [ROLE_REF] }))
+    },
+  ],
+  [
+    'users.removeRealmRoles',
+    ARGS,
+    (a, id) => a.users.removeRealmRoles(id, [ROLE_REF]),
+    async (kc, realm, id) => {
+      await call(() => kc.users.delRealmRoleMappings({ id, realm, roles: [ROLE_REF] }))
+    },
+  ],
+  [
+    'users.groups',
+    ARGS,
+    (a, id) => a.users.groups(id, 40, 25),
+    (kc, realm, id) => call(() => kc.users.listGroups({ id, realm, first: 40, max: 25 })),
+  ],
+  [
+    'users.groups()',
+    NO_ARG,
+    (a) => a.users.groups('u1'),
+    (kc, realm) => call(() => kc.users.listGroups({ id: 'u1', realm, first: 0, max: 100 })),
+  ],
+  [
+    'users.joinGroup',
+    ARGS,
+    (a, id) => a.users.joinGroup(id, 'g1'),
+    async (kc, realm, id) => {
+      await call(() => kc.users.addToGroup({ id, realm, groupId: 'g1' }))
+    },
+  ],
+  [
+    'users.joinGroup(groupId)',
+    ARGS,
+    (a, g) => a.users.joinGroup('u1', g),
+    async (kc, realm, g) => {
+      await call(() => kc.users.addToGroup({ id: 'u1', realm, groupId: g }))
+    },
+  ],
+  [
+    'users.leaveGroup',
+    ARGS,
+    (a, id) => a.users.leaveGroup(id, 'g1'),
+    async (kc, realm, id) => {
+      await call(() => kc.users.delFromGroup({ id, realm, groupId: 'g1' }))
+    },
+  ],
+  [
+    'users.leaveGroup(groupId)',
+    ARGS,
+    (a, g) => a.users.leaveGroup('u1', g),
+    async (kc, realm, g) => {
+      await call(() => kc.users.delFromGroup({ id: 'u1', realm, groupId: g }))
+    },
+  ],
+  [
+    'groups.members',
+    ARGS,
+    (a, id) => a.groups.members(id, 1, 2),
+    (kc, realm, id) => call(() => kc.groups.listMembers({ id, realm, first: 1, max: 2 })),
+  ],
+  [
+    'groups.members()',
+    NO_ARG,
+    (a) => a.groups.members('g1'),
+    (kc, realm) => call(() => kc.groups.listMembers({ id: 'g1', realm, first: 0, max: 100 })),
   ],
   // JS 호출자 — 타입이 막는 값도 고치기 전과 같다: url-template 은 null·undefined 를 빈 조각으로 펴고, admin-client 의
   // 기본 인자는 undefined 만 `{}` 로 바꾸며, null payload 는 그 `omit` 이 TypeError 로 던진다.
@@ -1118,16 +1200,26 @@ function notShapeConversionOf(
  * 파사드가 **일부러** 쌍둥이와 다른 결과 넷째 — 경로 조각이 정확히 `.` · `..` 이면 파사드는 요청 없이 원인 없는
  * `KeycloakTransportError` 다(묶음 w · `admin-path-segment.test.ts`). 쌍둥이(admin-client)는 URL 이 그 점 조각을 풀어
  * 컬렉션이나 realm 자신으로 보낸다 — Keycloak 26.6 은 `DELETE /admin/realms/<realm>/` 에 realm 을 지웠다. 값을 경로에 넣는
- * 아래 열다섯 쌍의 그 두 인자에서만, 파사드가 요청을 보내지 않았고 쌍둥이가 하나를 보냈을 때만 바꾼다 — `users.search` ·
+ * 아래 스물네 쌍(CRUD 열다섯 · 관계 아홉)의 그 두 인자에서만, 파사드가 요청을 보내지 않았고 쌍둥이가 하나를 보냈을 때만 바꾼다 — `users.search` ·
  * `clients.findByClientId` 는 값을 쿼리에 실어 그대로 diff 다. 이 칸은 셋째(모양)보다 먼저 가른다 — 요청이 없으니 모양도 없다.
  */
 const DOT_REFUSED =
   'KeycloakTransportError: admin request failed: a path segment cannot be "." or ".." | cause -'
-const PATH_ARG_PAIRS: ReadonlySet<string> = new Set(
-  ['users', 'clients', 'groups', 'roles', 'realms'].flatMap((r) =>
+const PATH_ARG_PAIRS: ReadonlySet<string> = new Set([
+  ...['users', 'clients', 'groups', 'roles', 'realms'].flatMap((r) =>
     ['get', 'update', 'delete'].map((op) => `${r}.${op}`),
   ),
-)
+  // 관계 메서드 — 값을 경로에 넣는 아홉 쌍(가입 · 탈퇴는 userId · groupId 두 자리).
+  'users.realmRoles',
+  'users.addRealmRoles',
+  'users.removeRealmRoles',
+  'users.groups',
+  'users.joinGroup',
+  'users.joinGroup(groupId)',
+  'users.leaveGroup',
+  'users.leaveGroup(groupId)',
+  'groups.members',
+])
 
 /**
  * 파사드가 **일부러** 쌍둥이와 다른 와이어 — 파사드는 `accept-encoding: identity` 를 `accept` 바로 뒤에 보낸다(2xx 본문을
@@ -1148,7 +1240,7 @@ function identityWireOf(r: Seen): Seen | undefined {
 
 describe('파사드 ↔ admin-client 동등성', () => {
   /**
-   * 파사드 호출(다섯 리소스 × 다섯 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
+   * 파사드 호출(다섯 리소스 × 다섯 · 관계 일곱 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
    * 같은 서버에 보내 와이어와 결과를 대조한다. 경로 인자 여섯은 성공 대본에서만 돌리고(인코딩은 대본과 무관하다), 나머지
    * 대본은 모든 바이트 인자로 돈다. 서버 주소에 `/auth` 를 붙이고 realm 도 모든 바이트다.
    */
@@ -1219,13 +1311,14 @@ describe('파사드 ↔ admin-client 동등성', () => {
       `[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson} · not-shape 2xx conversions ${notShape} · dot segments refused ${dotRefused} · accept-encoding identity ${identityWires}/${twinRequests}`,
     )
     expect(diffs, diffs.slice(0, 12).join('\n\n')).toEqual([])
-    // 둘째 변환을 탄 쌍의 수 — GET 쌍 15 × 대본 5. 넓어지거나 좁아지면(파사드가 다시 문자열을 주면 0) 여기서 보인다.
-    expect(notJson).toBe(75)
+    // 둘째 변환을 탄 쌍의 수 — GET 쌍 20(CRUD 15 + 관계 목록 다섯) × 대본 5. 넓어지거나 좁아지면(파사드가 다시 문자열을
+    // 주면 0) 여기서 보인다.
+    expect(notJson).toBe(100)
     // 셋째 변환을 탄 쌍의 수 — `성공` 의 get 17(get 쌍 다섯 × 경로 인자 셋 — 서로게이트는 요청 전에 실패하고, `.` · `..` 는
-    // 넷째(점 조각 거부)라 요청이 없다 — 과 JS get 둘) · `GET 200 null` 의 GET 쌍 15.
-    expect(notShape).toBe(32)
-    // 넷째 — 경로 쌍 15 × 점 인자 2(성공 대본에서만 돈다). 파사드가 다시 점 조각을 보내면 0 이다.
-    expect(dotRefused).toBe(30)
+    // 넷째(점 조각 거부)라 요청이 없다 — 과 JS get 둘) · `GET 200 null` 의 GET 쌍 20.
+    expect(notShape).toBe(37)
+    // 넷째 — 경로 쌍 24(CRUD 15 + 관계 아홉) × 점 인자 2(성공 대본에서만 돈다). 파사드가 다시 점 조각을 보내면 0 이다.
+    expect(dotRefused).toBe(48)
     // 다섯째 — 쌍둥이 요청 전부가 undici 의 기본 accept-encoding 을 실었고 모두 바꿨다(admin-client 가 제 머리를 달기
     // 시작하면 여기서 보인다).
     expect(twinRequests).toBeGreaterThan(0)
