@@ -242,7 +242,7 @@ Five resources, five operations each. Methods take the library's representation 
   $users->logout($userId);                                                  // ends all the user's sessions
   ```
 
-  Also `clients()->roles`, `updateRole` (current name first), `deleteRole` and `getSecret`, and `users()->clientRoles` (direct mappings only), `removeClientRoles`, `credentials`, `deleteCredential` and `sessions` (online sessions, as decoded arrays).
+  Also `clients()->roles()`, `updateRole()` (current name first), `deleteRole()` and `getSecret()`, and `users()->clientRoles()` (direct mappings only), `removeClientRoles()`, `credentials()`, `deleteCredential()` and `sessions()` (online sessions, as decoded arrays).
 - **Each id or name is sent as a single path segment.** `get`, `update` and `delete` refuse `.` and `..` before any request (`KeycloakTransportError`). For any other value, they percent-encode every byte outside the RFC 3986 unreserved set.
 - **Need something else?** `admin()->raw()` returns the underlying `Fschmtt\Keycloak\Keycloak` client. The [Admin capability matrix](https://github.com/xzawed/KeyCloakSDK/blob/main/docs/reference/admin-capability.md#admin-capability-matrix) shows what each language's facade covers.
 
