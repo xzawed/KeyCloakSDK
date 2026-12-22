@@ -360,7 +360,9 @@ func TestE2ECodeExchange(t *testing.T) {
 	})
 
 	t.Run("RefusesANonceTheServerDidNotSign", func(t *testing.T) {
-		req, code := aliceLogin(t, kc)
+		// 폐기된 진입점도 실서버 로그인을 한 번 거친다 — 나머지 시험은 BuildAuthorizationRequest 쪽을 탄다.
+		req := kc.Auth.CreateAuthorizationRequest(itRedirectURI)
+		code := browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
 		tokens, err := kc.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, "x"+req.Nonce)
 		ae := requireAuthError(t, err, "wrong nonce")
 		if ae.Msg != msgBadNonce || ae.OAuthError != "" { // the SDK refused, not the server
