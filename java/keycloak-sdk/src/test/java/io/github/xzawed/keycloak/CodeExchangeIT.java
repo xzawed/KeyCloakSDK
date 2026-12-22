@@ -89,6 +89,8 @@ class CodeExchangeIT {
   void exchangeCode_bindsTokensToTheNonceAndUser() throws Exception {
     try (KeycloakClient kc = KeycloakClient.create(webConfig("it-web"))) {
       AuthClient auth = kc.auth();
+      String hint = "김 철수+a@ex.com";
+      assertEquals(hint, BrowserLogin.prefilledUsername(auth.createAuthorizationRequest(REDIRECT_URI, Map.of("login_hint", hint))));
       AuthorizationUrlRequest request = auth.createAuthorizationRequest(REDIRECT_URI);
       String code = BrowserLogin.login(request, REDIRECT_URI, USERNAME, PASSWORD);
 
