@@ -7,7 +7,7 @@
 // bundler-audit 는 GPL-3.0-or-later). 그 문장들을 지우고 이 스크립트가 런타임 몫만 본다.
 //
 // 범위 — 소비자가 받는 것: 매니페스트의 런타임 직접 의존(test · dev · build · 플러그인 · 제약(constraints) 제외).
-//   go.mod 에는 dev 구분이 없다 — `// indirect` 가 아닌 require 는 전부 런타임으로 본다(testcontainers-go 포함, 보수적).
+//   go.mod 에는 dev 구분이 없다 — `// indirect` 가 아닌 require 는 전부 런타임으로 본다(시험 전용은 go/integration 모듈에 둔다).
 //   전이 의존은 `--transitive=<언어>[:<해석 파일>]` 이 아홉 언어 모두 같은 깊이(런타임 닫힘)로 본다 — 해석은 각 언어의
 //   툴체인이 내고(아래 「전이」 절), ALLOW 밖은 사람이 판정한 REVIEWED 로만 지나간다(직접 의존에는 REVIEWED 가 없다).
 // 판: 매니페스트 핀 · 잠금 파일(npm · composer · cargo · bundler) · python 은 범위 안의 **모든** 안정판(잠금이 없어 소비자가
@@ -383,8 +383,7 @@ async function pypiVersions(dep) {
 //   rust          : `cargo tree -e normal --target all --prefix none -f '{p}\t{l}'`(dev · build 제외, 모든 타깃)
 //   node · php    : 잠금 파일의 런타임 몫(npm `dev` 아닌 것 · composer `packages`) — 라이선스도 잠금에서
 //   ruby          : Gemfile.lock 의 PATH(우리 gemspec 의 런타임 선언)에서 GEM specs 를 따라간 닫힘
-// 해석이 깨져 비면 「위반 없음」이 초록이 된다 — 직접 의존이 전부 해석 안에 있어야 한다(go 의 시험 전용은 아래 목록만).
-const GO_TEST_ONLY = new Set(['github.com/testcontainers/testcontainers-go']) // go.mod 에 dev 구분이 없다 — 시험에서만 import 함을 확인한 것
+// 해석이 깨져 비면 「위반 없음」이 초록이 된다 — 직접 의존이 전부 해석 안에 있어야 한다.
 const SELF = { maven: /^io\.github\.xzawed:/, pypi: /^keycloak-sdk$/, cargo: /^keycloak-sdk$/, rubygems: /^keycloak-sdk$/ }
 const ECO = { java: 'maven', kotlin: 'maven', python: 'pypi', node: 'npm', go: 'go', dotnet: 'nuget', php: 'composer', rust: 'cargo', ruby: 'rubygems' }
 const ANSI = new RegExp(String.fromCharCode(27) + '\\[[0-9;]*m', 'g') // 터미널 색 코드
@@ -585,11 +584,10 @@ if (transitive.length && !errors.length) {
     const eco = ECO[t.lang]
     const have = new Set(got.map((d) => norm(eco, d.name)))
     for (const d of deps.filter((x) => x.lang === t.lang)) {
-      const testOnly = t.lang === 'go' && GO_TEST_ONLY.has(d.name)
-      if (testOnly && have.has(d.name)) errors.push(`go: ${d.name} 이 런타임 해석에 있다 — GO_TEST_ONLY 에서 지운다`)
-      if (!testOnly && !have.has(norm(eco, d.name))) errors.push(`${t.lang}: 직접 의존 ${d.name} 이 해석 결과에 없다 — 해석이 깨졌거나 다른 트리를 읽었다`)
+      if (have.has(norm(eco, d.name))) continue
+      const hint = t.lang === 'go' ? ' (시험에서만 쓰는 의존이면 go/integration/go.mod 로 옮긴다)' : ''
+      errors.push(`${t.lang}: 직접 의존 ${d.name} 이 해석 결과에 없다 — 해석이 깨졌거나 다른 트리를 읽었다${hint}`)
     }
-    if (t.lang === 'go') for (const n of GO_TEST_ONLY) if (!deps.some((d) => d.lang === 'go' && d.name === n)) errors.push(`go: GO_TEST_ONLY 의 ${n} 이 go.mod 에 없다 — 목록에서 지운다`)
     all.push(...got)
   }
   if (!parseOnly && !errors.length) {
