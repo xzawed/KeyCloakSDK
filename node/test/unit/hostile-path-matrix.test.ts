@@ -1634,7 +1634,7 @@ const HAND: ReadonlyArray<{
 }> = [
   // #603 — 형식이 틀린 토큰 응답의 원인 사슬 누출(go 의 causeRun 자리).
   {
-    label: 'AuthClient#clientCredentialsToken',
+    label: 'AuthClient#clientCredentialsToken/1',
     cls: TOKEN_GRANT,
     axis: 'a',
     anchor: MALFORMED_ANCHOR,
@@ -1649,14 +1649,14 @@ const HAND: ReadonlyArray<{
   },
   // 보안 기본값 가드(scripts/test/test-security-defaults.sh)의 node 행위 앵커 — 토큰 타입 · nonce · 백오프 · 빈 키셋.
   {
-    label: 'AuthClient#clientCredentialsToken',
+    label: 'AuthClient#clientCredentialsToken/1',
     cls: TOKEN_GRANT,
     axis: 'a',
     anchor: NON_STRING_ANCHOR,
     call: 'tokenSetFromResponse',
   },
   {
-    label: 'AuthClient#exchangeCode',
+    label: 'AuthClient#exchangeCode/1',
     cls: CODE_EXCHANGE,
     axis: 'b',
     anchor:
@@ -1664,14 +1664,14 @@ const HAND: ReadonlyArray<{
     call: 'exchangeCode',
   },
   {
-    label: 'AuthClient#exchangeCode',
+    label: 'AuthClient#exchangeCode/1',
     cls: CODE_EXCHANGE,
     axis: 'b',
     anchor: "auth-id-token-signature.test.ts|it('대조군: nonce 가 틀리면 거부한다",
     call: 'exchangeCode',
   },
   {
-    label: 'AuthClient#exchangeCode',
+    label: 'AuthClient#exchangeCode/1',
     cls: CODE_EXCHANGE,
     axis: 'b',
     anchor:
@@ -1809,7 +1809,8 @@ function checkHand(
     if (!res.calls.has(h.call))
       why.push(`W1 ${h.anchor}: 앵커가 ${h.call}( 를 부르지 않는다 — 손 테스트의 대상이 바뀌었다`)
     const sep = h.label.includes('#') ? '#' : '.'
-    const [owner, name] = h.label.split(sep) as [string, string]
+    const [owner, labelName] = h.label.split(sep) as [string, string]
+    const name = labelName.replace(/\/\d+$/, '') // 오버로드 행(`/1`)의 이름은 메서드 이름이다
     if (name !== h.call && !entryCalls(src, owner, name).has(h.call))
       why.push(
         `W1 ${h.label}: 공개 입구가 ${h.call} 를 부르지 않는다 — 앵커(${h.anchor})의 대상과 이어지지 않는다`,
