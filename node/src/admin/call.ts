@@ -1,4 +1,5 @@
 import { KeycloakNotFoundError, KeycloakTransportError, mapHttpError } from '../errors.js'
+import { CallerAbort } from '../call-signal.js'
 import { isTransportError } from '../transport.js'
 
 /**
@@ -9,12 +10,14 @@ import { isTransportError } from '../transport.js'
  * `AbortError`) — neither one leaks an underlying type into the public API.
  *
  * With an HTTP status it converts to the SDK exception for that status; a transport failure becomes
- * KeycloakTransportError. Anything else (a programming error, not a transport one) is rethrown as is.
+ * KeycloakTransportError. The caller's own abort (`AdminClient.withOptions`) is the signal's `reason`, unwrapped. Anything
+ * else (a programming error, not a transport one) is rethrown as is.
  */
 export async function call<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn()
   } catch (err) {
+    if (err instanceof CallerAbort) throw err.reason
     const status = statusOf(err)
     if (status !== undefined) {
       throw mapHttpError(status, messageOf(err), err)

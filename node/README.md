@@ -122,7 +122,16 @@ const request = client.auth.createAuthorizationRequest('https://app.example.com/
 
 A parameter the SDK sets itself (`state`, `scope`, `redirect_uri`, …), one that would replace the request, move the answer or put a secret in the URL (`request`, `request_uri`, `response_mode`, `client_secret`, …), a name given twice (case is ignored, as Keycloak does), a name with characters outside `A-Z a-z 0-9 . _ ~ -` and a value that is not a well-formed string are refused with `KeycloakConfigError`.
 
-To cancel an auth call, pass `{ signal }` as its last argument: `clientCredentialsToken({ signal })`, `refresh(token, { signal })`, `introspect(token, { signal })`, `logout(token, { signal })` and `exchangeCode(code, redirectUri, codeVerifier, nonce, { signal })`. A signal that is already aborted sends nothing, and one that aborts while the request is in flight closes it. Either way the call rejects with the signal's `reason` (an `AbortError` unless you gave one), not with `KeycloakTransportError`, so your own cancellation is not mistaken for a network failure. `readTimeoutMs` still applies. The id_token check after an exchange and `validate()` are not cancelled: a JWKS fetch runs to completion. Admin calls take no signal yet.
+To cancel an auth call, pass `{ signal }` as its last argument: `clientCredentialsToken({ signal })`, `refresh(token, { signal })`, `introspect(token, { signal })`, `logout(token, { signal })` and `exchangeCode(code, redirectUri, codeVerifier, nonce, { signal })`. A signal that is already aborted sends nothing, and one that aborts while the request is in flight closes it. Either way the call rejects with the signal's `reason` (an `AbortError` unless you gave one), not with `KeycloakTransportError`, so your own cancellation is not mistaken for a network failure. `readTimeoutMs` still applies. The id_token check after an exchange and `validate()` are not cancelled: a JWKS fetch runs to completion.
+
+To cancel admin calls, make them through `withOptions({ signal })`, which gives the same five resources:
+
+```ts
+const admin = await client.admin()
+const user = await admin.withOptions({ signal: AbortSignal.timeout(2_000) }).users.get(id)
+```
+
+The call rejects with the signal's `reason`, as above. Aborting a write does not undo it, because the server may already have applied it. A token grant that other calls also wait for is not cancelled, and `raw()` takes no signal from here.
 
 ### Client authentication by TLS certificate
 
