@@ -29,6 +29,7 @@ from ...exceptions import KeycloakConfigError, KeycloakSdkError
 from ...oidc import OidcEndpoints
 from .clients import AsyncClientsResource
 from .groups import AsyncGroupsResource
+from .realm_admin import AsyncRealmAdmin
 from .realms import AsyncRealmsResource
 from .roles import AsyncRolesResource
 from .users import AsyncUsersResource
@@ -115,6 +116,24 @@ class AsyncAdminClient:
     @property
     def groups(self) -> AsyncGroupsResource:
         return AsyncGroupsResource(self.raw)
+
+    def for_realm(self, realm: str) -> AsyncRealmAdmin:
+        """The users, clients, roles and groups of another realm, administered with this client's
+        token and connections — `await admin.for_realm("tenant-a").users.get(user_id)`.
+
+        Only the realm in the request path changes. The token is still granted in the configured
+        realm to the configured client, so that service account needs admin rights in `realm`
+        (a client in the `master` realm can be given them for any realm). Not a coroutine: it
+        sends no request. There is
+        nothing to close: closing this client ends the view too. This client and other views are
+        not affected. A name the configuration would refuse as `realm` raises the same
+        `KeycloakConfigError` here.
+
+        ⚠️ Pass a realm name your application chose, never one taken from a request: the service
+        account's rights decide what the server allows, and with a `master` account that is every
+        realm.
+        """
+        return AsyncRealmAdmin(realm, lambda: self.raw)
 
     async def aclose(self) -> None:
         """Closes **both** async httpx clients (and the sync sessions) of the underlying

@@ -168,6 +168,11 @@ _UNDETERMINED_EXEMPT: dict[str, str] = {
         "합성 수신자의 issuer·allowed_algs 가 IdP 것이 아니라 거부한다. JWKS 를 치는 "
         "경로는 AuthClient.validate 행(JWKS_FETCH)이다"
     ),
+    "keycloak_sdk._internal.realm_view.RealmConnection.__getattr__": (
+        "네트워크 없는 위임(_internal/realm_view.py) — 합성 이름(서명한 JWS)은 연결에 없는 "
+        "속성이라 AttributeError 다. 그것을 지나는 진짜 요청은 test_admin_for_realm.py 가 자원 "
+        "메서드마다 잰다"
+    ),
     "keycloak_sdk.config.KeycloakConfig.__init__": (
         "네트워크 없는 설정(config.py) — 합성 인자(서명한 JWS)는 절대 http(s) URL 이 아니라 "
         "계약대로 server_url 에서 KeycloakConfigError 다. 거부 · 수용 벡터는 "
@@ -679,7 +684,7 @@ def _sync_admin_roots(cfg: KeycloakConfig) -> dict[str, object]:
     kc = KeycloakClient.create(cfg)
     admin = kc.admin
     resources = {f"admin.{n}": getattr(admin, n) for n in _RESOURCES}
-    return {"client": kc, "admin": admin, **resources}
+    return {"client": kc, "admin": admin, "for_realm": admin.for_realm("other"), **resources}
 
 
 def _aio_roots(cfg: KeycloakConfig) -> dict[str, object]:
@@ -701,7 +706,7 @@ def _aio_admin_roots(cfg: KeycloakConfig) -> dict[str, object]:
     akc = AsyncKeycloakClient.create(cfg)
     admin = akc.admin
     resources = {f"admin.{n}": getattr(admin, n) for n in _RESOURCES}
-    return {"client": akc, "admin": admin, **resources}
+    return {"client": akc, "admin": admin, "for_realm": admin.for_realm("other"), **resources}
 
 
 #: 수신자를 얻는 공개 API 뿌리 — **덜 데운 것부터**. 타입은 자기를 처음 닿게 하는 빌더의
