@@ -175,16 +175,81 @@ internal class AdminResourceDelegationTest {
 
             // 이 길의 가입 · 탈퇴는 groupId 를 admin-client 의 @PathParam 에 넘긴다 — 그 인코딩은 SDK 규칙이 아니다(`/` 가 그대로
             // 나가 조각이 둘이 된다 · Grok 레그). 인코딩이 값을 바꾸는 groupId 는 요청 전에 거부한다.
-            val legacy = "admin request failed: this facade was not built by AdminClient and cannot encode the group id"
             for (groupId in listOf("a/b", "g;1", "100%", "a b")) {
                 val join = assertFailsWith<KeycloakTransportException> { UsersResource(users).joinGroup("u-1", groupId) }
-                assertEquals(legacy, join.message)
+                assertEquals(legacy("group id"), join.message)
                 val leave = assertFailsWith<KeycloakTransportException> { UsersResource(users).leaveGroup("u-1", groupId) }
-                assertEquals(legacy, leave.message)
+                assertEquals(legacy("group id"), leave.message)
                 verify(exactly = 0) { user.joinGroup(groupId) }
                 verify(exactly = 0) { user.leaveGroup(groupId) }
             }
         }
+
+    // 클라이언트 역할 · 자격 — 두 조각 경로의 함수가 없는 파사드(1.0.9 생성자 · 게시된 3 인자 생성자)의 둘째 값도 admin-client 의
+    // @PathParam 으로 간다. 인코딩이 바꾸는 값은 요청 전에 거부하고(값은 인용하지 않는다), 바꾸지 않는 값만 넘긴다.
+    @Test
+    fun `second path values of legacy facades delegate or are refused`(): Unit =
+        runTest {
+            val clients = mockk<org.keycloak.admin.client.resource.ClientsResource>()
+            val client = mockk<org.keycloak.admin.client.resource.ClientResource>()
+            val roles = mockk<org.keycloak.admin.client.resource.RolesResource>()
+            val role = mockk<org.keycloak.admin.client.resource.RoleResource>(relaxed = true)
+            every { clients.get("c-1") } returns client
+            every { client.roles() } returns roles
+            every { roles.get("reader") } returns role
+            every { role.toRepresentation() } returns RoleRepresentation().apply { name = "reader" }
+            val users = mockk<org.keycloak.admin.client.resource.UsersResource>()
+            val user = mockk<org.keycloak.admin.client.resource.UserResource>(relaxed = true)
+            val mappings = mockk<org.keycloak.admin.client.resource.RoleMappingResource>()
+            val scope = mockk<org.keycloak.admin.client.resource.RoleScopeResource>(relaxed = true)
+            every { users.get("u-1") } returns user
+            every { user.roles() } returns mappings
+            every { mappings.clientLevel("c-1") } returns scope
+            every { scope.listAll() } returns listOf(RoleRepresentation())
+            val base = "https://kc.example.com/admin/realms/r"
+            val rep = RoleRepresentation().apply { name = "renamed" }
+
+            for (facade in listOf(ClientsResource(clients), ClientsResource(clients, URI("$base/clients")) { client })) {
+                assertEquals("reader", facade.getRole("c-1", "reader").name)
+                facade.updateRole("c-1", "reader", rep)
+                facade.deleteRole("c-1", "reader")
+                for (name in listOf("a/b", "r;1", "100%", "a b")) {
+                    val calls =
+                        listOf<suspend () -> Unit>(
+                            { facade.getRole("c-1", name) },
+                            { facade.updateRole("c-1", name, rep) },
+                            { facade.deleteRole("c-1", name) },
+                        )
+                    for (call in calls) assertEquals(legacy("role name"), assertFailsWith<KeycloakTransportException> { call() }.message)
+                }
+            }
+            verify(exactly = 2) { role.update(rep) }
+            verify(exactly = 2) { role.remove() }
+
+            for (facade in listOf(UsersResource(users), UsersResource(users, URI("$base/users")) { user })) {
+                assertEquals(1, facade.clientRoles("u-1", "c-1").size)
+                facade.addClientRoles("u-1", "c-1", listOf(rep))
+                facade.removeClientRoles("u-1", "c-1", listOf(rep))
+                facade.deleteCredential("u-1", "k-1")
+                for (id in listOf("a/b", "c;1", "100%", "a b")) {
+                    val calls =
+                        listOf<suspend () -> Unit>(
+                            { facade.clientRoles("u-1", id) },
+                            { facade.addClientRoles("u-1", id, listOf(rep)) },
+                            { facade.removeClientRoles("u-1", id, listOf(rep)) },
+                        )
+                    for (call in calls) assertEquals(legacy("client id"), assertFailsWith<KeycloakTransportException> { call() }.message)
+                    val credential = assertFailsWith<KeycloakTransportException> { facade.deleteCredential("u-1", id) }
+                    assertEquals(legacy("credential id"), credential.message)
+                }
+            }
+            verify(exactly = 2) { scope.add(listOf(rep)) }
+            verify(exactly = 2) { scope.remove(listOf(rep)) }
+            verify(exactly = 2) { user.removeCredential("k-1") }
+            verify(exactly = 2) { user.removeCredential(any()) } // 거부한 값은 하나도 넘어가지 않았다
+        }
+
+    private fun legacy(what: String): String = "admin request failed: this facade was not built by AdminClient and cannot encode the $what"
 
     // AdminClient 가 만든 파사드의 가입 · 탈퇴 — admin-client 의 joinGroup(@PathParam) 을 부르지 않고, 두 조각 모두 SDK 가 인코딩한
     // `<사용자 조각>/groups/<그룹 조각>` 의 GroupMembership 으로 보낸다.
@@ -196,10 +261,17 @@ internal class AdminResourceDelegationTest {
             val membership = mockk<GroupMembership>(relaxed = true)
             val paths = mutableListOf<String>()
             val facade =
-                UsersResource(users, URI("https://kc.example.com/admin/realms/r/users"), { user }) { path ->
-                    paths += path
-                    membership
-                }
+                UsersResource(
+                    users,
+                    URI("https://kc.example.com/admin/realms/r/users"),
+                    { user },
+                    { path ->
+                        paths += path
+                        membership
+                    },
+                    { error("no client role mapping path expected, got $it") },
+                    { error("no credential path expected, got $it") },
+                )
 
             facade.joinGroup("u 1", "g/1")
             facade.leaveGroup("u 1", "g/1")

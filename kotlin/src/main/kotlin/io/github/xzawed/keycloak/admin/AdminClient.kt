@@ -63,6 +63,7 @@ import org.keycloak.admin.client.resource.ClientResource
 import org.keycloak.admin.client.resource.GroupResource
 import org.keycloak.admin.client.resource.RealmResource
 import org.keycloak.admin.client.resource.RoleResource
+import org.keycloak.admin.client.resource.RoleScopeResource
 import org.keycloak.admin.client.resource.UserResource
 import org.keycloak.admin.client.spi.StreamMessageBodyReader
 import java.io.IOException
@@ -103,13 +104,20 @@ public class AdminClient internal constructor(
             users,
             adminItems(keycloak, users, UserResource::class.java),
             adminItems(keycloak, users, GroupMembership::class.java),
+            adminItems(keycloak, users, RoleScopeResource::class.java),
+            adminItems(keycloak, users, UserCredential::class.java),
         )
     }
 
     /** Client CRUD facade (isomorphic with Java `ClientsResource`). */
     public fun clients(): ClientsResource {
         val clients = collection("clients")
-        return ClientsResource(keycloak.realm(config.realm).clients(), clients, adminItems(keycloak, clients, ClientResource::class.java))
+        return ClientsResource(
+            keycloak.realm(config.realm).clients(),
+            clients,
+            adminItems(keycloak, clients, ClientResource::class.java),
+            adminItems(keycloak, clients, RoleResource::class.java),
+        )
     }
 
     /**

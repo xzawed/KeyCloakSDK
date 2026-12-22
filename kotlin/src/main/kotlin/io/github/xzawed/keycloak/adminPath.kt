@@ -31,6 +31,8 @@ private const val HEX = "0123456789ABCDEF"
 
 private const val UNENCODABLE_SEGMENT = "admin request failed: a path segment has no valid UTF-8 encoding"
 
+private const val LEGACY_SEGMENT = "admin request failed: this facade was not built by AdminClient and cannot encode the "
+
 /**
  * [value] 를 경로 조각 하나로 — `.` · `..` 와 UTF-8 로 인코딩할 수 없는 값(짝 없는 서로게이트)은 [KeycloakTransportException]. 요청은
  * 아무것도 나가지 않는다. (`toByteArray` 는 짝 없는 서로게이트를 `?` 로 바꿔 `%3F` 로 나갔다.)
@@ -49,6 +51,19 @@ internal fun adminPathSegment(value: String): String {
             throw KeycloakTransportException(UNENCODABLE_SEGMENT)
         }
     return percentEncode(bytes, keepApostrophe = false)
+}
+
+/**
+ * AdminClient 가 만들지 않은 파사드(1.0.9 생성자 — 두 조각 경로의 함수가 없다)의 둘째 경로 값. 그 길은 [value] 를 admin-client 의
+ * `@PathParam` 에 넘기고, 그 인코딩은 SDK 규칙이 아니다(`/` 가 그대로 나가 조각이 둘이 된다 · Grok 레그) — [adminPathSegment] 가 값을
+ * 바꾸면 요청 전에 거부한다([what] 은 메시지에 싣는 값의 이름이다 — 값은 인용하지 않는다).
+ */
+internal fun legacyPathSegment(
+    value: String,
+    what: String,
+): String {
+    if (adminPathSegment(value) != value) throw KeycloakTransportException(LEGACY_SEGMENT + what)
+    return value
 }
 
 /**
@@ -74,7 +89,8 @@ internal fun percentEncode(
 /**
  * [collection] 아래 한 자원 — [adminPathSegment] 가 낸 조각 하나를 받아 `<collection>/<조각>` 에 겨눈 admin-client 프록시를 돌려준다.
  * 프록시를 짓는 것은 요청을 보내지 않는다(요청은 그 프록시의 메서드가 보낸다). 받는 값은 [adminPathSegment] 가 낸 조각들을 상수 조각으로
- * 이은 것일 수도 있다 — 그룹 가입(`GroupMembership`)의 `<사용자 조각>/groups/<그룹 조각>`.
+ * 이은 것일 수도 있다 — 그룹 가입(`GroupMembership`)의 `<사용자 조각>/groups/<그룹 조각>`, 클라이언트 역할의 `<클라이언트 조각>/roles/<역할
+ * 조각>` 처럼 값이 둘인 경로가 그렇다.
  */
 internal fun <T> adminItems(
     keycloak: Keycloak,

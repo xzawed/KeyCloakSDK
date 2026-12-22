@@ -9,11 +9,13 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.TestInstance
 import org.keycloak.representations.idm.ClientRepresentation
+import org.keycloak.representations.idm.CredentialRepresentation
 import org.keycloak.representations.idm.GroupRepresentation
 import org.keycloak.representations.idm.RealmRepresentation
 import org.keycloak.representations.idm.RoleRepresentation
 import org.keycloak.representations.idm.UserRepresentation
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -22,6 +24,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -53,6 +56,7 @@ internal class FullFlowIT {
         container =
             KeycloakContainer("quay.io/keycloak/keycloak:26.6")
                 .withRealmImportFile("/it-realm-realm.json")
+                .withLabel("project", "keycloaksdk")
                 .withEnv("KC_BOOTSTRAP_ADMIN_CLIENT_ID", MASTER_ADMIN_CLIENT)
                 .withEnv("KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", MASTER_ADMIN_SECRET)
         container.start()
@@ -418,6 +422,106 @@ internal class FullFlowIT {
                 }
             }
         }
+
+    // 클라이언트 역할 · 시크릿 · 사용자 자격 열다섯을 실서버로(제 기밀 클라이언트와 제 사용자 — Java AdminOpsIT 동형). 슬래시와 공백이 든
+    // 역할 이름이 생성 → 조회 → 이름 바꾸기 → 매핑 → 삭제를 지나고, 빈 removeClientRoles 는 매핑을 남긴다. 재발급한 시크릿과 새
+    // 비밀번호로는 로그인되고 옛 시크릿은 거부된다. 그 로그인이 온라인 세션 하나이고 logout 뒤 사라진다.
+    @Test
+    fun `client roles, client secret, user credentials and sessions`(): Unit =
+        runBlocking {
+            val suffix = UUID.randomUUID().toString()
+            KeycloakClient.create(config()).use { kc ->
+                val clients = kc.admin.clients()
+                val users = kc.admin.users()
+                val clientId = "kotlin-it-crc-client-$suffix"
+                val uuid =
+                    clients.create(
+                        ClientRepresentation().apply {
+                            this.clientId = clientId
+                            isPublicClient = false
+                            isDirectAccessGrantsEnabled = true
+                        },
+                    )
+                val username = "kotlin-it-crc-user-$suffix"
+                val userId =
+                    users.create(
+                        UserRepresentation().apply {
+                            this.username = username
+                            isEnabled = true
+                            email = "$username@example.com" // 기본 사용자 프로필은 로그인 전에 이 셋을 요구한다
+                            firstName = "It"
+                            lastName = "User"
+                        },
+                    )
+                try {
+                    val roleName = "a/b role $suffix"
+                    clients.createRole(uuid, RoleRepresentation().apply { name = roleName })
+                    val role = clients.getRole(uuid, roleName)
+                    assertEquals(roleName, role.name)
+                    assertTrue(clients.roles(uuid).any { it.name == roleName })
+
+                    val renamed = "renamed $suffix"
+                    clients.updateRole(uuid, roleName, role.apply { name = renamed })
+                    assertFailsWith<KeycloakAdminException.NotFound> { clients.getRole(uuid, roleName) }
+                    val current = clients.getRole(uuid, renamed)
+
+                    users.addClientRoles(userId, uuid, listOf(current))
+                    users.removeClientRoles(userId, uuid, emptyList()) // 빈 목록은 아무것도 지우지 않는다
+                    assertEquals(listOf(renamed), users.clientRoles(userId, uuid).map { it.name })
+                    users.removeClientRoles(userId, uuid, listOf(current))
+                    assertEquals(listOf(), users.clientRoles(userId, uuid).map { it.name })
+                    clients.deleteRole(uuid, renamed)
+                    assertFailsWith<KeycloakAdminException.NotFound> { clients.getRole(uuid, renamed) }
+
+                    val oldSecret = clients.getSecret(uuid).value
+                    val newSecret = clients.regenerateSecret(uuid).value
+                    assertNotEquals(oldSecret, newSecret)
+                    assertEquals(newSecret, clients.getSecret(uuid).value)
+
+                    val password = "fake-password-$suffix"
+                    users.resetPassword(userId, password, false)
+                    val credentials = users.credentials(userId)
+                    assertEquals(listOf(CredentialRepresentation.PASSWORD), credentials.map { it.type })
+
+                    assertEquals(401, passwordLogin(clientId, oldSecret, username, password))
+                    assertEquals(0, users.sessions(userId).size)
+                    assertEquals(200, passwordLogin(clientId, newSecret, username, password))
+                    assertEquals(listOf(userId), users.sessions(userId).map { it.userId })
+                    users.logout(userId)
+                    assertEquals(0, users.sessions(userId).size)
+
+                    users.deleteCredential(userId, credentials.single().id)
+                    assertEquals(0, users.credentials(userId).size)
+                } finally {
+                    runCatching { users.delete(userId) }
+                    runCatching { clients.delete(uuid) }
+                }
+            }
+        }
+
+    // password 그랜트의 상태 — SDK 에는 이 그랜트가 없어 SDK 밖에서 부른다.
+    private fun passwordLogin(
+        clientId: String,
+        secret: String,
+        username: String,
+        password: String,
+    ): Int {
+        val form =
+            mapOf(
+                "grant_type" to "password",
+                "client_id" to clientId,
+                "client_secret" to secret,
+                "username" to username,
+                "password" to password,
+            ).entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, Charsets.UTF_8)}" }
+        val request =
+            HttpRequest
+                .newBuilder(URI("${container.authServerUrl}/realms/it-realm/protocol/openid-connect/token"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form))
+                .build()
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode()
+    }
 
     // admin 의 자기 토큰 그랜트가 틀린 client secret 으로 실패하면(실 Keycloak 은 401) 전송 오류도 admin 계열도 아니라 인증
     // 오류다(등록부 token-response-class-divergent D4). 전에는 KeycloakTransportException 이었다.
