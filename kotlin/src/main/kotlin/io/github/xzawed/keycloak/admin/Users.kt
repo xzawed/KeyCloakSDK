@@ -1,6 +1,7 @@
 package io.github.xzawed.keycloak.admin
 
 import io.github.xzawed.keycloak.KeycloakAdminException
+import io.github.xzawed.keycloak.KeycloakTransportException
 import io.github.xzawed.keycloak.adminPathSegment
 import io.github.xzawed.keycloak.createdId
 import io.github.xzawed.keycloak.requireEncodableBody
@@ -9,6 +10,9 @@ import org.keycloak.representations.idm.GroupRepresentation
 import org.keycloak.representations.idm.RoleRepresentation
 import org.keycloak.representations.idm.UserRepresentation
 import java.net.URI
+
+private const val LEGACY_GROUP_SEGMENT =
+    "admin request failed: this facade was not built by AdminClient and cannot encode the group id"
 
 // Users.kt — UsersResource: 공식 admin-client의 org.keycloak.admin.client.resource.UsersResource를
 // 감싸며 모든 호출을 adminCall(AdminClient.kt)로 경계 변환한다(Java UsersResource 동형). 모델 타입은
@@ -174,7 +178,7 @@ public class UsersResource internal constructor(
         groupId: String,
     ) {
         val userSegment = adminPathSegment(userId)
-        val groupSegment = adminPathSegment(groupId)
+        val groupSegment = legacyGroupSegment(groupId)
         val membership = memberships
         adminCall {
             if (membership != null) {
@@ -191,7 +195,7 @@ public class UsersResource internal constructor(
         groupId: String,
     ) {
         val userSegment = adminPathSegment(userId)
-        val groupSegment = adminPathSegment(groupId)
+        val groupSegment = legacyGroupSegment(groupId)
         val membership = memberships
         adminCall {
             if (membership != null) {
@@ -200,6 +204,14 @@ public class UsersResource internal constructor(
                 user(userSegment, userId).leaveGroup(groupId)
             }
         }
+    }
+
+    // groupId 의 조각. AdminClient 가 만들지 않은 파사드(가입 경로 함수 없음)는 groupId 를 admin-client 의 @PathParam 에 넘기고, 그
+    // 인코딩은 SDK 규칙이 아니다(`/` 가 그대로 나가 조각이 둘이 된다 · Grok 레그) — 인코딩이 값을 바꾸면 요청 전에 거부한다.
+    private fun legacyGroupSegment(groupId: String): String {
+        val segment = adminPathSegment(groupId)
+        if (memberships == null && segment != groupId) throw KeycloakTransportException(LEGACY_GROUP_SEGMENT)
+        return segment
     }
 
     // 그 사용자 — [segment] 는 [id] 를 adminPathSegment 로 바꾼 것이다(위 머리 주석).

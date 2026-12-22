@@ -172,6 +172,18 @@ internal class AdminResourceDelegationTest {
                 val e = assertFailsWith<KeycloakTransportException> { call() }
                 assertEquals("admin request failed: a path segment cannot be \".\" or \"..\"", e.message)
             }
+
+            // 이 길의 가입 · 탈퇴는 groupId 를 admin-client 의 @PathParam 에 넘긴다 — 그 인코딩은 SDK 규칙이 아니다(`/` 가 그대로
+            // 나가 조각이 둘이 된다 · Grok 레그). 인코딩이 값을 바꾸는 groupId 는 요청 전에 거부한다.
+            val legacy = "admin request failed: this facade was not built by AdminClient and cannot encode the group id"
+            for (groupId in listOf("a/b", "g;1", "100%", "a b")) {
+                val join = assertFailsWith<KeycloakTransportException> { UsersResource(users).joinGroup("u-1", groupId) }
+                assertEquals(legacy, join.message)
+                val leave = assertFailsWith<KeycloakTransportException> { UsersResource(users).leaveGroup("u-1", groupId) }
+                assertEquals(legacy, leave.message)
+                verify(exactly = 0) { user.joinGroup(groupId) }
+                verify(exactly = 0) { user.leaveGroup(groupId) }
+            }
         }
 
     // AdminClient 가 만든 파사드의 가입 · 탈퇴 — admin-client 의 joinGroup(@PathParam) 을 부르지 않고, 두 조각 모두 SDK 가 인코딩한
