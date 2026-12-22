@@ -513,6 +513,9 @@ class AdminRestCharsetTest {
                 ListRead("groups.list", "GroupRepresentation") { a -> a.groups().list(0, 10) },
                 ListRead("roles.list", "RoleRepresentation") { a -> a.roles().list() },
                 ListRead("realms.list", "RealmRepresentation") { a -> a.realms().list() },
+                ListRead("users.realmRoles", "RoleRepresentation") { a -> a.users().realmRoles("u1") },
+                ListRead("users.groups", "GroupRepresentation") { a -> a.users().groups("u1", 0, 10) },
+                ListRead("groups.members", "UserRepresentation") { a -> a.groups().members("g1", 0, 10) },
             )
 
         /** A top-level array with an element that is not a JSON object — cell to body. */

@@ -379,6 +379,46 @@ internal class FullFlowIT {
         delegate: Any,
     ): T = T::class.java.getConstructor(delegateType).newInstance(delegate)
 
+    // 관계 일곱을 실서버로 — realm 역할을 사용자에게 매핑하면(roles().get 이 돌려준 표현 — id · name 둘 다 있다) realmRoles 에 들고
+    // removeRealmRoles 뒤 빠진다. 그룹에 가입하면 사용자의 groups 와 그룹의 members 둘 다에 들고 leaveGroup 뒤 둘 다에서 빠진다.
+    // 사용자 · 역할 · 그룹은 고유 이름이고 finally 에서 지운다(그 실패는 삼킨다 — 흐름을 멈춘 단언이 보고할 것이다).
+    @Test
+    fun `relations — realm role mapping and group membership`(): Unit =
+        runBlocking {
+            val suffix = UUID.randomUUID().toString()
+            KeycloakClient.create(config()).use { kc ->
+                val admin = kc.admin
+                val roleName = "kotlin-it-rel-role-$suffix"
+                admin.roles().create(RoleRepresentation().apply { name = roleName })
+                val userId =
+                    admin.users().create(
+                        UserRepresentation().apply {
+                            username = "kotlin-it-rel-user-$suffix"
+                            isEnabled = true
+                        },
+                    )
+                val groupId = admin.groups().create(GroupRepresentation().apply { name = "kotlin-it-rel-group-$suffix" })
+                try {
+                    val role = admin.roles().get(roleName)
+                    admin.users().addRealmRoles(userId, listOf(role))
+                    assertTrue(admin.users().realmRoles(userId).any { it.name == roleName })
+                    admin.users().removeRealmRoles(userId, listOf(role))
+                    assertTrue(admin.users().realmRoles(userId).none { it.name == roleName })
+
+                    admin.users().joinGroup(userId, groupId)
+                    assertTrue(admin.users().groups(userId, 0, 100).any { it.id == groupId })
+                    assertTrue(admin.groups().members(groupId, 0, 100).any { it.id == userId })
+                    admin.users().leaveGroup(userId, groupId)
+                    assertTrue(admin.users().groups(userId, 0, 100).none { it.id == groupId })
+                    assertTrue(admin.groups().members(groupId, 0, 100).none { it.id == userId })
+                } finally {
+                    runCatching { admin.users().delete(userId) }
+                    runCatching { admin.groups().delete(groupId) }
+                    runCatching { admin.roles().delete(roleName) }
+                }
+            }
+        }
+
     // admin 의 자기 토큰 그랜트가 틀린 client secret 으로 실패하면(실 Keycloak 은 401) 전송 오류도 admin 계열도 아니라 인증
     // 오류다(등록부 token-response-class-divergent D4). 전에는 KeycloakTransportException 이었다.
     @Test

@@ -5,6 +5,7 @@ import io.github.xzawed.keycloak.createdId
 import io.github.xzawed.keycloak.requireEncodableBody
 import org.keycloak.admin.client.resource.GroupResource
 import org.keycloak.representations.idm.GroupRepresentation
+import org.keycloak.representations.idm.UserRepresentation
 import java.net.URI
 
 // Groups.kt — GroupsResource: 공식 admin-client의 org.keycloak.admin.client.resource.GroupsResource를
@@ -79,6 +80,19 @@ public class GroupsResource internal constructor(
     public suspend fun delete(id: String) {
         val segment = adminPathSegment(id)
         adminCall { group(segment, id).remove() }
+    }
+
+    /**
+     * The group's direct members, one page (`GET …/groups/{id}/members?first=&max=`). A missing group throws
+     * [io.github.xzawed.keycloak.KeycloakAdminException.NotFound].
+     */
+    public suspend fun members(
+        groupId: String,
+        first: Int,
+        max: Int,
+    ): List<UserRepresentation> {
+        val segment = adminPathSegment(groupId)
+        return adminReadList { group(segment, groupId).members(first, max) }
     }
 
     // 그 그룹 — [segment] 는 [id] 를 adminPathSegment 로 바꾼 것이다(Users.kt 머리 주석).

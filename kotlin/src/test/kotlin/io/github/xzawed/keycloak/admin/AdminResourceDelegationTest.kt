@@ -122,4 +122,80 @@ internal class AdminResourceDelegationTest {
                 assertEquals("admin request failed: a path segment cannot be \".\" or \"..\"", e.message)
             }
         }
+
+    // 관계 일곱 — 1.0.9 생성자로 만든 파사드(조각 함수 · 가입 경로 함수 없음)는 admin-client 의 하위 자원으로 간다: realm 역할은 그
+    // 사용자의 roles().realmLevel() 의 listAll(직접 매핑만 — listEffective 아님) · add · remove, 그룹은 groups(first, max), 가입 · 탈퇴는
+    // joinGroup · leaveGroup, 멤버는 그 그룹의 members(first, max). 점 조각은 두 자리 모두 이 길에서도 요청 전에 거부한다.
+    @Test
+    fun `relation methods of 1_0_9 facades delegate to the admin-client resources`(): Unit =
+        runTest {
+            val users = mockk<org.keycloak.admin.client.resource.UsersResource>()
+            val user = mockk<org.keycloak.admin.client.resource.UserResource>(relaxed = true)
+            val mappings = mockk<org.keycloak.admin.client.resource.RoleMappingResource>()
+            val realm = mockk<org.keycloak.admin.client.resource.RoleScopeResource>(relaxed = true)
+            every { users.get("u-1") } returns user
+            every { user.roles() } returns mappings
+            every { mappings.realmLevel() } returns realm
+            val reader = RoleRepresentation().apply { name = "reader" }
+            every { realm.listAll() } returns listOf(reader)
+            every { user.groups(5, 7) } returns listOf(GroupRepresentation())
+            val groups = mockk<org.keycloak.admin.client.resource.GroupsResource>()
+            val group = mockk<org.keycloak.admin.client.resource.GroupResource>()
+            every { groups.group("g-1") } returns group
+            every { group.members(3, 4) } returns listOf(UserRepresentation())
+
+            assertEquals(listOf(reader), UsersResource(users).realmRoles("u-1"))
+            UsersResource(users).addRealmRoles("u-1", listOf(reader))
+            UsersResource(users).removeRealmRoles("u-1", listOf(reader))
+            assertEquals(1, UsersResource(users).groups("u-1", 5, 7).size)
+            UsersResource(users).joinGroup("u-1", "g-1")
+            UsersResource(users).leaveGroup("u-1", "g-1")
+            assertEquals(1, GroupsResource(groups).members("g-1", 3, 4).size)
+
+            verify { realm.listAll() }
+            verify(exactly = 0) { realm.listEffective() }
+            verify { realm.add(listOf(reader)) }
+            verify { realm.remove(listOf(reader)) }
+            verify { user.groups(5, 7) }
+            verify { user.joinGroup("g-1") }
+            verify { user.leaveGroup("g-1") }
+            verify { group.members(3, 4) }
+
+            val refused =
+                listOf<suspend () -> Unit>(
+                    { UsersResource(users).realmRoles("..") },
+                    { UsersResource(users).joinGroup("u-1", "..") },
+                    { UsersResource(users).leaveGroup(".", "g-1") },
+                    { GroupsResource(groups).members("..", 0, 1) },
+                )
+            for (call in refused) {
+                val e = assertFailsWith<KeycloakTransportException> { call() }
+                assertEquals("admin request failed: a path segment cannot be \".\" or \"..\"", e.message)
+            }
+        }
+
+    // AdminClient 가 만든 파사드의 가입 · 탈퇴 — admin-client 의 joinGroup(@PathParam) 을 부르지 않고, 두 조각 모두 SDK 가 인코딩한
+    // `<사용자 조각>/groups/<그룹 조각>` 의 GroupMembership 으로 보낸다.
+    @Test
+    fun `join and leave group go through the SDK-built membership path`(): Unit =
+        runTest {
+            val users = mockk<org.keycloak.admin.client.resource.UsersResource>()
+            val user = mockk<org.keycloak.admin.client.resource.UserResource>(relaxed = true)
+            val membership = mockk<GroupMembership>(relaxed = true)
+            val paths = mutableListOf<String>()
+            val facade =
+                UsersResource(users, URI("https://kc.example.com/admin/realms/r/users"), { user }) { path ->
+                    paths += path
+                    membership
+                }
+
+            facade.joinGroup("u 1", "g/1")
+            facade.leaveGroup("u 1", "g/1")
+
+            assertEquals(listOf("u%201/groups/g%2F1", "u%201/groups/g%2F1"), paths)
+            verify { membership.join() }
+            verify { membership.leave() }
+            verify(exactly = 0) { user.joinGroup(any()) }
+            verify(exactly = 0) { user.leaveGroup(any()) }
+        }
 }

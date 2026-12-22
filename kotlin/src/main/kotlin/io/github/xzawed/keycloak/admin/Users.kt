@@ -5,6 +5,8 @@ import io.github.xzawed.keycloak.adminPathSegment
 import io.github.xzawed.keycloak.createdId
 import io.github.xzawed.keycloak.requireEncodableBody
 import org.keycloak.admin.client.resource.UserResource
+import org.keycloak.representations.idm.GroupRepresentation
+import org.keycloak.representations.idm.RoleRepresentation
 import org.keycloak.representations.idm.UserRepresentation
 import java.net.URI
 
@@ -36,6 +38,20 @@ public class UsersResource internal constructor(
         items: (String) -> UserResource,
     ) : this(delegate, collection) {
         this.items = items
+    }
+
+    // 한 사용자의 한 그룹 가입 — `<사용자 조각>/groups/<그룹 조각>` 에 겨눈 GroupMembership(adminItems). AdminClient 의 생성자만 준다.
+    private var memberships: ((String) -> GroupMembership)? = null
+
+    // AdminClient.users() 의 생성자 — 위 셋에 더해 joinGroup · leaveGroup 이 두 조각을 SDK 가 지은 경로로 보낸다. 위의 3 인자 생성자는
+    // 바이트코드에서 public 인 게시된 API 라 그대로 둔다(그것으로 만든 파사드의 가입 · 탈퇴는 아래 user(…) 의 joinGroup · leaveGroup 이다).
+    internal constructor(
+        delegate: org.keycloak.admin.client.resource.UsersResource,
+        collection: URI,
+        items: (String) -> UserResource,
+        memberships: (String) -> GroupMembership,
+    ) : this(delegate, collection, items) {
+        this.memberships = memberships
     }
 
     /**
@@ -102,6 +118,88 @@ public class UsersResource internal constructor(
     public suspend fun delete(id: String) {
         val segment = adminPathSegment(id)
         adminCall { user(segment, id).remove() }
+    }
+
+    /**
+     * The realm roles mapped **directly** to the user (`GET …/users/{id}/role-mappings/realm`) — not the effective set: roles
+     * reached only through a composite role or a group are not in it. A missing user throws
+     * [io.github.xzawed.keycloak.KeycloakAdminException.NotFound].
+     */
+    public suspend fun realmRoles(userId: String): List<RoleRepresentation> {
+        val segment = adminPathSegment(userId)
+        return adminReadList { user(segment, userId).roles().realmLevel().listAll() }
+    }
+
+    /**
+     * Maps these realm roles to the user (`POST …/users/{id}/role-mappings/realm`, the list as the body). Pass the
+     * representations as [RolesResource.get] returns them (they carry both `id` and `name`); the SDK does not look roles up by
+     * name.
+     */
+    public suspend fun addRealmRoles(
+        userId: String,
+        roles: List<RoleRepresentation>,
+    ) {
+        val segment = adminPathSegment(userId)
+        requireEncodableBody(roles)
+        adminCall { user(segment, userId).roles().realmLevel().add(roles) }
+    }
+
+    /** Removes these realm-role mappings from the user (`DELETE …/users/{id}/role-mappings/realm`, the list as the body). */
+    public suspend fun removeRealmRoles(
+        userId: String,
+        roles: List<RoleRepresentation>,
+    ) {
+        val segment = adminPathSegment(userId)
+        requireEncodableBody(roles)
+        adminCall { user(segment, userId).roles().realmLevel().remove(roles) }
+    }
+
+    /** The groups the user is a member of, one page (`GET …/users/{id}/groups?first=&max=`). */
+    public suspend fun groups(
+        userId: String,
+        first: Int,
+        max: Int,
+    ): List<GroupRepresentation> {
+        val segment = adminPathSegment(userId)
+        return adminReadList { user(segment, userId).groups(first, max) }
+    }
+
+    /**
+     * Adds the user to the group (`PUT …/users/{id}/groups/{groupId}`). Both ids go into the path as exactly one segment each —
+     * the admin-client's `joinGroup(String)` is not used, because it fills the group id through a `@PathParam` that RESTEasy
+     * re-encodes.
+     */
+    public suspend fun joinGroup(
+        userId: String,
+        groupId: String,
+    ) {
+        val userSegment = adminPathSegment(userId)
+        val groupSegment = adminPathSegment(groupId)
+        val membership = memberships
+        adminCall {
+            if (membership != null) {
+                membership("$userSegment/groups/$groupSegment").join()
+            } else {
+                user(userSegment, userId).joinGroup(groupId)
+            }
+        }
+    }
+
+    /** Removes the user from the group (`DELETE …/users/{id}/groups/{groupId}`); the path is built as for [joinGroup]. */
+    public suspend fun leaveGroup(
+        userId: String,
+        groupId: String,
+    ) {
+        val userSegment = adminPathSegment(userId)
+        val groupSegment = adminPathSegment(groupId)
+        val membership = memberships
+        adminCall {
+            if (membership != null) {
+                membership("$userSegment/groups/$groupSegment").leave()
+            } else {
+                user(userSegment, userId).leaveGroup(groupId)
+            }
+        }
     }
 
     // 그 사용자 — [segment] 는 [id] 를 adminPathSegment 로 바꾼 것이다(위 머리 주석).

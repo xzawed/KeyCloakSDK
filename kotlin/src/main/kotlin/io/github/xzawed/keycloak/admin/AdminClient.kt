@@ -98,7 +98,12 @@ public class AdminClient internal constructor(
     /** User CRUD facade (isomorphic with Java `UsersResource`). */
     public fun users(): UsersResource {
         val users = collection("users")
-        return UsersResource(keycloak.realm(config.realm).users(), users, adminItems(keycloak, users, UserResource::class.java))
+        return UsersResource(
+            keycloak.realm(config.realm).users(),
+            users,
+            adminItems(keycloak, users, UserResource::class.java),
+            adminItems(keycloak, users, GroupMembership::class.java),
+        )
     }
 
     /** Client CRUD facade (isomorphic with Java `ClientsResource`). */

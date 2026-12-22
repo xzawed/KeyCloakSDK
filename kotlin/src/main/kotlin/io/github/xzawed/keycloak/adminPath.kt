@@ -73,7 +73,8 @@ internal fun percentEncode(
 
 /**
  * [collection] 아래 한 자원 — [adminPathSegment] 가 낸 조각 하나를 받아 `<collection>/<조각>` 에 겨눈 admin-client 프록시를 돌려준다.
- * 프록시를 짓는 것은 요청을 보내지 않는다(요청은 그 프록시의 메서드가 보낸다).
+ * 프록시를 짓는 것은 요청을 보내지 않는다(요청은 그 프록시의 메서드가 보낸다). 받는 값은 [adminPathSegment] 가 낸 조각들을 상수 조각으로
+ * 이은 것일 수도 있다 — 그룹 가입(`GroupMembership`)의 `<사용자 조각>/groups/<그룹 조각>`.
  */
 internal fun <T> adminItems(
     keycloak: Keycloak,

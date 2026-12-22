@@ -103,6 +103,8 @@ val config = KeycloakConfig(
 
 To look a user up by exact username, call `admin.users().findByUsername("alice")` — it returns the user or `null`, and throws `KeycloakAdminException.Conflict` if Keycloak ever returns two; `users().search(...)` is a substring match.
 
+To map realm roles to a user, pass the representations `admin.roles().get(name)` returns (they carry both `id` and `name`) to `admin.users().addRealmRoles(userId, roles)` / `removeRealmRoles(userId, roles)`; `realmRoles(userId)` lists the roles mapped directly to the user (not the effective set). Group membership is `admin.users().joinGroup(userId, groupId)` / `leaveGroup(userId, groupId)`, listed by `admin.users().groups(userId, first, max)` and `admin.groups().members(groupId, first, max)`.
+
 Admin failures surface as the sealed `KeycloakAdminException` (`NotFound` / `Conflict` / `Forbidden` / `Other`, each carrying `status`), or `KeycloakTransportException` on a network failure — so a `when` over them is exhaustive.
 
 ## Security defaults
