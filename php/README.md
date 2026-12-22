@@ -254,6 +254,14 @@ Five resources, five operations each. Methods take the library's representation 
   ```
 
   Also `clients()->roles()`, `updateRole()` (current name first), `deleteRole()` and `getSecret()`, and `users()->clientRoles()` (direct mappings only), `removeClientRoles()`, `credentials()`, `deleteCredential()` and `sessions()` (online sessions, as decoded arrays).
+- **Another realm** — `forRealm()` returns the `users()`, `clients()`, `roles()` and `groups()` of a realm other than the configured one:
+
+  ```php
+  $customers = $client->admin()->forRealm('customers');
+  $customers->users()->create(new User(username: 'alice', enabled: true));
+  ```
+
+  The token still comes from the configured realm, so the client's service account needs admin rights in the other realm (for example, a client in `master`). `realms()` and `raw()` stay on `admin()`, and a name the config refuses throws `KeycloakConfigError`. ⚠️ Pass a realm name your application chose, never one taken from a request — the service account's rights decide what the server allows, and with a `master` account that is every realm.
 - **Each id or name is sent as a single path segment.** `get`, `update` and `delete` refuse `.` and `..` before any request (`KeycloakTransportError`). For any other value, they percent-encode every byte outside the RFC 3986 unreserved set.
 - **Need something else?** `admin()->raw()` returns the underlying `Fschmtt\Keycloak\Keycloak` client. The [Admin capability matrix](https://github.com/xzawed/KeyCloakSDK/blob/main/docs/reference/admin-capability.md#admin-capability-matrix) shows what each language's facade covers.
 

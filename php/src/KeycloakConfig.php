@@ -7,6 +7,7 @@ namespace Xzawed\Keycloak;
 use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use GuzzleHttp\Psr7\Uri;
 use Xzawed\Keycloak\Exception\KeycloakConfigError;
+use Xzawed\Keycloak\Internal\RealmName;
 use Xzawed\Keycloak\Internal\RedirectUri;
 
 /**
@@ -130,13 +131,7 @@ final readonly class KeycloakConfig implements \JsonSerializable
         if ($frontendUrl !== null && $strippedFrontendUrl !== null) {
             self::checkServerUrl('frontendUrl', $frontendUrl, $strippedFrontendUrl);
         }
-        if (trim($this->realm) === '') {
-            throw new KeycloakConfigError('realm is required');
-        }
-        // 정확히 "." · ".." 는 URL 경로의 dot-segment 라 realm 이 경로에서 접혀 사라진다(GET /admin/users/u1). 그 밖의 값은 건드리지 않는다.
-        if ($this->realm === '.' || $this->realm === '..') {
-            throw new KeycloakConfigError('realm cannot be "." or ".."');
-        }
+        RealmName::check($this->realm);
         if (trim($this->clientId) === '') {
             throw new KeycloakConfigError('clientId is required');
         }
