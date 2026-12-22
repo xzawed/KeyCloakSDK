@@ -31,7 +31,7 @@ edit() { # <파일> <sed 식> — 식이 아무것도 바꾸지 못하면 즉시
 # ── 1. 실제 트리는 초록이고, 공허하지 않다 ─────────────────────────────────────
 fresh; guard
 assert_eq 0 "$RC" "실제 트리 → exit 0 ($OUT)"
-assert_contains "$OUT" '조인 6건' '조인 여섯을 실제로 잰다(공허한 초록이 아니다)'
+assert_contains "$OUT" '조인 7건' '조인 일곱을 실제로 잰다(공허한 초록이 아니다)'
 
 # ── 2. node — engines 하한과 @types/node 메이저가 갈리면 빨갛다(어느 쪽이 움직이든) ─────
 fresh; edit node/package.json 's|"node": ">=22"|"node": ">=24"|'; guard
@@ -39,6 +39,15 @@ assert_eq 1 "$RC" 'engines 하한만 오르면 exit 1'
 assert_contains "$OUT" 'npm /node @types/node' '@types/node 항목을 이름으로 말한다'
 fresh; edit node/package.json 's|"@types/node": "^22"|"@types/node": "^24"|'; guard
 assert_eq 1 "$RC" '@types/node 만 오르면 exit 1'
+# undici — 하한과 @types/node 를 함께 24 로 올리면 아직 맞고(Node 24 내장 fetch 도 undici 8 Agent 를 거절), 26 이면 해제 조건이다.
+fresh; edit node/package.json 's|"node": ">=22"|"node": ">=24"|'; edit node/package.json 's|"@types/node": "^22"|"@types/node": "^24"|'; guard
+assert_eq 0 "$RC" "하한 24 + @types/node ^24 → undici ignore 는 아직 맞다 ($OUT)"
+fresh; edit node/package.json 's|"node": ">=22"|"node": ">=26"|'; edit node/package.json 's|"@types/node": "^22"|"@types/node": "^26"|'; guard
+assert_eq 1 "$RC" '하한 26 → exit 1'
+assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한다'
+fresh; edit node/package.json 's|"undici": "^7"|"undici": "^8"|'; guard
+assert_eq 1 "$RC" '의존을 손으로 ^8 로 옮기면 exit 1(ignore 의 이유가 사라졌다)'
+assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한다(^8)'
 
 # ── 3. dotnet — net8.0 이 빠지면 두 ignore 다 해제 조건 충족 ───────────────────────
 fresh; edit dotnet/Directory.Build.props 's|net8.0;net10.0|net10.0|'; guard

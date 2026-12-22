@@ -2,7 +2,7 @@
 // dependabot.yml 의 `ignore` 가 기대는 **다른 파일의 사실**이 아직 참인가 — 아니면 exit 1.
 //
 // 왜 필요한가(등록부 dependabot-ignore-joins): 조건부 ignore 는 「X 인 동안 막는다」이고 X 는 다른 파일에 산다
-// (`@types/node` ↔ engines 하한 · DI/Bcl 메이저 ↔ net8.0 타깃 · parallel/simplecov ↔ Ruby 3.2 하한 · rust `keycloak`
+// (`@types/node` · `undici` ↔ engines 하한 · DI/Bcl 메이저 ↔ net8.0 타깃 · parallel/simplecov ↔ Ruby 3.2 하한 · rust `keycloak`
 // ↔ 서버 핀). X 가 움직여도 ignore 는 말이 없다 — 막는 것은 PR 이 **오지 않는** 것이라 아무 CI 도 빨개지지 않는다.
 // 그래서 ignore 하나하나를 아래 두 표 중 하나에 둔다:
 //   JOINS   — 이유가 저장소 안의 사실이면, 그 사실을 읽어 「이 ignore 가 아직 맞는가」를 잰다.
@@ -121,6 +121,7 @@ const noComments = (t, mark) => String(t).split(/\r?\n/).filter((l) => !l.trimSt
 const facts = {
   nodeEnginesMajor: (r) => majorOf(JSON.parse(r('node/package.json')).engines?.node, 'node/package.json engines.node'),
   typesNodeMajor: (r) => majorOf(JSON.parse(r('node/package.json')).devDependencies?.['@types/node'], "node/package.json devDependencies['@types/node']"),
+  undiciMajor: (r) => majorOf(JSON.parse(r('node/package.json')).dependencies?.undici, 'node/package.json dependencies.undici'),
   dotnetTfms: (r) => {
     const t = dotnetTfms(r('dotnet/Directory.Build.props'))
     if (!t.length) throw new Unreadable('dotnet/Directory.Build.props 의 TargetFramework(s) 를 읽지 못했다')
@@ -171,6 +172,16 @@ export const JOINS = {
     check: (r) => {
       const [e, t] = [facts.nodeEnginesMajor(r), facts.typesNodeMajor(r)]
       return e === t ? null : `engines 하한 Node ${e} 와 @types/node ^${t} 가 갈렸다 — @types/node 를 engines 하한 메이저로 옮긴다(ignore 는 그대로)`
+    },
+  },
+  // undici 8 의 Agent 는 Node 22·24 내장 fetch 가 거절하고 Node 26 은 받는다(#1519 CI). 하한이 26 에 닿거나 의존을 손으로
+  // 옮겼으면(undici 자신의 fetch) 이 ignore 의 이유가 사라졌다.
+  'npm /node undici': {
+    shape: MAJOR,
+    check: (r) => {
+      const [e, u] = [facts.nodeEnginesMajor(r), facts.undiciMajor(r)]
+      if (e < 26 && u === 7) return null
+      return `해제 조건 충족 — engines 하한 Node ${e} · undici ^${u}. 하한 Node 로 connect-timeout 시험을 다시 재고 이 ignore 를 지운다`
     },
   },
   'nuget /dotnet Microsoft.Extensions.DependencyInjection.Abstractions': { shape: MAJOR, check: net8 },
