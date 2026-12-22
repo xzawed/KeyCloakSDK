@@ -100,6 +100,26 @@ When an admin facade request is answered with HTTP 401, the call fails with its 
 
 Role mappings and group membership have their own calls: `admin.Users.RealmRoles(ctx, userID)` lists the realm roles mapped to the user directly (not those reached through a composite role or a group), `AddRealmRoles` / `RemoveRealmRoles(ctx, userID, roles)` take the `gocloak.Role` values `admin.Roles.Get` returns, `admin.Users.Groups(ctx, userID, first, max)` lists the user's groups, `JoinGroup` / `LeaveGroup(ctx, userID, groupID)` change membership, and `admin.Groups.Members(ctx, groupID, first, max)` lists a group's users.
 
+A client's own roles and secret are on `admin.Clients`, a user's client-role mappings, password, credentials and sessions on `admin.Users`. Ids are Keycloak's internal ones (the client's UUID, not its `clientId`):
+
+```go
+_ = admin.Clients.CreateRole(ctx, clientUUID, gocloak.Role{Name: gocloak.StringP("editor")})
+role, err := admin.Clients.GetRole(ctx, clientUUID, "editor")
+if err != nil {
+	return err
+}
+// Role mappings need the looked-up role: Keycloak matches on its id and name together.
+if err := admin.Users.AddClientRoles(ctx, userID, clientUUID, []gocloak.Role{*role}); err != nil {
+	return err
+}
+
+secret, err := admin.Clients.RegenerateSecret(ctx, clientUUID) // the old secret stops working at once
+err = admin.Users.ResetPassword(ctx, userID, newPassword, true) // true: must be changed at the next login
+err = admin.Users.Logout(ctx, userID)                           // ends all the user's sessions
+```
+
+Also there: `Clients.Roles` / `UpdateRole` (current name first, so a rename works) / `DeleteRole` / `GetSecret`, and `Users.ClientRoles` / `RemoveClientRoles` / `Credentials` / `DeleteCredential` / `Sessions`. An empty or nil role list adds or removes nothing.
+
 ## Client authentication
 
 `Config.ClientAuthentication` selects how the client authenticates to the token, introspection and logout endpoints.

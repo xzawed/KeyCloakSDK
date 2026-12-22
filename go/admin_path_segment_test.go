@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -14,8 +15,8 @@ import (
 )
 
 // admin 파사드가 호출자 값(id · 역할 이름 · realm 이름)을 경로에 넣는 메서드 — get · update · delete × users ·
-// clients · groups · roles · realms 열다섯과 관계 일곱(역할 매핑 셋 · 그룹 멤버십 넷 — id 둘을 받는 가입 · 탈퇴는 자리마다
-// 한 행이라 아홉 행). 봉인 규칙(묶음 w):
+// clients · groups · roles · realms 열다섯, 관계 일곱(역할 매핑 셋 · 그룹 멤버십 넷), 하위 자원 열다섯(클라이언트 역할 · 시크릿 ·
+// 사용자의 클라이언트 역할 · 비밀번호 · 자격증명 · 세션). 값 둘을 받는 메서드는 자리마다 한 행이다. 봉인 규칙(묶음 w):
 //
 //	(a) "." · ".." 는 어떤 admin 요청도 내기 전에 *TransportError 로 거부한다 — 문구는 아홉 언어 공통이고 값을 인용하는
 //	    원인이 없다. 그 값을 보내면 HTTP 클라이언트가 점 조각을 풀어 realm 경로로 접고, Keycloak 26.6 은
@@ -135,7 +136,85 @@ var pathMethods = []pathMethod{
 		_, err := a.Groups.Members(ctx, v, 0, 1)
 		return err
 	}},
+	{"Clients.Roles", http.MethodGet, "/admin/realms/r/clients/{}/roles", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Clients.Roles(ctx, v)
+		return err
+	}},
+	{"Clients.GetRole/client", http.MethodGet, "/admin/realms/r/clients/{}/roles/n1", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Clients.GetRole(ctx, v, "n1")
+		return err
+	}},
+	{"Clients.GetRole/name", http.MethodGet, "/admin/realms/r/clients/c1/roles/", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Clients.GetRole(ctx, "c1", v)
+		return err
+	}},
+	{"Clients.CreateRole", http.MethodPost, "/admin/realms/r/clients/{}/roles", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Clients.CreateRole(ctx, v, gocloak.Role{Name: gocloak.StringP("x")})
+	}},
+	{"Clients.UpdateRole/client", http.MethodPut, "/admin/realms/r/clients/{}/roles/n1", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Clients.UpdateRole(ctx, v, "n1", gocloak.Role{Name: gocloak.StringP("x")})
+	}},
+	{"Clients.UpdateRole/name", http.MethodPut, "/admin/realms/r/clients/c1/roles/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Clients.UpdateRole(ctx, "c1", v, gocloak.Role{Name: gocloak.StringP("x")})
+	}},
+	{"Clients.DeleteRole/client", http.MethodDelete, "/admin/realms/r/clients/{}/roles/n1", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Clients.DeleteRole(ctx, v, "n1")
+	}},
+	{"Clients.DeleteRole/name", http.MethodDelete, "/admin/realms/r/clients/c1/roles/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Clients.DeleteRole(ctx, "c1", v)
+	}},
+	{"Clients.GetSecret", http.MethodGet, "/admin/realms/r/clients/{}/client-secret", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Clients.GetSecret(ctx, v)
+		return err
+	}},
+	{"Clients.RegenerateSecret", http.MethodPost, "/admin/realms/r/clients/{}/client-secret", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Clients.RegenerateSecret(ctx, v)
+		return err
+	}},
+	{"Users.ClientRoles/user", http.MethodGet, "/admin/realms/r/users/{}/role-mappings/clients/c1", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Users.ClientRoles(ctx, v, "c1")
+		return err
+	}},
+	{"Users.ClientRoles/client", http.MethodGet, "/admin/realms/r/users/u1/role-mappings/clients/", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Users.ClientRoles(ctx, "u1", v)
+		return err
+	}},
+	{"Users.AddClientRoles/user", http.MethodPost, "/admin/realms/r/users/{}/role-mappings/clients/c1", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.AddClientRoles(ctx, v, "c1", []gocloak.Role{{Name: gocloak.StringP("x")}})
+	}},
+	{"Users.AddClientRoles/client", http.MethodPost, "/admin/realms/r/users/u1/role-mappings/clients/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.AddClientRoles(ctx, "u1", v, []gocloak.Role{{Name: gocloak.StringP("x")}})
+	}},
+	{"Users.RemoveClientRoles/user", http.MethodDelete, "/admin/realms/r/users/{}/role-mappings/clients/c1", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.RemoveClientRoles(ctx, v, "c1", []gocloak.Role{{Name: gocloak.StringP("x")}})
+	}},
+	{"Users.RemoveClientRoles/client", http.MethodDelete, "/admin/realms/r/users/u1/role-mappings/clients/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.RemoveClientRoles(ctx, "u1", v, []gocloak.Role{{Name: gocloak.StringP("x")}})
+	}},
+	{"Users.ResetPassword", http.MethodPut, "/admin/realms/r/users/{}/reset-password", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.ResetPassword(ctx, v, "example-fake-password-1", false)
+	}},
+	{"Users.Credentials", http.MethodGet, "/admin/realms/r/users/{}/credentials", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Users.Credentials(ctx, v)
+		return err
+	}},
+	{"Users.DeleteCredential/user", http.MethodDelete, "/admin/realms/r/users/{}/credentials/k1", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.DeleteCredential(ctx, v, "k1")
+	}},
+	{"Users.DeleteCredential/credential", http.MethodDelete, "/admin/realms/r/users/u1/credentials/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.DeleteCredential(ctx, "u1", v)
+	}},
+	{"Users.Sessions", http.MethodGet, "/admin/realms/r/users/{}/sessions", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Users.Sessions(ctx, v)
+		return err
+	}},
+	{"Users.Logout", http.MethodPost, "/admin/realms/r/users/{}/logout", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.Logout(ctx, v)
+	}},
 }
+
+// pathProbeList 는 목록을 읽는 GET 의 날 대상이다.
+var pathProbeList = regexp.MustCompile(`/(role-mappings/(realm|clients/[^/]*)|groups\?.*|members\?.*|clients/[^/]+/roles|credentials|sessions)$`)
 
 // pathProbe 는 서버가 받은 요청마다 「verb 날-대상」을 남기는 가짜 서버 위의 admin 클라이언트다(주입 생성자 — 토큰
 // 요청이 없으니 남은 요청은 전부 admin 요청이다). GET 에는 빈 JSON 객체, 그 밖에는 204 로 답한다.
@@ -152,11 +231,13 @@ func newPathProbe(t *testing.T) *pathProbe {
 		p.mu.Lock()
 		p.seen = append(p.seen, r.Method+" "+r.RequestURI)
 		p.mu.Unlock()
-		if r.Method == http.MethodGet {
+		// RegenerateSecret 은 성공 본문을 읽는 POST 다.
+		if r.Method == http.MethodGet || r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/client-secret") {
 			w.Header().Set("Content-Type", "application/json")
 			body := `{}`
-			// 관계 목록(역할 매핑 · 사용자의 그룹 · 그룹 멤버)은 배열을 읽는다 — 객체로 답하면 그 칸이 본문 모양에서 실패한다.
-			if p := r.URL.Path; strings.HasSuffix(p, "/role-mappings/realm") || strings.HasSuffix(p, "/groups") || strings.HasSuffix(p, "/members") {
+			// 목록(역할 매핑 · 사용자의 그룹 · 그룹 멤버 · 클라이언트 역할 · 자격증명 · 세션)은 배열을 읽는다 — 객체로 답하면 그 칸이
+			// 본문 모양에서 실패한다. 날 대상으로 본다: 풀린 경로에서는 값의 "/" 가 조각을 가른다.
+			if pathProbeList.MatchString(r.RequestURI) {
 				body = `[]`
 			}
 			_, _ = w.Write([]byte(body))

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"unicode/utf8"
+
+	"github.com/Nerzal/gocloak/v13"
 )
 
 // unencodableBody is the message of an admin write whose request body JSON cannot carry faithfully — the same words in
@@ -38,6 +40,16 @@ func encodableBody(body any) error {
 		return &TransportError{Msg: unencodableBody}
 	}
 	return nil
+}
+
+// roleArray is the role list of a role-mapping write as encoding/json must see it: a nil slice — Go's ordinary empty slice —
+// becomes an empty one, so the body is `[]`, never `null`. ⚠️ Keycloak 26.6 answers a role-mapping DELETE whose body is
+// `null` (or absent) with 204 and removes EVERY mapping of the user; `[]` removes nothing.
+func roleArray(roles []gocloak.Role) []gocloak.Role {
+	if roles == nil {
+		return []gocloak.Role{}
+	}
+	return roles
 }
 
 // faithfulText reports whether every string encoding/json writes from v is valid UTF-8 — a value, a map key, a string

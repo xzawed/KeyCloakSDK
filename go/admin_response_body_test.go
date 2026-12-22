@@ -365,7 +365,8 @@ func TestAdminBodiesNoCallReads_areNotReadOn(t *testing.T) {
 	}
 }
 
-// (1b) 파사드의 쓰기 호출 열다섯 — 다섯 리소스의 Create·Update·Delete(Realms.Update 는 raw PUT)는 모두 2xx 본문을 읽지 않는다. 그 표시
+// (1b) 파사드의 쓰기 호출 — 다섯 리소스의 Create·Update·Delete(Realms.Update · Clients.UpdateRole 은 raw PUT), 역할 매핑, 그룹 멤버십,
+// 비밀번호 · 자격증명 · 로그아웃은 모두 2xx 본문을 읽지 않는다(Clients.RegenerateSecret 만 읽는 쓰기다). 그 표시
 // (withoutBody)를 한 자리라도 빠뜨리면 그 자리가 64 MiB 를 읽는다 — 자리마다 잰다.
 func TestAdminFacadeWrites_readNoBody(t *testing.T) {
 	ctx := context.Background()
@@ -392,6 +393,18 @@ func TestAdminFacadeWrites_readNoBody(t *testing.T) {
 		{"Realms.Create", func(a *AdminClient) error { return a.Realms.Create(ctx, gocloak.RealmRepresentation{Realm: str("re")}) }},
 		{"Realms.Update", func(a *AdminClient) error { return a.Realms.Update(ctx, "re", gocloak.RealmRepresentation{}) }},
 		{"Realms.Delete", func(a *AdminClient) error { return a.Realms.Delete(ctx, "re") }},
+		{"Users.AddRealmRoles", func(a *AdminClient) error { return a.Users.AddRealmRoles(ctx, "x", relRoles) }},
+		{"Users.RemoveRealmRoles", func(a *AdminClient) error { return a.Users.RemoveRealmRoles(ctx, "x", relRoles) }},
+		{"Users.JoinGroup", func(a *AdminClient) error { return a.Users.JoinGroup(ctx, "x", "g") }},
+		{"Users.LeaveGroup", func(a *AdminClient) error { return a.Users.LeaveGroup(ctx, "x", "g") }},
+		{"Clients.CreateRole", func(a *AdminClient) error { return a.Clients.CreateRole(ctx, "x", gocloak.Role{Name: str("ro")}) }},
+		{"Clients.UpdateRole", func(a *AdminClient) error { return a.Clients.UpdateRole(ctx, "x", "ro", gocloak.Role{Name: str("ro")}) }},
+		{"Clients.DeleteRole", func(a *AdminClient) error { return a.Clients.DeleteRole(ctx, "x", "ro") }},
+		{"Users.AddClientRoles", func(a *AdminClient) error { return a.Users.AddClientRoles(ctx, "x", "c", relRoles) }},
+		{"Users.RemoveClientRoles", func(a *AdminClient) error { return a.Users.RemoveClientRoles(ctx, "x", "c", relRoles) }},
+		{"Users.ResetPassword", func(a *AdminClient) error { return a.Users.ResetPassword(ctx, "x", subFakePassword, true) }},
+		{"Users.DeleteCredential", func(a *AdminClient) error { return a.Users.DeleteCredential(ctx, "x", "k") }},
+		{"Users.Logout", func(a *AdminClient) error { return a.Users.Logout(ctx, "x") }},
 	}
 	for _, w := range writes {
 		t.Run(w.name, func(t *testing.T) {

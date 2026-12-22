@@ -23,7 +23,7 @@ type AdminClient struct {
 	gc *gocloak.GoCloak
 	tr *http.Transport // 보관: Close에서 유휴 keep-alive 커넥션 드레인
 	// baseURL: gocloak의 basePath와 **같은 규칙으로** 정규화해 보관한다
-	// (`strings.TrimRight(url, "/")`). realms.Update만 raw PUT을 쓰는데, 경로를 만드는
+	// (`strings.TrimRight(url, "/")`). put(Realms.Update · Clients.UpdateRole)만 raw PUT을 쓰는데, 경로를 만드는
 	// gocloak의 getAdminRealmURL이 비공개라 여기서 같은 모양으로 조립해야 하기 때문이다.
 	baseURL string
 	realm   string // the configured realm name, as configured — a path carries realmPath() (adminpath.go)
@@ -187,7 +187,7 @@ func (a *AdminClient) Close() error {
 	return nil
 }
 
-// token is the bearer of every facade call, of Realms.Update's hand-rolled request and of the eager authentication: the
+// token is the bearer of every facade call, of put's hand-rolled requests and of the eager authentication: the
 // provider's token trimmed, or a refusal before any request is built when it is not a bearer token (sendableBearer). The
 // SDK's own provider never returns one it refuses (it refuses it before caching it), a consumer's can.
 func (a *AdminClient) token(ctx context.Context) (string, error) {
@@ -233,6 +233,24 @@ func run(ctx context.Context, a *AdminClient, fn func(context.Context) error) er
 	return err
 }
 
+// put is the facade's own PUT of body to /admin/realms/<path>, path already encoded (pathSegment, realmPath) — for the
+// updates whose gocloak method builds the path from the representation, so that a rename cannot be expressed through it:
+// Realms.Update and Clients.UpdateRole. It runs inside run, and its error is a *gocloak.APIError so that toSDKError
+// classifies it **identically** to the other methods — it creates no new error class.
+func (a *AdminClient) put(ctx context.Context, tok, path string, body any) error {
+	resp, err := a.gc.GetRequestWithBearerAuth(withoutBody(ctx), tok).SetBody(body).Put(a.baseURL + "/admin/realms/" + path)
+	if err != nil {
+		return &gocloak.APIError{Code: 0, Message: err.Error()}
+	}
+	// ⚠️ Not resp.IsError() — that is resty's `StatusCode() > 399`, so a 3xx would read as success here. errOnRedirect
+	// already refuses redirects at the transport, but this request is hand-rolled: state the 2xx contract explicitly rather
+	// than inherit resty's.
+	if resp.StatusCode() < 200 || resp.StatusCode() >= 300 {
+		return &gocloak.APIError{Code: resp.StatusCode(), Message: string(resp.Body())}
+	}
+	return nil
+}
+
 // invalidateOn401 is X-01: an admin facade request answered with HTTP 401 means the bearer it sent is no longer accepted
 // (revoked, the client's sessions logged out, the realm keys rotated), yet the SDK's provider would serve it from its cache
 // until its expiry, failing every call meanwhile. So the bearer that request sent — the transport's record of the
@@ -266,7 +284,7 @@ func (a *AdminClient) invalidateOn401(err error, below *belowHTTPSlot) {
 // holds, and the APIError stays reachable with errors.As as before.
 //
 // The APIError's Message is server text — the status line, then the body's error · errorMessage · error_description
-// (gocloak's HTTPErrorResponse), or Realms.Update's whole body. When it contains the bearer the call's last request sent,
+// (gocloak's HTTPErrorResponse), or the whole body of put's answer. When it contains the bearer the call's last request sent,
 // or spans lines (withholdsServerText), the AdminError carries adminBodyWithheld in its place and a cause the SDK wrote in
 // place of the APIError, so neither the message nor anything errors.Unwrap/errors.As reaches carries that text. The
 // sentinels follow StatusCode, not the cause, so they still match.
