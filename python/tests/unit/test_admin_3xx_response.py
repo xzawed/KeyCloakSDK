@@ -85,11 +85,32 @@ OPS: dict[str, tuple[str, Callable[[Any], Any]]] = {
     "users.groups": ("GET", lambda a: a.users.groups("u1", 0, 10)),
     "users.join_group": ("PUT", lambda a: a.users.join_group("u1", "g1")),
     "users.leave_group": ("DELETE", lambda a: a.users.leave_group("u1", "g1")),
+    "users.client_roles": ("GET", lambda a: a.users.client_roles("u1", "c1")),
+    "users.add_client_roles": (
+        "POST",
+        lambda a: a.users.add_client_roles("u1", "c1", [{"name": "ro"}]),
+    ),
+    "users.remove_client_roles": (
+        "DELETE",
+        lambda a: a.users.remove_client_roles("u1", "c1", [{"name": "ro"}]),
+    ),
+    "users.reset_password": ("PUT", lambda a: a.users.reset_password("u1", "fake", True)),
+    "users.credentials": ("GET", lambda a: a.users.credentials("u1")),
+    "users.delete_credential": ("DELETE", lambda a: a.users.delete_credential("u1", "cd1")),
+    "users.sessions": ("GET", lambda a: a.users.sessions("u1")),
+    "users.logout": ("POST", lambda a: a.users.logout("u1")),
     "clients.create": ("POST", lambda a: a.clients.create({"clientId": "c"})),
     "clients.get": ("GET", lambda a: a.clients.get("c1")),
     "clients.find_by_client_id": ("GET", lambda a: a.clients.find_by_client_id("c")),
     "clients.update": ("PUT", lambda a: a.clients.update("c1", {"clientId": "c"})),
     "clients.delete": ("DELETE", lambda a: a.clients.delete("c1")),
+    "clients.roles": ("GET", lambda a: a.clients.roles("c1")),
+    "clients.get_role": ("GET", lambda a: a.clients.get_role("c1", "ro")),
+    "clients.create_role": ("POST", lambda a: a.clients.create_role("c1", {"name": "ro"})),
+    "clients.update_role": ("PUT", lambda a: a.clients.update_role("c1", "ro", {"name": "ro"})),
+    "clients.delete_role": ("DELETE", lambda a: a.clients.delete_role("c1", "ro")),
+    "clients.get_secret": ("GET", lambda a: a.clients.get_secret("c1")),
+    "clients.regenerate_secret": ("POST", lambda a: a.clients.regenerate_secret("c1")),
     "groups.create": ("POST", lambda a: a.groups.create({"name": "g"})),
     "groups.get": ("GET", lambda a: a.groups.get("g1")),
     "groups.list": ("GET", lambda a: a.groups.list(0, 10)),
@@ -113,6 +134,10 @@ LISTS = {
     "users.find_by_username",
     "users.realm_roles",
     "users.groups",
+    "users.client_roles",
+    "users.credentials",
+    "users.sessions",
+    "clients.roles",
     "clients.find_by_client_id",
     "groups.list",
     "groups.members",
@@ -235,8 +260,9 @@ def test_the_table_is_every_public_facade_operation(resource: str) -> None:
         public = {name for name in vars(cls) if not name.startswith("_")}
         assert public == table, f"{cls.__name__}: 공개 {sorted(public)} ≠ 표 {sorted(table)}"
     # 26 = 그 25 + users.find_by_username(2026-12-18, 목록 본문). 33 = 그 26 + 관계 일곱
-    # (users 의 realm 역할 매핑 셋 · 그룹 소속 셋, groups.members — 목록 셋).
-    assert len(OPS) == 33 and len(LISTS) == 9 and set(OPS) >= LISTS
+    # (users 의 realm 역할 매핑 셋 · 그룹 소속 셋, groups.members — 목록 셋). 48 = 그 33 + 하위 자원
+    # 열다섯(clients 의 역할 · 시크릿 일곱, users 의 역할 · 자격 증명 · 세션 여덟 — 목록 넷).
+    assert len(OPS) == 48 and len(LISTS) == 13 and set(OPS) >= LISTS
 
 
 @pytest.mark.parametrize("op", sorted(OPS))

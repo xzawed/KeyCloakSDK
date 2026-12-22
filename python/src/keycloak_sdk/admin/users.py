@@ -1,5 +1,6 @@
-"""`UsersResource` — user CRUD, realm role mappings and group membership. Wraps
-`KeycloakAdmin` and converts python-keycloak exceptions to SDK exceptions with `_translate.call`."""
+"""`UsersResource` — user CRUD, realm and client role mappings, group membership, credentials
+and sessions. Wraps `KeycloakAdmin` and converts python-keycloak exceptions to SDK exceptions with
+`_translate.call`."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ from keycloak import KeycloakAdmin
 
 from .._internal.admin_path import path_segment
 from .._internal.exact_username import exact_username_query, single_user
-from ._translate import create_call, encodable, get_call, list_call, write_call
+from ._translate import create_call, encodable, get_call, list_call, role_list, write_call
 
 
 class UsersResource:
@@ -70,16 +71,18 @@ class UsersResource:
 
     def add_realm_roles(self, user_id: str, roles: list[dict[str, Any]]) -> None:
         """Maps realm roles to the user. `roles` are role representations — pass what
-        `roles.get(name)` returns (it carries both `id` and `name`)."""
+        `roles.get(name)` returns: Keycloak needs both `id` and `name` (either alone is a 404).
+        An empty list maps nothing; `None` raises `KeycloakTransportError`."""
         segment = path_segment(user_id)
-        encodable(roles)
+        role_list(roles)
         write_call(lambda: self._admin.assign_realm_roles(segment, roles))
 
     def remove_realm_roles(self, user_id: str, roles: list[dict[str, Any]]) -> None:
         """Removes direct realm role mappings from the user. `roles` are role representations,
-        as for `add_realm_roles`."""
+        as for `add_realm_roles`. An empty list removes nothing; `None` raises
+        `KeycloakTransportError` (Keycloak would read a null body as every mapping)."""
         segment = path_segment(user_id)
-        encodable(roles)
+        role_list(roles)
         write_call(lambda: self._admin.delete_realm_roles_of_user(segment, roles))
 
     def groups(self, user_id: str, first: int = 0, max: int = 100) -> list[dict[str, Any]]:
@@ -103,3 +106,61 @@ class UsersResource:
         user = path_segment(user_id)
         group = path_segment(group_id)
         write_call(lambda: self._admin.group_user_remove(user, group))
+
+    def client_roles(self, user_id: str, client_uuid: str) -> list[dict[str, Any]]:
+        """Lists the roles of one client mapped **directly** to the user
+        (`role-mappings/clients/{client_uuid}`) — not the effective roles reached through
+        composites or groups. `client_uuid` is the client's internal UUID, not its `clientId`."""
+        user = path_segment(user_id)
+        client = path_segment(client_uuid)
+        return list_call(lambda: self._admin.get_client_roles_of_user(user, client))
+
+    def add_client_roles(self, user_id: str, client_uuid: str, roles: list[dict[str, Any]]) -> None:
+        """Maps client roles to the user. `roles` are role representations — pass what
+        `clients.get_role(id, name)` returns: Keycloak needs both `id` and `name` (either alone is
+        a 404). An empty list maps nothing; `None` raises `KeycloakTransportError`."""
+        user = path_segment(user_id)
+        client = path_segment(client_uuid)
+        role_list(roles)
+        write_call(lambda: self._admin.assign_client_role(user, client, roles))
+
+    def remove_client_roles(
+        self, user_id: str, client_uuid: str, roles: list[dict[str, Any]]
+    ) -> None:
+        """Removes direct client role mappings from the user. `roles` are role representations,
+        as for `add_client_roles`. An empty list removes nothing; `None` raises
+        `KeycloakTransportError` (Keycloak would read a null body as every mapping)."""
+        user = path_segment(user_id)
+        client = path_segment(client_uuid)
+        role_list(roles)
+        write_call(lambda: self._admin.delete_client_roles_of_user(user, client, roles))
+
+    def reset_password(self, user_id: str, password: str, temporary: bool) -> None:
+        """Sets the user's password. With `temporary=True` the user must change it at the next
+        login. A password the realm's policy refuses is a `KeycloakAdminError` (HTTP 400)."""
+        segment = path_segment(user_id)
+        encodable([password, temporary])
+        write_call(lambda: self._admin.set_user_password(segment, password, temporary))
+
+    def credentials(self, user_id: str) -> list[dict[str, Any]]:
+        """Lists the user's stored credentials (credential representations: `id`, `type`, … — no
+        secret value)."""
+        segment = path_segment(user_id)
+        return list_call(lambda: self._admin.get_credentials(segment))
+
+    def delete_credential(self, user_id: str, credential_id: str) -> None:
+        """Deletes one stored credential, addressed by the `id` that `credentials` lists."""
+        user = path_segment(user_id)
+        credential = path_segment(credential_id)
+        write_call(lambda: self._admin.delete_credential(user, credential))
+
+    def sessions(self, user_id: str) -> list[dict[str, Any]]:
+        """Lists the user's **online** sessions (user session representations) — offline sessions
+        are not included."""
+        segment = path_segment(user_id)
+        return list_call(lambda: self._admin.get_sessions(segment))
+
+    def logout(self, user_id: str) -> None:
+        """Ends all of the user's sessions."""
+        segment = path_segment(user_id)
+        write_call(lambda: self._admin.user_logout(segment))

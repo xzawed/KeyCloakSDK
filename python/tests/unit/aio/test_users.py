@@ -199,3 +199,46 @@ async def test_relations_translate_notfound(lower, act):
 
     with pytest.raises(KeycloakNotFoundError):
         await act(AsyncUsersResource(kc))
+
+
+# --- 하위 자원: 클라이언트 역할 매핑 · 비밀번호 · 자격 증명 · 세션 ---
+
+
+@pytest.mark.parametrize(
+    ("lower", "act", "args", "returned"),
+    [
+        ("a_get_client_roles_of_user", lambda r: r.client_roles("u1", "c1"), ("u1", "c1"), _ROLES),
+        (
+            "a_assign_client_role",
+            lambda r: r.add_client_roles("u1", "c1", _ROLES),
+            ("u1", "c1", _ROLES),
+            None,
+        ),
+        (
+            "a_delete_client_roles_of_user",
+            lambda r: r.remove_client_roles("u1", "c1", _ROLES),
+            ("u1", "c1", _ROLES),
+            None,
+        ),
+        (
+            "a_set_user_password",
+            lambda r: r.reset_password("u1", "fake", False),
+            ("u1", "fake", False),
+            None,
+        ),
+        ("a_get_credentials", lambda r: r.credentials("u1"), ("u1",), [{"id": "cd1"}]),
+        ("a_delete_credential", lambda r: r.delete_credential("u1", "cd1"), ("u1", "cd1"), None),
+        ("a_get_sessions", lambda r: r.sessions("u1"), ("u1",), [{"id": "s1"}]),
+        ("a_user_logout", lambda r: r.logout("u1"), ("u1",), None),
+    ],
+)
+async def test_subresources_delegate_and_translate_notfound(lower, act, args, returned):
+    kc = _admin()
+    getattr(kc, lower).return_value = {} if returned is None else returned
+
+    assert await act(AsyncUsersResource(kc)) == returned
+    getattr(kc, lower).assert_awaited_once_with(*args)
+
+    getattr(kc, lower).side_effect = KeycloakGetError("no", response_code=404)
+    with pytest.raises(KeycloakNotFoundError):
+        await act(AsyncUsersResource(kc))

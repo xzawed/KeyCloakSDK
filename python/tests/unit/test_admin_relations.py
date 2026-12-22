@@ -232,10 +232,10 @@ def _shape(sent: list[_Sent], relation: Relation) -> list[tuple[str, str, dict[s
     ]
 
 
-def test_the_table_is_every_relation_operation() -> None:
-    # 파사드 전수 표(OPS)에서 CRUD 가 아닌 연산 — 새 관계가 생기면 이 표에 칸이 생길 때까지 운다.
+def test_the_table_is_relation_operations() -> None:
+    # CRUD 가 아닌 연산의 전수(이 일곱 + 하위 자원 열다섯)는 `test_admin_subresources.py` 가 잰다.
     relations = {op for op in OPS if op.rpartition(".")[2] not in _CRUD}
-    assert relations == set(RELATIONS)
+    assert relations >= set(RELATIONS)
     assert set(PAGED) == {op for op, r in RELATIONS.items() if r.query}
 
 

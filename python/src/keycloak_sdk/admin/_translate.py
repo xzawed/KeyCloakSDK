@@ -81,6 +81,22 @@ def encodable(rep: object) -> None:
         raise KeycloakTransportError(UNENCODABLE_BODY)
 
 
+#: 역할 매핑에 `None` 을 넘겼을 때의 문구 — 아홉 언어가 같다.
+NULL_ROLES = "role list is null"
+
+
+def role_list(roles: object) -> None:
+    """역할 매핑 쓰기 넷(realm · client 의 add · remove)의 본문을 요청 전에 본다 — `None` 이면
+    토큰 그랜트도 요청도 없이 `KeycloakTransportError(NULL_ROLES)`, 그 밖은 `encodable` 그대로다.
+
+    ⚠️ Keycloak 26.6 의 `DELETE …/role-mappings/…` 는 본문이 `null` 이거나 없으면 그 사용자의
+    매핑을 **전부** 지운다(204 — 실측). 빈 목록은 글자 그대로 `[]` 로 나가 아무것도 지우지 않는다.
+    python-keycloak 은 목록이 아닌 값을 한 원소로 감싸므로 전에는 `None` 이 `[null]` 로 나갔다."""
+    if roles is None:
+        raise KeycloakTransportError(NULL_ROLES)
+    encodable(roles)
+
+
 def translate(
     exc: KeycloakError, sent: Iterable[str] = ()
 ) -> KeycloakAdminError | KeycloakTransportError:

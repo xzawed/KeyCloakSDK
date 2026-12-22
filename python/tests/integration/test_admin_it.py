@@ -19,9 +19,14 @@ from collections.abc import Iterator
 import pytest
 from testcontainers.keycloak import KeycloakContainer
 
-from keycloak_sdk import KeycloakClient, KeycloakConfig, KeycloakNotFoundError
+from keycloak_sdk import (
+    KeycloakClient,
+    KeycloakConfig,
+    KeycloakConflictError,
+    KeycloakNotFoundError,
+)
 from keycloak_sdk.admin import AdminClient
-from tests.integration.conftest import master_config, unique_name
+from tests.integration.conftest import master_config, password_login, unique_name
 
 pytestmark = pytest.mark.integration
 
@@ -191,6 +196,90 @@ def test_role_mapping_and_group_membership_flow(kc: KeycloakClient) -> None:
         kc.admin.groups.delete(gid)
         kc.admin.roles.delete(role_name)
         kc.admin.users.delete(user_id)
+
+
+def test_client_roles_secret_credentials_and_sessions_flow(
+    kc: KeycloakClient, keycloak_url: str
+) -> None:
+    """하위 자원 열다섯을 한 흐름으로 — 클라이언트 역할의 생애와 사용자 매핑(빈 목록의 회수는
+    아무것도 지우지 않는다 · realm 역할도), 시크릿 재발급(전 것은 곧바로 거부된다), 비밀번호 설정 →
+    로그인 → 세션 → 로그아웃 → 자격 증명 삭제. 사용자 · 클라이언트 · realm 역할은 `finally` 가
+    지운다."""
+    username = unique_name("e2e-sub-user")
+    client_id = unique_name("e2e-sub-client")
+    realm_role = unique_name("e2e-sub-role")
+    password = unique_name("fake-password")
+    users, clients, roles = kc.admin.users, kc.admin.clients, kc.admin.roles
+    user_id = users.create(
+        {
+            "username": username,
+            "enabled": True,
+            "email": f"{username}@example.com",
+            "emailVerified": True,
+            "firstName": "Sub",
+            "lastName": "Resource",
+        }
+    )
+    client = clients.create(
+        {"clientId": client_id, "publicClient": False, "directAccessGrantsEnabled": True}
+    )
+    roles.create({"name": realm_role})
+    try:
+        # 이름의 `/` 와 공백 — 경로에서는 한 조각이고, `Location` 에는 `a%2Fb%20role` 로 온다.
+        assert clients.create_role(client, {"name": "a/b role", "description": "d"}) is None
+        with pytest.raises(KeycloakConflictError):
+            clients.create_role(client, {"name": "a/b role"})
+        created = clients.get_role(client, "a/b role")
+        assert (created["name"], created["description"]) == ("a/b role", "d")
+        assert [r["id"] for r in clients.roles(client)] == [created["id"]]
+        clients.update_role(client, "a/b role", {"name": "renamed"})
+        with pytest.raises(KeycloakNotFoundError):
+            clients.get_role(client, "a/b role")
+        role = clients.get_role(client, "renamed")
+        assert role["id"] == created["id"]
+
+        assert users.client_roles(user_id, client) == []
+        users.add_client_roles(user_id, client, [])
+        assert users.client_roles(user_id, client) == []
+        users.add_client_roles(user_id, client, [role])
+        users.remove_client_roles(user_id, client, [])  # `[]` 는 아무것도 지우지 않는다
+        assert [r["id"] for r in users.client_roles(user_id, client)] == [role["id"]]
+        users.remove_client_roles(user_id, client, [role])
+        assert users.client_roles(user_id, client) == []
+
+        mapped = roles.get(realm_role)
+        users.add_realm_roles(user_id, [mapped])
+        before = {r["id"] for r in users.realm_roles(user_id)}
+        users.remove_realm_roles(user_id, [])
+        assert mapped["id"] in before
+        assert {r["id"] for r in users.realm_roles(user_id)} == before
+
+        clients.delete_role(client, "renamed")
+        assert clients.roles(client) == []
+
+        old = clients.get_secret(client)["value"]
+        new = clients.regenerate_secret(client)["value"]
+        rotated = old != new and clients.get_secret(client)["value"] == new
+        assert rotated, "시크릿이 바뀌지 않았다 (***)"
+
+        assert users.credentials(user_id) == []
+        users.reset_password(user_id, password, False)
+        (credential,) = users.credentials(user_id)
+        assert credential["type"] == "password"
+        assert users.sessions(user_id) == []
+        assert password_login(keycloak_url, client_id, old, username, password) == 401
+        assert password_login(keycloak_url, client_id, new, username, password) == 200
+        assert [s["username"] for s in users.sessions(user_id)] == [username]
+        users.logout(user_id)
+        assert users.sessions(user_id) == []
+        users.delete_credential(user_id, credential["id"])
+        assert users.credentials(user_id) == []
+        with pytest.raises(KeycloakNotFoundError):
+            users.delete_credential(user_id, credential["id"])
+    finally:
+        roles.delete(realm_role)
+        clients.delete(client)
+        users.delete(user_id)
 
 
 def test_service_account_lists_and_updates_its_own_realm(kc: KeycloakClient) -> None:
