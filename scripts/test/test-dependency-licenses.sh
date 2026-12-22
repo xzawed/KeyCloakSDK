@@ -325,7 +325,7 @@ dependencies = [
 assert_eq 0 "$RC" "python 전이 certifi — REVIEWED 문자열 '(MPL-2.0)' 와 같다 → exit 0 ($OUT)"
 assert_contains "$OUT" 'python 1' '우리 패키지(이름 정규화 keycloak-sdk)는 세지 않는다'
 
-# go — 시험 전용 목록 · 형식
+# go — 시험 전용 의존은 SDK go.mod 에 두지 않는다 · 형식
 printf 'example.com/direct/v2 v2.1.0\nexample.com/single v0.3.0\nexample.com/t v1.0.0\n' > "$X/go.txt"
 fixture; data '"go:example.com/t@v1.0.0":["AGPL-3.0"]'; run --transitive=go:"$XP/go.txt"
 assert_eq 1 "$RC" "go 전이 AGPL → exit 1 ($OUT)"
@@ -336,10 +336,13 @@ fixture; put go/go.mod 'module x
 
 require example.com/direct/v2 v2.1.0
 require github.com/testcontainers/testcontainers-go v0.45.0'; data; run --transitive=go:"$XP/go.txt"
-assert_eq 0 "$RC" "go 시험 전용(GO_TEST_ONLY)은 해석에 없어도 된다 ($OUT)"
-printf 'example.com/direct/v2 v2.1.0\ngithub.com/testcontainers/testcontainers-go v0.45.0\n' > "$X/go2.txt"
-data '"go:github.com/testcontainers/testcontainers-go@v0.45.0":"MIT"'; run --transitive=go:"$XP/go2.txt"
-assert_eq 1 "$RC" 'GO_TEST_ONLY 가 런타임 해석에 있으면 목록이 낡았다 → exit 1'
+assert_eq 1 "$RC" "시험에서만 import 하는 의존이 go.mod 에 있다 → exit 1 ($OUT)"
+assert_contains "$OUT" 'go: 직접 의존 github.com/testcontainers/testcontainers-go 이 해석 결과에 없다' '그 의존을 이름으로 말한다'
+assert_contains "$OUT" 'go/integration' '둘 자리를 말한다'
+fixture; put go/go.mod 'module x
+
+require example.com/direct/v2 v2.1.0'; data; run --transitive=go:"$XP/go.txt"
+assert_eq 0 "$RC" "시험 전용 의존이 없는 go.mod 는 통과 ($OUT)"
 printf 'example.com/direct/v2 v2.1.0 => ../x\n' > "$X/go3.txt"
 fixture; data; run --transitive=go:"$XP/go3.txt" --parse-only
 assert_eq 1 "$RC" 'go 못 읽는 줄 → exit 1'
