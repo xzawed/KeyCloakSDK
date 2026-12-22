@@ -8,7 +8,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/assert.sh"
 ROOT="$(cd "$DIR/../.." && pwd)"
 GUARD="$ROOT/scripts/check-dependabot-ignores.mjs"
-FILES='.github/dependabot.yml .github/workflows/ruby-ci.yml node/package.json dotnet/Directory.Build.props ruby/keycloak-sdk.gemspec ruby/Gemfile rust/Cargo.toml rust/tests/integration_test.rs harness/docker-compose.yml harness/install/compose.install.yml'
+FILES='.github/dependabot.yml .github/workflows/ruby-ci.yml node/package.json node/src/connect-pool.ts dotnet/Directory.Build.props ruby/keycloak-sdk.gemspec ruby/Gemfile rust/Cargo.toml rust/tests/integration_test.rs harness/docker-compose.yml harness/install/compose.install.yml'
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
@@ -48,6 +48,12 @@ assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한�
 fresh; edit node/package.json 's|"undici": "^7"|"undici": "^8"|'; guard
 assert_eq 1 "$RC" '의존을 손으로 ^8 로 옮기면 exit 1(ignore 의 이유가 사라졌다)'
 assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한다(^8)'
+fresh; edit node/package.json 's|"undici": "^7"|"undici": "^7 \|\| ^8"|'; guard
+assert_eq 1 "$RC" '범위가 8 을 함께 들이면(^7 || ^8) exit 1 — 첫 정수만 읽으면 초록이었다(Grok 레그)'
+assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한다(^7 || ^8)'
+fresh; edit node/src/connect-pool.ts "s|^import { Agent } from 'undici'|import { Agent, fetch } from 'undici'|"; guard
+assert_eq 1 "$RC" 'undici 자신의 fetch 를 가져오면 exit 1 — ignore 의 이유(내장 fetch)가 바뀌었다'
+assert_contains "$OUT" 'connect-pool.ts' 'connect-pool.ts 를 말한다'
 
 # ── 3. dotnet — net8.0 이 빠지면 두 ignore 다 해제 조건 충족 ───────────────────────
 fresh; edit dotnet/Directory.Build.props 's|net8.0;net10.0|net10.0|'; guard

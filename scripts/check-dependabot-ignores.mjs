@@ -121,7 +121,12 @@ const noComments = (t, mark) => String(t).split(/\r?\n/).filter((l) => !l.trimSt
 const facts = {
   nodeEnginesMajor: (r) => majorOf(JSON.parse(r('node/package.json')).engines?.node, 'node/package.json engines.node'),
   typesNodeMajor: (r) => majorOf(JSON.parse(r('node/package.json')).devDependencies?.['@types/node'], "node/package.json devDependencies['@types/node']"),
-  undiciMajor: (r) => majorOf(JSON.parse(r('node/package.json')).dependencies?.undici, 'node/package.json dependencies.undici'),
+  undiciRange: (r) => need(JSON.parse(r('node/package.json')).dependencies?.undici, 'node/package.json dependencies.undici'),
+  // 요청을 내장 fetch 로 보내고 undici 에서는 Agent 만 가져오는가 — connect-pool.ts 가 이 패키지의 유일한 import 자리다.
+  undiciAgentOnly: (r) => {
+    const imports = [...noComments(r('node/src/connect-pool.ts'), '//').matchAll(/import\s*(type\s*)?\{([^}]*)\}\s*from\s*'undici'/g)]
+    return imports.length > 0 && imports.every((m) => m[1] || m[2].split(',').every((s) => s.trim() === 'Agent' || s.trim() === ''))
+  },
   dotnetTfms: (r) => {
     const t = dotnetTfms(r('dotnet/Directory.Build.props'))
     if (!t.length) throw new Unreadable('dotnet/Directory.Build.props 의 TargetFramework(s) 를 읽지 못했다')
@@ -174,14 +179,17 @@ export const JOINS = {
       return e === t ? null : `engines 하한 Node ${e} 와 @types/node ^${t} 가 갈렸다 — @types/node 를 engines 하한 메이저로 옮긴다(ignore 는 그대로)`
     },
   },
-  // undici 8 의 Agent 는 Node 22·24 내장 fetch 가 거절하고 Node 26 은 받는다(#1519 CI). 하한이 26 에 닿거나 의존을 손으로
-  // 옮겼으면(undici 자신의 fetch) 이 ignore 의 이유가 사라졌다.
+  // undici 8 의 Agent 는 Node 22·24 내장 fetch 가 거절하고 Node 26 은 받는다(#1519 CI). ignore 의 전제는 셋이다 — 하한 < 26 ·
+  // 범위가 7 메이저 하나(`^7 || ^8` 은 이미 8 을 들인다 — Grok 레그) · undici 에서 Agent 만 가져와 내장 fetch 에 넘긴다.
   'npm /node undici': {
     shape: MAJOR,
     check: (r) => {
-      const [e, u] = [facts.nodeEnginesMajor(r), facts.undiciMajor(r)]
-      if (e < 26 && u === 7) return null
-      return `해제 조건 충족 — engines 하한 Node ${e} · undici ^${u}. 하한 Node 로 connect-timeout 시험을 다시 재고 이 ignore 를 지운다`
+      const e = facts.nodeEnginesMajor(r)
+      if (e >= 26) return `해제 조건 충족 — engines 하한 Node ${e}. 하한 Node 로 connect-timeout 시험을 다시 재고 이 ignore 를 지운다`
+      const range = facts.undiciRange(r)
+      if (!/^\^7(\.\d+){0,2}$/.test(range)) return `undici 범위 "${range}" 가 ^7 하나가 아니다 — ignore(메이저)의 전제가 움직였다. Node 22·24 내장 fetch 와 함께 다시 판정한다`
+      if (!facts.undiciAgentOnly(r)) return 'node/src/connect-pool.ts 가 undici 에서 Agent 말고 다른 것을 가져온다(자신의 fetch?) — ignore 의 이유가 바뀌었다. 다시 판정한다'
+      return null
     },
   },
   'nuget /dotnet Microsoft.Extensions.DependencyInjection.Abstractions': { shape: MAJOR, check: net8 },
