@@ -21,9 +21,7 @@ final class RealmAdmin
      *
      * @internal
      */
-    public function __construct(private readonly Keycloak $kc, private readonly string $realm)
-    {
-    }
+    public function __construct(private readonly Keycloak $kc, private readonly string $realm) {}
 
     /**
      * ⚠️ The fschmtt client holds the credentials and the token, so it is not shown.
