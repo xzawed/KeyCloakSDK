@@ -1,8 +1,9 @@
-"""`GroupsResource` — group CRUD. Wraps `KeycloakAdmin` and converts python-keycloak
-exceptions to SDK exceptions with `_translate.call`."""
+"""`GroupsResource` — group CRUD and group members. Wraps `KeycloakAdmin` and converts
+python-keycloak exceptions to SDK exceptions with `_translate.call`."""
 
 from __future__ import annotations
 
+import builtins
 from typing import Any
 
 from keycloak import KeycloakAdmin
@@ -48,3 +49,13 @@ class GroupsResource:
     def delete(self, group_id: str) -> None:
         segment = path_segment(group_id)
         write_call(lambda: self._admin.delete_group(segment))
+
+    def members(
+        self, group_id: str, first: int = 0, max: int = 100
+    ) -> builtins.list[dict[str, Any]]:
+        """Lists one page of the group's members (user representations). Always sends `first`
+        and `max`: exactly one request, never every page."""
+        # `builtins.list` — in this class body `list` is the method above, not the type.
+        segment = path_segment(group_id)
+        query: dict[str, Any] = {"first": first, "max": max}
+        return list_call(lambda: self._admin.get_group_members(segment, query))

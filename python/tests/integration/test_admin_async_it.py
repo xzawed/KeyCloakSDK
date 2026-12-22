@@ -178,6 +178,38 @@ async def test_group_crud_lifecycle(keycloak_url: str) -> None:
                 await kc.admin.groups.delete(gid)
 
 
+async def test_role_mapping_and_group_membership_flow(keycloak_url: str) -> None:
+    """sync 와 같다 — 관계 일곱을 한 흐름으로 돈다."""
+    async with AsyncKeycloakClient.create(_config(keycloak_url)) as kc:
+        username = unique_name("e2e-rel-user-async")
+        role_name = unique_name("e2e-rel-role-async")
+        group_name = unique_name("e2e-rel-group-async")
+        user_id = await kc.admin.users.create({"username": username, "enabled": True})
+        await kc.admin.roles.create({"name": role_name})
+        gid = await kc.admin.groups.create({"name": group_name})
+        try:
+            role = await kc.admin.roles.get(role_name)
+            mapped = await kc.admin.users.realm_roles(user_id)
+            assert all(r["name"] != role_name for r in mapped)
+            await kc.admin.users.add_realm_roles(user_id, [role])
+            mapped = await kc.admin.users.realm_roles(user_id)
+            assert any(r["name"] == role_name for r in mapped)
+            await kc.admin.users.remove_realm_roles(user_id, [role])
+            mapped = await kc.admin.users.realm_roles(user_id)
+            assert all(r["name"] != role_name for r in mapped)
+
+            await kc.admin.users.join_group(user_id, gid)
+            assert any(g["id"] == gid for g in await kc.admin.users.groups(user_id))
+            assert any(u["id"] == user_id for u in await kc.admin.groups.members(gid, 0, 10))
+            await kc.admin.users.leave_group(user_id, gid)
+            assert all(g["id"] != gid for g in await kc.admin.users.groups(user_id, 0, 10))
+            assert all(u["id"] != user_id for u in await kc.admin.groups.members(gid))
+        finally:
+            await kc.admin.groups.delete(gid)
+            await kc.admin.roles.delete(role_name)
+            await kc.admin.users.delete(user_id)
+
+
 async def test_service_account_lists_and_updates_its_own_realm(keycloak_url: str) -> None:
     async with AsyncKeycloakClient.create(_config(keycloak_url)) as kc:
         realms = await kc.admin.realms.list()

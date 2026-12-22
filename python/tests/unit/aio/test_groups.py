@@ -105,3 +105,30 @@ async def test_update_translates_notfound():
 
     with pytest.raises(KeycloakNotFoundError):
         await AsyncGroupsResource(kc).update("missing", {})
+
+
+async def test_members_always_passes_first_and_max():
+    kc = _admin()
+    kc.a_get_group_members.return_value = [{"id": "u1", "username": "alice"}]
+
+    result = await AsyncGroupsResource(kc).members("g1")
+
+    kc.a_get_group_members.assert_awaited_once_with("g1", {"first": 0, "max": 100})
+    assert result == [{"id": "u1", "username": "alice"}]
+
+
+async def test_members_passes_the_given_page():
+    kc = _admin()
+    kc.a_get_group_members.return_value = []
+
+    await AsyncGroupsResource(kc).members("g1", first=5, max=7)
+
+    kc.a_get_group_members.assert_awaited_once_with("g1", {"first": 5, "max": 7})
+
+
+async def test_members_translates_notfound():
+    kc = _admin()
+    kc.a_get_group_members.side_effect = KeycloakGetError("no", response_code=404)
+
+    with pytest.raises(KeycloakNotFoundError):
+        await AsyncGroupsResource(kc).members("missing")

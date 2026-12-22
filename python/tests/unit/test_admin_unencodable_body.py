@@ -67,7 +67,12 @@ WRITES: dict[str, tuple[str, Callable[[Any, Any], Any]]] = {
     "roles.update": ("PUT", lambda a, rep: a.roles.update("ro", rep)),
     "realms.create": ("POST", lambda a, rep: a.realms.create(rep)),
     "realms.update": ("PUT", lambda a, rep: a.realms.update("re", rep)),
+    # 본문이 representation 의 배열인 쓰기 — 원소 하나로 싣는다.
+    "users.add_realm_roles": ("POST", lambda a, rep: a.users.add_realm_roles("u1", [rep])),
+    "users.remove_realm_roles": ("DELETE", lambda a, rep: a.users.remove_realm_roles("u1", [rep])),
 }
+#: 본문을 받는 파사드 연산의 이름 — 쓰기 열 둘과 역할 매핑 둘.
+_TAKES_A_BODY = {"create", "update", "add_realm_roles", "remove_realm_roles"}
 
 
 def _cyclic() -> dict[str, Any]:
@@ -142,7 +147,9 @@ def _handler(idp: _Idp) -> type[BaseHTTPRequestHandler]:
                 with idp.lock:
                     idp.admin.append(self.command)
                     idp.bodies.append(body)
-                self.send_response(201 if self.command == "POST" else 204)
+                # 역할 매핑의 POST 는 204 다(python-keycloak 이 그것만 받는다) — create 는 201.
+                created = self.command == "POST" and not path.endswith("/role-mappings/realm")
+                self.send_response(201 if created else 204)
                 self.send_header("Location", f"{idp.url}{path}/new-id")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -151,6 +158,7 @@ def _handler(idp: _Idp) -> type[BaseHTTPRequestHandler]:
 
         do_POST = _serve
         do_PUT = _serve
+        do_DELETE = _serve
 
     return Handler
 
@@ -182,7 +190,7 @@ async def _client(lane: str, url: str) -> AsyncIterator[Any]:
 def test_the_table_is_every_write_operation() -> None:
     # 쓰기 연산이 새로 생기면 이 표에 칸이 생길 때까지 운다 — 파사드 전수 표(OPS)에서
     # 본문을 받는 것을 뽑는다.
-    takes_a_body = {op for op in OPS if op.rpartition(".")[2] in {"create", "update"}}
+    takes_a_body = {op for op in OPS if op.rpartition(".")[2] in _TAKES_A_BODY}
     assert takes_a_body == set(WRITES)
 
 

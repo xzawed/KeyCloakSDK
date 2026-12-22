@@ -1,6 +1,6 @@
-"""`AsyncUsersResource` — user CRUD (async). Wraps the `a_*` methods of `KeycloakAdmin` and
-converts python-keycloak exceptions to SDK exceptions with `acall`. The async mirror of sync
-`UsersResource`."""
+"""`AsyncUsersResource` — user CRUD, realm role mappings and group membership (async). Wraps the
+`a_*` methods of `KeycloakAdmin` and converts python-keycloak exceptions to SDK exceptions with
+`acall`. The async mirror of sync `UsersResource`."""
 
 from __future__ import annotations
 
@@ -60,3 +60,42 @@ class AsyncUsersResource:
     async def delete(self, user_id: str) -> None:
         segment = path_segment(user_id)
         await awrite_call(self._admin.a_delete_user(segment))
+
+    async def realm_roles(self, user_id: str) -> list[dict[str, Any]]:
+        """Lists the realm roles mapped **directly** to the user — the async mirror of sync
+        `UsersResource.realm_roles` (not the effective roles)."""
+        segment = path_segment(user_id)
+        return await alist_call(self._admin.a_get_realm_roles_of_user(segment))
+
+    async def add_realm_roles(self, user_id: str, roles: list[dict[str, Any]]) -> None:
+        """Maps realm roles (role representations, as `roles.get(name)` returns) to the user."""
+        segment = path_segment(user_id)
+        encodable(roles)
+        await awrite_call(self._admin.a_assign_realm_roles(segment, roles))
+
+    async def remove_realm_roles(self, user_id: str, roles: list[dict[str, Any]]) -> None:
+        """Removes direct realm role mappings (role representations) from the user."""
+        segment = path_segment(user_id)
+        encodable(roles)
+        await awrite_call(self._admin.a_delete_realm_roles_of_user(segment, roles))
+
+    async def groups(self, user_id: str, first: int = 0, max: int = 100) -> list[dict[str, Any]]:
+        """Lists one page of the user's groups (brief representations) — the async mirror of sync
+        `UsersResource.groups`; always sends `first` and `max` (one request)."""
+        segment = path_segment(user_id)
+        query: dict[str, Any] = {"first": first, "max": max}
+        return await alist_call(
+            self._admin.a_get_user_groups(segment, query, brief_representation=True)
+        )
+
+    async def join_group(self, user_id: str, group_id: str) -> None:
+        """Adds the user to the group."""
+        user = path_segment(user_id)
+        group = path_segment(group_id)
+        await awrite_call(self._admin.a_group_user_add(user, group))
+
+    async def leave_group(self, user_id: str, group_id: str) -> None:
+        """Removes the user from the group."""
+        user = path_segment(user_id)
+        group = path_segment(group_id)
+        await awrite_call(self._admin.a_group_user_remove(user, group))

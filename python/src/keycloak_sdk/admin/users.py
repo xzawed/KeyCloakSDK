@@ -1,5 +1,5 @@
-"""`UsersResource` — user CRUD. Wraps `KeycloakAdmin` and converts python-keycloak
-exceptions to SDK exceptions with `_translate.call`."""
+"""`UsersResource` — user CRUD, realm role mappings and group membership. Wraps
+`KeycloakAdmin` and converts python-keycloak exceptions to SDK exceptions with `_translate.call`."""
 
 from __future__ import annotations
 
@@ -61,3 +61,45 @@ class UsersResource:
     def delete(self, user_id: str) -> None:
         segment = path_segment(user_id)
         write_call(lambda: self._admin.delete_user(segment))
+
+    def realm_roles(self, user_id: str) -> list[dict[str, Any]]:
+        """Lists the realm roles mapped **directly** to the user (`role-mappings/realm`) — not the
+        effective roles reached through composites or groups."""
+        segment = path_segment(user_id)
+        return list_call(lambda: self._admin.get_realm_roles_of_user(segment))
+
+    def add_realm_roles(self, user_id: str, roles: list[dict[str, Any]]) -> None:
+        """Maps realm roles to the user. `roles` are role representations — pass what
+        `roles.get(name)` returns (it carries both `id` and `name`)."""
+        segment = path_segment(user_id)
+        encodable(roles)
+        write_call(lambda: self._admin.assign_realm_roles(segment, roles))
+
+    def remove_realm_roles(self, user_id: str, roles: list[dict[str, Any]]) -> None:
+        """Removes direct realm role mappings from the user. `roles` are role representations,
+        as for `add_realm_roles`."""
+        segment = path_segment(user_id)
+        encodable(roles)
+        write_call(lambda: self._admin.delete_realm_roles_of_user(segment, roles))
+
+    def groups(self, user_id: str, first: int = 0, max: int = 100) -> list[dict[str, Any]]:
+        """Lists one page of the groups the user is a member of, as brief representations
+        (Keycloak's default for this endpoint — no `attributes`). Always sends `first` and `max`:
+        exactly one request, never every page."""
+        segment = path_segment(user_id)
+        query: dict[str, Any] = {"first": first, "max": max}
+        return list_call(
+            lambda: self._admin.get_user_groups(segment, query, brief_representation=True)
+        )
+
+    def join_group(self, user_id: str, group_id: str) -> None:
+        """Adds the user to the group."""
+        user = path_segment(user_id)
+        group = path_segment(group_id)
+        write_call(lambda: self._admin.group_user_add(user, group))
+
+    def leave_group(self, user_id: str, group_id: str) -> None:
+        """Removes the user from the group."""
+        user = path_segment(user_id)
+        group = path_segment(group_id)
+        write_call(lambda: self._admin.group_user_remove(user, group))

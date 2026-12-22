@@ -76,6 +76,15 @@ OPS: dict[str, tuple[str, Callable[[Any], Any]]] = {
     "users.find_by_username": ("GET", lambda a: a.users.find_by_username("alice")),
     "users.update": ("PUT", lambda a: a.users.update("u1", {"username": "alice"})),
     "users.delete": ("DELETE", lambda a: a.users.delete("u1")),
+    "users.realm_roles": ("GET", lambda a: a.users.realm_roles("u1")),
+    "users.add_realm_roles": ("POST", lambda a: a.users.add_realm_roles("u1", [{"name": "ro"}])),
+    "users.remove_realm_roles": (
+        "DELETE",
+        lambda a: a.users.remove_realm_roles("u1", [{"name": "ro"}]),
+    ),
+    "users.groups": ("GET", lambda a: a.users.groups("u1", 0, 10)),
+    "users.join_group": ("PUT", lambda a: a.users.join_group("u1", "g1")),
+    "users.leave_group": ("DELETE", lambda a: a.users.leave_group("u1", "g1")),
     "clients.create": ("POST", lambda a: a.clients.create({"clientId": "c"})),
     "clients.get": ("GET", lambda a: a.clients.get("c1")),
     "clients.find_by_client_id": ("GET", lambda a: a.clients.find_by_client_id("c")),
@@ -86,6 +95,7 @@ OPS: dict[str, tuple[str, Callable[[Any], Any]]] = {
     "groups.list": ("GET", lambda a: a.groups.list(0, 10)),
     "groups.update": ("PUT", lambda a: a.groups.update("g1", {"name": "g"})),
     "groups.delete": ("DELETE", lambda a: a.groups.delete("g1")),
+    "groups.members": ("GET", lambda a: a.groups.members("g1", 0, 10)),
     "roles.create": ("POST", lambda a: a.roles.create({"name": "ro"})),
     "roles.get": ("GET", lambda a: a.roles.get("ro")),
     "roles.list": ("GET", lambda a: a.roles.list()),
@@ -101,8 +111,11 @@ OPS: dict[str, tuple[str, Callable[[Any], Any]]] = {
 LISTS = {
     "users.search",
     "users.find_by_username",
+    "users.realm_roles",
+    "users.groups",
     "clients.find_by_client_id",
     "groups.list",
+    "groups.members",
     "roles.list",
     "realms.list",
 }
@@ -221,8 +234,9 @@ def test_the_table_is_every_public_facade_operation(resource: str) -> None:
     for cls in _RESOURCES[resource]:
         public = {name for name in vars(cls) if not name.startswith("_")}
         assert public == table, f"{cls.__name__}: 공개 {sorted(public)} ≠ 표 {sorted(table)}"
-    # 26 = 그 25 + users.find_by_username(2026-12-18, 목록 본문).
-    assert len(OPS) == 26 and len(LISTS) == 6 and set(OPS) >= LISTS
+    # 26 = 그 25 + users.find_by_username(2026-12-18, 목록 본문). 33 = 그 26 + 관계 일곱
+    # (users 의 realm 역할 매핑 셋 · 그룹 소속 셋, groups.members — 목록 셋).
+    assert len(OPS) == 33 and len(LISTS) == 9 and set(OPS) >= LISTS
 
 
 @pytest.mark.parametrize("op", sorted(OPS))
