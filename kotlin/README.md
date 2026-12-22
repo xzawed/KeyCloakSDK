@@ -101,6 +101,17 @@ val config = KeycloakConfig(
 )
 ```
 
+**Extra parameters on the login URL** — `createAuthorizationRequest(redirectUri, extraParams)` adds your own parameters next to the ones the SDK sets:
+
+```kotlin
+val request = client.auth.createAuthorizationRequest(
+    "https://app.example.com/callback",
+    mapOf("login_hint" to "alice@example.com", "prompt" to "login"), // also kc_idp_hint, ui_locales, acr_values, max_age, ...
+)
+```
+
+A name the SDK sets or that does not belong on this URL (`state`, `redirect_uri`, `client_secret`, `response_mode`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, a name repeated ignoring case, and a value that cannot be encoded as UTF-8 throw `KeycloakConfigException`.
+
 To look a user up by exact username, call `admin.users().findByUsername("alice")` — it returns the user or `null`, and throws `KeycloakAdminException.Conflict` if Keycloak ever returns two; `users().search(...)` is a substring match.
 
 To map realm roles to a user, pass the representations `admin.roles().get(name)` returns (they carry both `id` and `name`) to `admin.users().addRealmRoles(userId, roles)` / `removeRealmRoles(userId, roles)`; `realmRoles(userId)` lists the roles mapped directly to the user (not the effective set). Group membership is `admin.users().joinGroup(userId, groupId)` / `leaveGroup(userId, groupId)`, listed by `admin.users().groups(userId, first, max)` and `admin.groups().members(groupId, first, max)`.
