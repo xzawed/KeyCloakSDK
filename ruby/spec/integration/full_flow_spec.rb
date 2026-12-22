@@ -197,6 +197,33 @@ RSpec.describe "Keycloak full flow", :integration do
     client&.close
   end
 
+  # 다른 realm — master 의 서비스 계정(realm 역할 `admin`) 하나로 `for_realm` 을 지나 it-realm 의 사용자를 만들고 읽고 지운다.
+  it "administers a user of another realm through for_realm with a service account in master" do
+    suffix = SecureRandom.hex(4)
+    master = ->(id, secret) { KeycloakSdk::Config.new(server_url: @base, realm: "master", client_id: id, client_secret: secret) }
+    bootstrap = KeycloakSdk::Admin::AdminClient.new(
+      config: master.call("admin-cli", nil), token_provider: Struct.new(:access_token).new(fetch_master_token)
+    )
+    cid = bootstrap.clients.create({ clientId: "ruby-it-master-#{suffix}", secret: "not-a-real-secret-#{suffix}",
+                                     serviceAccountsEnabled: true, standardFlowEnabled: false })
+    account = bootstrap.raw.get("admin/realms/master/clients/#{cid}/service-account-user").body
+    bootstrap.users.add_realm_roles(account["id"], [bootstrap.roles.get("admin")])
+
+    kc = KeycloakSdk::KeycloakClient.new(master.call("ruby-it-master-#{suffix}", "not-a-real-secret-#{suffix}"))
+    tenant = kc.admin.for_realm("it-realm")
+    username = "ruby-it-other-realm-#{suffix}"
+    uid = tenant.users.create({ username: username, enabled: true })
+    expect(tenant.users.get(uid)["username"]).to eq(username)
+    expect(kc.admin.users.find_by_username(username)).to be_nil # 설정한 realm(master)에는 없다
+    tenant.users.delete(uid)
+    expect { tenant.users.get(uid) }.to raise_error(KeycloakSdk::NotFoundError)
+  ensure
+    best_effort { tenant.users.delete(uid) } if uid
+    best_effort { bootstrap.clients.delete(cid) } if cid
+    kc&.close
+    bootstrap&.close
+  end
+
   private
 
   # it-client 로 하는 비밀번호 그랜트의 HTTP 상태 — SDK 는 이 그랜트를 감싸지 않는다.

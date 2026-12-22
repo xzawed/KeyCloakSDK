@@ -30,6 +30,20 @@ module KeycloakSdk
         Groups.new(@conn, @config.realm)
       end
 
+      # The same `users` · `clients` · `roles` · `groups` for another realm, as a `RealmAdmin`.
+      #
+      # Only the realm in the request path changes. The token is still obtained in the configured realm, so the service
+      # account needs admin rights in the other realm (a client in `master` can be given them for any realm). The view
+      # shares this client's connection and token, sends nothing when it is created, and ends when the client is closed.
+      #
+      # ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide
+      # what the server allows, and with a `master` account that is every realm.
+      #
+      # Raises `ConfigError` for a name `Config` refuses as its realm: nil, blank, "." or "..".
+      def for_realm(realm)
+        RealmAdmin.new(@conn, realm)
+      end
+
       # Escape hatch: the internal Faraday connection (base = {server_url}/, bearer attached automatically).
       def raw
         @conn
