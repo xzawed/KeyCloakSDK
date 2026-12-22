@@ -103,3 +103,98 @@ def test_delete_translates_notfound():
 
     with pytest.raises(KeycloakNotFoundError):
         UsersResource(kc).delete("missing")
+
+
+# --- 관계: realm 역할 매핑(직접 매핑만) · 그룹 소속 ---------------------------------------------
+
+_ROLES = [{"id": "ro1", "name": "viewer"}]
+
+
+def test_realm_roles_returns_the_direct_realm_role_mappings():
+    kc = _admin()
+    kc.get_realm_roles_of_user.return_value = _ROLES
+
+    result = UsersResource(kc).realm_roles("u1")
+
+    kc.get_realm_roles_of_user.assert_called_once_with("u1")
+    assert result == _ROLES
+
+
+def test_add_realm_roles_delegates_the_representations_and_returns_none():
+    kc = _admin()
+
+    result = UsersResource(kc).add_realm_roles("u1", _ROLES)
+
+    kc.assign_realm_roles.assert_called_once_with("u1", _ROLES)
+    assert result is None
+
+
+def test_remove_realm_roles_delegates_the_representations_and_returns_none():
+    kc = _admin()
+
+    result = UsersResource(kc).remove_realm_roles("u1", _ROLES)
+
+    kc.delete_realm_roles_of_user.assert_called_once_with("u1", _ROLES)
+    assert result is None
+
+
+def test_groups_always_passes_first_and_max():
+    # python-keycloak 은 query 에 first · max 가 둘 다 없으면 모든 페이지를 긁는다 —
+    # 기본값도 넘긴다.
+    kc = _admin()
+    kc.get_user_groups.return_value = [{"id": "g1", "name": "eng"}]
+
+    result = UsersResource(kc).groups("u1")
+
+    kc.get_user_groups.assert_called_once_with(
+        "u1", {"first": 0, "max": 100}, brief_representation=True
+    )
+    assert result == [{"id": "g1", "name": "eng"}]
+
+
+def test_groups_passes_the_given_page():
+    kc = _admin()
+    kc.get_user_groups.return_value = []
+
+    UsersResource(kc).groups("u1", first=5, max=7)
+
+    kc.get_user_groups.assert_called_once_with(
+        "u1", {"first": 5, "max": 7}, brief_representation=True
+    )
+
+
+def test_join_group_delegates_and_returns_none():
+    kc = _admin()
+
+    result = UsersResource(kc).join_group("u1", "g1")
+
+    kc.group_user_add.assert_called_once_with("u1", "g1")
+    assert result is None
+
+
+def test_leave_group_delegates_and_returns_none():
+    kc = _admin()
+
+    result = UsersResource(kc).leave_group("u1", "g1")
+
+    kc.group_user_remove.assert_called_once_with("u1", "g1")
+    assert result is None
+
+
+@pytest.mark.parametrize(
+    ("lower", "act"),
+    [
+        ("get_realm_roles_of_user", lambda r: r.realm_roles("missing")),
+        ("assign_realm_roles", lambda r: r.add_realm_roles("missing", _ROLES)),
+        ("delete_realm_roles_of_user", lambda r: r.remove_realm_roles("missing", _ROLES)),
+        ("get_user_groups", lambda r: r.groups("missing")),
+        ("group_user_add", lambda r: r.join_group("missing", "g1")),
+        ("group_user_remove", lambda r: r.leave_group("missing", "g1")),
+    ],
+)
+def test_relations_translate_notfound(lower, act):
+    kc = _admin()
+    getattr(kc, lower).side_effect = KeycloakGetError("no", response_code=404)
+
+    with pytest.raises(KeycloakNotFoundError):
+        act(UsersResource(kc))

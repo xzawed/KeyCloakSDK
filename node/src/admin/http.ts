@@ -394,10 +394,13 @@ export async function readOne<T>(http: AdminHttp, path: string): Promise<T | nul
   return (await successBody(res, 'object')) as T
 }
 
-/** Update/delete — the 2xx body is not read. Like admin-client, DELETE also carries a JSON body (`{}`). */
+/**
+ * Update/delete, and a POST that creates nothing (a role mapping) — the 2xx body is not read. Like admin-client, DELETE
+ * also carries a JSON body (`{}`, or the role array a mapping removal names).
+ */
 export async function write(
   http: AdminHttp,
-  method: 'PUT' | 'DELETE',
+  method: 'PUT' | 'DELETE' | 'POST',
   path: string,
   body: unknown,
 ): Promise<void> {

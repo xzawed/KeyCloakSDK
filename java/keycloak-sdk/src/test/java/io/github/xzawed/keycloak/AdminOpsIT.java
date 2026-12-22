@@ -286,6 +286,49 @@ class AdminOpsIT {
   }
 
   /**
+   * The seven relation methods on a real server — a realm role mapped to a user (the representation
+   * {@link RolesResource#get(String)} returns, carrying id and name) appears in {@code realmRoles} and is gone after
+   * {@code removeRealmRoles}; a group joined appears in the user's {@code groups} and in the group's {@code members}, and in
+   * neither after {@code leaveGroup}. The user, role and group are uniquely named and removed in {@code finally}.
+   */
+  @Test
+  void relations_realmRoleMapping_and_groupMembership() {
+    try (KeycloakClient client = KeycloakClient.create(config())) {
+      var admin = client.admin();
+      String suffix = UUID.randomUUID().toString();
+      String roleName = "java-it-rel-role-" + suffix;
+      RoleRepresentation newRole = new RoleRepresentation();
+      newRole.setName(roleName);
+      admin.roles().create(newRole);
+      UserRepresentation newUser = new UserRepresentation();
+      newUser.setUsername("java-it-rel-user-" + suffix);
+      newUser.setEnabled(true);
+      String userId = admin.users().create(newUser);
+      GroupRepresentation newGroup = new GroupRepresentation();
+      newGroup.setName("java-it-rel-group-" + suffix);
+      String groupId = admin.groups().create(newGroup);
+      try {
+        RoleRepresentation role = admin.roles().get(roleName).orElseThrow();
+        admin.users().addRealmRoles(userId, List.of(role));
+        assertTrue(admin.users().realmRoles(userId).stream().anyMatch(r -> roleName.equals(r.getName())));
+        admin.users().removeRealmRoles(userId, List.of(role));
+        assertTrue(admin.users().realmRoles(userId).stream().noneMatch(r -> roleName.equals(r.getName())));
+
+        admin.users().joinGroup(userId, groupId);
+        assertTrue(admin.users().groups(userId, 0, 100).stream().anyMatch(g -> groupId.equals(g.getId())));
+        assertTrue(admin.groups().members(groupId, 0, 100).stream().anyMatch(u -> userId.equals(u.getId())));
+        admin.users().leaveGroup(userId, groupId);
+        assertTrue(admin.users().groups(userId, 0, 100).stream().noneMatch(g -> groupId.equals(g.getId())));
+        assertTrue(admin.groups().members(groupId, 0, 100).stream().noneMatch(u -> userId.equals(u.getId())));
+      } finally {
+        deleteQuietly(() -> admin.users().delete(userId));
+        deleteQuietly(() -> admin.groups().delete(groupId));
+        deleteQuietly(() -> admin.roles().delete(roleName));
+      }
+    }
+  }
+
+  /**
    * list·update가 실서버에 반영되는지. ⚠️ update 셋은 전부 경로(주소)와 body(새 값)를
    * 분리해 넘긴다 — 합치면 rename이 조용한 no-op이 된다.
    */

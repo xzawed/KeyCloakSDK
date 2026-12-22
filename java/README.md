@@ -96,6 +96,8 @@ try (KeycloakClient client = KeycloakClient.create(config)) {
 }
 ```
 
+To map realm roles to a user, pass the representations `admin().roles().get(name)` holds (they carry both `id` and `name`) to `admin().users().addRealmRoles(userId, roles)` / `removeRealmRoles(userId, roles)`; `realmRoles(userId)` lists the roles mapped directly to the user (not the effective set). Group membership is `admin().users().joinGroup(userId, groupId)` / `leaveGroup(userId, groupId)`, listed by `admin().users().groups(userId, first, max)` and `admin().groups().members(groupId, first, max)`.
+
 > **Audience on a default realm** — `validate()` requires the token's `aud` to contain `expectedAudience`, which defaults to your `clientId`. A stock Keycloak realm does *not* put the client id into a client-credentials token's `aud`, so on a default realm step 2 fails. To fix it, either set `.expectedAudience("my-api")` to the audience your realm actually issues (also the right setting when the token targets a resource server rather than the requesting client), or add an *Audience* protocol mapper to the client in Keycloak.
 
 ### Client authentication without a secret (`tls_client_auth`)

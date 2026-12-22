@@ -243,7 +243,7 @@ public final class AdminClient implements AutoCloseable {
   public UsersResource users() {
     URI users = collection("users");
     return new UsersResource(raw().realm(config.getRealm()).users(), users,
-        AdminPath.items(keycloak, users, UserResource.class));
+        AdminPath.items(keycloak, users, UserResource.class), AdminPath.items(keycloak, users, GroupMembership.class));
   }
 
   /** Client CRUD facade (WBS 4.4). */

@@ -163,6 +163,36 @@ def test_group_crud_lifecycle(kc: KeycloakClient) -> None:
             kc.admin.groups.delete(gid)
 
 
+def test_role_mapping_and_group_membership_flow(kc: KeycloakClient) -> None:
+    """관계 일곱 — realm 역할 부여 · 회수(사용자의 직접 매핑 목록으로 확인)와 그룹 가입 ·
+    탈퇴(사용자의 그룹 · 그룹 멤버 양쪽으로 확인). 역할은 `roles.get(name)` 이 돌려준
+    representation(id · name 둘 다)으로 넘긴다. 사용자 · 역할 · 그룹은 `finally` 가 지운다."""
+    username = unique_name("e2e-rel-user")
+    role_name = unique_name("e2e-rel-role")
+    group_name = unique_name("e2e-rel-group")
+    user_id = kc.admin.users.create({"username": username, "enabled": True})
+    kc.admin.roles.create({"name": role_name})
+    gid = kc.admin.groups.create({"name": group_name})
+    try:
+        role = kc.admin.roles.get(role_name)
+        assert all(r["name"] != role_name for r in kc.admin.users.realm_roles(user_id))
+        kc.admin.users.add_realm_roles(user_id, [role])
+        assert any(r["name"] == role_name for r in kc.admin.users.realm_roles(user_id))
+        kc.admin.users.remove_realm_roles(user_id, [role])
+        assert all(r["name"] != role_name for r in kc.admin.users.realm_roles(user_id))
+
+        kc.admin.users.join_group(user_id, gid)
+        assert any(g["id"] == gid for g in kc.admin.users.groups(user_id))
+        assert any(u["id"] == user_id for u in kc.admin.groups.members(gid, 0, 10))
+        kc.admin.users.leave_group(user_id, gid)
+        assert all(g["id"] != gid for g in kc.admin.users.groups(user_id, 0, 10))
+        assert all(u["id"] != user_id for u in kc.admin.groups.members(gid))
+    finally:
+        kc.admin.groups.delete(gid)
+        kc.admin.roles.delete(role_name)
+        kc.admin.users.delete(user_id)
+
+
 def test_service_account_lists_and_updates_its_own_realm(kc: KeycloakClient) -> None:
     # 서비스 계정은 보통 자기 realm만 본다 — 전체 목록을 가정하지 않고 포함 여부만 본다.
     assert any(r["realm"] == "it-realm" for r in kc.admin.realms.list())

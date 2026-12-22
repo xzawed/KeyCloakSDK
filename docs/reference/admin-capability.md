@@ -52,7 +52,7 @@ Three things worth knowing about these operations:
 
 ### Scope
 
-The facade wraps these five families and nothing else. Everything else goes through `raw`: their sub-resources (role mappings, group membership, client roles, client secrets, user credentials and sessions, realm cache clearing) and these Admin API families:
+The facade wraps these five families, users' realm-role mappings and group membership (each README). The rest goes through `raw`: other sub-resources (client roles, client secrets, user credentials and sessions, realm cache clearing) and these Admin API families:
 
 <!-- admin-scope:out-of-facade -->
 identity providers · client scopes · authentication flows · components · organizations · attack detection · client policies · user storage providers · server info · workflows · shared signals (SSF)

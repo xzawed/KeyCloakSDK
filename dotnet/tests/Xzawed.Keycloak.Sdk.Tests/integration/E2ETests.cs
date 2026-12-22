@@ -169,6 +169,36 @@ public class E2ETests
                 await BestEffortAsync(() => admin.Groups.DeleteAsync(groupId));
         }
 
+        // 7b) relations — realm role mapping (raw) and group membership (typed join · leave · user groups, raw members).
+        // The role goes in as the representation Roles.GetAsync returned (id and name both set): the SDK resolves no names.
+        var relUserId = await admin.Users.CreateAsync(new UserRepresentation { Username = Unique("e2e-rel-user"), Enabled = true });
+        var relRoleName = Unique("e2e-rel-role");
+        string? relGroupId = null;
+        try
+        {
+            await admin.Roles.CreateAsync(new RoleRepresentation { Name = relRoleName });
+            var role = await admin.Roles.GetAsync(relRoleName);
+            await admin.Users.AddRealmRolesAsync(relUserId, new[] { role });
+            Assert.Contains(await admin.Users.RealmRolesAsync(relUserId), r => r.Name == relRoleName);
+            await admin.Users.RemoveRealmRolesAsync(relUserId, new[] { role });
+            Assert.DoesNotContain(await admin.Users.RealmRolesAsync(relUserId), r => r.Name == relRoleName);
+
+            relGroupId = await admin.Groups.CreateAsync(new GroupRepresentation { Name = Unique("e2e-rel-group") });
+            await admin.Users.JoinGroupAsync(relUserId, relGroupId);
+            Assert.Contains(await admin.Users.GroupsAsync(relUserId), g => g.Id == relGroupId);
+            Assert.Contains(await admin.Groups.MembersAsync(relGroupId), u => u.Id == relUserId);
+            await admin.Users.LeaveGroupAsync(relUserId, relGroupId);
+            Assert.DoesNotContain(await admin.Users.GroupsAsync(relUserId), g => g.Id == relGroupId);
+            Assert.DoesNotContain(await admin.Groups.MembersAsync(relGroupId), u => u.Id == relUserId);
+        }
+        finally
+        {
+            if (relGroupId is not null)
+                await BestEffortAsync(() => admin.Groups.DeleteAsync(relGroupId));
+            await BestEffortAsync(() => admin.Roles.DeleteAsync(relRoleName));
+            await BestEffortAsync(() => admin.Users.DeleteAsync(relUserId));
+        }
+
         // 8) realms: get current (typed, it-client's own realm-management scope) + create/delete throwaway.
         //
         // Real-server finding (confirmed independently with curl against the live container): creating a

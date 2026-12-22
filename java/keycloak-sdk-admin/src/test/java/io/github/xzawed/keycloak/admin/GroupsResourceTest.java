@@ -125,4 +125,27 @@ class GroupsResourceTest {
     verify(gr).update(rep);
   }
 
+  /** 그룹 멤버 — 그 그룹({@link AdminPath#items} 의 조각)의 {@code members(first, max)}. */
+  @Test void members_pagesTheGroupsMembers() {
+    org.keycloak.admin.client.resource.GroupsResource kc =
+        mock(org.keycloak.admin.client.resource.GroupsResource.class);
+    GroupResource gr = mock(GroupResource.class);
+    when(kc.group("g1")).thenReturn(gr);
+    org.keycloak.representations.idm.UserRepresentation member = new org.keycloak.representations.idm.UserRepresentation();
+    when(gr.members(3, 4)).thenReturn(List.of(member));
+
+    assertEquals(List.of(member), new GroupsResource(kc, GROUPS, kc::group).members("g1", 3, 4));
+    verify(gr).members(3, 4);
+  }
+
+  @Test void members_missingGroup_translatesNotFound() {
+    org.keycloak.admin.client.resource.GroupsResource kc =
+        mock(org.keycloak.admin.client.resource.GroupsResource.class);
+    GroupResource gr = mock(GroupResource.class);
+    when(kc.group("missing")).thenReturn(gr);
+    when(gr.members(0, 10)).thenThrow(new NotFoundException());
+
+    GroupsResource groups = new GroupsResource(kc, GROUPS, kc::group);
+    assertThrows(KeycloakNotFoundException.class, () -> groups.members("missing", 0, 10));
+  }
 }

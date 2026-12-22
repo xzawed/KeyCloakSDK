@@ -6,7 +6,8 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 
 /// <summary>
 /// The fifteen facade methods that put a caller value into the admin path — get · update · delete × users · clients ·
-/// groups · roles (by name) · realms (by realm name) — under the sealed rule of batch w:
+/// groups · roles (by name) · realms (by realm name) — and the seven relation methods (role mappings · group membership,
+/// nine value positions: join · leave take a user and a group), whose value sits mid-path, under the sealed rule of batch w:
 /// <list type="bullet">
 /// <item>(a) <c>"."</c> and <c>".."</c> are refused before any admin request, as <see cref="KeycloakTransportException"/>
 /// with the message all nine SDKs share and no cause. Sent, the client resolved the dot segment onto the realm path, and
@@ -22,8 +23,8 @@ public sealed class AdminPathSegmentTests
 {
     private const string DotSegment = "admin request failed: a path segment cannot be \".\" or \"..\"";
 
-    /// <summary>A facade method: its verb, the path before the caller value, and the call.</summary>
-    private sealed record Method(string Verb, string Prefix, Func<AdminClient, string, Task> Run);
+    /// <summary>A facade method: its verb, the path before the caller value, the call, and the target after the value.</summary>
+    private sealed record Method(string Verb, string Prefix, Func<AdminClient, string, Task> Run, string Suffix = "");
 
     private static readonly Dictionary<string, Method> Methods = new()
     {
@@ -42,6 +43,18 @@ public sealed class AdminPathSegmentTests
         ["Realms.GetAsync"] = new("GET", "/admin/realms/", (a, v) => a.Realms.GetAsync(v)),
         ["Realms.UpdateAsync"] = new("PUT", "/admin/realms/", (a, v) => a.Realms.UpdateAsync(v, new RealmRepresentation())),
         ["Realms.DeleteAsync"] = new("DELETE", "/admin/realms/", (a, v) => a.Realms.DeleteAsync(v)),
+        // Relations — the value is one segment mid-path; the other position of join · leave holds a plain value.
+        ["Users.RealmRolesAsync"] = new("GET", "/admin/realms/r/users/", (a, v) => a.Users.RealmRolesAsync(v), "/role-mappings/realm"),
+        ["Users.AddRealmRolesAsync"] = new("POST", "/admin/realms/r/users/",
+            (a, v) => a.Users.AddRealmRolesAsync(v, Array.Empty<RoleRepresentation>()), "/role-mappings/realm"),
+        ["Users.RemoveRealmRolesAsync"] = new("DELETE", "/admin/realms/r/users/",
+            (a, v) => a.Users.RemoveRealmRolesAsync(v, Array.Empty<RoleRepresentation>()), "/role-mappings/realm"),
+        ["Users.GroupsAsync"] = new("GET", "/admin/realms/r/users/", (a, v) => a.Users.GroupsAsync(v), "/groups?first=0&max=100"),
+        ["Users.JoinGroupAsync(user)"] = new("PUT", "/admin/realms/r/users/", (a, v) => a.Users.JoinGroupAsync(v, "g"), "/groups/g"),
+        ["Users.JoinGroupAsync(group)"] = new("PUT", "/admin/realms/r/users/u/groups/", (a, v) => a.Users.JoinGroupAsync("u", v)),
+        ["Users.LeaveGroupAsync(user)"] = new("DELETE", "/admin/realms/r/users/", (a, v) => a.Users.LeaveGroupAsync(v, "g"), "/groups/g"),
+        ["Users.LeaveGroupAsync(group)"] = new("DELETE", "/admin/realms/r/users/u/groups/", (a, v) => a.Users.LeaveGroupAsync("u", v)),
+        ["Groups.MembersAsync"] = new("GET", "/admin/realms/r/groups/", (a, v) => a.Groups.MembersAsync(v), "/members?first=0&max=100"),
     };
 
     /// <summary>Value → the segment it must be sent as. <c>"..."</c> is a legal segment, sent as is.</summary>
@@ -90,10 +103,19 @@ public sealed class AdminPathSegmentTests
     private static readonly HashSet<string> NullThrewOnMain =
         new() { "Roles.GetAsync", "Roles.UpdateAsync", "Roles.DeleteAsync", "Realms.UpdateAsync", "Realms.DeleteAsync" };
 
-    /// <summary>GET answers an empty JSON object, every other verb 204 — the call succeeds whatever the path.</summary>
-    private static KeepAliveIdp Idp() => new(req => req.Method == "GET"
-        ? KeepAliveIdp.Resp.Json("{}")
-        : KeepAliveIdp.Resp.Empty(204));
+    /// <summary>The relation methods, which main did not have: a null id is refused with <see cref="ArgumentNullException"/>
+    /// before any request — sent as <c>""</c>, it would address the collection (<c>…/users//groups</c>).</summary>
+    private static readonly HashSet<string> NullRefused = Methods.Keys.Where(k => Methods[k].Suffix.Length > 0
+        || k.EndsWith("(group)", StringComparison.Ordinal)).ToHashSet();
+
+    /// <summary>GET answers an empty JSON object — an empty array for the relation listings, whose value cannot hold a raw
+    /// <c>/</c> — every other verb 204: the call succeeds whatever the path.</summary>
+    private static KeepAliveIdp Idp() => new(req => req.Method != "GET"
+        ? KeepAliveIdp.Resp.Empty(204)
+        : req.Path.EndsWith("/role-mappings/realm", StringComparison.Ordinal) || req.Path.EndsWith("/members", StringComparison.Ordinal)
+          || req.Path.StartsWith("/admin/realms/r/users/", StringComparison.Ordinal) && req.Path.EndsWith("/groups", StringComparison.Ordinal)
+            ? KeepAliveIdp.Resp.Json("[]")
+            : KeepAliveIdp.Resp.Json("{}"));
 
     private static string[] AdminRequests(KeepAliveIdp idp) =>
         idp.Seen.Where(r => r.Path.StartsWith("/admin/", StringComparison.Ordinal)).Select(r => $"{r.Method} {r.Target}").ToArray();
@@ -138,7 +160,7 @@ public sealed class AdminPathSegmentTests
 
         var ex = await Record.ExceptionAsync(() => m.Run(admin, value));
 
-        var want = $"{m.Verb} {m.Prefix}{segment}";
+        var want = $"{m.Verb} {m.Prefix}{segment}{m.Suffix}";
         var sent = AdminRequests(idp);
         Assert.True(ex is null && sent.Length == 1 && sent[0] == want,
             $"[{method}(\"{value}\")] want exactly \"{want}\" and no exception — got sent [{string.Join(", ", sent)}], "
@@ -159,7 +181,7 @@ public sealed class AdminPathSegmentTests
 
         var sent = AdminRequests(idp);
         var shown = $"sent [{string.Join(", ", sent)}], {ex?.GetType().FullName ?? "no exception"} \"{ex?.Message}\"";
-        if (NullThrewOnMain.Contains(method))
+        if (NullThrewOnMain.Contains(method) || NullRefused.Contains(method))
             Assert.True(ex is ArgumentNullException && sent.Length == 0, $"[{method}(null)] want ArgumentNullException and no admin request — got {shown}");
         else
             Assert.True(ex is null && sent.Length == 1 && sent[0] == $"{m.Verb} {m.Prefix}",
@@ -179,7 +201,7 @@ public sealed class AdminPathSegmentTests
         for (var b = 0; b < 0x80; b++)
         {
             var c = (char)b;
-            var want = $"{m.Verb} {m.Prefix}v{(char.IsAsciiLetterOrDigit(c) || "-._~".Contains(c) ? c.ToString() : $"%{b:X2}")}";
+            var want = $"{m.Verb} {m.Prefix}v{(char.IsAsciiLetterOrDigit(c) || "-._~".Contains(c) ? c.ToString() : $"%{b:X2}")}{m.Suffix}";
             var before = AdminRequests(idp).Length;
             var ex = await Record.ExceptionAsync(() => m.Run(admin, "v" + c));
             var sent = AdminRequests(idp)[before..];

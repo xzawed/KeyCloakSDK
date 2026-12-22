@@ -35,6 +35,12 @@ module KeycloakSdk
         request { @conn.delete("admin/realms/#{esc(@realm)}/groups/#{esc(id)}", &SettleBody::MARK) }
         nil
       end
+
+      # The users who are members of the group, with Keycloak's query parameters as keywords (`first:`, `max:` …).
+      def members(group_id, **params)
+        path = "admin/realms/#{esc(@realm)}/groups/#{esc(group_id)}/members"
+        request { @conn.get(path, params, &SettleBody::LIST) }.body
+      end
     end
   end
 end

@@ -73,6 +73,18 @@ client.close
 
 The five admin resources — `users` / `clients` / `roles` / `groups` / `realms` — offer symmetric CRUD, and `client.admin.raw` is the escape hatch to the underlying bearer-authenticated `Faraday::Connection`. `users.list(username:)` is a substring match; `users.find_by_username(username)` returns the one user with exactly that username as a Hash, `nil` when there is none, and raises `KeycloakSdk::ConflictError` if the server returns two.
 
+Role mappings and group membership go through the facade too. Pass the role Hash as `roles.get` returns it (the SDK does not resolve names); `realm_roles` lists the user's direct realm role mappings only, not roles reached through a composite or a group:
+
+```ruby
+admin = client.admin
+role = admin.roles.get("editor")
+admin.users.add_realm_roles(user_id, [role]) # remove_realm_roles takes the same Array
+admin.users.realm_roles(user_id)
+admin.users.join_group(user_id, group_id)    # leave_group(user_id, group_id) undoes it
+admin.users.groups(user_id, first: 0, max: 20)
+admin.groups.members(group_id, first: 0, max: 20)
+```
+
 When an admin resource call (not `raw`) gets HTTP 401, the SDK passes the bearer it sent to the token provider's optional `invalidate(token)` and raises the 401 error as before, without resending. The built-in provider then drops that token if it is still the cached one, so the next call fetches a new token. A provider of your own can implement `invalidate(token)` to do the same.
 
 ## Security defaults

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xzawed\Keycloak\Tests\Integration;
 
+use Fschmtt\Keycloak\Collection\RoleCollection;
 use Fschmtt\Keycloak\Http\Criteria;
 use Fschmtt\Keycloak\Representation\Client as ClientRepresentation;
 use Fschmtt\Keycloak\Representation\Group;
@@ -184,6 +185,66 @@ final class FullFlowIT extends TestCase
         } finally {
             if ($groupId !== null) {
                 self::deleteIfPresent(static fn () => $groups->delete($groupId));
+            }
+        }
+    }
+
+    /**
+     * 관계 일곱 — realm 역할을 사용자에게 매핑했다 푼다(realmRoles · addRealmRoles · removeRealmRoles), 사용자가 그룹에 들었다
+     * 나간다(groups · joinGroup · leaveGroup · groups()->members). 쓰기마다 양쪽에서 되읽는다. 역할은 `roles()->get()` 이 돌려준
+     * 그대로(id · name 둘 다) 넘긴다 — 파사드가 문서화한 모양이다.
+     */
+    public function testAdminRelations(): void
+    {
+        $admin = self::$client->admin();
+        $users = $admin->users();
+        $roles = $admin->roles();
+        $groups = $admin->groups();
+        $suffix = bin2hex(random_bytes(4));
+        $username = "php-it-rel-user-{$suffix}";
+        $roleName = "php-it-rel-role-{$suffix}";
+        $groupName = "php-it-rel-group-{$suffix}";
+        $userId = null;
+        $groupId = null;
+
+        try {
+            $users->create(new User(username: $username, enabled: true));
+            $userId = $users->findIdByUsername($username);
+            self::assertNotNull($userId);
+            $roles->create(new Role(name: $roleName));
+            $role = $roles->get($roleName);
+            self::assertIsString($role->jsonSerialize()['id'] ?? null, 'roles()->get() returns the id the mapping needs');
+
+            $hasRole = static fn (): bool => \in_array($roleName, array_map(static fn (Role $r): ?string => $r->getName(), $users->realmRoles($userId)->all()), true);
+            self::assertFalse($hasRole(), 'the role is mapped before addRealmRoles');
+            $users->addRealmRoles($userId, new RoleCollection([$role]));
+            self::assertTrue($hasRole(), 'realmRoles does not list the role after addRealmRoles');
+            $users->removeRealmRoles($userId, new RoleCollection([$role]));
+            self::assertFalse($hasRole(), 'realmRoles still lists the role after removeRealmRoles');
+
+            $groups->create(new Group(name: $groupName));
+            $listed = array_values(array_filter($groups->all()->all(), static fn (Group $g): bool => $g->getName() === $groupName));
+            self::assertCount(1, $listed);
+            $groupId = $listed[0]->getId();
+            self::assertNotNull($groupId);
+
+            $page = new Criteria(['first' => 0, 'max' => 100]);
+            $membership = static fn (): array => [
+                \in_array($groupId, array_map(static fn (Group $g): ?string => $g->getId(), $users->groups($userId, $page)->all()), true),
+                \in_array($userId, array_map(static fn (User $u): ?string => $u->getId(), $groups->members($groupId, $page)->all()), true),
+            ];
+            self::assertSame([false, false], $membership(), "before joinGroup: [user's groups, group's members]");
+            $users->joinGroup($userId, $groupId);
+            self::assertSame([true, true], $membership(), "after joinGroup: [user's groups, group's members]");
+            $users->leaveGroup($userId, $groupId);
+            self::assertSame([false, false], $membership(), "after leaveGroup: [user's groups, group's members]");
+        } finally {
+            if ($groupId !== null) {
+                self::deleteIfPresent(static fn () => $groups->delete($groupId));
+            }
+            self::deleteIfPresent(static fn () => $roles->delete($roleName));
+            if ($userId !== null) {
+                self::deleteIfPresent(static fn () => $users->delete($userId));
             }
         }
     }

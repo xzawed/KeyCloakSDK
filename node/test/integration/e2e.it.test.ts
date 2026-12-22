@@ -284,4 +284,36 @@ describe('Keycloak E2E (testcontainers · 실제 Keycloak 26.6)', () => {
       }
     })
   })
+
+  // 관계 메서드 일곱 — 역할 매핑(realm 직접 매핑)과 그룹 가입 · 멤버를 실서버로 한 흐름에 돈다. 역할은 `roles.get` 이
+  // 돌려준 representation(id · name)을 그대로 넘긴다. 사용자 · 역할 · 그룹은 finally 가 지운다(정리 오류는 삼킨다).
+  it('relations: addRealmRoles → realmRoles → removeRealmRoles · joinGroup → groups · members → leaveGroup', async () => {
+    const admin = await client.admin()
+    const suffix = randomUUID().slice(0, 8)
+    const roleName = `node-it-rel-role-${suffix}`
+    await admin.roles.create({ name: roleName })
+    let userId: string | undefined
+    let groupId: string | undefined
+    try {
+      userId = await admin.users.create({ username: `node-it-rel-user-${suffix}`, enabled: true })
+      const role = await admin.roles.get(roleName)
+
+      await admin.users.addRealmRoles(userId, [role])
+      expect((await admin.users.realmRoles(userId)).map((r) => r.name)).toContain(roleName)
+      await admin.users.removeRealmRoles(userId, [role])
+      expect((await admin.users.realmRoles(userId)).map((r) => r.name)).not.toContain(roleName)
+
+      groupId = await admin.groups.create({ name: `node-it-rel-grp-${suffix}` })
+      await admin.users.joinGroup(userId, groupId)
+      expect((await admin.users.groups(userId)).map((g) => g.id)).toContain(groupId)
+      expect((await admin.groups.members(groupId)).map((u) => u.id)).toContain(userId)
+      await admin.users.leaveGroup(userId, groupId)
+      expect((await admin.users.groups(userId)).map((g) => g.id)).not.toContain(groupId)
+      expect((await admin.groups.members(groupId)).map((u) => u.id)).not.toContain(userId)
+    } finally {
+      if (groupId !== undefined) await admin.groups.delete(groupId).catch(() => undefined)
+      if (userId !== undefined) await admin.users.delete(userId).catch(() => undefined)
+      await admin.roles.delete(roleName).catch(() => undefined)
+    }
+  })
 })

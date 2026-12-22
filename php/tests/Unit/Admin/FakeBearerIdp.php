@@ -88,14 +88,18 @@ trait FakeBearerIdp
         return 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.' . $payload . '.c2ln';
     }
 
-    /** The token endpoint mints `$token` (`expires_in` = `$expiresIn`); every admin GET answers `$status` with `$body` (`application/json`). */
-    private static function serve(string $token, int $status, string $body, int $expiresIn = 300): void
+    /**
+     * The token endpoint mints `$token` (`expires_in` = `$expiresIn`); every admin GET answers `$status` with `$body`
+     * (`application/json`), every other admin request `$writeStatus` with no body.
+     */
+    private static function serve(string $token, int $status, string $body, int $expiresIn = 300, int $writeStatus = 204): void
     {
         file_put_contents(self::$dir . '/state.json', json_encode([
             'body_hex' => bin2hex(json_encode(['access_token' => $token, 'token_type' => 'Bearer', 'expires_in' => $expiresIn], JSON_THROW_ON_ERROR)),
             'admin_hex' => bin2hex($body),
             'admin_type' => 'application/json',
             'admin_status' => $status,
+            'write_status' => $writeStatus,
         ], JSON_THROW_ON_ERROR));
     }
 

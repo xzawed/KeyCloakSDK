@@ -1,9 +1,10 @@
-"""`AsyncGroupsResource` — group CRUD (async). Wraps the `a_*` methods of `KeycloakAdmin` and
-converts python-keycloak exceptions to SDK exceptions with `acall`. The async mirror of sync
-`GroupsResource`."""
+"""`AsyncGroupsResource` — group CRUD and group members (async). Wraps the `a_*` methods of
+`KeycloakAdmin` and converts python-keycloak exceptions to SDK exceptions with `acall`. The async
+mirror of sync `GroupsResource`."""
 
 from __future__ import annotations
 
+import builtins
 from typing import Any
 
 from keycloak import KeycloakAdmin
@@ -48,3 +49,13 @@ class AsyncGroupsResource:
     async def delete(self, group_id: str) -> None:
         segment = path_segment(group_id)
         await awrite_call(self._admin.a_delete_group(segment))
+
+    async def members(
+        self, group_id: str, first: int = 0, max: int = 100
+    ) -> builtins.list[dict[str, Any]]:
+        """Lists one page of the group's members — the async mirror of sync
+        `GroupsResource.members`; always sends `first` and `max` (one request)."""
+        # `builtins.list` — in this class body `list` is the method above, not the type.
+        segment = path_segment(group_id)
+        query: dict[str, Any] = {"first": first, "max": max}
+        return await alist_call(self._admin.a_get_group_members(segment, query))

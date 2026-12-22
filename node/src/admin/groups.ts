@@ -1,4 +1,5 @@
 import type GroupRepresentation from '@keycloak/keycloak-admin-client/lib/defs/groupRepresentation.js'
+import type UserRepresentation from '@keycloak/keycloak-admin-client/lib/defs/userRepresentation.js'
 import { call, requireFound } from './call.js'
 import { type AdminHttp, adminPath, create, omit, orEmpty, read, readOne, write } from './http.js'
 
@@ -60,5 +61,15 @@ export class GroupsResource {
 
   async delete(id: string): Promise<void> {
     await call(() => write(this.http, 'DELETE', adminPath(this.realm, 'groups', id), {}))
+  }
+
+  /** The users who are members of the group (pagination first/max). */
+  async members(groupId: string, first = 0, max = 100): Promise<UserRepresentation[]> {
+    return call(() =>
+      read<UserRepresentation[]>(this.http, adminPath(this.realm, 'groups', groupId, 'members'), [
+        ['first', first],
+        ['max', max],
+      ]),
+    )
   }
 }

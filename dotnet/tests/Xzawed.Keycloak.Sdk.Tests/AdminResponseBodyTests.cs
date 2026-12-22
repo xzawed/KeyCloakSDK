@@ -76,6 +76,10 @@ public sealed class AdminResponseBodyTests
         new("raw Realms.CreateAsync", "POST", "/admin/realms", false, async a => { await a.Realms.CreateAsync(new RealmRepresentation { Realm = "x" }); return null; }),
         new("raw Realms.UpdateAsync", "PUT", "/admin/realms/x", false, async a => { await a.Realms.UpdateAsync("x", new RealmRepresentation { Realm = "x" }); return null; }),
         new("raw Realms.DeleteAsync", "DELETE", "/admin/realms/x", false, async a => { await a.Realms.DeleteAsync("x"); return null; }),
+        new("raw Users.AddRealmRolesAsync", "POST", "/admin/realms/r/users/u1/role-mappings/realm", false, async a => { await a.Users.AddRealmRolesAsync("u1", new[] { new RoleRepresentation { Name = "n" } }); return null; }),
+        new("raw Users.RemoveRealmRolesAsync", "DELETE", "/admin/realms/r/users/u1/role-mappings/realm", false, async a => { await a.Users.RemoveRealmRolesAsync("u1", new[] { new RoleRepresentation { Name = "n" } }); return null; }),
+        new("typed Users.JoinGroupAsync", "PUT", "/admin/realms/r/users/u1/groups/g1", false, async a => { await a.Users.JoinGroupAsync("u1", "g1"); return null; }),
+        new("typed Users.LeaveGroupAsync", "DELETE", "/admin/realms/r/users/u1/groups/g1", false, async a => { await a.Users.LeaveGroupAsync("u1", "g1"); return null; }),
     };
 
     public static IEnumerable<object[]> WriteNames => Writes.Select(w => new object[] { w.Name });

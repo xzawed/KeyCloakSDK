@@ -694,9 +694,17 @@ struct Echo;
 impl Respond for Echo {
     fn respond(&self, req: &Request) -> ResponseTemplate {
         let path = req.url.path();
-        let list = ["/users", "/clients", "/roles", "/groups", "/admin/realms"]
-            .iter()
-            .any(|tail| path.ends_with(tail));
+        let list = [
+            "/users",
+            "/clients",
+            "/roles",
+            "/groups",
+            "/admin/realms",
+            "/role-mappings/realm",
+            "/members",
+        ]
+        .iter()
+        .any(|tail| path.ends_with(tail));
         match req.method.as_str() {
             "GET" if list => ResponseTemplate::new(200).set_body_json(serde_json::json!([])),
             "GET" => ResponseTemplate::new(200).set_body_json(serde_json::json!({})),
@@ -843,11 +851,27 @@ fn group() -> GroupRepresentation {
     }
 }
 
+/// 역할 매핑 본문 — 둘을 두어 배열의 순서 · 구분자도 와이어에 실린다.
+fn roles() -> Vec<RoleRepresentation> {
+    vec![
+        RoleRepresentation {
+            id: Some("r 1".into()),
+            name: Some("reader é".into()),
+            ..Default::default()
+        },
+        role(),
+    ]
+}
+/// 둘째 경로 조각(그룹 id) — 첫째와 **다르게** 둔다(같으면 두 인자를 뒤바꾼 구현이 같은 와이어를 낸다).
+fn other(id: &str) -> String {
+    format!("g{}", id.chars().rev().collect::<String>())
+}
+
 fn d<T: std::fmt::Debug>(r: T) -> String {
     format!("{r:?}")
 }
 
-/// 파사드 메서드 스물여섯 — `search_users` 는 username 이 있을 때와 없을 때 둘이다.
+/// 파사드 메서드 서른셋 — `search_users` 는 username 이 있을 때와 없을 때 둘이다.
 #[derive(Clone, Copy, Debug)]
 enum Method {
     CreateUser,
@@ -877,9 +901,16 @@ enum Method {
     ListGroups,
     UpdateGroup,
     DeleteGroup,
+    UserRealmRoles,
+    AddUserRealmRoles,
+    RemoveUserRealmRoles,
+    UserGroups,
+    JoinGroup,
+    LeaveGroup,
+    GroupMembers,
 }
 
-const METHODS: [Method; 27] = [
+const METHODS: [Method; 34] = [
     Method::CreateUser,
     Method::GetUser,
     Method::SearchUsers,
@@ -907,6 +938,13 @@ const METHODS: [Method; 27] = [
     Method::ListGroups,
     Method::UpdateGroup,
     Method::DeleteGroup,
+    Method::UserRealmRoles,
+    Method::AddUserRealmRoles,
+    Method::RemoveUserRealmRoles,
+    Method::UserGroups,
+    Method::JoinGroup,
+    Method::LeaveGroup,
+    Method::GroupMembers,
 ];
 
 /// 파사드로 부른 결과(성공이면 그 값의 `Debug`).
@@ -939,6 +977,13 @@ async fn via_facade(a: &AdminClient, m: Method, id: &str) -> String {
         Method::ListGroups => d(a.list_groups(1, 2).await),
         Method::UpdateGroup => d(a.update_group(id, group()).await),
         Method::DeleteGroup => d(a.delete_group(id).await),
+        Method::UserRealmRoles => d(a.user_realm_roles(id).await),
+        Method::AddUserRealmRoles => d(a.add_user_realm_roles(id, roles()).await),
+        Method::RemoveUserRealmRoles => d(a.remove_user_realm_roles(id, roles()).await),
+        Method::UserGroups => d(a.user_groups(id, 4, 6).await),
+        Method::JoinGroup => d(a.join_group(id, &other(id)).await),
+        Method::LeaveGroup => d(a.leave_group(id, &other(id)).await),
+        Method::GroupMembers => d(a.group_members(id, 8, 11).await),
     }
 }
 
@@ -1069,10 +1114,35 @@ async fn via_crate(a: &AdminClient, m: Method, realm: &str, id: &str) -> String 
             .realm_groups_with_group_id_delete(realm, id)
             .await
             .map(drop)),
+        Method::UserRealmRoles => d(k
+            .realm_users_with_user_id_role_mappings_realm_get(realm, id)
+            .await),
+        Method::AddUserRealmRoles => d(k
+            .realm_users_with_user_id_role_mappings_realm_post(realm, id, roles())
+            .await
+            .map(drop)),
+        Method::RemoveUserRealmRoles => d(k
+            .realm_users_with_user_id_role_mappings_realm_delete(realm, id, roles())
+            .await
+            .map(drop)),
+        Method::UserGroups => d(k
+            .realm_users_with_user_id_groups_get(realm, id, None, Some(4), Some(6), None)
+            .await),
+        Method::JoinGroup => d(k
+            .realm_users_with_user_id_groups_with_group_id_put(realm, id, &other(id))
+            .await
+            .map(drop)),
+        Method::LeaveGroup => d(k
+            .realm_users_with_user_id_groups_with_group_id_delete(realm, id, &other(id))
+            .await
+            .map(drop)),
+        Method::GroupMembers => d(k
+            .realm_groups_with_group_id_members_get(realm, id, None, Some(8), Some(11))
+            .await),
     }
 }
 
-/// 파사드 메서드 스물여섯(+ `search_users` 의 username 없는 갈래)이 `raw()` 의 crate 메서드와 **같은 요청**을 보내고
+/// 파사드 메서드 서른셋(+ `search_users` 의 username 없는 갈래)이 `raw()` 의 crate 메서드와 **같은 요청**을 보내고
 /// **같은 결과**를 낸다 — 메서드 · URL(경로의 퍼센트 인코딩 · 쿼리와 그 순서) · 머리 전부 · 본문 바이트. realm 과
 /// id(이름·username 으로도 쓴다)에 바이트 0x00–0x7F 전부와 비ASCII 를 넣되 **서로 다르게** 두어(둘이 같으면 인자를
 /// 뒤바꾼 구현이 같은 와이어를 낸다), server_url 에 경로 접두(`/auth/`)를 둔다. 경로에 실리는 realm · id 는

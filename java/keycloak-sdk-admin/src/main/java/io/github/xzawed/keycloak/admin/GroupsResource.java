@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import org.keycloak.admin.client.resource.GroupResource;
 import org.keycloak.representations.idm.GroupRepresentation;
+import org.keycloak.representations.idm.UserRepresentation;
 
 /**
  * {@code groups()} resource facade (WBS 4.7). Wraps the official admin-client's
@@ -79,5 +80,14 @@ public final class GroupsResource {
   public void delete(String id) {
     String segment = AdminPath.segment(id);
     AdminExceptions.run(() -> items.apply(segment).remove());
+  }
+
+  /**
+   * The group's direct members, one page ({@code GET …/groups/{id}/members?first=&max=}). A missing group throws
+   * {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException}.
+   */
+  public List<UserRepresentation> members(String groupId, int first, int max) {
+    String segment = AdminPath.segment(groupId);
+    return AdminExceptions.readList(() -> items.apply(segment).members(first, max));
   }
 }

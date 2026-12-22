@@ -98,3 +98,82 @@ func (r *UsersResource) Delete(ctx context.Context, id string) error {
 	}
 	return run(ctx, r.a, func(ctx context.Context) error { return r.a.gc.DeleteUser(withoutBody(ctx), tok, r.a.realmPath(), seg) })
 }
+
+// RealmRoles returns the realm roles mapped to the user directly (GET …/users/{id}/role-mappings/realm) — not the
+// effective set: roles reached through a composite role or a group are not listed. ErrNotFound if the user is absent.
+func (r *UsersResource) RealmRoles(ctx context.Context, userID string) ([]*gocloak.Role, error) {
+	seg, tok, err := r.a.segmentToken(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.Role, error) {
+		return r.a.gc.GetRealmRolesByUserID(ctx, tok, r.a.realmPath(), seg)
+	})
+}
+
+// AddRealmRoles maps realm roles to the user (POST …/users/{id}/role-mappings/realm, the roles as the JSON body). Pass the
+// representations Roles.Get returns — the SDK sends them as given and resolves no names.
+func (r *UsersResource) AddRealmRoles(ctx context.Context, userID string, roles []gocloak.Role) error {
+	seg, tok, err := r.a.writeSegmentToken(ctx, userID, roles)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.AddRealmRoleToUser(withoutBody(ctx), tok, r.a.realmPath(), seg, roles)
+	})
+}
+
+// RemoveRealmRoles unmaps realm roles from the user (DELETE …/users/{id}/role-mappings/realm, the roles as the JSON
+// body) — the direct mapping only, as RealmRoles lists it.
+func (r *UsersResource) RemoveRealmRoles(ctx context.Context, userID string, roles []gocloak.Role) error {
+	seg, tok, err := r.a.writeSegmentToken(ctx, userID, roles)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.DeleteRealmRoleFromUser(withoutBody(ctx), tok, r.a.realmPath(), seg, roles)
+	})
+}
+
+// Groups returns the groups the user is a member of, with pagination (GET …/users/{id}/groups?first&max).
+func (r *UsersResource) Groups(ctx context.Context, userID string, first, max int) ([]*gocloak.Group, error) {
+	seg, tok, err := r.a.segmentToken(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	params := gocloak.GetGroupsParams{First: &first, Max: &max}
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.Group, error) {
+		return r.a.gc.GetUserGroups(ctx, tok, r.a.realmPath(), seg, params)
+	})
+}
+
+// JoinGroup makes the user a member of the group (PUT …/users/{id}/groups/{groupId}). Both ids are one path segment
+// each; "." and ".." are refused (pathSegment) — the user id first.
+func (r *UsersResource) JoinGroup(ctx context.Context, userID, groupID string) error {
+	useg, err := pathSegment(userID)
+	if err != nil {
+		return err
+	}
+	gseg, tok, err := r.a.segmentToken(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.AddUserToGroup(withoutBody(ctx), tok, r.a.realmPath(), useg, gseg)
+	})
+}
+
+// LeaveGroup removes the user from the group (DELETE …/users/{id}/groups/{groupId}); ids as in JoinGroup.
+func (r *UsersResource) LeaveGroup(ctx context.Context, userID, groupID string) error {
+	useg, err := pathSegment(userID)
+	if err != nil {
+		return err
+	}
+	gseg, tok, err := r.a.segmentToken(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.DeleteUserFromGroup(withoutBody(ctx), tok, r.a.realmPath(), useg, gseg)
+	})
+}

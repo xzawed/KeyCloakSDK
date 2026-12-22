@@ -33,7 +33,8 @@ public sealed class AdminSelfGrantRealmTests
         var rest = req.Path[admin.Length..];
         return req.Method switch
         {
-            "GET" when !rest.Contains('/') => KeepAliveIdp.Resp.Json("[]"),
+            "GET" when !rest.Contains('/') || rest.EndsWith("/role-mappings/realm", StringComparison.Ordinal)
+                || rest.EndsWith("/groups", StringComparison.Ordinal) || rest.EndsWith("/members", StringComparison.Ordinal) => KeepAliveIdp.Resp.Json("[]"),
             "GET" => KeepAliveIdp.Resp.Json("{}"),
             "POST" => KeepAliveIdp.Resp.Empty(201, $"Location: http://keycloak.test{req.Path}/id1\r\n"),
             _ => KeepAliveIdp.Resp.Empty(204),
@@ -80,6 +81,13 @@ public sealed class AdminSelfGrantRealmTests
         ("Roles.ListAsync", "GET /roles", a => a.Roles.ListAsync()),
         ("Roles.UpdateAsync", "PUT /roles/r1", a => a.Roles.UpdateAsync("r1", new RoleRepresentation())),
         ("Roles.DeleteAsync", "DELETE /roles/r1", a => a.Roles.DeleteAsync("r1")),
+        ("Users.RealmRolesAsync", "GET /users/u1/role-mappings/realm", a => a.Users.RealmRolesAsync("u1")),
+        ("Users.AddRealmRolesAsync", "POST /users/u1/role-mappings/realm", a => a.Users.AddRealmRolesAsync("u1", new[] { new RoleRepresentation { Name = "r" } })),
+        ("Users.RemoveRealmRolesAsync", "DELETE /users/u1/role-mappings/realm", a => a.Users.RemoveRealmRolesAsync("u1", new[] { new RoleRepresentation { Name = "r" } })),
+        ("Users.GroupsAsync", "GET /users/u1/groups?first=0&max=5", a => a.Users.GroupsAsync("u1", 0, 5)),
+        ("Users.JoinGroupAsync", "PUT /users/u1/groups/g1", a => a.Users.JoinGroupAsync("u1", "g1")),
+        ("Users.LeaveGroupAsync", "DELETE /users/u1/groups/g1", a => a.Users.LeaveGroupAsync("u1", "g1")),
+        ("Groups.MembersAsync", "GET /groups/g1/members?first=0&max=5", a => a.Groups.MembersAsync("g1", 0, 5)),
     };
 
     public static IEnumerable<object[]> MethodCells =>

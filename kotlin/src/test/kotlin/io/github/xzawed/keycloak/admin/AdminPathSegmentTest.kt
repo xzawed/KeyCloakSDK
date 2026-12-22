@@ -24,6 +24,12 @@ private const val APS_DOT_SEGMENT = "admin request failed: a path segment cannot
 private const val APS_UNENCODABLE = "admin request failed: a path segment has no valid UTF-8 encoding"
 private val APS_TOKEN = """{"access_token":"good","token_type":"Bearer","expires_in":300}""".toByteArray()
 private val APS_EMPTY_OBJECT = "{}".toByteArray()
+private val APS_EMPTY_ARRAY = "[]".toByteArray()
+private const val APS_USERS = "/admin/realms/$APS_REALM/users/"
+
+// 목록을 돌려주는 읽기의 경로 — 서버는 그 GET 에 `[]` 를 답한다(목록 읽기는 최상위 배열만 쓴다).
+private fun apsListRead(rawPath: String): Boolean =
+    rawPath.endsWith("/role-mappings/realm") || rawPath.endsWith("/groups") || rawPath.endsWith("/members")
 
 // 값 → 나가야 할 조각(봉인된 규칙의 ENCODED 칸). é 는 소스 인코딩에 기대지 않게 코드 포인트로 쓴다.
 private val APS_ENCODED: List<Pair<String, String>> =
@@ -35,6 +41,9 @@ private val APS_ENCODED: List<Pair<String, String>> =
         "%2E%2E" to "%252E%252E",
         ";" to "%3B",
         "..." to "...",
+        "%2F" to "%252F",
+        "?x" to "%3Fx",
+        "a/b" to "a%2Fb",
     )
 
 /**
@@ -49,17 +58,37 @@ private val APS_ENCODED: List<Pair<String, String>> =
  * 답한다.
  */
 internal class AdminPathSegmentTest {
-    // 파사드 메서드 하나 — 이름 · HTTP 동사 · 컬렉션(realms 는 null — 경로가 `/admin/realms/<조각>`) · 부르기.
+    // 파사드 메서드(의 경로 인자) 하나 — 이름 · HTTP 동사 · 컬렉션(realms 는 null — 경로가 `/admin/realms/<조각>`) · 부르기. [target] 이
+    // 있으면 그것이 조각 → 날것 대상이다(관계 메서드 — 조각이 마지막이 아니거나 쿼리가 붙는다).
     private class Method(
         val name: String,
         val verb: String,
         val collection: String?,
+        val target: ((String) -> String)? = null,
         val call: suspend (AdminClient, String) -> Unit,
     )
 
-    // 열다섯 — update 는 파사드가 받는 가장 작은 표현을 싣는다.
+    // 열다섯 CRUD 와 관계 일곱의 경로 인자 아홉(joinGroup · leaveGroup 은 사용자 · 그룹 두 자리) — update 는 파사드가 받는 가장 작은
+    // 표현을 싣는다. 목록 읽기의 대상은 쿼리까지 날것 그대로다.
     private val methods: List<Method> =
         listOf(
+            Method("users.realmRoles", "GET", null, { s -> "$APS_USERS$s/role-mappings/realm" }) { a, v -> a.users().realmRoles(v) },
+            Method("users.addRealmRoles", "POST", null, { s -> "$APS_USERS$s/role-mappings/realm" }) { a, v ->
+                a.users().addRealmRoles(v, listOf(RoleRepresentation()))
+            },
+            Method("users.removeRealmRoles", "DELETE", null, { s -> "$APS_USERS$s/role-mappings/realm" }) { a, v ->
+                a.users().removeRealmRoles(v, listOf(RoleRepresentation()))
+            },
+            Method("users.groups", "GET", null, { s -> "$APS_USERS$s/groups?first=0&max=10" }) { a, v -> a.users().groups(v, 0, 10) },
+            Method("users.joinGroup(user)", "PUT", null, { s -> "$APS_USERS$s/groups/g1" }) { a, v -> a.users().joinGroup(v, "g1") },
+            Method("users.joinGroup(group)", "PUT", null, { s -> "${APS_USERS}u1/groups/$s" }) { a, v -> a.users().joinGroup("u1", v) },
+            Method("users.leaveGroup(user)", "DELETE", null, { s -> "$APS_USERS$s/groups/g1" }) { a, v -> a.users().leaveGroup(v, "g1") },
+            Method("users.leaveGroup(group)", "DELETE", null, { s -> "${APS_USERS}u1/groups/$s" }) { a, v ->
+                a.users().leaveGroup("u1", v)
+            },
+            Method("groups.members", "GET", null, { s -> "/admin/realms/$APS_REALM/groups/$s/members?first=0&max=10" }) { a, v ->
+                a.groups().members(v, 0, 10)
+            },
             Method("users.get", "GET", "users") { a, v -> a.users().get(v) },
             Method("users.update", "PUT", "users") { a, v -> a.users().update(v, UserRepresentation()) },
             Method("users.delete", "DELETE", "users") { a, v -> a.users().delete(v) },
@@ -97,9 +126,10 @@ internal class AdminPathSegmentTest {
             } else {
                 adminRequests += "${ex.requestMethod} $target"
                 if (ex.requestMethod == "GET") {
+                    val body = if (apsListRead(ex.requestURI.rawPath)) APS_EMPTY_ARRAY else APS_EMPTY_OBJECT
                     ex.responseHeaders.add("Content-Type", "application/json")
-                    ex.sendResponseHeaders(200, APS_EMPTY_OBJECT.size.toLong())
-                    ex.responseBody.write(APS_EMPTY_OBJECT)
+                    ex.sendResponseHeaders(200, body.size.toLong())
+                    ex.responseBody.write(body)
                 } else {
                     ex.sendResponseHeaders(204, -1)
                 }
@@ -130,7 +160,9 @@ internal class AdminPathSegmentTest {
     private fun target(
         m: Method,
         segment: String,
-    ): String = if (m.collection == null) "/admin/realms/$segment" else "/admin/realms/$APS_REALM/${m.collection}/$segment"
+    ): String =
+        m.target?.invoke(segment)
+            ?: if (m.collection == null) "/admin/realms/$segment" else "/admin/realms/$APS_REALM/${m.collection}/$segment"
 
     private suspend fun attempt(
         m: Method,

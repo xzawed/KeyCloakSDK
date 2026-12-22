@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Keycloak.AuthServices.Sdk.Admin.Models;
 using Keycloak.AuthServices.Sdk.Admin.Requests.Users;
@@ -60,4 +61,52 @@ public sealed class UsersResource
 
     public Task DeleteAsync(string id, CancellationToken ct = default)
         => _a.WriteTypedAsync(c => c.DeleteUserAsync(_a.RealmSegment, AdminPathSegment.Encode(id), ct));
+
+    // ── Relations: realm role mappings · group membership ──
+    // Role mappings go over raw REST (Keycloak.AuthServices.Sdk 2.7.0 has no role-mapping call); membership uses the typed
+    // client, as the rest of this resource does. Every id is one path segment, and a null one is refused with
+    // ArgumentNullException before any request — these methods are new, so there is no interpolated-null behaviour to keep.
+
+    private string RealmRoleMappings(string userId)
+        => $"admin/realms/{_a.RealmSegment}/users/{AdminPathSegment.EncodeNonNull(userId)}/role-mappings/realm";
+
+    /// <summary>The realm roles mapped <b>directly</b> to the user (<c>GET …/users/{id}/role-mappings/realm</c>) — not the
+    /// ones the user holds only through a composite role or a group.</summary>
+    public async Task<IReadOnlyList<RoleRepresentation>> RealmRolesAsync(string userId, CancellationToken ct = default)
+        => await _a.GetJsonAsync<List<RoleRepresentation>>(JsonTokenType.StartArray, RealmRoleMappings(userId), ct).ConfigureAwait(false);
+
+    /// <summary>Maps realm roles to the user (<c>POST …/users/{id}/role-mappings/realm</c>, the roles as a JSON array). Pass
+    /// the representations <see cref="RolesResource.GetAsync"/> returns — the SDK does not resolve names to ids.</summary>
+    public Task AddRealmRolesAsync(string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
+        => WriteRoleMappingsAsync(HttpMethod.Post, userId, roles, ct);
+
+    /// <summary>Removes realm role mappings from the user (<c>DELETE …/users/{id}/role-mappings/realm</c>, the roles as a JSON
+    /// array, as for <see cref="AddRealmRolesAsync"/>).</summary>
+    public Task RemoveRealmRolesAsync(string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
+        => WriteRoleMappingsAsync(HttpMethod.Delete, userId, roles, ct);
+
+    private async Task WriteRoleMappingsAsync(HttpMethod verb, string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct)
+    {
+        var url = RealmRoleMappings(userId);
+        ArgumentNullException.ThrowIfNull(roles);
+        using var req = new HttpRequestMessage(verb, url) { Content = JsonContent.Create(roles.ToArray()) };
+        await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A page of the groups the user is a member of (<c>GET …/users/{id}/groups</c> with <c>first</c> and
+    /// <c>max</c>).</summary>
+    public Task<IReadOnlyList<GroupRepresentation>> GroupsAsync(string userId, int first = 0, int max = 100, CancellationToken ct = default)
+        => _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
+            (IReadOnlyList<GroupRepresentation>)(await c.GetUserGroupsAsync(_a.RealmSegment, AdminPathSegment.EncodeNonNull(userId),
+                new GetUserGroupsRequestParameters { First = first, Max = max }, ct)).ToList());
+
+    /// <summary>Adds the user to the group (<c>PUT …/users/{id}/groups/{groupId}</c>, no body).</summary>
+    public Task JoinGroupAsync(string userId, string groupId, CancellationToken ct = default)
+        => _a.WriteTypedAsync(c => c.JoinGroupAsync(_a.RealmSegment, AdminPathSegment.EncodeNonNull(userId),
+            AdminPathSegment.EncodeNonNull(groupId), ct));
+
+    /// <summary>Removes the user from the group (<c>DELETE …/users/{id}/groups/{groupId}</c>).</summary>
+    public Task LeaveGroupAsync(string userId, string groupId, CancellationToken ct = default)
+        => _a.WriteTypedAsync(c => c.LeaveGroupAsync(_a.RealmSegment, AdminPathSegment.EncodeNonNull(userId),
+            AdminPathSegment.EncodeNonNull(groupId), ct));
 }

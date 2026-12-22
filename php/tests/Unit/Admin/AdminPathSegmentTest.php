@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xzawed\Keycloak\Tests\Unit\Admin;
 
+use Fschmtt\Keycloak\Collection\RoleCollection;
 use Fschmtt\Keycloak\Representation\Client;
 use Fschmtt\Keycloak\Representation\Group;
 use Fschmtt\Keycloak\Representation\Realm;
@@ -18,8 +19,8 @@ use Xzawed\Keycloak\Admin\AdminClient;
 use Xzawed\Keycloak\KeycloakConfig;
 
 /**
- * admin 파사드가 호출자 값을 경로에 넣는 열다섯 메서드(get · update · delete × users · clients · groups · roles(이름) · realms(realm
- * 이름)) — 값 `.` · `..` 는 요청 전에 거부하고, 나머지는 한 경로 조각으로 보낸다: UTF-8 바이트 중 RFC 3986 unreserved
+ * admin 파사드가 호출자 값을 경로에 넣는 메서드 — get · update · delete × users · clients · groups · roles(이름) · realms(realm
+ * 이름) 열다섯과 관계 일곱(역할 매핑 · 그룹 멤버십 — id 둘을 받는 가입 · 탈퇴는 자리마다 한 행) — 값 `.` · `..` 는 요청 전에 거부하고, 나머지는 한 경로 조각으로 보낸다: UTF-8 바이트 중 RFC 3986 unreserved
  * (`A-Z a-z 0-9 - . _ ~`) 밖은 전부 대문자 `%XX` (묶음 w).
  *
  * ⚠️ 전에는 fschmtt 가 값을 경로 틀에 그대로 끼우고 Guzzle 이 점 조각을 풀었다 — `users()->delete('..')` 가
@@ -265,12 +266,21 @@ final class AdminPathSegmentTest extends TestCase
         if ($verb !== 'GET') {
             return ['status' => 204];
         }
+        if (str_contains($prefix, '{}')) {
+            return ['head' => '[]'];   // 관계 읽기 셋(역할 매핑 · 사용자의 그룹 · 그룹 멤버)은 목록이다
+        }
 
         return ['head' => $prefix === '/admin/realms/' ? '{"realm":"x"}' : '{"id":"x"}'];
     }
 
+    /** 조각 `$segment` 를 실은 날 요청 대상 — prefix 에 `{}` 가 있으면 그 자리에, 없으면 끝에 붙는다. */
+    private static function target(string $prefix, string $segment): string
+    {
+        return str_contains($prefix, '{}') ? str_replace('{}', $segment, $prefix) : $prefix . $segment;
+    }
+
     /**
-     * 열다섯 메서드 — [HTTP 메서드, 조각 앞의 경로, 부르는 법]. update 는 파사드가 받는 가장 작은 representation 을 준다.
+     * 메서드 — [HTTP 메서드, 조각 앞의 경로(`{}` 가 있으면 값의 자리), 부르는 법]. update 는 파사드가 받는 가장 작은 representation 을 준다.
      *
      * @return array<string, array{0: string, 1: string, 2: \Closure(AdminClient, string): mixed}>
      */
@@ -294,6 +304,16 @@ final class AdminPathSegmentTest extends TestCase
             'realms.get' => ['GET', '/admin/realms/', static fn (AdminClient $a, string $v) => $a->realms()->get($v)],
             'realms.update' => ['PUT', '/admin/realms/', static fn (AdminClient $a, string $v) => $a->realms()->update($v, new Realm())],
             'realms.delete' => ['DELETE', '/admin/realms/', static fn (AdminClient $a, string $v) => $a->realms()->delete($v)],
+            // 관계 일곱 — prefix 의 `{}` 가 값의 자리다(뒤에 경로가 더 있다). id 둘을 받는 가입 · 탈퇴는 자리마다 한 행이다.
+            'users.realmRoles' => ['GET', "$r/users/{}/role-mappings/realm", static fn (AdminClient $a, string $v) => $a->users()->realmRoles($v)],
+            'users.addRealmRoles' => ['POST', "$r/users/{}/role-mappings/realm", static fn (AdminClient $a, string $v) => $a->users()->addRealmRoles($v, new RoleCollection([new Role(name: 'x')]))],
+            'users.removeRealmRoles' => ['DELETE', "$r/users/{}/role-mappings/realm", static fn (AdminClient $a, string $v) => $a->users()->removeRealmRoles($v, new RoleCollection([new Role(name: 'x')]))],
+            'users.groups' => ['GET', "$r/users/{}/groups", static fn (AdminClient $a, string $v) => $a->users()->groups($v)],
+            'users.joinGroup · user' => ['PUT', "$r/users/{}/groups/g1", static fn (AdminClient $a, string $v) => $a->users()->joinGroup($v, 'g1')],
+            'users.joinGroup · group' => ['PUT', "$r/users/u1/groups/", static fn (AdminClient $a, string $v) => $a->users()->joinGroup('u1', $v)],
+            'users.leaveGroup · user' => ['DELETE', "$r/users/{}/groups/g1", static fn (AdminClient $a, string $v) => $a->users()->leaveGroup($v, 'g1')],
+            'users.leaveGroup · group' => ['DELETE', "$r/users/u1/groups/", static fn (AdminClient $a, string $v) => $a->users()->leaveGroup('u1', $v)],
+            'groups.members' => ['GET', "$r/groups/{}/members", static fn (AdminClient $a, string $v) => $a->groups()->members($v)],
         ];
     }
 
@@ -424,7 +444,7 @@ final class AdminPathSegmentTest extends TestCase
     public function testAnyOtherValueIsSentAsExactlyOneEncodedSegment(string $name, string $value, string $transport): void
     {
         [$verb, $prefix, $call] = self::methods()[$name];
-        $target = $prefix . self::ENCODED[$value];
+        $target = self::target($prefix, self::ENCODED[$value]);
         $this->useTransport($transport);
         $admin = new AdminClient(self::config());
         self::warm($admin->raw());   // 토큰을 지금 받는다 — 아래 기록은 그 호출의 요청만 담는다

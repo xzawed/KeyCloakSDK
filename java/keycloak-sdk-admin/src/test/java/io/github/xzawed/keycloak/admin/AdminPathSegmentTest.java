@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,8 @@ import org.keycloak.representations.idm.UserRepresentation;
  * 값 {@code .} · {@code ..} 를 admin 요청 전에 거부하고(전송 예외 · 아홉 언어 공통 문구 · 값을 인용하는 원인 없음), 그 밖의 값은 정확히
  * <b>한</b> 경로 조각으로 보낸다 — UTF-8 바이트 중 RFC 3986 unreserved({@code A-Z a-z 0-9 - . _ ~}) 밖은 전부 대문자 {@code %XX}(묶음 w).
  * 다른 레인에서는 {@code users.delete("..")} 가 HTTP 클라이언트의 점 조각 해석으로 {@code DELETE /admin/realms/<realm>/} 이 되어 실
- * Keycloak 26.6 이 realm 을 지웠다.
+ * Keycloak 26.6 이 realm 을 지웠다. 관계 일곱(realm 역할 매핑 셋 · 사용자의 그룹 · 가입 · 탈퇴 · 그룹 멤버)의 사용자 · 그룹 id 도 같은
+ * 규칙이다 — 가입 · 탈퇴의 그룹 id 는 admin-client 의 {@code @PathParam} 이 아니라 SDK 가 지은 경로로 나간다({@link GroupMembership}).
  *
  * <p>판정은 서버가 받은 <b>날것</b> 요청 대상(요청 줄의 것 — {@link java.net.URI#toString()})이다. 디코드 · 정규화한 경로로 비교하면 바로
  * 이 결함이 가려진다. 서버는 JDK HttpServer 로 토큰 요청과 admin 요청(메서드 · 날것 대상)을 적는다. GET 에는 {@code application/json}
@@ -44,6 +46,7 @@ class AdminPathSegmentTest {
   private static final byte[] TOKEN =
       "{\"access_token\":\"good\",\"token_type\":\"Bearer\",\"expires_in\":300}".getBytes(UTF_8);
   private static final byte[] EMPTY_OBJECT = "{}".getBytes(UTF_8);
+  private static final byte[] EMPTY_ARRAY = "[]".getBytes(UTF_8);
 
   /** 값 → 나가야 할 조각(봉인된 규칙의 ENCODED 칸). {@code é} 는 소스 인코딩에 기대지 않게 코드 포인트로 쓴다. */
   private static final Map<String, String> ENCODED = new LinkedHashMap<>();
@@ -56,28 +59,68 @@ class AdminPathSegmentTest {
     ENCODED.put("%2E%2E", "%252E%252E");
     ENCODED.put(";", "%3B");
     ENCODED.put("...", "...");
+    ENCODED.put("%2F", "%252F");
+    ENCODED.put("?x", "%3Fx");
+    ENCODED.put("a/b", "a%2Fb");
   }
 
-  /** 파사드 메서드 하나 — 이름 · HTTP 동사 · 컬렉션(realms 는 null — 경로가 {@code /admin/realms/<조각>}) · 부르기. */
-  private record Method(String name, String verb, String collection, BiConsumer<AdminClient, String> call) {}
+  /** 파사드 메서드(의 경로 인자) 하나 — 이름 · HTTP 동사 · 조각 → 날것 대상 · 부르기. */
+  private record Method(String name, String verb, Function<String, String> target, BiConsumer<AdminClient, String> call) {}
 
-  /** 열다섯 — update 는 파사드가 받는 가장 작은 표현을 싣는다. */
+  /** {@code /admin/realms/<realm>/<컬렉션>/<조각>}, 컬렉션이 null(realms)이면 {@code /admin/realms/<조각>}. */
+  private static Method item(String name, String verb, String collection, BiConsumer<AdminClient, String> call) {
+    return new Method(name, verb,
+        s -> collection == null ? "/admin/realms/" + s : "/admin/realms/" + REALM + "/" + collection + "/" + s, call);
+  }
+
+  private static final String USERS = "/admin/realms/" + REALM + "/users/";
+
+  /** 관계 메서드의 역할 본문 — 파사드가 받는 가장 작은 표현 하나. */
+  private static List<RoleRepresentation> oneRole() {
+    return List.of(new RoleRepresentation());
+  }
+
+  /**
+   * 열다섯 CRUD 와 관계 일곱의 경로 인자 아홉(joinGroup · leaveGroup 은 사용자 · 그룹 두 자리) — update 는 파사드가 받는 가장 작은
+   * 표현을 싣는다. 목록 읽기의 대상은 쿼리까지 날것 그대로다.
+   */
   private static final List<Method> METHODS = List.of(
-      new Method("users.get", "GET", "users", (a, v) -> a.users().get(v)),
-      new Method("users.update", "PUT", "users", (a, v) -> a.users().update(v, new UserRepresentation())),
-      new Method("users.delete", "DELETE", "users", (a, v) -> a.users().delete(v)),
-      new Method("clients.get", "GET", "clients", (a, v) -> a.clients().get(v)),
-      new Method("clients.update", "PUT", "clients", (a, v) -> a.clients().update(v, new ClientRepresentation())),
-      new Method("clients.delete", "DELETE", "clients", (a, v) -> a.clients().delete(v)),
-      new Method("groups.get", "GET", "groups", (a, v) -> a.groups().get(v)),
-      new Method("groups.update", "PUT", "groups", (a, v) -> a.groups().update(v, new GroupRepresentation())),
-      new Method("groups.delete", "DELETE", "groups", (a, v) -> a.groups().delete(v)),
-      new Method("roles.get", "GET", "roles", (a, v) -> a.roles().get(v)),
-      new Method("roles.update", "PUT", "roles", (a, v) -> a.roles().update(v, new RoleRepresentation())),
-      new Method("roles.delete", "DELETE", "roles", (a, v) -> a.roles().delete(v)),
-      new Method("realms.get", "GET", null, (a, v) -> a.realms().get(v)),
-      new Method("realms.update", "PUT", null, (a, v) -> a.realms().update(v, new RealmRepresentation())),
-      new Method("realms.delete", "DELETE", null, (a, v) -> a.realms().delete(v)));
+      item("users.get", "GET", "users", (a, v) -> a.users().get(v)),
+      item("users.update", "PUT", "users", (a, v) -> a.users().update(v, new UserRepresentation())),
+      item("users.delete", "DELETE", "users", (a, v) -> a.users().delete(v)),
+      item("clients.get", "GET", "clients", (a, v) -> a.clients().get(v)),
+      item("clients.update", "PUT", "clients", (a, v) -> a.clients().update(v, new ClientRepresentation())),
+      item("clients.delete", "DELETE", "clients", (a, v) -> a.clients().delete(v)),
+      item("groups.get", "GET", "groups", (a, v) -> a.groups().get(v)),
+      item("groups.update", "PUT", "groups", (a, v) -> a.groups().update(v, new GroupRepresentation())),
+      item("groups.delete", "DELETE", "groups", (a, v) -> a.groups().delete(v)),
+      item("roles.get", "GET", "roles", (a, v) -> a.roles().get(v)),
+      item("roles.update", "PUT", "roles", (a, v) -> a.roles().update(v, new RoleRepresentation())),
+      item("roles.delete", "DELETE", "roles", (a, v) -> a.roles().delete(v)),
+      item("realms.get", "GET", null, (a, v) -> a.realms().get(v)),
+      item("realms.update", "PUT", null, (a, v) -> a.realms().update(v, new RealmRepresentation())),
+      item("realms.delete", "DELETE", null, (a, v) -> a.realms().delete(v)),
+      new Method("users.realmRoles", "GET", s -> USERS + s + "/role-mappings/realm",
+          (a, v) -> a.users().realmRoles(v)),
+      new Method("users.addRealmRoles", "POST", s -> USERS + s + "/role-mappings/realm",
+          (a, v) -> a.users().addRealmRoles(v, oneRole())),
+      new Method("users.removeRealmRoles", "DELETE", s -> USERS + s + "/role-mappings/realm",
+          (a, v) -> a.users().removeRealmRoles(v, oneRole())),
+      new Method("users.groups", "GET", s -> USERS + s + "/groups?first=0&max=10",
+          (a, v) -> a.users().groups(v, 0, 10)),
+      new Method("users.joinGroup(user)", "PUT", s -> USERS + s + "/groups/g1", (a, v) -> a.users().joinGroup(v, "g1")),
+      new Method("users.joinGroup(group)", "PUT", s -> USERS + "u1/groups/" + s, (a, v) -> a.users().joinGroup("u1", v)),
+      new Method("users.leaveGroup(user)", "DELETE", s -> USERS + s + "/groups/g1",
+          (a, v) -> a.users().leaveGroup(v, "g1")),
+      new Method("users.leaveGroup(group)", "DELETE", s -> USERS + "u1/groups/" + s,
+          (a, v) -> a.users().leaveGroup("u1", v)),
+      new Method("groups.members", "GET", s -> "/admin/realms/" + REALM + "/groups/" + s + "/members?first=0&max=10",
+          (a, v) -> a.groups().members(v, 0, 10)));
+
+  /** 목록을 돌려주는 읽기의 경로 — 서버는 그 GET 에 {@code []} 를 답한다(목록 읽기는 최상위 배열만 쓴다). */
+  private static boolean listRead(String rawPath) {
+    return rawPath.endsWith("/role-mappings/realm") || rawPath.endsWith("/groups") || rawPath.endsWith("/members");
+  }
 
   private HttpServer server;
   private final List<String> tokenRequests = new CopyOnWriteArrayList<>();
@@ -98,9 +141,10 @@ class AdminPathSegmentTest {
       } else {
         adminRequests.add(exchange.getRequestMethod() + " " + target);
         if ("GET".equals(exchange.getRequestMethod())) {
+          byte[] body = listRead(exchange.getRequestURI().getRawPath()) ? EMPTY_ARRAY : EMPTY_OBJECT;
           exchange.getResponseHeaders().add("Content-Type", "application/json");
-          exchange.sendResponseHeaders(200, EMPTY_OBJECT.length);
-          exchange.getResponseBody().write(EMPTY_OBJECT);
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
         } else {
           exchange.sendResponseHeaders(204, -1);
         }
@@ -121,11 +165,9 @@ class AdminPathSegmentTest {
         .connectTimeout(Duration.ofSeconds(5)).readTimeout(Duration.ofSeconds(5)).build());
   }
 
-  /** 그 메서드가 그 조각에 보낼 날것 대상 — {@code /admin/realms/<realm>/<컬렉션>/<조각>}, realms 는 {@code /admin/realms/<조각>}. */
+  /** 그 메서드가 그 조각에 보낼 날것 대상({@link Method#target}). */
   private static String target(Method m, String segment) {
-    return m.collection() == null
-        ? "/admin/realms/" + segment
-        : "/admin/realms/" + REALM + "/" + m.collection() + "/" + segment;
+    return m.target().apply(segment);
   }
 
   private static Throwable attempt(Method m, AdminClient admin, String value) {

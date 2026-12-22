@@ -98,6 +98,8 @@ When an admin facade request is answered with HTTP 401, the call fails with its 
 
 `admin.Users.Search(ctx, username, first, max)` matches the username as a substring. For one user by exact username use `admin.Users.FindByUsername(ctx, username)`: it returns `(nil, nil)` when there is none, the user when there is one, and `*AdminError` HTTP 409 (`ErrConflict`) if Keycloak ever returns two.
 
+Role mappings and group membership have their own calls: `admin.Users.RealmRoles(ctx, userID)` lists the realm roles mapped to the user directly (not those reached through a composite role or a group), `AddRealmRoles` / `RemoveRealmRoles(ctx, userID, roles)` take the `gocloak.Role` values `admin.Roles.Get` returns, `admin.Users.Groups(ctx, userID, first, max)` lists the user's groups, `JoinGroup` / `LeaveGroup(ctx, userID, groupID)` change membership, and `admin.Groups.Members(ctx, groupID, first, max)` lists a group's users.
+
 ## Client authentication
 
 `Config.ClientAuthentication` selects how the client authenticates to the token, introspection and logout endpoints.

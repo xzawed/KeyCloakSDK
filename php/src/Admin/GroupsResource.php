@@ -7,6 +7,8 @@ namespace Xzawed\Keycloak\Admin;
 use Fschmtt\Keycloak\Keycloak;
 use Fschmtt\Keycloak\Representation\Group;
 use Fschmtt\Keycloak\Collection\GroupCollection;
+use Fschmtt\Keycloak\Collection\UserCollection;
+use Fschmtt\Keycloak\Http\Criteria;
 use Xzawed\Keycloak\Internal\AdminResponseBody;
 use Xzawed\Keycloak\Internal\EncodableBody;
 use Xzawed\Keycloak\Internal\PathSegment;
@@ -57,6 +59,17 @@ final class GroupsResource
     public function all(): GroupCollection
     {
         return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): GroupCollection => $this->kc->groups()->all($this->segment));
+    }
+
+    /**
+     * The group's member users (`GET …/groups/{id}/members`); the criteria (`first`, `max`, …) go into the query, as in
+     * `users()->search()`. The id is one encoded path segment, as in `get()`.
+     */
+    public function members(string $groupId, #[\SensitiveParameter] ?Criteria $criteria = null): UserCollection
+    {
+        $id = PathSegment::of($groupId);
+
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): UserCollection => $this->kc->groups()->members($this->segment, $id, $criteria));
     }
 
     public function delete(string $groupId): void

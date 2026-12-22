@@ -73,3 +73,16 @@ func (r *GroupsResource) Delete(ctx context.Context, id string) error {
 		return r.a.gc.DeleteGroup(withoutBody(ctx), tok, r.a.realmPath(), seg)
 	})
 }
+
+// Members returns the group's member users, with pagination (GET …/groups/{id}/members?first&max). ErrNotFound if the
+// group is absent. The id is one path segment; "." and ".." are refused (pathSegment).
+func (r *GroupsResource) Members(ctx context.Context, groupID string, first, max int) ([]*gocloak.User, error) {
+	seg, tok, err := r.a.segmentToken(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	params := gocloak.GetGroupsParams{First: &first, Max: &max}
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.User, error) {
+		return r.a.gc.GetGroupMembers(ctx, tok, r.a.realmPath(), seg, params)
+	})
+}

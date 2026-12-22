@@ -13,8 +13,9 @@ import (
 	"github.com/Nerzal/gocloak/v13"
 )
 
-// admin 파사드가 호출자 값(id · 역할 이름 · realm 이름)을 경로에 넣는 메서드 열다섯 — get · update · delete × users ·
-// clients · groups · roles · realms. 봉인 규칙(묶음 w):
+// admin 파사드가 호출자 값(id · 역할 이름 · realm 이름)을 경로에 넣는 메서드 — get · update · delete × users ·
+// clients · groups · roles · realms 열다섯과 관계 일곱(역할 매핑 셋 · 그룹 멤버십 넷 — id 둘을 받는 가입 · 탈퇴는 자리마다
+// 한 행이라 아홉 행). 봉인 규칙(묶음 w):
 //
 //	(a) "." · ".." 는 어떤 admin 요청도 내기 전에 *TransportError 로 거부한다 — 문구는 아홉 언어 공통이고 값을 인용하는
 //	    원인이 없다. 그 값을 보내면 HTTP 클라이언트가 점 조각을 풀어 realm 경로로 접고, Keycloak 26.6 은
@@ -35,12 +36,22 @@ var pathSegmentCells = []struct{ value, segment string }{
 	{"...", "..."},
 }
 
-// pathMethod 는 경로에 호출자 값을 넣는 메서드 하나다 — verb 와 그 값이 들어갈 자리 앞까지의 경로.
+// pathMethod 는 경로에 호출자 값을 넣는 메서드 하나다 — verb 와 그 값이 들어갈 자리 앞까지의 경로. prefix 에 `{}` 가
+// 있으면 값은 그 자리에 들어가고 뒤(나머지 경로 · 쿼리)는 그대로다 — 관계 메서드(역할 매핑 · 그룹 멤버십)는 값 뒤에도 경로가 있고,
+// id 둘을 받는 것(JoinGroup · LeaveGroup)은 자리마다 한 행이다.
 type pathMethod struct {
 	name   string
 	verb   string
 	prefix string
 	call   func(context.Context, *AdminClient, string) error
+}
+
+// target 은 값 조각 seg 를 실은 날 요청 대상이다.
+func (m pathMethod) target(seg string) string {
+	if before, after, ok := strings.Cut(m.prefix, "{}"); ok {
+		return before + seg + after
+	}
+	return m.prefix + seg
 }
 
 var pathMethods = []pathMethod{
@@ -94,6 +105,36 @@ var pathMethods = []pathMethod{
 	{"Realms.Delete", http.MethodDelete, "/admin/realms/", func(ctx context.Context, a *AdminClient, v string) error {
 		return a.Realms.Delete(ctx, v)
 	}},
+	{"Users.RealmRoles", http.MethodGet, "/admin/realms/r/users/{}/role-mappings/realm", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Users.RealmRoles(ctx, v)
+		return err
+	}},
+	{"Users.AddRealmRoles", http.MethodPost, "/admin/realms/r/users/{}/role-mappings/realm", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.AddRealmRoles(ctx, v, []gocloak.Role{{Name: gocloak.StringP("x")}})
+	}},
+	{"Users.RemoveRealmRoles", http.MethodDelete, "/admin/realms/r/users/{}/role-mappings/realm", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.RemoveRealmRoles(ctx, v, []gocloak.Role{{Name: gocloak.StringP("x")}})
+	}},
+	{"Users.Groups", http.MethodGet, "/admin/realms/r/users/{}/groups?first=0&max=1", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Users.Groups(ctx, v, 0, 1)
+		return err
+	}},
+	{"Users.JoinGroup/user", http.MethodPut, "/admin/realms/r/users/{}/groups/g1", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.JoinGroup(ctx, v, "g1")
+	}},
+	{"Users.JoinGroup/group", http.MethodPut, "/admin/realms/r/users/u1/groups/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.JoinGroup(ctx, "u1", v)
+	}},
+	{"Users.LeaveGroup/user", http.MethodDelete, "/admin/realms/r/users/{}/groups/g1", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.LeaveGroup(ctx, v, "g1")
+	}},
+	{"Users.LeaveGroup/group", http.MethodDelete, "/admin/realms/r/users/u1/groups/", func(ctx context.Context, a *AdminClient, v string) error {
+		return a.Users.LeaveGroup(ctx, "u1", v)
+	}},
+	{"Groups.Members", http.MethodGet, "/admin/realms/r/groups/{}/members?first=0&max=1", func(ctx context.Context, a *AdminClient, v string) error {
+		_, err := a.Groups.Members(ctx, v, 0, 1)
+		return err
+	}},
 }
 
 // pathProbe 는 서버가 받은 요청마다 「verb 날-대상」을 남기는 가짜 서버 위의 admin 클라이언트다(주입 생성자 — 토큰
@@ -113,7 +154,12 @@ func newPathProbe(t *testing.T) *pathProbe {
 		p.mu.Unlock()
 		if r.Method == http.MethodGet {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{}`))
+			body := `{}`
+			// 관계 목록(역할 매핑 · 사용자의 그룹 · 그룹 멤버)은 배열을 읽는다 — 객체로 답하면 그 칸이 본문 모양에서 실패한다.
+			if p := r.URL.Path; strings.HasSuffix(p, "/role-mappings/realm") || strings.HasSuffix(p, "/groups") || strings.HasSuffix(p, "/members") {
+				body = `[]`
+			}
+			_, _ = w.Write([]byte(body))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -134,7 +180,7 @@ func (p *pathProbe) requests() []string {
 	return append([]string(nil), p.seen...)
 }
 
-// (a) — "." · ".." 는 메서드 열다섯 모두에서 요청 없이 공통 문구의 *TransportError 다. 원인이 없다(값을 인용하지 않는다).
+// (a) — "." · ".." 는 표의 메서드 모두에서 요청 없이 공통 문구의 *TransportError 다. 원인이 없다(값을 인용하지 않는다).
 func TestAdminPathSegmentRefusesDotSegmentsBeforeAnyRequest(t *testing.T) {
 	for _, m := range pathMethods {
 		for _, v := range []string{".", ".."} {
@@ -163,7 +209,7 @@ func TestAdminPathSegmentSendsTheValueAsExactlyOneEncodedSegment(t *testing.T) {
 			t.Run(m.name+"/"+c.value, func(t *testing.T) {
 				p := newPathProbe(t)
 				err := m.call(context.Background(), p.a, c.value)
-				want := m.verb + " " + m.prefix + c.segment
+				want := m.verb + " " + m.target(c.segment)
 				if seen := p.requests(); err != nil || len(seen) != 1 || seen[0] != want {
 					t.Fatalf("want exactly %q and no error, got %q (err %v)", want, seen, err)
 				}
@@ -221,7 +267,7 @@ func TestAdminPathSegmentUnencodableControlsStillSendTheirBytes(t *testing.T) {
 			t.Run(m.name+"/"+seg, func(t *testing.T) {
 				p := newPathProbe(t)
 				err := m.call(context.Background(), p.a, v)
-				want := m.verb + " " + m.prefix + seg
+				want := m.verb + " " + m.target(seg)
 				if seen := p.requests(); err != nil || len(seen) != 1 || seen[0] != want {
 					t.Fatalf("want exactly %q and no error, got %q (err %v)", want, seen, err)
 				}
@@ -230,7 +276,7 @@ func TestAdminPathSegmentUnencodableControlsStillSendTheirBytes(t *testing.T) {
 	}
 }
 
-// ASCII 바이트 0x00–0x7F 하나하나를 메서드 열다섯 모두로 — unreserved 면 그대로, 아니면 대문자 %XX. 핀 칸 일곱이 안 고르는
+// ASCII 바이트 0x00–0x7F 하나하나를 표의 메서드 모두로 — unreserved 면 그대로, 아니면 대문자 %XX. 핀 칸 일곱이 안 고르는
 // 예약 바이트(`:` `@` `&` `=` `+` `$` `,` …)까지 덮는다 — url.PathEscape 는 그 일부를 그대로 둔다.
 func TestAdminPathSegmentEncodesEveryASCIIByteOutsideUnreserved(t *testing.T) {
 	const hex = "0123456789ABCDEF"
@@ -248,7 +294,7 @@ func TestAdminPathSegmentEncodesEveryASCIIByteOutsideUnreserved(t *testing.T) {
 				p.seen = nil
 				p.mu.Unlock()
 				err := m.call(context.Background(), p.a, "v"+string([]byte{c}))
-				if seen := p.requests(); err != nil || len(seen) != 1 || seen[0] != m.verb+" "+m.prefix+"v"+want {
+				if seen := p.requests(); err != nil || len(seen) != 1 || seen[0] != m.verb+" "+m.target("v"+want) {
 					wrong = append(wrong, fmt.Sprintf("0x%02X → %q (err %v)", c, seen, err))
 				}
 			}

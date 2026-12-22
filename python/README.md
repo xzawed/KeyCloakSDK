@@ -55,6 +55,12 @@ with KeycloakClient.create(config) as kc:
     users = kc.admin.users.search(first=0, max=20)
     # search(username=...) matches substrings; find_by_username is an exact match (None when absent).
     alice = kc.admin.users.find_by_username("alice")
+    # Role mapping takes role representations (as roles.get returns them); realm_roles lists
+    # direct mappings only. groups/members always send first and max (one page per call).
+    kc.admin.users.add_realm_roles(user_id, [kc.admin.roles.get("viewer")])
+    group_id = kc.admin.groups.create({"name": "eng"})
+    kc.admin.users.join_group(user_id, group_id)
+    members = kc.admin.groups.members(group_id, first=0, max=20)
 ```
 
 `validate()` expects the token's `aud` to contain `client_id` by default, but a stock realm does not put the client id into a client-credentials token. Either set `expected_audience="my-api"` on the config to check the audience your tokens actually carry, or add an audience mapper to the client in Keycloak (Client scopes → dedicated scope → Add mapper → Audience). `expected_audience` applies to access tokens only: the id_token that `exchange_code(..., nonce=...)` verifies must always carry `client_id` in `aud` (OIDC Core §3.1.3.7).

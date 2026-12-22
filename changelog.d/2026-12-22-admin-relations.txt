@@ -1,0 +1,4 @@
+langs: python dotnet ruby node rust java kotlin go php
+section: Added
+---
+admin 파사드에 리소스 사이 관계 일곱: 사용자의 realm 역할 매핑(목록 — 직접 매핑만 · 부여 · 회수 — 역할은 `roles.get` 이 돌려준 표현 그대로 넘긴다), 사용자의 그룹 목록 · 그룹 가입 · 탈퇴, 그룹 멤버 목록. 경로의 id 는 기존 메서드와 같은 조각 인코딩을 지나고 오류는 SDK 타입으로 바뀐다. 이름은 언어 관용을 따른다(각 README).
