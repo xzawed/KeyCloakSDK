@@ -1,4 +1,4 @@
 langs: rust
 section: Changed
 ---
-Rust: `pkcs8` 0.10 → 0.11(`private_key_jwt` 의 PEM·PKCS#8 해석만 — 서명은 그대로 `ring`). 0.11 은 이미 `openidconnect` 가 들이던 판이라 새 패키지는 없다. 0.11 의 PEM 디코더는 CRLF 를 거절하므로 디코드 전에 CRLF 를 LF 로 읽는다 — Windows 에서 저장한 PEM 은 전과 같이 받는다.
+Rust: `pkcs8` 0.10 → 0.11(`private_key_jwt` 의 PEM·PKCS#8 해석만 — 서명은 그대로 `ring`). 0.11 은 이미 `openidconnect` 가 들이던 판이라 새 패키지는 없다. 0.11 의 `SecretDocument::from_pem` 은 CRLF PEM 을 `Pem(Base64(InvalidEncoding))` 으로 거절하므로(실측) 디코드 전에 CRLF 를 LF 로 읽는다 — Windows 에서 저장한 PEM 은 전과 같이 받는다.

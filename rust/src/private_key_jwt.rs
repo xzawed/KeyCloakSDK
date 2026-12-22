@@ -93,7 +93,8 @@ fn config(message: impl Into<String>) -> KeycloakError {
 
 /// Rule 2's shape: after trimming ASCII whitespace, exactly one `PRIVATE KEY` block and nothing else; the base64 body
 /// decodes (pem-rfc7468, strict). Never quotes the input. CRLF line endings (a PEM saved on Windows) are read as LF —
-/// pem-rfc7468 1.0 (under pkcs8 0.11) refuses CRLF, which 0.7 accepted.
+/// under pkcs8 0.11 (pem-rfc7468 1.0) `SecretDocument::from_pem` fails a CRLF PEM with `Pem(Base64(InvalidEncoding))`
+/// (measured), which 0.10 accepted.
 fn decode_pem(pem: &str) -> Result<SecretDocument> {
     let lf: std::borrow::Cow<'_, str> = if pem.contains('\r') {
         pem.replace("\r\n", "\n").into()
