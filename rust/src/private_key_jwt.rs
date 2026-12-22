@@ -11,7 +11,7 @@
 use crate::error::{KeycloakError, Result};
 use pkcs8::der::asn1::{AnyRef, UintRef};
 use pkcs8::der::{Decode, SliceReader, Tag, Tagged};
-use pkcs8::{ObjectIdentifier, PrivateKeyInfo, SecretDocument};
+use pkcs8::{ObjectIdentifier, PrivateKeyInfoRef, SecretDocument};
 use ring::rand::SystemRandom;
 use ring::signature::{
     ECDSA_P256_SHA256_FIXED_SIGNING, ECDSA_P384_SHA384_FIXED_SIGNING, EcdsaKeyPair,
@@ -92,9 +92,16 @@ fn config(message: impl Into<String>) -> KeycloakError {
 }
 
 /// Rule 2's shape: after trimming ASCII whitespace, exactly one `PRIVATE KEY` block and nothing else; the base64 body
-/// decodes (pem-rfc7468, strict). Never quotes the input.
+/// decodes (pem-rfc7468, strict). Never quotes the input. CRLF line endings (a PEM saved on Windows) are read as LF —
+/// under pkcs8 0.11 (pem-rfc7468 1.0) `SecretDocument::from_pem` fails a CRLF PEM with `Pem(Base64(InvalidEncoding))`
+/// (measured), which 0.10 accepted.
 fn decode_pem(pem: &str) -> Result<SecretDocument> {
-    let pem = pem.trim_matches(|c: char| c.is_ascii_whitespace());
+    let lf: std::borrow::Cow<'_, str> = if pem.contains('\r') {
+        pem.replace("\r\n", "\n").into()
+    } else {
+        pem.into()
+    };
+    let pem = lf.trim_matches(|c: char| c.is_ascii_whitespace());
     let body = pem
         .strip_prefix(BEGIN)
         .and_then(|rest| rest.strip_suffix(END))
@@ -130,10 +137,10 @@ type Parsed = (Family, usize, Option<KeyPair>);
 fn parse(pem: &str, rsa_padding: &'static dyn RsaEncoding) -> Result<Parsed> {
     let doc = decode_pem(pem)?;
     let der = doc.as_bytes();
-    let info = PrivateKeyInfo::try_from(der).map_err(|_| config(NOT_PKCS8))?;
+    let info = PrivateKeyInfoRef::try_from(der).map_err(|_| config(NOT_PKCS8))?;
     let rejected = |_| config(NOT_PKCS8);
     if info.algorithm.oid == RSA_ENCRYPTION {
-        let bits = modulus_bits(info.private_key).ok_or_else(|| config(NOT_PKCS8))?;
+        let bits = modulus_bits(info.private_key.as_bytes()).ok_or_else(|| config(NOT_PKCS8))?;
         if bits < 2048 {
             return Ok((Family::Rsa, bits, None));
         }

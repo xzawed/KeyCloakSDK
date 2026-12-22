@@ -48,9 +48,9 @@ serde_json = "1"
 url = "2"
 # private_key_jwt — both already in the normal tree, no new package. `ring` (via rustls) does every private-key
 # operation: rsa 0.9 / p256 / p384 are audit-ignored only because shipped code never signs with them (rust-ci.yml).
-# `pkcs8` (via jsonwebtoken's p256/rsa) only decodes the PEM, PKCS#8 structure, OIDs and RSA modulus length.
+# `pkcs8` 0.11 (via openidconnect's p256 0.14 / ed25519 3; jsonwebtoken still pulls 0.10) only decodes the PEM, PKCS#8 structure, OIDs and RSA modulus length.
 ring = { version = "0.17", default-features = false, features = ["alloc"] }
-pkcs8 = { version = "0.10", features = ["pem"] }
+pkcs8 = { version = "0.11", features = ["pem"] }
 
 [dev-dependencies]
 tokio = { version = "1.52", features = ["rt-multi-thread", "macros", "time", "sync", "test-util", "net", "io-util"] }
