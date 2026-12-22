@@ -2,7 +2,7 @@
 //!   cargo test --test integration_test -- --ignored --nocapture   (Docker 필요)
 //!
 //! `full_flow` — 5 admin 리소스 전부 커버 — client-credentials → validate(실 JWKS·RS256 강화) →
-//! introspect → user/client/role/group CRUD(+ delete 후 조회 → NotFound) → raw() 스모크 → realm
+//! introspect → user/client/role/group CRUD(+ delete 후 조회 → NotFound) → 관계(역할 매핑 · 그룹 멤버십) → raw() 스모크 → realm
 //! CRUD(master-admin).
 //! `code_exchange` — 브라우저 없는 로그인으로 받은 **실서버의** 인가 코드를 교환한다(nonce·서명·재사용).
 //! SDK 소스는 수정하지 않는다(공개 API만 소비). 실 KC로 버그 발견 시 보고.
@@ -431,6 +431,111 @@ async fn full_flow() {
             .as_deref(),
         Some("updated by e2e")
     );
+
+    // ── 8c) 관계 — realm 역할 매핑 · 그룹 멤버십(일곱 메서드). 역할은 이름이 아니라 get_role 이 돌려준 representation
+    //    (id · name 이 다 있다)을 넘긴다 — SDK 는 이름을 id 로 풀지 않는다.
+    let rel_user = format!("rust-it-rel-user-{suffix}");
+    let rel_uid = client
+        .admin()
+        .create_user(UserRepresentation {
+            username: Some(rel_user.clone()),
+            enabled: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .expect("create_user must return id via Location header");
+    let rel_role = format!("rust-it-rel-role-{suffix}");
+    client
+        .admin()
+        .create_role(RoleRepresentation {
+            name: Some(rel_role.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let role_rep = client.admin().get_role(&rel_role).await.unwrap();
+    let has_role = |roles: &[RoleRepresentation]| {
+        roles
+            .iter()
+            .any(|r| r.name.as_deref() == Some(rel_role.as_str()))
+    };
+    client
+        .admin()
+        .add_user_realm_roles(&rel_uid, vec![role_rep.clone()])
+        .await
+        .unwrap();
+    assert!(
+        has_role(&client.admin().user_realm_roles(&rel_uid).await.unwrap()),
+        "user_realm_roles must list the role just mapped"
+    );
+    client
+        .admin()
+        .remove_user_realm_roles(&rel_uid, vec![role_rep])
+        .await
+        .unwrap();
+    assert!(
+        !has_role(&client.admin().user_realm_roles(&rel_uid).await.unwrap()),
+        "user_realm_roles must not list the role after removal"
+    );
+
+    let rel_group = format!("rust-it-rel-grp-{suffix}");
+    let rel_gid = client
+        .admin()
+        .create_group(GroupRepresentation {
+            name: Some(rel_group.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .expect("create_group must return id via Location header");
+    client.admin().join_group(&rel_uid, &rel_gid).await.unwrap();
+    let in_user_groups = |groups: &[GroupRepresentation]| {
+        groups
+            .iter()
+            .any(|g| g.id.as_deref() == Some(rel_gid.as_str()))
+    };
+    let in_members = |users: &[UserRepresentation]| {
+        users
+            .iter()
+            .any(|u| u.id.as_deref() == Some(rel_uid.as_str()))
+    };
+    assert!(
+        in_user_groups(&client.admin().user_groups(&rel_uid, 0, 100).await.unwrap()),
+        "user_groups must list the group just joined"
+    );
+    assert!(
+        in_members(
+            &client
+                .admin()
+                .group_members(&rel_gid, 0, 100)
+                .await
+                .unwrap()
+        ),
+        "group_members must list the user who just joined"
+    );
+    client
+        .admin()
+        .leave_group(&rel_uid, &rel_gid)
+        .await
+        .unwrap();
+    assert!(
+        !in_user_groups(&client.admin().user_groups(&rel_uid, 0, 100).await.unwrap()),
+        "user_groups must not list the group after leaving"
+    );
+    assert!(
+        !in_members(
+            &client
+                .admin()
+                .group_members(&rel_gid, 0, 100)
+                .await
+                .unwrap()
+        ),
+        "group_members must not list the user after leaving"
+    );
+    client.admin().delete_group(&rel_gid).await.unwrap();
+    client.admin().delete_role(&rel_role).await.unwrap();
+    client.admin().delete_user(&rel_uid).await.unwrap();
 
     // ── 9) raw() — 내부 KeycloakAdmin 노출(탈출구, 문서화된 은닉성 예외). 값을 받기만 하면 SDK 토큰 공급자
     //    (`SdkTokenSupplier`)가 한 번도 불리지 않는다 — 실제 호출로 그 배선이 실서버에 토큰을 싣는지 본다.

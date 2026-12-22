@@ -2,7 +2,7 @@
 //!
 //! 호출자 값(id · 역할 이름 · realm 이름)을 경로에 넣는 메서드 — 규칙의 열다섯(get · update · delete × users · clients ·
 //! groups · roles · realms) 중 rust 파사드에 있는 열넷. ⚠️ `get_realm()` 은 인자가 없다 — 설정된 realm 을 읽고(규칙 밖),
-//! realm 을 이름으로 읽는 파사드 메서드는 없다:
+//! realm 을 이름으로 읽는 파사드 메서드는 없다. 관계 메서드 일곱(역할 매핑 · 그룹 멤버십 — 조각 자리 아홉)도 같은 둘을 잰다:
 //!   (a) `.` · `..` 는 요청을 보내기 전에 거부한다 — `KeycloakError::Transport`, 문구 `admin request failed: a path segment
 //!       cannot be "." or ".."`. 고치기 전에는 reqwest 의 URL 파서가 점 조각을 풀어 `delete_user("..")` 가
 //!       `DELETE /admin/realms/<realm>/` 로 나갔고, Keycloak 26.6 은 그것에 204 로 답하며 realm 을 지웠다.
@@ -87,7 +87,13 @@ fn handle(mut s: TcpStream, seen: &Mutex<Vec<String>>) {
         parts.next().unwrap_or_default(),
     );
     seen.lock().unwrap().push(format!("{method} {target}"));
-    let reply = if method == "GET" {
+    // 관계의 목록 GET(역할 매핑 · 사용자의 그룹 · 그룹 멤버)은 배열이다 — 조각은 인코딩돼 `?` 가 날것으로 없다.
+    let list = target.ends_with("/role-mappings/realm")
+        || target.contains("/groups?")
+        || target.contains("/members?");
+    let reply = if method == "GET" && list {
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
+    } else if method == "GET" {
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 10\r\nConnection: close\r\n\r\n{\"id\":\"x\"}"
     } else {
         "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
@@ -268,4 +274,106 @@ async fn other_values_go_as_one_encoded_segment() {
 #[test]
 fn the_table_is_fourteen_methods_by_two_refused_and_seven_encoded_values() {
     assert_eq!((METHODS.len(), ENCODED.len()), (14, 7));
+}
+
+// ── 관계(역할 매핑 · 그룹 멤버십) — 조각이 경로 가운데에 있고 꼬리가 붙는다 ──
+
+/// 관계 메서드 일곱의 조각 자리 아홉 — `join_group` · `leave_group` 은 사용자 · 그룹 두 자리다. 잰 자리가 아닌 쪽은
+/// 평범한 값(`u` · `g`)이다.
+#[derive(Clone, Copy, Debug)]
+enum Relation {
+    UserRealmRoles,
+    AddUserRealmRoles,
+    RemoveUserRealmRoles,
+    UserGroups,
+    JoinGroupUser,
+    JoinGroupGroup,
+    LeaveGroupUser,
+    LeaveGroupGroup,
+    GroupMembers,
+}
+
+const RELATIONS: [Relation; 9] = [
+    Relation::UserRealmRoles,
+    Relation::AddUserRealmRoles,
+    Relation::RemoveUserRealmRoles,
+    Relation::UserGroups,
+    Relation::JoinGroupUser,
+    Relation::JoinGroupGroup,
+    Relation::LeaveGroupUser,
+    Relation::LeaveGroupGroup,
+    Relation::GroupMembers,
+];
+
+/// 그 자리에 `seg` 가 들어간 요청 줄(동사 · 날 대상).
+fn relation_target(r: Relation, seg: &str) -> String {
+    match r {
+        Relation::UserRealmRoles => format!("GET /admin/realms/r/users/{seg}/role-mappings/realm"),
+        Relation::AddUserRealmRoles => {
+            format!("POST /admin/realms/r/users/{seg}/role-mappings/realm")
+        }
+        Relation::RemoveUserRealmRoles => {
+            format!("DELETE /admin/realms/r/users/{seg}/role-mappings/realm")
+        }
+        Relation::UserGroups => format!("GET /admin/realms/r/users/{seg}/groups?first=0&max=1"),
+        Relation::JoinGroupUser => format!("PUT /admin/realms/r/users/{seg}/groups/g"),
+        Relation::JoinGroupGroup => format!("PUT /admin/realms/r/users/u/groups/{seg}"),
+        Relation::LeaveGroupUser => format!("DELETE /admin/realms/r/users/{seg}/groups/g"),
+        Relation::LeaveGroupGroup => format!("DELETE /admin/realms/r/users/u/groups/{seg}"),
+        Relation::GroupMembers => format!("GET /admin/realms/r/groups/{seg}/members?first=0&max=1"),
+    }
+}
+
+async fn call_relation(a: &AdminClient, r: Relation, v: &str) -> Result<(), KeycloakError> {
+    match r {
+        Relation::UserRealmRoles => a.user_realm_roles(v).await.map(drop),
+        Relation::AddUserRealmRoles => a.add_user_realm_roles(v, Vec::new()).await,
+        Relation::RemoveUserRealmRoles => a.remove_user_realm_roles(v, Vec::new()).await,
+        Relation::UserGroups => a.user_groups(v, 0, 1).await.map(drop),
+        Relation::JoinGroupUser => a.join_group(v, "g").await,
+        Relation::JoinGroupGroup => a.join_group("u", v).await,
+        Relation::LeaveGroupUser => a.leave_group(v, "g").await,
+        Relation::LeaveGroupGroup => a.leave_group("u", v).await,
+        Relation::GroupMembers => a.group_members(v, 0, 1).await.map(drop),
+    }
+}
+
+/// (a) · (b) 를 관계 자리 아홉에 — 점 조각은 토큰도 요청도 없이 그 문구로 거부되고, 그 밖의 값은 한 조각이다.
+#[tokio::test]
+async fn relation_path_segments_are_refused_or_encoded() {
+    let server = serve();
+    let tokens = Arc::new(AtomicUsize::new(0));
+    let a = admin_at(&server.url, tokens.clone());
+    let mut wrong = Vec::new();
+    for r in RELATIONS {
+        for value in [".", ".."] {
+            let (seen_before, tokens_before) =
+                (server.seen.lock().unwrap().len(), tokens.load(Relaxed));
+            let got = call_relation(&a, r, value).await;
+            let sent = admin_requests(&server, seen_before);
+            let refused = matches!(&got, Err(KeycloakError::Transport(msg)) if msg == REFUSAL);
+            if !refused || !sent.is_empty() || tokens.load(Relaxed) != tokens_before {
+                wrong.push(format!(
+                    "{r:?}({value:?}): {got:?} · admin requests {sent:?}"
+                ));
+            }
+        }
+        for (value, segment) in ENCODED {
+            let seen_before = server.seen.lock().unwrap().len();
+            let got = call_relation(&a, r, value).await;
+            let sent = admin_requests(&server, seen_before);
+            let want = vec![relation_target(r, segment)];
+            if got.is_err() || sent != want {
+                wrong.push(format!(
+                    "{r:?}({value:?}): {got:?} · admin requests {sent:?} · want {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} cell(s) wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }

@@ -542,6 +542,7 @@ synth_const! {
     RealmRepresentation => Default::default(), Default::default();
     RoleRepresentation => Default::default(), Default::default();
     GroupRepresentation => Default::default(), Default::default();
+    Vec<RoleRepresentation> => Vec::new(), Vec::new();
     ClientAuthentication => ClientAuthentication::TlsClientAuth, ClientAuthentication::TlsClientAuth;
 }
 
@@ -990,6 +991,27 @@ fn drivers() -> Vec<Driver> {
         }),
         drv!("AdminClient::delete_group", Client, |k, c| {
             k.admin().delete_group(c.a()).await
+        }),
+        drv!("AdminClient::user_realm_roles", Client, |k, c| {
+            k.admin().user_realm_roles(c.a()).await
+        }),
+        drv!("AdminClient::add_user_realm_roles", Client, |k, c| {
+            k.admin().add_user_realm_roles(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::remove_user_realm_roles", Client, |k, c| {
+            k.admin().remove_user_realm_roles(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::user_groups", Client, |k, c| {
+            k.admin().user_groups(c.a(), c.a(), c.a()).await
+        }),
+        drv!("AdminClient::join_group", Client, |k, c| {
+            k.admin().join_group(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::leave_group", Client, |k, c| {
+            k.admin().leave_group(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::group_members", Client, |k, c| {
+            k.admin().group_members(c.a(), c.a(), c.a()).await
         }),
         drv!("AdminClient::raw", Client, |k, c| k.admin().raw()),
         // ── 저수준 부품 ──

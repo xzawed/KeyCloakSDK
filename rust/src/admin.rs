@@ -509,6 +509,109 @@ impl AdminClient {
         Ok(())
     }
 
+    // ── Relations (realm role mappings · group membership) ──
+    /// `{realm}/users/{user_id}/role-mappings/realm` — the user's **direct** realm role mappings (not composite).
+    fn user_realm_roles_url(&self, user_id: &str) -> Result<String> {
+        Ok(format!(
+            "{}/users/{}/role-mappings/realm",
+            self.realm_url()?,
+            segment(user_id)?
+        ))
+    }
+    /// `{realm}/users/{user_id}/groups/{group_id}` — one membership.
+    fn membership_url(&self, user_id: &str, group_id: &str) -> Result<String> {
+        Ok(format!(
+            "{}/users/{}/groups/{}",
+            self.realm_url()?,
+            segment(user_id)?,
+            segment(group_id)?
+        ))
+    }
+    /// Lists the realm roles mapped **directly** to a user (`GET …/users/{id}/role-mappings/realm`). Roles that reach
+    /// the user only through a composite role or a group are not included. 404→`AdminError::NotFound` when the user
+    /// is absent.
+    pub async fn user_realm_roles(&self, user_id: &str) -> Result<Vec<RoleRepresentation>> {
+        let url = self.user_realm_roles_url(user_id)?;
+        self.fetch(self.http.get(url)).await
+    }
+    /// Maps realm roles to a user (`POST …/users/{id}/role-mappings/realm`, body = the roles as a JSON array).
+    /// Pass the representations [`Self::get_role`] returns — the SDK does not resolve names to ids.
+    pub async fn add_user_realm_roles(
+        &self,
+        user_id: &str,
+        roles: Vec<RoleRepresentation>,
+    ) -> Result<()> {
+        let url = self.user_realm_roles_url(user_id)?;
+        self.send(self.http.post(url).json(&roles)).await?;
+        Ok(())
+    }
+    /// Removes realm role mappings from a user (`DELETE …/users/{id}/role-mappings/realm`, body = the roles as a
+    /// JSON array, as for [`Self::add_user_realm_roles`]).
+    pub async fn remove_user_realm_roles(
+        &self,
+        user_id: &str,
+        roles: Vec<RoleRepresentation>,
+    ) -> Result<()> {
+        let url = self.user_realm_roles_url(user_id)?;
+        self.send(self.http.delete(url).json(&roles)).await?;
+        Ok(())
+    }
+    /// Lists the groups a user is a member of (`GET …/users/{id}/groups`). The caller sets the page bounds (the same
+    /// contract as [`Self::list_clients`] — `max` is not an `Option`).
+    pub async fn user_groups(
+        &self,
+        user_id: &str,
+        first: i32,
+        max: i32,
+    ) -> Result<Vec<GroupRepresentation>> {
+        let req = self
+            .http
+            .get(format!(
+                "{}/users/{}/groups",
+                self.realm_url()?,
+                segment(user_id)?
+            ))
+            .query(&[("first", first)])
+            .query(&[("max", max)]);
+        self.fetch(req).await
+    }
+    /// Adds a user to a group (`PUT …/users/{id}/groups/{group_id}`, no body).
+    pub async fn join_group(&self, user_id: &str, group_id: &str) -> Result<()> {
+        let url = self.membership_url(user_id, group_id)?;
+        // crate 의 `…_groups_with_group_id_put` 과 같이 빈 PUT 에 길이 0 을 적는다.
+        let req = self
+            .http
+            .put(url)
+            .header(reqwest::header::CONTENT_LENGTH, "0");
+        self.send(req).await?;
+        Ok(())
+    }
+    /// Removes a user from a group (`DELETE …/users/{id}/groups/{group_id}`).
+    pub async fn leave_group(&self, user_id: &str, group_id: &str) -> Result<()> {
+        let url = self.membership_url(user_id, group_id)?;
+        self.send(self.http.delete(url)).await?;
+        Ok(())
+    }
+    /// Lists a group's direct members (`GET …/groups/{id}/members`). The caller sets the page bounds (the same contract
+    /// as [`Self::list_clients`]).
+    pub async fn group_members(
+        &self,
+        group_id: &str,
+        first: i32,
+        max: i32,
+    ) -> Result<Vec<UserRepresentation>> {
+        let req = self
+            .http
+            .get(format!(
+                "{}/groups/{}/members",
+                self.realm_url()?,
+                segment(group_id)?
+            ))
+            .query(&[("first", first)])
+            .query(&[("max", max)]);
+        self.fetch(req).await
+    }
+
     /// Escape hatch — the inner `KeycloakAdmin` (every generated method, representation access). A documented hiding
     /// exception.
     /// ⚠️ It is the crate as-is — its methods read the body of a non-2xx response to the end and carry it in
@@ -1217,6 +1320,160 @@ mod tests {
                 .expect("first/max는 호출자 값이어야 한다")
                 .len(),
             1
+        );
+    }
+
+    // ── 관계: realm 역할 매핑 · 그룹 멤버십 ──
+    // 경로의 id 는 `segment` 를 지난다 — 아래 id 는 공백 · `/` 를 품어 인코딩이 빠지면 경로가 갈려 404(→ Err)다.
+
+    fn role_rep(id: &str, name: &str) -> RoleRepresentation {
+        RoleRepresentation {
+            id: Some(id.into()),
+            name: Some(name.into()),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn user_realm_roles_reads_the_direct_realm_mappings() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/admin/realms/it-realm/users/u%201%2F2/role-mappings/realm",
+            ))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!([{"id":"r-1","name":"reader"}])),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let roles = admin_against(&server)
+            .user_realm_roles("u 1/2")
+            .await
+            .expect("GET /users/{id}/role-mappings/realm, id 는 한 조각");
+        assert_eq!(roles.len(), 1);
+        assert_eq!(roles[0].name.as_deref(), Some("reader"));
+    }
+
+    #[tokio::test]
+    async fn add_and_remove_user_realm_roles_send_the_representations_as_a_json_array() {
+        let server = MockServer::start().await;
+        let body = serde_json::json!([{"id":"r-1","name":"reader"},{"id":"r-2","name":"writer"}]);
+        for verb in ["POST", "DELETE"] {
+            Mock::given(method(verb))
+                .and(path("/admin/realms/it-realm/users/u-1/role-mappings/realm"))
+                .and(wiremock::matchers::body_json(&body))
+                .respond_with(ResponseTemplate::new(204))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let admin = admin_against(&server);
+        let roles = || vec![role_rep("r-1", "reader"), role_rep("r-2", "writer")];
+        admin
+            .add_user_realm_roles("u-1", roles())
+            .await
+            .expect("POST 본문 = RoleRepresentation 배열");
+        admin
+            .remove_user_realm_roles("u-1", roles())
+            .await
+            .expect("DELETE 본문 = 같은 배열");
+    }
+
+    #[tokio::test]
+    async fn user_groups_puts_caller_pagination_on_the_wire() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/admin/realms/it-realm/users/u%201/groups"))
+            .and(query_param("first", "10"))
+            .and(query_param("max", "5"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id":"g1"}])),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let groups = admin_against(&server)
+            .user_groups("u 1", 10, 5)
+            .await
+            .expect("first/max는 호출자 값이어야 한다");
+        assert_eq!(groups[0].id.as_deref(), Some("g1"));
+    }
+
+    #[tokio::test]
+    async fn join_and_leave_group_address_user_and_group_as_segments() {
+        let server = MockServer::start().await;
+        for verb in ["PUT", "DELETE"] {
+            Mock::given(method(verb))
+                .and(path("/admin/realms/it-realm/users/u-1/groups/g%2F1"))
+                .respond_with(ResponseTemplate::new(204))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let admin = admin_against(&server);
+        admin
+            .join_group("u-1", "g/1")
+            .await
+            .expect("PUT /users/{id}/groups/{groupId}");
+        admin
+            .leave_group("u-1", "g/1")
+            .await
+            .expect("DELETE /users/{id}/groups/{groupId}");
+        let put = &server.received_requests().await.unwrap()[0];
+        assert!(put.body.is_empty(), "가입 요청은 본문이 없다");
+    }
+
+    #[tokio::test]
+    async fn group_members_puts_caller_pagination_on_the_wire() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/admin/realms/it-realm/groups/g%201/members"))
+            .and(query_param("first", "3"))
+            .and(query_param("max", "7"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!([{"id":"u1"}])),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let members = admin_against(&server)
+            .group_members("g 1", 3, 7)
+            .await
+            .expect("first/max는 호출자 값이어야 한다");
+        assert_eq!(members[0].id.as_deref(), Some("u1"));
+    }
+
+    /// 일곱 모두 404 → `Admin(NotFound)` · 경로의 `..` 는 요청 전에 거부된다.
+    #[tokio::test]
+    async fn relation_methods_map_404_and_refuse_dot_segments() {
+        let server = MockServer::start().await; // 아무것도 마운트하지 않는다 → 전부 404
+        let a = admin_against(&server);
+        let nf = |r: Result<()>| matches!(r, Err(KeycloakError::Admin(AdminError::NotFound)));
+        assert!(nf(a.user_realm_roles("u").await.map(drop)));
+        assert!(nf(a.add_user_realm_roles("u", vec![]).await));
+        assert!(nf(a.remove_user_realm_roles("u", vec![]).await));
+        assert!(nf(a.user_groups("u", 0, 1).await.map(drop)));
+        assert!(nf(a.join_group("u", "g").await));
+        assert!(nf(a.leave_group("u", "g").await));
+        assert!(nf(a.group_members("g", 0, 1).await.map(drop)));
+
+        let dot = |r: Result<()>| matches!(r, Err(KeycloakError::Transport(m)) if m == crate::path_segment::DOT_SEGMENT);
+        assert!(dot(a.user_realm_roles("..").await.map(drop)));
+        assert!(dot(a.add_user_realm_roles("..", vec![]).await));
+        assert!(dot(a.remove_user_realm_roles(".", vec![]).await));
+        assert!(dot(a.user_groups("..", 0, 1).await.map(drop)));
+        assert!(dot(a.join_group("u", "..").await));
+        assert!(dot(a.leave_group("..", "g").await));
+        assert!(dot(a.group_members(".", 0, 1).await.map(drop)));
+        assert_eq!(
+            server.received_requests().await.unwrap().len(),
+            7,
+            "점 조각은 보내지 않는다"
         );
     }
 }
