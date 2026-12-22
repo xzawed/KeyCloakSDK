@@ -25,20 +25,34 @@ LOGIN_FORM_ID = "kc-form-login"
 
 
 class _LoginForm(HTMLParser):
-    """`<form id="kc-form-login">` 의 action 만 집는다(속성 값의 `&amp;` 는 파서가 푼다)."""
+    """`<form id="kc-form-login">` 의 action 과 사용자명 칸(`<input id="username">`)의 값만 집는다
+    (속성 값의 `&amp;` 는 파서가 푼다)."""
 
     def __init__(self) -> None:
         super().__init__()
         self.action: str | None = None
+        self.username: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
         if tag == "form" and attributes.get("id") == LOGIN_FORM_ID:
             self.action = attributes.get("action")
+        if tag == "input" and attributes.get("id") == "username":
+            self.username = attributes.get("value")
 
 
 def _snippet(response: httpx.Response) -> str:
     return f"HTTP {response.status_code} {response.url}\n{response.text[:1500]}"
+
+
+def prefilled_username(url: str) -> str | None:
+    """인가 URL `url` 이 그린 로그인 페이지의 사용자명 칸에 미리 채워진 값."""
+    page = httpx.get(url, follow_redirects=False, timeout=30.0)
+    if page.status_code != 200:
+        pytest.fail(f"login page did not render:\n{_snippet(page)}")
+    form = _LoginForm()
+    form.feed(page.text)
+    return form.username
 
 
 def browser_login(
