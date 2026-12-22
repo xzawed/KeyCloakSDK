@@ -259,7 +259,7 @@ def _handler(idp: _Idp) -> type[BaseHTTPRequestHandler]:
                     status, payload = idp.status, idp.payload
             self.send_response(status)
             if status == 201:
-                self.send_header("Location", idp.location or f"{idp.url}{self.path}/viewer")
+                self.send_header("Location", idp.location or f"{idp.url}/admin/realms/r/created")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
