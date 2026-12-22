@@ -513,6 +513,13 @@ impl<'c> Synth<'c> for Option<&'c str> {
     }
 }
 
+/// 모음은 비운다 — `create_authorization_request_with_params` 의 추가 파라미터.
+impl<'c> Synth<'c> for &'c [(&'c str, &'c str)] {
+    fn synth(_: &'c Ctx, _: &str) -> Self {
+        &[]
+    }
+}
+
 impl<'c> Synth<'c> for String {
     fn synth(c: &'c Ctx, name: &str) -> Self {
         <&str>::synth(c, name).to_string()
@@ -862,6 +869,14 @@ fn drivers() -> Vec<Driver> {
             "AuthClient::create_authorization_request_with_redirect",
             Client,
             |k, c| { k.auth().create_authorization_request_with_redirect(c.a()) }
+        ),
+        drv!(
+            "AuthClient::create_authorization_request_with_params",
+            Client,
+            |k, c| {
+                k.auth()
+                    .create_authorization_request_with_params(c.a(), c.a())
+            }
         ),
         drv!("AuthClient::exchange_code", Client, |k, c| {
             k.auth().exchange_code(c.a(), c.a(), c.a()).await

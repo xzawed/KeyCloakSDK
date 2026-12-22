@@ -73,6 +73,23 @@ audience matches. Either add an *Audience* protocol mapper to the client in Keyc
 `.with_expected_audience("…")` onto the config with the value your tokens actually carry (the API/resource
 name, when the token is meant for a resource server).
 
+### Extra login parameters
+
+To send a user to the login page, build the authorization URL. `create_authorization_request_with_params` adds query
+parameters to it, such as `login_hint` (pre-fills the username) and `prompt`:
+
+```rust
+let request = client.auth().create_authorization_request_with_params(
+    Some("https://app.example.com/callback"), // None: the config's redirect_uri
+    &[("login_hint", "alice@example.com"), ("prompt", "login")],
+)?;
+// Keep request.state, request.nonce and request.code_verifier for the callback, then redirect the browser to request.url.
+```
+
+A parameter the SDK sets itself (`client_id`, `redirect_uri`, `scope`, `state`, …) or that must not be on this URL
+(`request`, `response_mode`, `client_secret`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -` and a name given
+twice (names are compared ignoring case) are refused with `KeycloakError::Config`, which never quotes the value.
+
 ### Client authentication
 
 With a client secret configured, the SDK authenticates with HTTP Basic (logout sends the secret in the form). With none,
