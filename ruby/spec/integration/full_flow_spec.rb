@@ -197,8 +197,8 @@ RSpec.describe "Keycloak full flow", :integration do
     client&.close
   end
 
-  # 다른 realm — master 의 서비스 계정(realm 역할 `admin`) 하나로 `for_realm` 을 지나 it-realm 의 사용자를 만들고 읽고 지운다.
-  it "administers a user of another realm through for_realm with a service account in master" do
+  # 다른 realm — master 의 서비스 계정(realm 역할 `admin`) 하나로 `for_realm` 을 지나 it-realm 의 자원을 다룬다.
+  it "administers another realm through for_realm with a service account in master" do
     suffix = SecureRandom.hex(4)
     master = ->(id, secret) { KeycloakSdk::Config.new(server_url: @base, realm: "master", client_id: id, client_secret: secret) }
     bootstrap = KeycloakSdk::Admin::AdminClient.new(
@@ -215,10 +215,18 @@ RSpec.describe "Keycloak full flow", :integration do
     uid = tenant.users.create({ username: username, enabled: true })
     expect(tenant.users.get(uid)["username"]).to eq(username)
     expect(kc.admin.users.find_by_username(username)).to be_nil # 설정한 realm(master)에는 없다
+    # 나머지 셋도 그 realm 의 것이다 — it-client 와 default-roles-it-realm 은 it-realm 에만 있다.
+    expect(tenant.clients.list(clientId: "it-client").map { |c| c["clientId"] }).to eq(["it-client"])
+    expect(kc.admin.clients.list(clientId: "it-client")).to eq([])
+    expect(tenant.roles.get("default-roles-it-realm")["name"]).to eq("default-roles-it-realm")
+    gid = tenant.groups.create({ name: "ruby-it-group-#{suffix}" })
+    expect(tenant.groups.get(gid)["name"]).to eq("ruby-it-group-#{suffix}")
+    tenant.groups.delete(gid)
     tenant.users.delete(uid)
     expect { tenant.users.get(uid) }.to raise_error(KeycloakSdk::NotFoundError)
   ensure
     best_effort { tenant.users.delete(uid) } if uid
+    best_effort { tenant.groups.delete(gid) } if gid
     best_effort { bootstrap.clients.delete(cid) } if cid
     kc&.close
     bootstrap&.close

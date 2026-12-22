@@ -420,11 +420,9 @@ function requireNonBlank(key: string, value: unknown): void {
   }
 }
 
-/**
- * realm 이름의 판정 — 설정의 `realm` 과 `AdminClient.withOptions({ realm })` 이 같은 규칙 · 같은 문구다. realm 은 경로
- * 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 토큰 요청이 다른 경로로 갔다(realm ".." →
- * `POST /protocol/openid-connect/token`). java · kotlin · go · python · php · .NET 과 같은 메시지로 거부한다.
- */
+// realm 이름의 판정 — 설정의 `realm` 과 `AdminClient.withOptions({ realm })` 이 같은 규칙 · 같은 문구다. realm 은 경로
+// 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 토큰 요청이 다른 경로로 갔다(realm ".." →
+// `POST /protocol/openid-connect/token`). java · kotlin · go · python · php · .NET 과 같은 메시지로 거부한다.
 export function requireRealm(realm: string): void {
   requireNonBlank('realm', realm)
   if (realm === '.' || realm === '..') {
