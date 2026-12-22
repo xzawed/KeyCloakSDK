@@ -79,7 +79,8 @@ export function isAbortOf(signal: AbortSignal | undefined, e: unknown): boolean 
 }
 
 /**
- * Waits for `work`, but no longer than until `signal` aborts — then it rejects with the reason. `work` itself is not
+ * Waits for `work`, but no longer than until `signal` aborts — then it rejects with the reason (a `work` already
+ * settled by then wins). `work` itself is not
  * cancelled: a shared token grant goes on for the other callers, and its later failure is no unhandled rejection.
  */
 export async function untilAborted<T>(

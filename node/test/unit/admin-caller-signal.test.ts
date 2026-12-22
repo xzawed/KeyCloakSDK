@@ -324,6 +324,21 @@ describe('admin caller signal — what the reason replaces', () => {
 })
 
 describe('admin caller signal — scope', () => {
+  it('an aborted signal starts no token grant when no token is cached', async () => {
+    const a = await ready()
+    status = 401 // drops the cached token
+    await rejection(a.users.get('u1'))
+    status = 200
+    tokenRequests = 0
+    adminRequests = 0
+    const signal = AbortSignal.abort()
+    expect(await rejection(a.withOptions({ signal }).users.get('u1'))).toBe(signal.reason)
+    await new Promise((resolve) => setTimeout(resolve, 100)) // a grant sent anyway would arrive by now
+    expect([tokenRequests, adminRequests]).toEqual([0, 0])
+    await a.users.get('u1') // control: this call does grant
+    expect([tokenRequests, adminRequests]).toEqual([1, 1])
+  })
+
   it("an abort during the shared token grant ends that caller's wait only", async () => {
     const a = await ready()
     status = 401 // drops the cached token
