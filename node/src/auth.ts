@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import * as oidc from 'openid-client'
+import { abortedOr, deadlineSignal, withCallerSignal, type CallOptions } from './call-signal.js'
 import { addClientAssertion, clientAuthArguments } from './client-assertion.js'
 import { revalidate, type KeycloakConfig } from './config.js'
 import { ConnectPool } from './connect-pool.js'
@@ -229,7 +230,10 @@ export class AuthClient {
   }
 
   /** Issues a service-account token with the `client_credentials` grant. The configured scopes are passed explicitly. */
-  async clientCredentialsToken(): Promise<TokenSet> {
+  clientCredentialsToken(): Promise<TokenSet>
+  /** As above, cancelled by `options.signal` ({@link CallOptions}). */
+  clientCredentialsToken(options: CallOptions): Promise<TokenSet>
+  async clientCredentialsToken(options?: CallOptions): Promise<TokenSet> {
     return this.#grant(
       () =>
         oidc.clientCredentialsGrant(
@@ -238,6 +242,7 @@ export class AuthClient {
         ),
       'Client credentials grant failed',
       [this.#cfg.clientSecret],
+      options?.signal,
     )
   }
 
@@ -258,11 +263,29 @@ export class AuthClient {
    * aud is checked against the **clientId**, not `expectedAudience` (OIDC Core §2·§3.1.3.7). A missing id_token is
    * rejected.
    */
+  exchangeCode(
+    code: string,
+    redirectUri: string,
+    codeVerifier: string,
+    nonce?: string,
+  ): Promise<TokenSet>
+  /**
+   * As above, cancelled by `options.signal` ({@link CallOptions}) — the request to the token endpoint only. The id_token
+   * check after it is not cancelled: the JWKS fetch it may make runs to completion whatever the caller cancels.
+   */
+  exchangeCode(
+    code: string,
+    redirectUri: string,
+    codeVerifier: string,
+    nonce: string | undefined,
+    options: CallOptions,
+  ): Promise<TokenSet>
   async exchangeCode(
     code: string,
     redirectUri: string,
     codeVerifier: string,
     nonce?: string,
+    options?: CallOptions,
   ): Promise<TokenSet> {
     const currentUrl = redirectUrl(redirectUri)
     currentUrl.searchParams.set('code', code)
@@ -281,6 +304,7 @@ export class AuthClient {
       () => oidc.authorizationCodeGrant(this.#config(), currentUrl, checks),
       'Authorization code exchange failed',
       [this.#cfg.clientSecret, code, codeVerifier],
+      options?.signal,
     )
     if (nonce !== undefined) {
       await this.#verifyIdToken(tokens.idToken)
@@ -318,18 +342,28 @@ export class AuthClient {
   }
 
   /** Renews the access token with the `refresh_token` grant. */
-  async refresh(refreshToken: string): Promise<TokenSet> {
+  refresh(refreshToken: string): Promise<TokenSet>
+  /** As above, cancelled by `options.signal` ({@link CallOptions}). */
+  refresh(refreshToken: string, options: CallOptions): Promise<TokenSet>
+  async refresh(refreshToken: string, options?: CallOptions): Promise<TokenSet> {
     return this.#grant(
       () => oidc.refreshTokenGrant(this.#config(), refreshToken),
       'Token refresh failed',
       [this.#cfg.clientSecret, refreshToken],
+      options?.signal,
     )
   }
 
   /** RFC 7662 token introspection. For an inactive token, claims other than `active` may be omitted. */
-  async introspect(token: string): Promise<IntrospectionResult> {
+  introspect(token: string): Promise<IntrospectionResult>
+  /** As above, cancelled by `options.signal` ({@link CallOptions}). */
+  introspect(token: string, options: CallOptions): Promise<IntrospectionResult>
+  async introspect(token: string, options?: CallOptions): Promise<IntrospectionResult> {
+    const signal = options?.signal
     try {
-      const response = await oidc.tokenIntrospection(this.#config(), token)
+      const response = await withCallerSignal(signal, () =>
+        oidc.tokenIntrospection(this.#config(), token),
+      )
       return {
         active: response.active === true,
         username: typeof response.username === 'string' ? response.username : undefined,
@@ -337,7 +371,9 @@ export class AuthClient {
         claims: response as Record<string, unknown>,
       }
     } catch (e) {
-      throw failure('Token introspection failed', e, [this.#cfg.clientSecret, token])
+      throw abortedOr(signal, e, () =>
+        failure('Token introspection failed', e, [this.#cfg.clientSecret, token]),
+      )
     }
   }
 
@@ -350,7 +386,14 @@ export class AuthClient {
    * answer that does not arrive in full (its body cut short, stalled past `readTimeoutMs` or over that cap) is a
    * {@link KeycloakTransportError}, like a network failure.
    */
-  async logout(refreshToken: string): Promise<void> {
+  logout(refreshToken: string): Promise<void>
+  /**
+   * As above, cancelled by `options.signal` ({@link CallOptions}) — before the request, while it is in flight, or while
+   * the body of an answer other than 204 is read.
+   */
+  logout(refreshToken: string, options: CallOptions): Promise<void>
+  async logout(refreshToken: string, options?: CallOptions): Promise<void> {
+    const signal = options?.signal
     const body = new URLSearchParams({
       client_id: this.#cfg.clientId,
       refresh_token: refreshToken,
@@ -360,6 +403,7 @@ export class AuthClient {
     }
     let response: Response
     try {
+      signal?.throwIfAborted()
       // 방식 판정은 단위 게이트가 재는 `client-assertion.ts` 에 있다 — 여기는 모든 방식이 지나는 한 줄이다.
       await addClientAssertion(
         body,
@@ -373,7 +417,7 @@ export class AuthClient {
           method: 'POST',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body,
-          signal: AbortSignal.timeout(this.#cfg.readTimeoutMs),
+          signal: deadlineSignal(this.#cfg.readTimeoutMs, signal),
           // SSRF 하드닝: back-channel 요청은 3xx를 따라가지 않는다. fetch 기본값은 'follow'이고
           // undici는 same-host 리다이렉트에서 자격증명을 재전송한다. 여기가 특히 위험한 이유는
           // 실패 모드다 — 302를 따라가 무관한 200을 받으면 `response.ok`가 참이라 **logout이 성공을
@@ -385,7 +429,9 @@ export class AuthClient {
         }),
       )
     } catch (e) {
-      throw failure('Logout request error', e, [this.#cfg.clientSecret, refreshToken])
+      throw abortedOr(signal, e, () =>
+        failure('Logout request error', e, [this.#cfg.clientSecret, refreshToken]),
+      )
     }
     // Keycloak 의 성공은 204 뿐이다 — `response.ok`(2xx 전부)는 가로챈 200 로그인 페이지도 성공으로 봤다
     // (등록부 logout-2xx-html-false-success, 2026-11-12 판정).
@@ -396,7 +442,9 @@ export class AuthClient {
       try {
         await drainCapped(response.body)
       } catch (e) {
-        throw failure(message, e, [this.#cfg.clientSecret, refreshToken])
+        throw abortedOr(signal, e, () =>
+          failure(message, e, [this.#cfg.clientSecret, refreshToken]),
+        )
       }
       throw new KeycloakAuthError(message)
     }
@@ -505,12 +553,13 @@ export class AuthClient {
     fn: () => Promise<GrantResponse>,
     message: string,
     sent: ReadonlyArray<unknown>,
+    signal: AbortSignal | undefined,
   ): Promise<TokenSet> {
     try {
-      const response = await fn()
+      const response = await withCallerSignal(signal, fn)
       return tokenSetFromResponse(response as unknown as Record<string, unknown>)
     } catch (e) {
-      throw failure(message, e, sent)
+      throw abortedOr(signal, e, () => failure(message, e, sent))
     }
   }
 }

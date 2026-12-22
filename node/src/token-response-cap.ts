@@ -26,6 +26,7 @@
  * oauth4webapi decodes it.
  */
 import { ResponseBodyError } from 'openid-client'
+import { callerSignal } from './call-signal.js'
 import type { ConnectPool } from './connect-pool.js'
 import { JWT_MAX_BYTES } from './jwt.js'
 
@@ -605,8 +606,11 @@ export function tokenEndpointFetch(
 ): (url: string, init?: RequestInit) => Promise<Response> {
   const ms = Math.ceil(readTimeoutMs)
   return (url, init) => {
-    const own = AbortSignal.timeout(ms)
-    const signal = init?.signal ? AbortSignal.any([init.signal, own]) : own
+    const signals = [AbortSignal.timeout(ms)]
+    if (init?.signal) signals.push(init.signal)
+    const caller = callerSignal()
+    if (caller !== undefined) signals.push(caller)
+    const signal = signals.length === 1 ? signals[0] : AbortSignal.any(signals)
     const bounded = { ...init, signal }
     return fetchTokenEndpointBounded(url, pool === undefined ? bounded : pool.init(bounded))
   }
