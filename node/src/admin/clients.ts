@@ -1,6 +1,19 @@
 import type ClientRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientRepresentation.js'
+import type CredentialRepresentation from '@keycloak/keycloak-admin-client/lib/defs/credentialRepresentation.js'
+import type RoleRepresentation from '@keycloak/keycloak-admin-client/lib/defs/roleRepresentation.js'
 import { call, requireFound } from './call.js'
-import { type AdminHttp, adminPath, create, omit, orEmpty, read, readOne, write } from './http.js'
+import {
+  type AdminHttp,
+  adminPath,
+  create,
+  createNamed,
+  omit,
+  orEmpty,
+  read,
+  readOne,
+  readSecret,
+  write,
+} from './http.js'
 
 /**
  * Client CRUD facade. It itself sends the same requests the official admin-client's `clients` resource sends
@@ -60,4 +73,78 @@ export class ClientsResource {
   async delete(id: string): Promise<void> {
     await call(() => write(this.http, 'DELETE', adminPath(this.realm, 'clients', id), {}))
   }
+
+  /** All roles of the client. In every client-role method `clientUuid` is the client's internal id, not its `clientId`. */
+  async roles(clientUuid: string): Promise<RoleRepresentation[]> {
+    return call(() =>
+      read<RoleRepresentation[]>(this.http, adminPath(this.realm, 'clients', clientUuid, 'roles')),
+    )
+  }
+
+  /** Looks up a client role by name. `KeycloakNotFoundError` if absent. */
+  async getRole(clientUuid: string, name: string): Promise<RoleRepresentation> {
+    return requireFound(
+      await call(() =>
+        readOne<RoleRepresentation>(
+          this.http,
+          adminPath(this.realm, 'clients', clientUuid, 'roles', name),
+        ),
+      ),
+      `Role not found: ${name}`,
+    )
+  }
+
+  /** Creates a client role. `KeycloakConflictError` if the client already has a role of that name. */
+  async createRole(clientUuid: string, representation: RoleRepresentation): Promise<void> {
+    await call(() =>
+      createNamed(this.http, adminPath(this.realm, 'clients', clientUuid, 'roles'), {
+        ...representation,
+      }),
+    )
+  }
+
+  /**
+   * Updates a client role, addressed by its current name. A new name in `representation.name` is a rename.
+   *
+   * ⚠️ **Do not merge** the path (`currentName`) and the body (`representation`).
+   */
+  async updateRole(
+    clientUuid: string,
+    currentName: string,
+    representation: RoleRepresentation,
+  ): Promise<void> {
+    await call(() =>
+      write(
+        this.http,
+        'PUT',
+        adminPath(this.realm, 'clients', clientUuid, 'roles', currentName),
+        orEmpty(representation),
+      ),
+    )
+  }
+
+  /** Deletes a client role by name. */
+  async deleteRole(clientUuid: string, name: string): Promise<void> {
+    await call(() =>
+      write(this.http, 'DELETE', adminPath(this.realm, 'clients', clientUuid, 'roles', name), {}),
+    )
+  }
+
+  /** The client's secret, in `value`. For a public client the representation has no `value`. */
+  async getSecret(clientUuid: string): Promise<CredentialRepresentation> {
+    return call(() => readSecret(this.http, 'GET', secretPath(this.realm, clientUuid)))
+  }
+
+  /**
+   * Generates a new secret and returns it, in `value`. ⚠️ The current secret stops working at once. On a public client it
+   * still creates one.
+   */
+  async regenerateSecret(clientUuid: string): Promise<CredentialRepresentation> {
+    return call(() => readSecret(this.http, 'POST', secretPath(this.realm, clientUuid)))
+  }
+}
+
+/** `/clients/{uuid}/client-secret`. */
+function secretPath(realm: string, clientUuid: string): string {
+  return adminPath(realm, 'clients', clientUuid, 'client-secret')
 }

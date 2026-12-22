@@ -18,6 +18,8 @@ export const UNENCODABLE_SEGMENT =
  * collection or the realm itself (`DELETE /admin/realms/<realm>/` deletes the realm on Keycloak 26.6).
  */
 export const DOT_SEGMENT = 'admin request failed: a path segment cannot be "." or ".."'
+/** A role mapping whose role list is `null` or `undefined` — {@link roleList}. */
+export const NULL_ROLE_LIST = 'role list is null'
 /**
  * What an admin error carries in place of the server's text when that text holds the bearer the request sent or a CR/LF
  * ({@link reject}) — the constant every SDK that carries the server's admin error text uses for this (registry
@@ -97,6 +99,18 @@ function finiteNumbers(_key: string, value: unknown): unknown {
     throw new TypeError('a non-finite number (NaN or Infinity) has no JSON form')
   }
   return number
+}
+
+/**
+ * The role list of a role-mapping write. `null` and `undefined` (a JS caller) are a {@link KeycloakTransportError}
+ * ({@link NULL_ROLE_LIST}, no cause) before the token and any request: Keycloak 26.6 answers a mapping DELETE whose body
+ * is `null` or missing with 204 and removes **every** mapping of the user. An empty array goes out as `[]`, which
+ * removes nothing.
+ */
+export function roleList<T>(roles: readonly T[]): readonly T[] {
+  const v: unknown = roles
+  if (v === undefined || v === null) throw new KeycloakTransportError(NULL_ROLE_LIST)
+  return roles
 }
 
 /**
@@ -395,8 +409,24 @@ export async function readOne<T>(http: AdminHttp, path: string): Promise<T | nul
 }
 
 /**
- * Update/delete, and a POST that creates nothing (a role mapping) — the 2xx body is not read. Like admin-client, DELETE
- * also carries a JSON body (`{}`, or the role array a mapping removal names).
+ * A client secret — its GET, or the POST that regenerates it, with no body (admin-client sends `{}`; Keycloak reads
+ * none). The 2xx body is read as {@link readOne} reads it; a 404 rejects like any other error status (admin-client's two methods do not catch it).
+ */
+export async function readSecret<T>(
+  http: AdminHttp,
+  method: 'GET' | 'POST',
+  path: string,
+): Promise<T> {
+  const { res, bearer } = await send(http, method, path)
+  if (!res.ok) return reject(res, bearer)
+  return (await successBody(res, 'object')) as T
+}
+
+/**
+ * Update/delete, and a POST that creates nothing (a role mapping, a logout) — the 2xx body is not read. Like
+ * admin-client, DELETE also carries a JSON body (`{}`, or the role array a mapping removal names).
+ * ⚠️ `undefined` sends no body at all, which on a role-mapping DELETE removes every mapping of the user on Keycloak 26.6
+ * (`null` does too) — a caller's role list goes through {@link roleList} first.
  */
 export async function write(
   http: AdminHttp,

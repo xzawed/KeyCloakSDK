@@ -976,6 +976,190 @@ const PAIRS: ReadonlyArray<readonly [string, readonly string[], Facade, Twin]> =
     (a) => a.groups.members('g1'),
     (kc, realm) => call(() => kc.groups.listMembers({ id: 'g1', realm, first: 0, max: 100 })),
   ],
+  // 클라이언트 역할 · 시크릿 · 사용자 자격 증명 · 세션 열다섯 — 값을 넣는 자리마다 한 쌍(스물둘). `regenerateSecret` · `logout` 의
+  // 쌍둥이는 본문 `{}` 를 싣고 파사드는 싣지 않는다({@link bodilessWireOf}).
+  [
+    'clients.roles',
+    ARGS,
+    (a, v) => a.clients.roles(v),
+    (kc, realm, v) => call(() => kc.clients.listRoles({ id: v, realm })),
+  ],
+  [
+    'clients.getRole',
+    ARGS,
+    (a, v) => a.clients.getRole(v, 'r1'),
+    async (kc, realm, v) =>
+      requireFound(
+        await call(() => kc.clients.findRole({ id: v, realm, roleName: 'r1' })),
+        `Role not found: r1`,
+      ),
+  ],
+  [
+    'clients.getRole(name)',
+    ARGS,
+    (a, v) => a.clients.getRole('c1', v),
+    async (kc, realm, v) =>
+      requireFound(
+        await call(() => kc.clients.findRole({ id: 'c1', realm, roleName: v })),
+        `Role not found: ${v}`,
+      ),
+  ],
+  [
+    'clients.createRole',
+    ARGS,
+    (a, v) => a.clients.createRole(v, ROLE),
+    async (kc, realm, v) => {
+      await call(() => kc.clients.createRole({ ...ROLE, id: v, realm }))
+    },
+  ],
+  [
+    'clients.updateRole',
+    ARGS,
+    (a, v) => a.clients.updateRole(v, 'r1', ROLE),
+    async (kc, realm, v) => {
+      await call(() => kc.clients.updateRole({ id: v, realm, roleName: 'r1' }, ROLE))
+    },
+  ],
+  [
+    'clients.updateRole(currentName)',
+    ARGS,
+    (a, v) => a.clients.updateRole('c1', v, ROLE),
+    async (kc, realm, v) => {
+      await call(() => kc.clients.updateRole({ id: 'c1', realm, roleName: v }, ROLE))
+    },
+  ],
+  [
+    'clients.deleteRole',
+    ARGS,
+    (a, v) => a.clients.deleteRole(v, 'r1'),
+    async (kc, realm, v) => {
+      await call(() => kc.clients.delRole({ id: v, realm, roleName: 'r1' }))
+    },
+  ],
+  [
+    'clients.deleteRole(name)',
+    ARGS,
+    (a, v) => a.clients.deleteRole('c1', v),
+    async (kc, realm, v) => {
+      await call(() => kc.clients.delRole({ id: 'c1', realm, roleName: v }))
+    },
+  ],
+  [
+    'clients.getSecret',
+    ARGS,
+    (a, v) => a.clients.getSecret(v),
+    (kc, realm, v) => call(() => kc.clients.getClientSecret({ id: v, realm })),
+  ],
+  [
+    'clients.regenerateSecret',
+    ARGS,
+    (a, v) => a.clients.regenerateSecret(v),
+    (kc, realm, v) => call(() => kc.clients.generateNewClientSecret({ id: v, realm })),
+  ],
+  [
+    'users.clientRoles',
+    ARGS,
+    (a, v) => a.users.clientRoles(v, 'c1'),
+    (kc, realm, v) =>
+      call(() => kc.users.listClientRoleMappings({ id: v, realm, clientUniqueId: 'c1' })),
+  ],
+  [
+    'users.addClientRoles',
+    ARGS,
+    (a, v) => a.users.addClientRoles(v, 'c1', [ROLE_REF]),
+    async (kc, realm, v) => {
+      await call(() =>
+        kc.users.addClientRoleMappings({ id: v, realm, clientUniqueId: 'c1', roles: [ROLE_REF] }),
+      )
+    },
+  ],
+  [
+    'users.removeClientRoles',
+    ARGS,
+    (a, v) => a.users.removeClientRoles(v, 'c1', [ROLE_REF]),
+    async (kc, realm, v) => {
+      await call(() =>
+        kc.users.delClientRoleMappings({ id: v, realm, clientUniqueId: 'c1', roles: [ROLE_REF] }),
+      )
+    },
+  ],
+  [
+    'users.clientRoles(clientUuid)',
+    ARGS,
+    (a, v) => a.users.clientRoles('u1', v),
+    (kc, realm, v) =>
+      call(() => kc.users.listClientRoleMappings({ id: 'u1', realm, clientUniqueId: v })),
+  ],
+  [
+    'users.addClientRoles(clientUuid)',
+    ARGS,
+    (a, v) => a.users.addClientRoles('u1', v, [ROLE_REF]),
+    async (kc, realm, v) => {
+      await call(() =>
+        kc.users.addClientRoleMappings({ id: 'u1', realm, clientUniqueId: v, roles: [ROLE_REF] }),
+      )
+    },
+  ],
+  [
+    'users.removeClientRoles(clientUuid)',
+    ARGS,
+    (a, v) => a.users.removeClientRoles('u1', v, [ROLE_REF]),
+    async (kc, realm, v) => {
+      await call(() =>
+        kc.users.delClientRoleMappings({ id: 'u1', realm, clientUniqueId: v, roles: [ROLE_REF] }),
+      )
+    },
+  ],
+  [
+    'users.resetPassword',
+    ARGS,
+    (a, v) => a.users.resetPassword(v, 'not-a-real-password', true),
+    async (kc, realm, v) => {
+      await call(() =>
+        kc.users.resetPassword({
+          id: v,
+          realm,
+          credential: { type: 'password', value: 'not-a-real-password', temporary: true },
+        }),
+      )
+    },
+  ],
+  [
+    'users.credentials',
+    ARGS,
+    (a, v) => a.users.credentials(v),
+    (kc, realm, v) => call(() => kc.users.getCredentials({ id: v, realm })),
+  ],
+  [
+    'users.deleteCredential',
+    ARGS,
+    (a, v) => a.users.deleteCredential(v, 'cr1'),
+    async (kc, realm, v) => {
+      await call(() => kc.users.deleteCredential({ id: v, realm, credentialId: 'cr1' }))
+    },
+  ],
+  [
+    'users.deleteCredential(credentialId)',
+    ARGS,
+    (a, v) => a.users.deleteCredential('u1', v),
+    async (kc, realm, v) => {
+      await call(() => kc.users.deleteCredential({ id: 'u1', realm, credentialId: v }))
+    },
+  ],
+  [
+    'users.sessions',
+    ARGS,
+    (a, v) => a.users.sessions(v),
+    (kc, realm, v) => call(() => kc.users.listSessions({ id: v, realm })),
+  ],
+  [
+    'users.logout',
+    ARGS,
+    (a, v) => a.users.logout(v),
+    async (kc, realm, v) => {
+      await call(() => kc.users.logout({ id: v, realm }))
+    },
+  ],
   // JS 호출자 — 타입이 막는 값도 고치기 전과 같다: url-template 은 null·undefined 를 빈 조각으로 펴고, admin-client 의
   // 기본 인자는 undefined 만 `{}` 로 바꾸며, null payload 는 그 `omit` 이 TypeError 로 던진다.
   [
@@ -1149,9 +1333,13 @@ const NOT_JSON_2XX: ReadonlyMap<string, string> = new Map([
 
 function notJsonConversionOf(
   scriptName: string,
+  label: string,
   theirs: string,
   theirsSeen: readonly Seen[],
 ): string | undefined {
+  // `regenerateSecret` 은 본문을 읽는 유일한 POST 다 — 대본의 POST 2xx 는 모두 빈 본문이라 쌍둥이는 `""` 를 돌려준다.
+  if (label === 'clients.regenerateSecret' && theirs === 'ok ""' && theirsSeen.length === 1)
+    return 'KeycloakTransportError: admin response is not UTF-8 JSON | cause -'
   return NOT_JSON_2XX.get(scriptName) === theirs &&
     theirsSeen.length === 1 &&
     theirsSeen[0]?.method === 'GET'
@@ -1174,12 +1362,13 @@ const NOT_SHAPE_2XX: ReadonlyArray<
   [
     'GET 200 null',
     true,
-    (t) => t.startsWith('KeycloakNotFoundError: ') && t.endsWith(' | cause -'),
+    // `getSecret` 의 쌍둥이는 404 를 잡지 않고 null 도 그대로 돌려준다.
+    (t) => t === 'ok null' || (t.startsWith('KeycloakNotFoundError: ') && t.endsWith(' | cause -')),
   ],
 ]
 
-/** get 쌍 — 이름이 `<리소스>.get` 으로 시작한다(나머지 GET 쌍은 목록 읽기다). */
-const isGetPair = (label: string): boolean => /^[a-z]+\.get\b/.test(label)
+/** 객체를 읽는 GET 쌍 — 이름이 `<리소스>.get` · `clients.getRole` · `clients.getSecret` 이다(나머지 GET 쌍은 목록 읽기다). */
+const isGetPair = (label: string): boolean => /^[a-z]+\.get(?:Role|Secret)?\b/.test(label)
 
 function notShapeConversionOf(
   scriptName: string,
@@ -1200,7 +1389,7 @@ function notShapeConversionOf(
  * 파사드가 **일부러** 쌍둥이와 다른 결과 넷째 — 경로 조각이 정확히 `.` · `..` 이면 파사드는 요청 없이 원인 없는
  * `KeycloakTransportError` 다(묶음 w · `admin-path-segment.test.ts`). 쌍둥이(admin-client)는 URL 이 그 점 조각을 풀어
  * 컬렉션이나 realm 자신으로 보낸다 — Keycloak 26.6 은 `DELETE /admin/realms/<realm>/` 에 realm 을 지웠다. 값을 경로에 넣는
- * 아래 스물네 쌍(CRUD 열다섯 · 관계 아홉)의 그 두 인자에서만, 파사드가 요청을 보내지 않았고 쌍둥이가 하나를 보냈을 때만 바꾼다 — `users.search` ·
+ * 아래 마흔여섯 쌍(CRUD 열다섯 · 관계 아홉 · 클라이언트 역할과 자격 증명 스물둘)의 그 두 인자에서만, 파사드가 요청을 보내지 않았고 쌍둥이가 하나를 보냈을 때만 바꾼다 — `users.search` ·
  * `clients.findByClientId` 는 값을 쿼리에 실어 그대로 diff 다. 이 칸은 셋째(모양)보다 먼저 가른다 — 요청이 없으니 모양도 없다.
  */
 const DOT_REFUSED =
@@ -1219,6 +1408,29 @@ const PATH_ARG_PAIRS: ReadonlySet<string> = new Set([
   'users.leaveGroup',
   'users.leaveGroup(groupId)',
   'groups.members',
+  // 클라이언트 역할 · 시크릿 · 자격 증명 · 세션 — 스물두 쌍.
+  'clients.roles',
+  'clients.getRole',
+  'clients.getRole(name)',
+  'clients.createRole',
+  'clients.updateRole',
+  'clients.updateRole(currentName)',
+  'clients.deleteRole',
+  'clients.deleteRole(name)',
+  'clients.getSecret',
+  'clients.regenerateSecret',
+  'users.clientRoles',
+  'users.addClientRoles',
+  'users.removeClientRoles',
+  'users.clientRoles(clientUuid)',
+  'users.addClientRoles(clientUuid)',
+  'users.removeClientRoles(clientUuid)',
+  'users.resetPassword',
+  'users.credentials',
+  'users.deleteCredential',
+  'users.deleteCredential(credentialId)',
+  'users.sessions',
+  'users.logout',
 ])
 
 /**
@@ -1238,9 +1450,25 @@ function identityWireOf(r: Seen): Seen | undefined {
   return { ...r, head }
 }
 
+/**
+ * 파사드가 **일부러** 쌍둥이와 다른 와이어 둘째 — 본문이 없는 두 POST(`regenerateSecret` · `logout`)를 파사드는 본문 없이
+ * (`content-length: 0`) 보내고 admin-client 는 빈 payload `{}` 를 싣는다. Keycloak 26.6 은 둘 다 받는다. 쌍둥이의 본문이
+ * 정확히 `{}` 이고 그 머리 둘이 하나씩일 때만 바꾼다 — 바꾸지 못하면 `undefined`.
+ */
+const BODILESS_PAIRS: ReadonlySet<string> = new Set(['clients.regenerateSecret', 'users.logout'])
+function bodilessWireOf(r: Seen): Seen | undefined {
+  const count = (line: string): number => r.head.filter((h) => h === line).length
+  if (r.body !== '{}' || count('content-type: application/json') !== 1) return undefined
+  if (count('content-length: 2') !== 1) return undefined
+  const head = r.head
+    .filter((h) => h !== 'content-type: application/json')
+    .map((h) => (h === 'content-length: 2' ? 'content-length: 0' : h))
+  return { ...r, head, body: '' }
+}
+
 describe('파사드 ↔ admin-client 동등성', () => {
   /**
-   * 파사드 호출(다섯 리소스 × 다섯 · 관계 일곱 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
+   * 파사드 호출(다섯 리소스 × 다섯 · 관계 일곱 · 클라이언트 역할과 자격 증명 열다섯 + 생성 payload 의 `realm` 키 · 기본 인자 둘 · 타입이 막는 JS 값 null·undefined)을 그 쌍둥이와
    * 같은 서버에 보내 와이어와 결과를 대조한다. 경로 인자 여섯은 성공 대본에서만 돌리고(인코딩은 대본과 무관하다), 나머지
    * 대본은 모든 바이트 인자로 돈다. 서버 주소에 `/auth` 를 붙이고 realm 도 모든 바이트다.
    */
@@ -1258,6 +1486,7 @@ describe('파사드 ↔ admin-client 동등성', () => {
     let dotRefused = 0
     let twinRequests = 0
     let identityWires = 0
+    let bodilessWires = 0
     for (const [scriptName, s] of SCRIPTS) {
       script = s
       for (const [label, args, facade, twin] of PAIRS) {
@@ -1272,7 +1501,9 @@ describe('파사드 ↔ admin-client 동등성', () => {
           const expectedWire = theirsSeen.map((r) => {
             const converted = identityWireOf(r)
             if (converted !== undefined) identityWires += 1
-            return wire(converted ?? r)
+            const bodiless = BODILESS_PAIRS.has(label) ? bodilessWireOf(converted ?? r) : undefined
+            if (bodiless !== undefined) bodilessWires += 1
+            return wire(bodiless ?? converted ?? r)
           })
           twinRequests += theirsSeen.length
           pairs += 1
@@ -1286,7 +1517,7 @@ describe('파사드 ↔ admin-client 동등성', () => {
               )
             continue
           }
-          const notJsonResult = notJsonConversionOf(scriptName, theirs, theirsSeen)
+          const notJsonResult = notJsonConversionOf(scriptName, label, theirs, theirsSeen)
           if (mine !== theirs && mine === notJsonResult) notJson += 1
           else if (
             mine !== theirs &&
@@ -1311,17 +1542,21 @@ describe('파사드 ↔ admin-client 동등성', () => {
       `[wire] ${pairs} pairs · not-JSON 2xx conversions ${notJson} · not-shape 2xx conversions ${notShape} · dot segments refused ${dotRefused} · accept-encoding identity ${identityWires}/${twinRequests}`,
     )
     expect(diffs, diffs.slice(0, 12).join('\n\n')).toEqual([])
-    // 둘째 변환을 탄 쌍의 수 — GET 쌍 20(CRUD 15 + 관계 목록 다섯) × 대본 5. 넓어지거나 좁아지면(파사드가 다시 문자열을
+    // 둘째 변환을 탄 쌍의 수 — GET 쌍 28(CRUD 15 + 관계 목록 다섯 + 클라이언트 역할 · 자격 증명 여덟) × 대본 5 와
+    // `regenerateSecret` 의 빈 2xx 아홉(`성공` 의 경로 인자 셋 + POST 에 빈 2xx 를 주는 대본 여섯). 넓어지거나 좁아지면(파사드가 다시 문자열을
     // 주면 0) 여기서 보인다.
-    expect(notJson).toBe(100)
-    // 셋째 변환을 탄 쌍의 수 — `성공` 의 get 17(get 쌍 다섯 × 경로 인자 셋 — 서로게이트는 요청 전에 실패하고, `.` · `..` 는
-    // 넷째(점 조각 거부)라 요청이 없다 — 과 JS get 둘) · `GET 200 null` 의 GET 쌍 20.
-    expect(notShape).toBe(37)
-    // 넷째 — 경로 쌍 24(CRUD 15 + 관계 아홉) × 점 인자 2(성공 대본에서만 돈다). 파사드가 다시 점 조각을 보내면 0 이다.
-    expect(dotRefused).toBe(48)
+    expect(notJson).toBe(149)
+    // 셋째 변환을 탄 쌍의 수 — `성공` 의 get 26(get 쌍 여덟 × 경로 인자 셋 — 서로게이트는 요청 전에 실패하고, `.` · `..` 는
+    // 넷째(점 조각 거부)라 요청이 없다 — 과 JS get 둘) · `GET 200 null` 의 GET 쌍 28.
+    expect(notShape).toBe(54)
+    // 넷째 — 경로 쌍 46(CRUD 15 + 관계 아홉 + 클라이언트 역할 · 자격 증명 스물둘) × 점 인자 2(성공 대본에서만 돈다). 파사드가 다시 점 조각을 보내면 0 이다.
+    expect(dotRefused).toBe(92)
     // 다섯째 — 쌍둥이 요청 전부가 undici 의 기본 accept-encoding 을 실었고 모두 바꿨다(admin-client 가 제 머리를 달기
     // 시작하면 여기서 보인다).
     expect(twinRequests).toBeGreaterThan(0)
     expect(identityWires).toBe(twinRequests)
+    // 본문 없는 POST 두 쌍 × (`성공` 의 경로 인자 다섯 — 서로게이트는 쌍둥이도 보내지 못한다 — + 나머지 대본 열여덟). 파사드가
+    // `{}` 를 싣기 시작하면 위 diff 가, 쌍둥이가 싣지 않게 되면 이 수가 말한다.
+    expect(bodilessWires).toBe(46)
   }, 120_000)
 })

@@ -90,6 +90,22 @@ const groups = await admin.users.groups(userId) // first = 0, max = 100
 const members = await admin.groups.members(groupId) // first = 0, max = 100
 ```
 
+Client roles, client secrets, passwords and sessions are there as well. `clientUuid` is the client's internal id (`clients.create` returns it), not its `clientId`:
+
+```ts
+await admin.clients.createRole(clientUuid, { name: 'reader' })
+const reader = await admin.clients.getRole(clientUuid, 'reader') // also roles, updateRole, deleteRole
+await admin.users.addClientRoles(userId, clientUuid, [reader]) // removeClientRoles takes the same array
+const direct = await admin.users.clientRoles(userId, clientUuid) // direct mappings only
+const { value } = await admin.clients.getSecret(clientUuid) // no value for a public client
+const fresh = await admin.clients.regenerateSecret(clientUuid) // the old secret stops working at once
+await admin.users.resetPassword(userId, newPassword, true) // true: must be changed at the next login
+const stored = await admin.users.credentials(userId) // deleteCredential(userId, credentialId) removes one
+const online = await admin.users.sessions(userId) // online sessions; logout(userId) ends them all
+```
+
+An empty role array changes nothing; the four mapping writes refuse `null` and `undefined` with a `KeycloakTransportError` before sending anything, because Keycloak answers a removal without a list by removing every mapping.
+
 When an admin facade call (not `raw()`) is answered HTTP 401, the SDK passes the Bearer that call sent to the token provider's optional `invalidate(token)`. The built-in `ClientCredentialsTokenProvider` then drops its cached token if it is still that one, so the next call obtains a new token; the 401 call itself still fails with its usual `KeycloakAdminError` and is not retried. A custom `TokenProvider` can implement the same hook.
 
 `KeycloakClient` implements `AsyncDisposable`, so `await using client = KeycloakClient.create(…)` cleans up when the scope exits.

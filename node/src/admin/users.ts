@@ -1,9 +1,21 @@
+import type CredentialRepresentation from '@keycloak/keycloak-admin-client/lib/defs/credentialRepresentation.js'
 import type GroupRepresentation from '@keycloak/keycloak-admin-client/lib/defs/groupRepresentation.js'
 import type RoleRepresentation from '@keycloak/keycloak-admin-client/lib/defs/roleRepresentation.js'
 import type UserRepresentation from '@keycloak/keycloak-admin-client/lib/defs/userRepresentation.js'
+import type UserSessionRepresentation from '@keycloak/keycloak-admin-client/lib/defs/userSessionRepresentation.js'
 import { KeycloakConflictError } from '../errors.js'
 import { call, requireFound } from './call.js'
-import { type AdminHttp, adminPath, create, omit, orEmpty, read, readOne, write } from './http.js'
+import {
+  type AdminHttp,
+  adminPath,
+  create,
+  omit,
+  orEmpty,
+  read,
+  readOne,
+  roleList,
+  write,
+} from './http.js'
 
 /**
  * User CRUD facade. It itself sends the same requests the official admin-client's `users` resource sends
@@ -97,15 +109,62 @@ export class UsersResource {
 
   /**
    * Maps realm roles to the user. Pass the representations a lookup returned (`roles.get(name)` — `id` and `name`);
-   * the SDK does not resolve names.
+   * the SDK does not resolve names. An empty array maps nothing; `null` or `undefined` is refused with a
+   * `KeycloakTransportError` before any request.
    */
   async addRealmRoles(userId: string, roles: RoleRepresentation[]): Promise<void> {
-    await call(() => write(this.http, 'POST', realmRolesPath(this.realm, userId), roles))
+    await call(() => write(this.http, 'POST', realmRolesPath(this.realm, userId), roleList(roles)))
   }
 
-  /** Removes realm role mappings from the user — the same representations {@link addRealmRoles} takes. */
+  /**
+   * Removes realm role mappings from the user — the same representations {@link addRealmRoles} takes. An empty array
+   * removes nothing; `null` or `undefined` is refused with a `KeycloakTransportError` before any request (Keycloak would
+   * remove every mapping).
+   */
   async removeRealmRoles(userId: string, roles: RoleRepresentation[]): Promise<void> {
-    await call(() => write(this.http, 'DELETE', realmRolesPath(this.realm, userId), roles))
+    await call(() =>
+      write(this.http, 'DELETE', realmRolesPath(this.realm, userId), roleList(roles)),
+    )
+  }
+
+  /**
+   * The roles of one client mapped **directly** to the user (`/role-mappings/clients/{clientUuid}`) — roles reached
+   * through a composite role or a group are not listed. `clientUuid` is the client's internal id, not its `clientId`.
+   */
+  async clientRoles(userId: string, clientUuid: string): Promise<RoleRepresentation[]> {
+    return call(() =>
+      read<RoleRepresentation[]>(this.http, clientRolesPath(this.realm, userId, clientUuid)),
+    )
+  }
+
+  /**
+   * Maps roles of one client to the user. Pass the representations a lookup returned (`clients.getRole(clientUuid, name)`)
+   * — Keycloak needs both `id` and `name`, and either alone is a 404. An empty array maps nothing; `null` or `undefined`
+   * is refused with a `KeycloakTransportError` before any request.
+   */
+  async addClientRoles(
+    userId: string,
+    clientUuid: string,
+    roles: RoleRepresentation[],
+  ): Promise<void> {
+    await call(() =>
+      write(this.http, 'POST', clientRolesPath(this.realm, userId, clientUuid), roleList(roles)),
+    )
+  }
+
+  /**
+   * Removes role mappings of one client from the user — the same representations {@link addClientRoles} takes. An empty
+   * array removes nothing; `null` or `undefined` is refused with a `KeycloakTransportError` before any request (Keycloak
+   * would remove every mapping of that client).
+   */
+  async removeClientRoles(
+    userId: string,
+    clientUuid: string,
+    roles: RoleRepresentation[],
+  ): Promise<void> {
+    await call(() =>
+      write(this.http, 'DELETE', clientRolesPath(this.realm, userId, clientUuid), roleList(roles)),
+    )
   }
 
   /** The groups the user is a member of (pagination first/max). */
@@ -131,6 +190,64 @@ export class UsersResource {
       write(this.http, 'DELETE', adminPath(this.realm, 'users', userId, 'groups', groupId), {}),
     )
   }
+
+  /**
+   * Sets the user's password. With `temporary` `true` the user must change it at the next login. A password the realm's
+   * policy refuses is a `KeycloakAdminError` with status 400.
+   */
+  async resetPassword(userId: string, password: string, temporary: boolean): Promise<void> {
+    await call(() =>
+      write(this.http, 'PUT', adminPath(this.realm, 'users', userId, 'reset-password'), {
+        type: 'password',
+        value: password,
+        temporary,
+      }),
+    )
+  }
+
+  /** The user's stored credentials — metadata only (`id`, `type`, `createdDate`, …), never the password. */
+  async credentials(userId: string): Promise<CredentialRepresentation[]> {
+    return call(() =>
+      read<CredentialRepresentation[]>(
+        this.http,
+        adminPath(this.realm, 'users', userId, 'credentials'),
+      ),
+    )
+  }
+
+  /** Deletes one stored credential, addressed by the `id` {@link credentials} lists. */
+  async deleteCredential(userId: string, credentialId: string): Promise<void> {
+    await call(() =>
+      write(
+        this.http,
+        'DELETE',
+        adminPath(this.realm, 'users', userId, 'credentials', credentialId),
+        {},
+      ),
+    )
+  }
+
+  /** The user's online sessions — offline sessions are not listed. */
+  async sessions(userId: string): Promise<UserSessionRepresentation[]> {
+    return call(() =>
+      read<UserSessionRepresentation[]>(
+        this.http,
+        adminPath(this.realm, 'users', userId, 'sessions'),
+      ),
+    )
+  }
+
+  /** Ends all of the user's sessions. */
+  async logout(userId: string): Promise<void> {
+    await call(() =>
+      write(this.http, 'POST', adminPath(this.realm, 'users', userId, 'logout'), undefined),
+    )
+  }
+}
+
+/** `/users/{id}/role-mappings/clients/{clientUuid}` — the user's direct role mappings of one client. */
+function clientRolesPath(realm: string, userId: string, clientUuid: string): string {
+  return adminPath(realm, 'users', userId, 'role-mappings', 'clients', clientUuid)
 }
 
 /** `/users/{id}/role-mappings/realm` — the user's direct realm role mappings. */
