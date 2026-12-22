@@ -108,8 +108,8 @@ public class ClientsResource internal constructor(
      * The client role with this name (`GET …/clients/{uuid}/roles/{name}`). A missing client or role throws
      * [io.github.xzawed.keycloak.KeycloakAdminException.NotFound].
      *
-     * Both values go into the path as exactly one segment each — the admin-client's `roles().get(String)` is not used, because it
-     * fills the name through a `@PathParam` that RESTEasy re-encodes.
+     * Both values go into the path as exactly one segment each. A facade not built by [AdminClient] refuses a name that would
+     * need encoding, before any request.
      */
     public suspend fun getRole(
         clientUuid: String,
