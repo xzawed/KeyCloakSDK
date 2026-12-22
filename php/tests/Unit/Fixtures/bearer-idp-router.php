@@ -11,10 +11,10 @@ declare(strict_types=1);
  * 상태는 `BG_STATE` 디렉터리의 `state.json` — `{"body_hex": 토큰 응답 본문의 hex, "status"?: 상태, "type"?: Content-Type}`.
  * `"type": null` 이면 Content-Type 을 내지 않는다(`Admin/AdminGrantContentTypeTest`). `"admin_hex"` 가 있으면 admin GET 은
  * `"admin_status"`(없으면 200) · `"admin_type"`(없으면 `application/json` · `null` 이면 Content-Type 없음) · 그 바이트다
- * (`Admin/AdminRestCharsetTest`) — 없으면 `[]`.
+ * (`Admin/AdminRestCharsetTest`) — 없으면 `[]`. `POST …/client-secret` 도 그렇게 답한다: 답의 본문이 결과인 하나뿐인 admin POST 다.
  * 토큰 엔드포인트는 그 바이트를 그대로 낸다 — 상태 · 형식을 안 주면 200 · `application/json`(hex 인 까닭: 잘못된 UTF-8 바이트도
  * 그대로 실어야 한다). 모든 요청은 라우팅 앞에서 `requests.log` 에
- * `[메서드, 경로, Authorization 값의 hex 또는 null, 날것 쿼리 문자열, 본문의 hex]` 한 줄로 남는다(hex 인 까닭: 받은 바이트를 그대로 대조한다).
+ * `[메서드, 경로, Authorization 값의 hex 또는 null, 날것 쿼리 문자열, 본문의 hex, Content-Length 값 또는 null]` 한 줄로 남는다(hex 인 까닭: 받은 바이트를 그대로 대조한다).
  */
 
 $dir = getenv('BG_STATE');
@@ -31,7 +31,7 @@ $method = is_string($method) ? $method : 'GET';
 $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? null;
 $query = $_SERVER['QUERY_STRING'] ?? '';
 $input = (string) file_get_contents('php://input');   // 5th field: the request body's hex (`Admin/AdminTlsClientAuthTest` reads the grant form)
-file_put_contents($dir . '/requests.log', json_encode([$method, $path, is_string($auth) ? bin2hex($auth) : null, is_string($query) ? $query : '', bin2hex($input)], JSON_THROW_ON_ERROR) . "\n", FILE_APPEND | LOCK_EX);
+file_put_contents($dir . '/requests.log', json_encode([$method, $path, is_string($auth) ? bin2hex($auth) : null, is_string($query) ? $query : '', bin2hex($input), $_SERVER['CONTENT_LENGTH'] ?? null], JSON_THROW_ON_ERROR) . "\n", FILE_APPEND | LOCK_EX);
 
 $state = json_decode((string) file_get_contents($dir . '/state.json'), true);
 $body = is_array($state) && is_string($state['body_hex'] ?? null) ? hex2bin($state['body_hex']) : false;
@@ -63,7 +63,8 @@ if (str_ends_with($path, '/protocol/openid-connect/token')) {
     header('Content-Type: application/json');
     echo '{"systemInfo":{"version":"26.6.0"}}';
 } elseif (str_starts_with($path, '/admin/')) {
-    if ($method === 'GET' && is_string($state['admin_hex'] ?? null)) {
+    $read = $method === 'GET' || ($method === 'POST' && str_ends_with($path, '/client-secret'));
+    if ($read && is_string($state['admin_hex'] ?? null)) {
         // `"admin_hex"` (+ `"admin_type"`, `"admin_status"`) — every admin GET answers `admin_status` (200 when absent) with
         // exactly these bytes under exactly this Content-Type (`Admin/AdminRestCharsetTest`; hex for the same reason as
         // `body_hex`). With no `default_charset` PHP sends the value as given (it appends `;charset=UTF-8` to a `text/*` one
@@ -81,8 +82,13 @@ if (str_ends_with($path, '/protocol/openid-connect/token')) {
         header('Content-Type: application/json');
         echo '[]';
     } else {
-        // `"write_status"` — every admin write answers that status with no body (`Admin/AdminRelationsTest`); 204 when absent.
+        // `"write_status"` — every admin write answers that status (204 when absent), with no body (`Admin/AdminRelationsTest`)
+        // or with `"write_hex"` as `application/json` (`Admin/AdminSubresourcesTest`).
         http_response_code(is_int($state['write_status'] ?? null) ? $state['write_status'] : 204);
+        if (is_string($state['write_hex'] ?? null)) {
+            header('Content-Type: application/json');
+            echo (string) hex2bin($state['write_hex']);
+        }
     }
 } else {
     http_response_code(404);

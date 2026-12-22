@@ -226,6 +226,23 @@ Five resources, five operations each. Methods take the library's representation 
 - **`users()->search()` matches `username` as a substring** unless the criteria set `exact`. `users()->findByUsername($username)` returns the one user with exactly that username, or `null`. If Keycloak returns two, it throws `KeycloakConflictError` (409) instead of picking one.
 - **`roles()->update()` takes the current name first** — `update('reporting', new Role(name: 'analytics'))` renames a role.
 - **Role mappings and group membership** have their own calls. `users()->realmRoles($userId)` lists the realm roles mapped to the user directly (not those reached through a composite role or a group). `addRealmRoles($userId, RoleCollection)` and `removeRealmRoles($userId, RoleCollection)` take the roles `roles()->get()` returns. `users()->groups($userId, ?Criteria)` lists the user's groups, `joinGroup($userId, $groupId)` and `leaveGroup($userId, $groupId)` change membership, and `groups()->members($groupId, ?Criteria)` lists a group's users.
+- **Client roles, client secrets, passwords and sessions** have their own calls too:
+
+  ```php
+  $clients = $client->admin()->clients();
+  $users = $client->admin()->users();
+
+  $clients->createRole($clientUuid, new Role(name: 'reader'));
+  $reader = $clients->getRole($clientUuid, 'reader');                       // holds the id and the name — a mapping needs both
+  $users->addClientRoles($userId, $clientUuid, new RoleCollection([$reader]));
+
+  $secret = $clients->regenerateSecret($clientUuid)->getValue();            // the current secret stops working at once
+
+  $users->resetPassword($userId, $newPassword, temporary: true);            // the user must change it at the next login
+  $users->logout($userId);                                                  // ends all the user's sessions
+  ```
+
+  Also `clients()->roles`, `updateRole` (current name first), `deleteRole` and `getSecret`, and `users()->clientRoles` (direct mappings only), `removeClientRoles`, `credentials`, `deleteCredential` and `sessions` (online sessions, as decoded arrays).
 - **Each id or name is sent as a single path segment.** `get`, `update` and `delete` refuse `.` and `..` before any request (`KeycloakTransportError`). For any other value, they percent-encode every byte outside the RFC 3986 unreserved set.
 - **Need something else?** `admin()->raw()` returns the underlying `Fschmtt\Keycloak\Keycloak` client. The [Admin capability matrix](https://github.com/xzawed/KeyCloakSDK/blob/main/docs/reference/admin-capability.md#admin-capability-matrix) shows what each language's facade covers.
 

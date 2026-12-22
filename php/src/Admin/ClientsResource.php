@@ -7,7 +7,10 @@ namespace Xzawed\Keycloak\Admin;
 use Fschmtt\Keycloak\Keycloak;
 use Fschmtt\Keycloak\Http\Criteria;
 use Fschmtt\Keycloak\Representation\Client;
+use Fschmtt\Keycloak\Representation\Credential;
+use Fschmtt\Keycloak\Representation\Role;
 use Fschmtt\Keycloak\Collection\ClientCollection;
+use Fschmtt\Keycloak\Collection\RoleCollection;
 use Xzawed\Keycloak\Internal\AdminResponseBody;
 use Xzawed\Keycloak\Internal\EncodableBody;
 use Xzawed\Keycloak\Internal\PathSegment;
@@ -93,5 +96,79 @@ final class ClientsResource
         $id = PathSegment::of($clientUuid);
         EncodableBody::check($client);
         ErrorTranslation::call(fn () => $this->kc->resource(RefetchlessUpdates::class)->client($this->segment, $id, $client));
+    }
+
+    /** The client's roles (`GET …/clients/{uuid}/roles`). `$clientUuid` is the client's internal id (`Client::getId()`), one encoded path segment as in `get()`. */
+    public function roles(string $clientUuid): RoleCollection
+    {
+        $id = PathSegment::of($clientUuid);
+
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): RoleCollection => $this->kc->resource(ClientSubresources::class)->roles($this->segment, $id));
+    }
+
+    /**
+     * One client role by name (`GET …/clients/{uuid}/roles/{name}`) — `KeycloakNotFoundError` when it is absent. The uuid and
+     * the name are one encoded path segment each; the uuid is checked first. Same for updateRole and deleteRole.
+     */
+    public function getRole(string $clientUuid, string $roleName): Role
+    {
+        $id = PathSegment::of($clientUuid);
+        $name = PathSegment::of($roleName);
+
+        return ErrorTranslation::read(AdminResponseBody::OBJECT, $this->kc->getVersion(...), fn (): Role => $this->kc->resource(ClientSubresources::class)->role($this->segment, $id, $name));
+    }
+
+    /** Creates a client role (`POST …/clients/{uuid}/roles`) — `KeycloakConflictError` when the client has one of that name. */
+    public function createRole(string $clientUuid, #[\SensitiveParameter] Role $role): void
+    {
+        $id = PathSegment::of($clientUuid);
+        EncodableBody::check($role);
+        ErrorTranslation::call(fn () => $this->kc->resource(ClientSubresources::class)->createRole($this->segment, $id, $role));
+    }
+
+    /**
+     * Updates the client role addressed by its **current** name (`PUT …/clients/{uuid}/roles/{currentName}`). Giving `$role` a
+     * new name makes it a rename.
+     */
+    public function updateRole(string $clientUuid, string $currentName, #[\SensitiveParameter] Role $role): void
+    {
+        $id = PathSegment::of($clientUuid);
+        $current = PathSegment::of($currentName);
+        EncodableBody::check($role);
+        ErrorTranslation::call(fn () => $this->kc->resource(ClientSubresources::class)->updateRole($this->segment, $id, $current, $role));
+    }
+
+    /** Removes a client role by name (`DELETE …/clients/{uuid}/roles/{name}`). */
+    public function deleteRole(string $clientUuid, string $roleName): void
+    {
+        $id = PathSegment::of($clientUuid);
+        $name = PathSegment::of($roleName);
+        ErrorTranslation::call(fn () => $this->kc->resource(ClientSubresources::class)->deleteRole($this->segment, $id, $name));
+    }
+
+    /**
+     * The client's secret (`GET …/clients/{uuid}/client-secret`) as a credential whose `getValue()` is the secret. The
+     * credential of a public client has no value (`null`).
+     *
+     * ⚠️ The returned representation holds the secret in the clear — do not log or dump it.
+     */
+    public function getSecret(string $clientUuid): Credential
+    {
+        $id = PathSegment::of($clientUuid);
+
+        return ErrorTranslation::read(AdminResponseBody::OBJECT, $this->kc->getVersion(...), fn (): Credential => $this->kc->clients()->getClientSecret($this->segment, $id));
+    }
+
+    /**
+     * Makes Keycloak generate a new client secret (`POST …/clients/{uuid}/client-secret`, no body) and returns it as
+     * `getSecret()` does.
+     *
+     * ⚠️ The current secret stops working at once. On a public client a secret is still created.
+     */
+    public function regenerateSecret(string $clientUuid): Credential
+    {
+        $id = PathSegment::of($clientUuid);
+
+        return ErrorTranslation::read(AdminResponseBody::OBJECT, $this->kc->getVersion(...), fn (): Credential => $this->kc->resource(ClientSubresources::class)->regenerateSecret($this->segment, $id));
     }
 }

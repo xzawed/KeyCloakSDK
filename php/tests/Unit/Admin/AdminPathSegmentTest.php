@@ -20,7 +20,7 @@ use Xzawed\Keycloak\KeycloakConfig;
 
 /**
  * admin 파사드가 호출자 값을 경로에 넣는 메서드 — get · update · delete × users · clients · groups · roles(이름) · realms(realm
- * 이름) 열다섯과 관계 일곱(역할 매핑 · 그룹 멤버십 — id 둘을 받는 가입 · 탈퇴는 자리마다 한 행) — 값 `.` · `..` 는 요청 전에 거부하고, 나머지는 한 경로 조각으로 보낸다: UTF-8 바이트 중 RFC 3986 unreserved
+ * 이름) 열다섯과 관계 일곱(역할 매핑 · 그룹 멤버십), 클라이언트 · 사용자 하위 자원 열다섯(id 둘을 받는 것은 자리마다 한 행) — 값 `.` · `..` 는 요청 전에 거부하고, 나머지는 한 경로 조각으로 보낸다: UTF-8 바이트 중 RFC 3986 unreserved
  * (`A-Z a-z 0-9 - . _ ~`) 밖은 전부 대문자 `%XX` (묶음 w).
  *
  * ⚠️ 전에는 fschmtt 가 값을 경로 틀에 그대로 끼우고 Guzzle 이 점 조각을 풀었다 — `users()->delete('..')` 가
@@ -263,11 +263,15 @@ final class AdminPathSegmentTest extends TestCase
      */
     private static function answer(string $verb, string $prefix): array
     {
+        if (str_ends_with($prefix, '/client-secret')) {
+            return ['head' => '{"type":"secret"}'];   // GET 과, 답을 읽는 하나뿐인 POST(regenerateSecret)
+        }
         if ($verb !== 'GET') {
             return ['status' => 204];
         }
-        if (str_contains($prefix, '{}')) {
-            return ['head' => '[]'];   // 관계 읽기 셋(역할 매핑 · 사용자의 그룹 · 그룹 멤버)은 목록이다
+        // 값 뒤에 경로가 더 있는 읽기와 사용자의 클라이언트 역할은 목록이다 — 클라이언트 역할 하나(getRole)만 객체다.
+        if (!str_contains($prefix, '/roles/') && (str_contains($prefix, '{}') || str_ends_with($prefix, '/role-mappings/clients/'))) {
+            return ['head' => '[]'];
         }
 
         return ['head' => $prefix === '/admin/realms/' ? '{"realm":"x"}' : '{"id":"x"}'];
@@ -314,6 +318,29 @@ final class AdminPathSegmentTest extends TestCase
             'users.leaveGroup · user' => ['DELETE', "$r/users/{}/groups/g1", static fn (AdminClient $a, string $v) => $a->users()->leaveGroup($v, 'g1')],
             'users.leaveGroup · group' => ['DELETE', "$r/users/u1/groups/", static fn (AdminClient $a, string $v) => $a->users()->leaveGroup('u1', $v)],
             'groups.members' => ['GET', "$r/groups/{}/members", static fn (AdminClient $a, string $v) => $a->groups()->members($v)],
+            // 클라이언트 · 사용자 하위 자원 열다섯 — id · 이름의 자리마다 한 행이다.
+            'clients.roles' => ['GET', "$r/clients/{}/roles", static fn (AdminClient $a, string $v) => $a->clients()->roles($v)],
+            'clients.getRole · client' => ['GET', "$r/clients/{}/roles/n1", static fn (AdminClient $a, string $v) => $a->clients()->getRole($v, 'n1')],
+            'clients.getRole · role' => ['GET', "$r/clients/c1/roles/", static fn (AdminClient $a, string $v) => $a->clients()->getRole('c1', $v)],
+            'clients.createRole' => ['POST', "$r/clients/{}/roles", static fn (AdminClient $a, string $v) => $a->clients()->createRole($v, new Role(name: 'x'))],
+            'clients.updateRole · client' => ['PUT', "$r/clients/{}/roles/n1", static fn (AdminClient $a, string $v) => $a->clients()->updateRole($v, 'n1', new Role(name: 'x'))],
+            'clients.updateRole · role' => ['PUT', "$r/clients/c1/roles/", static fn (AdminClient $a, string $v) => $a->clients()->updateRole('c1', $v, new Role(name: 'x'))],
+            'clients.deleteRole · client' => ['DELETE', "$r/clients/{}/roles/n1", static fn (AdminClient $a, string $v) => $a->clients()->deleteRole($v, 'n1')],
+            'clients.deleteRole · role' => ['DELETE', "$r/clients/c1/roles/", static fn (AdminClient $a, string $v) => $a->clients()->deleteRole('c1', $v)],
+            'clients.getSecret' => ['GET', "$r/clients/{}/client-secret", static fn (AdminClient $a, string $v) => $a->clients()->getSecret($v)],
+            'clients.regenerateSecret' => ['POST', "$r/clients/{}/client-secret", static fn (AdminClient $a, string $v) => $a->clients()->regenerateSecret($v)],
+            'users.clientRoles · user' => ['GET', "$r/users/{}/role-mappings/clients/c1", static fn (AdminClient $a, string $v) => $a->users()->clientRoles($v, 'c1')],
+            'users.clientRoles · client' => ['GET', "$r/users/u1/role-mappings/clients/", static fn (AdminClient $a, string $v) => $a->users()->clientRoles('u1', $v)],
+            'users.addClientRoles · user' => ['POST', "$r/users/{}/role-mappings/clients/c1", static fn (AdminClient $a, string $v) => $a->users()->addClientRoles($v, 'c1', new RoleCollection([new Role(name: 'x')]))],
+            'users.addClientRoles · client' => ['POST', "$r/users/u1/role-mappings/clients/", static fn (AdminClient $a, string $v) => $a->users()->addClientRoles('u1', $v, new RoleCollection([new Role(name: 'x')]))],
+            'users.removeClientRoles · user' => ['DELETE', "$r/users/{}/role-mappings/clients/c1", static fn (AdminClient $a, string $v) => $a->users()->removeClientRoles($v, 'c1', new RoleCollection([new Role(name: 'x')]))],
+            'users.removeClientRoles · client' => ['DELETE', "$r/users/u1/role-mappings/clients/", static fn (AdminClient $a, string $v) => $a->users()->removeClientRoles('u1', $v, new RoleCollection([new Role(name: 'x')]))],
+            'users.resetPassword' => ['PUT', "$r/users/{}/reset-password", static fn (AdminClient $a, string $v) => $a->users()->resetPassword($v, 'example-fake-password-1', false)],
+            'users.credentials' => ['GET', "$r/users/{}/credentials", static fn (AdminClient $a, string $v) => $a->users()->credentials($v)],
+            'users.deleteCredential · user' => ['DELETE', "$r/users/{}/credentials/cr1", static fn (AdminClient $a, string $v) => $a->users()->deleteCredential($v, 'cr1')],
+            'users.deleteCredential · credential' => ['DELETE', "$r/users/u1/credentials/", static fn (AdminClient $a, string $v) => $a->users()->deleteCredential('u1', $v)],
+            'users.sessions' => ['GET', "$r/users/{}/sessions", static fn (AdminClient $a, string $v) => $a->users()->sessions($v)],
+            'users.logout' => ['POST', "$r/users/{}/logout", static fn (AdminClient $a, string $v) => $a->users()->logout($v)],
         ];
     }
 

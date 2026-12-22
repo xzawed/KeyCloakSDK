@@ -262,6 +262,7 @@ final class AdminFacadeErrorLeakTest extends TestCase
         return match ($name) {
             Keycloak::class => $kc,
             'string' => $str,
+            'bool' => true,
             Criteria::class => new Criteria(['search' => self::INPUT]),
             User::class => new User(username: 'u1', credentials: new CredentialCollection([new Credential(type: 'password', value: self::INPUT)])),
             Client::class => new Client(id: 'c-uuid', clientId: 'c2', secret: self::INPUT),

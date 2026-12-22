@@ -15,8 +15,9 @@ use Psr\Http\Message\StreamInterface;
 
 /**
  * How much of an admin response body is received — registry admin-response-body-unbounded. A body fschmtt does not read is
- * not received (the 2xx of a request other than GET·HEAD — commands discard the response and lookups are GET only: the
- * premise pin in `AdminResponseBodyTest`), and an error body (300 and up) is cut at the token response cap — requests
+ * not received (the 2xx of a request other than GET·HEAD — commands discard the response and fschmtt's lookups are GET only:
+ * the premise pin in `AdminResponseBodyTest`; the one POST that is read is the facade's own, inside a facade read —
+ * `shaped()`, `clients()->regenerateSecret()`), and an error body (300 and up) is cut at the token response cap — requests
  * from `AdminClient::raw()` too. A GET's 2xx is received to the end, as now (user lists are legitimately large). The
  * token grant is not touched (that is `TokenResponseCap`'s job).
  *
@@ -58,10 +59,10 @@ use Psr\Http\Message\StreamInterface;
  * `BadResponseException` carrying it (after its body is held, as above), and `Admin\ErrorTranslation` turns that into a
  * `KeycloakAdminError` with the status, as it does a 4xx without a class of its own. It is decided when the request is
  * sent, so every request of the call — fschmtt's re-GET after an import or update too — is judged the same way.
- * The same facade call passes a 2xx to a GET on to fschmtt only when its media type is `application/json`
- * (`refuseNotJsonMedia` — batch v), and the GET of a facade read (`shaped()`) only when the body's top-level JSON value
- * has the read's shape, and for a list read every element is a JSON object (`refuseOtherShape` — batch w · registry
- * admin-list-element-shape-divergent).
+ * The same facade call passes a 2xx to a GET (or to the POST of a facade read) on to fschmtt only when its media type is
+ * `application/json` (`refuseNotJsonMedia` — batch v), and that of a facade read (`shaped()`) only when the body's top-level
+ * JSON value has the read's shape, and for a list read every element is a JSON object (`refuseOtherShape` — batch w ·
+ * registry admin-list-element-shape-divergent).
  * ⚠️ No admin response body is decompressed (compression) — every request here sends `Accept-Encoding: identity` and
  * Guzzle's `decode_content` is false (on curl no `CURLOPT_ENCODING`, on the stream handler no `InflateStream`). Guzzle's
  * default decoded every coding, and success bodies have no byte cap (lists are legitimately large), so ≈64 KB of gzip
@@ -150,14 +151,15 @@ final class AdminResponseBody
     }
 
     /**
-     * Runs the GET of one facade read inside a facade call — the 2xx body of a GET it sends is passed on to fschmtt only
-     * when its top-level JSON value has `$shape`, every element a JSON object for `LIST` (`refuseOtherShape`). fschmtt maps
+     * Runs the request of one facade read inside a facade call — a GET, or the POST of `clients()->regenerateSecret()`. Its
+     * 2xx body is received whatever the method (`middleware`), and passed on to fschmtt only when its top-level JSON value
+     * has `$shape`, every element a JSON object for `LIST` (`refuseOtherShape`). fschmtt maps
      * any JSON value into a representation or collection (a string read as a get → an empty User · an object read as a list
      * → a collection of empty Users · a `null` element → an empty User),
-     * so the shape is judged here, on the body before fschmtt decodes it. Keycloak 26.6 answers the eleven facade reads
+     * so the shape is judged here, on the body before fschmtt decodes it. Keycloak 26.6 answers the facade reads
      * with an array (list) or an object (get).
      *
-     * ⚠️ Only the read's own GET may run inside — not fschmtt's version detection (`GET /admin/serverinfo`, an object
+     * ⚠️ Only the read's own request may run inside — not fschmtt's version detection (`GET /admin/serverinfo`, an object
      * whatever the read), which `Admin\ErrorTranslation::read` runs first.
      *
      * The shape is not process-wide state: it travels on this call's own stack — the read runs inside `listRead()` or
@@ -248,14 +250,15 @@ final class AdminResponseBody
             $request = $request->withHeader('Accept-Encoding', 'identity');
             $options['decode_content'] = false;
             $facade = self::inFacadeCall();   // 이 파이버의 파사드 호출이 보내는 요청 — 그 답의 3xx 를 거부한다(클래스 docblock)
-            $shape = $facade ? self::shapeOfThisCall() : null;   // 파사드 읽기의 GET — 그 2xx 본문의 최상위 모양(`shaped()`)
+            $shape = $facade ? self::shapeOfThisCall() : null;   // 파사드 읽기의 요청 — 그 2xx 본문의 최상위 모양(`shaped()`)
             $direct = !self::mayUseProxy($options);   // 프록시가 끼어들 수 있으면 머리에서 끊지 않는다 — 클래스 docblock
             $head = null;     // 최종 응답의 머리
             $error = false;   // 300 이상 — 본문을 상한에서 자른다
             $unread = false;  // fschmtt 가 읽지 않는 2xx 본문 — 받지 않는다
             $cut = false;     // 이 미들웨어가 2xx 의 전송을 끊었다 — 그 거부만 머리로 되살린다
-            // 2xx 본문을 받는 요청 — fschmtt 의 조회(GET)와, 본문이 없는 HEAD(RFC 9110 §9.3.2 — `raw()->resource()` 의 명령이 보낸다).
-            $reads = \in_array($request->getMethod(), ['GET', 'HEAD'], true);
+            // 2xx 본문을 받는 요청 — fschmtt 의 조회(GET)와, 본문이 없는 HEAD(RFC 9110 §9.3.2 — `raw()->resource()` 의 명령이 보낸다),
+            // 그리고 파사드 읽기의 요청(메서드가 무엇이든 — `clients()->regenerateSecret()` 의 POST 는 답이 곧 결과다).
+            $reads = $shape !== null || \in_array($request->getMethod(), ['GET', 'HEAD'], true);
             $options['on_headers'] = static function (ResponseInterface $response) use (&$head, &$error, &$unread, &$cut, $reads, $direct): void {
                 if ($response->getStatusCode() < 200) {
                     return;   // 중간 응답 — 클래스 docblock
@@ -300,7 +303,7 @@ final class AdminResponseBody
                 },
             )->then(static function (ResponseInterface $response) use ($request, $facade, $shape): ResponseInterface {
                 // 본문을 붙든 뒤에 본다 — 위의 두 갈래(끝까지 온 응답 · 상한에서 끊고 되살린 머리)가 같이 지난다.
-                return $facade ? self::refuseOtherShape($request, self::refuseNotJsonMedia($request, self::refuseRedirect($request, $response)), $shape) : $response;
+                return $facade ? self::refuseOtherShape(self::refuseNotJsonMedia($request, self::refuseRedirect($request, $response), $shape), $shape) : $response;
             });
         };
     }
@@ -331,13 +334,13 @@ final class AdminResponseBody
      * fschmtt 가 풀다 같은 그물로 간다.
      *
      * 파사드 호출이 보내는 GET 전부다 — 조회와, import · update 뒤 fschmtt 의 다시 읽기(그 본문도 fschmtt 가 풀어 import 가
-     * 돌려준다)와 버전 탐지(`/admin/serverinfo`)도. 쓰기 자신의 2xx(POST · PUT · DELETE)는 보지 않는다. `raw()` 는 파사드 호출이
-     * 아니라 그대로다(3xx 와 같은 경계 — 클래스 docblock).
+     * 돌려준다)와 버전 탐지(`/admin/serverinfo`)도 — 그리고 파사드 읽기의 POST(`$shape` 가 있다). 쓰기 자신의 2xx(POST · PUT ·
+     * DELETE)는 보지 않는다. `raw()` 는 파사드 호출이 아니라 그대로다(3xx 와 같은 경계 — 클래스 docblock).
      */
-    private static function refuseNotJsonMedia(RequestInterface $request, ResponseInterface $response): ResponseInterface
+    private static function refuseNotJsonMedia(RequestInterface $request, ResponseInterface $response, ?string $shape): ResponseInterface
     {
         $status = $response->getStatusCode();
-        if ($request->getMethod() === 'GET' && $status >= 200 && $status < 300 && !TokenContentType::isJson($response->getHeaderLine('Content-Type'))) {
+        if (($shape !== null || $request->getMethod() === 'GET') && $status >= 200 && $status < 300 && !TokenContentType::isJson($response->getHeaderLine('Content-Type'))) {
             throw new \UnexpectedValueException('admin response Content-Type is not application/json');
         }
 
@@ -345,7 +348,7 @@ final class AdminResponseBody
     }
 
     /**
-     * 파사드 읽기(`shaped()`)의 GET 이 받은 2xx 는 본문의 최상위 JSON 값이 그 읽기의 모양일 때만 fschmtt 에 넘긴다(묶음 w — 목록은
+     * 파사드 읽기(`shaped()`)의 요청이 받은 2xx 는 본문의 최상위 JSON 값이 그 읽기의 모양일 때만 fschmtt 에 넘긴다(묶음 w — 목록은
      * 배열, get 은 객체; `null` 도 아니다). 미디어 타입 판정(`refuseNotJsonMedia`) 뒤에 선다. 던지는 것은 그것과 같은 그물로 가
      * `not json` 과 같은 형 · 메시지 · 코드 · 상태다 — 본문의 값은 싣지 않는다.
      *
@@ -360,10 +363,10 @@ final class AdminResponseBody
      * 아니면(`null` · 수 · 문자열 · 참거짓 · 배열) 같은 거부다 — fschmtt 는 그것을 빈 표현으로 옮겼다(`listHoldsNonObject`). 그래서
      * 목록은 본문을 늘 통째로 풀어 본다(fschmtt 도 한 번 더 푼다).
      */
-    private static function refuseOtherShape(RequestInterface $request, ResponseInterface $response, ?string $shape): ResponseInterface
+    private static function refuseOtherShape(ResponseInterface $response, ?string $shape): ResponseInterface
     {
         $status = $response->getStatusCode();
-        if ($shape === null || $request->getMethod() !== 'GET' || $status < 200 || $status >= 300) {
+        if ($shape === null || $status < 200 || $status >= 300) {
             return $response;
         }
         $body = $response->getBody();

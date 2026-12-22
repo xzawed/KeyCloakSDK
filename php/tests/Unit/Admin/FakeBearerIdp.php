@@ -90,9 +90,10 @@ trait FakeBearerIdp
 
     /**
      * The token endpoint mints `$token` (`expires_in` = `$expiresIn`); every admin GET answers `$status` with `$body`
-     * (`application/json`), every other admin request `$writeStatus` with no body.
+     * (`application/json`; the POST of `…/client-secret` too), every other admin request `$writeStatus` with `$writeBody` (none
+     * by default).
      */
-    private static function serve(string $token, int $status, string $body, int $expiresIn = 300, int $writeStatus = 204): void
+    private static function serve(string $token, int $status, string $body, int $expiresIn = 300, int $writeStatus = 204, ?string $writeBody = null): void
     {
         file_put_contents(self::$dir . '/state.json', json_encode([
             'body_hex' => bin2hex(json_encode(['access_token' => $token, 'token_type' => 'Bearer', 'expires_in' => $expiresIn], JSON_THROW_ON_ERROR)),
@@ -100,6 +101,7 @@ trait FakeBearerIdp
             'admin_type' => 'application/json',
             'admin_status' => $status,
             'write_status' => $writeStatus,
+            'write_hex' => $writeBody === null ? null : bin2hex($writeBody),
         ], JSON_THROW_ON_ERROR));
     }
 

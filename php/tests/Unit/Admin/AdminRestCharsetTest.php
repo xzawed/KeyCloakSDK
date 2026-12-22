@@ -151,7 +151,8 @@ final class AdminRestCharsetTest extends TestCase
     }
 
     /**
-     * Batch w — the facade reads (batch w's eleven and the three relation reads), named as the facade names them: read →
+     * Batch w — the facade reads (batch w's eleven, the three relation reads and the seven under a client or a user —
+     * `clients.regenerateSecret` is a POST whose answer is read), named as the facade names them: read →
      * [admin path, list?, the call — it returns
      * [items read, the (first) item's id]]. `users.findByUsername` reads the users list; two answers are its conflict, so
      * the used cells holding two elements skip it (`elementUsedRows`).
@@ -179,6 +180,18 @@ final class AdminRestCharsetTest extends TestCase
             'users.realmRoles' => ['/admin/realms/r/users/u1/role-mappings/realm', true, static fn (AdminClient $a): array => self::listed($a->users()->realmRoles('u1'))],
             'users.groups' => ['/admin/realms/r/users/u1/groups', true, static fn (AdminClient $a): array => self::listed($a->users()->groups('u1'))],
             'groups.members' => ['/admin/realms/r/groups/g1/members', true, static fn (AdminClient $a): array => self::listed($a->groups()->members('g1'))],
+            'clients.roles' => ['/admin/realms/r/clients/c1/roles', true, static fn (AdminClient $a): array => self::listed($a->clients()->roles('c1'))],
+            'clients.getRole' => ['/admin/realms/r/clients/c1/roles/role1', false, static fn (AdminClient $a): array => [1, self::idOf($a->clients()->getRole('c1', 'role1'))]],
+            'clients.getSecret' => ['/admin/realms/r/clients/c1/client-secret', false, static fn (AdminClient $a): array => [1, self::idOf($a->clients()->getSecret('c1'))]],
+            'clients.regenerateSecret' => ['/admin/realms/r/clients/c1/client-secret', false, static fn (AdminClient $a): array => [1, self::idOf($a->clients()->regenerateSecret('c1'))]],
+            'users.clientRoles' => ['/admin/realms/r/users/u1/role-mappings/clients/c1', true, static fn (AdminClient $a): array => self::listed($a->users()->clientRoles('u1', 'c1'))],
+            'users.credentials' => ['/admin/realms/r/users/u1/credentials', true, static fn (AdminClient $a): array => self::listed($a->users()->credentials('u1'))],
+            'users.sessions' => ['/admin/realms/r/users/u1/sessions', true, static function (AdminClient $a): array {
+                $sessions = $a->users()->sessions('u1');
+                $id = $sessions[0]['id'] ?? null;
+
+                return [\count($sessions), \is_string($id) ? $id : null];
+            }],
         ];
     }
 
@@ -609,7 +622,7 @@ final class AdminRestCharsetTest extends TestCase
 
     /**
      * The shape table holds every facade read — a public method of the five resources that returns a representation or a
-     * collection. `import` is not a read: it is a write (POST) whose re-GET hands the created representation back.
+     * collection, or an array (`users.sessions`). `import` is not a read: it is a write (POST) whose re-GET hands the created representation back.
      */
     public function testAdminRestCharsetShapeTableHoldsEveryFacadeRead(): void
     {
@@ -619,7 +632,10 @@ final class AdminRestCharsetTest extends TestCase
             foreach ((new \ReflectionClass($class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
                 $type = $method->getReturnType();
                 $returned = $type instanceof \ReflectionNamedType ? $type->getName() : '';
-                if ($method->getName() !== 'import' && (is_a($returned, Representation::class, true) || is_a($returned, Collection::class, true))) {
+                if ($method->getName() === 'import' || str_starts_with($method->getName(), '__')) {
+                    continue;
+                }
+                if ($returned === 'array' || is_a($returned, Representation::class, true) || is_a($returned, Collection::class, true)) {
                     $found[] = "$name." . $method->getName();
                 }
             }
@@ -629,7 +645,7 @@ final class AdminRestCharsetTest extends TestCase
         sort($table);
 
         self::assertSame($found, $table);
-        self::assertCount(14, $table);
+        self::assertCount(21, $table);
     }
 
     /**
@@ -666,7 +682,8 @@ final class AdminRestCharsetTest extends TestCase
      * A body that is no JSON text — the `not json` control itself — is not changed by the shape check: it still reaches
      * fschmtt's decoder, as on main. The tuple is a literal measured on main 2c48156a (all ten reads × these five bodies gave
      * it): the class, message, code and admin status of the SDK error, and its `getPrevious()` — the sanitized copy of
-     * fschmtt's (Symfony serializer) decode failure.
+     * fschmtt's (Symfony serializer) decode failure. `users.sessions` is read as an array, which fschmtt decodes with its own
+     * `JsonDecoder` — only the class the cause names differs.
      */
     #[DataProvider('noJsonTextRows')]
     public function testAdminRestCharsetNoJsonTextIsMainsDecoderErrorOnEveryRead(string $read, string $cell): void
@@ -682,7 +699,8 @@ final class AdminRestCharsetTest extends TestCase
                 0,
                 null,
                 SanitizedCause::class,
-                'Symfony\Component\Serializer\Exception\NotEncodableValueException: (message withheld: thrown outside the audited libraries)',
+                ($read === 'users.sessions' ? 'Fschmtt\Keycloak\Exception\JsonDecodeException' : 'Symfony\Component\Serializer\Exception\NotEncodableValueException')
+                    . ': (message withheld: thrown outside the audited libraries)',
             ],
             [$error::class, $error->getMessage(), $error->getCode(), self::statusOf($error), $previous === null ? null : $previous::class, $previous?->getMessage()],
         );
