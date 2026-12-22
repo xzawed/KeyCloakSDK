@@ -1,7 +1,8 @@
 /**
- * The caller's `AbortSignal` on the auth lane (`AuthClient`'s five network methods).
+ * The caller's `AbortSignal` — on the auth lane (`AuthClient`'s five network methods) and on the admin facade
+ * (`AdminClient.withOptions`, whose requests the SDK sends itself: `admin/http.ts` passes the signal along).
  *
- * openid-client 6.9.1 takes no per-call signal for a grant or introspection — it hands `[customFetch]` its own timeout
+ * On the auth lane openid-client 6.9.1 takes no per-call signal for a grant or introspection — it hands `[customFetch]` its own timeout
  * signal only, and the SDK sets that timeout to 0 (`tokenEndpointFetch`). The `Configuration` is one per client, so a
  * per-call signal cannot live on it either. The method therefore runs the library call inside {@link withCallerSignal},
  * and `tokenEndpointFetch` joins {@link callerSignal} with its own deadline — scoped to that one call through
@@ -13,7 +14,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-/** Options of one auth call. */
+/** Options of a call — one `AuthClient` call, or the admin calls made through `AdminClient.withOptions`. */
 export interface CallOptions {
   /**
    * Cancels the call. If it is already aborted nothing is sent; if it aborts while the request is in flight the request
@@ -43,7 +44,7 @@ export function callerSignal(): AbortSignal | undefined {
   return scope.getStore()
 }
 
-/** The signal of a request the SDK sends itself (logout): its own `ms` deadline, joined with the caller's signal if any. */
+/** The signal of a request the SDK sends itself (logout, admin): its own `ms` deadline, joined with the caller's signal if any. */
 export function deadlineSignal(ms: number, caller: AbortSignal | undefined): AbortSignal {
   const own = AbortSignal.timeout(ms)
   return caller === undefined ? own : AbortSignal.any([own, caller])
@@ -62,13 +63,48 @@ export function abortedOr(
   e: unknown,
   wrapped: () => unknown,
 ): unknown {
-  if (signal?.aborted !== true) return wrapped()
-  const reason: unknown = signal.reason
+  return isAbortOf(signal, e) ? signal?.reason : wrapped()
+}
+
+/** Whether the failure `e` is `signal`'s abort — the rule of {@link abortedOr}. */
+export function isAbortOf(signal: AbortSignal | undefined, e: unknown): boolean {
+  if (signal?.aborted !== true) return false
   let link: unknown = e
   for (let depth = 0; depth < 8; depth += 1) {
-    if (link === reason) return reason
+    if (link === signal.reason) return true
     if (!(link instanceof Error)) break
     link = link.cause
   }
-  return wrapped()
+  return false
+}
+
+/**
+ * Waits for `work`, but no longer than until `signal` aborts — then it rejects with the reason. `work` itself is not
+ * cancelled: a shared token grant goes on for the other callers, and its later failure is no unhandled rejection.
+ */
+export async function untilAborted<T>(
+  signal: AbortSignal | undefined,
+  work: Promise<T>,
+): Promise<T> {
+  if (signal === undefined) return work
+  let onAbort = (): void => undefined
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+  try {
+    return await Promise.race([work, aborted])
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+}
+
+/**
+ * A failure that is the caller's abort, on its way from the admin transport (`admin/http.ts`) to the boundary
+ * (`admin/call.ts`), which throws {@link reason} itself. Marked, because the boundary would read a bare `AbortError`
+ * as a transport failure.
+ */
+export class CallerAbort {
+  constructor(readonly reason: unknown) {}
 }

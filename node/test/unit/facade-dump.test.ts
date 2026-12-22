@@ -60,6 +60,9 @@ import {
 
 /** 걷기에 안 닿아도 되는 클래스와 그 이유. ⚠️ 이유 없는 면제는 넣지 않는다. */
 const EXEMPT: Readonly<Record<string, string>> = {
+  CallerAbort:
+    '내부 신호(call-signal.ts) — admin 전송(http.ts)이 호출자의 중단을 표시해 던지고 admin/call.ts 가 벗겨 신호의 reason 만 ' +
+    '던진다. 담는 것은 그 reason 뿐이고 인스턴스는 공개 API 로 나오지 않는다(admin-caller-signal.test.ts 의 toBe(reason))',
   ResponseUnusableError:
     '내부 신호(token-response-cap.ts) — 상한 fetch 가 끝까지 온 토큰 · introspection 응답을 쓸 수 없으면(짝 없는 ' +
     '서로게이트 · 풀 수 없는 content-coding — ResponseNotUtf8Error 의 부모) 던지고 openid-client 가 ClientError 로 ' +

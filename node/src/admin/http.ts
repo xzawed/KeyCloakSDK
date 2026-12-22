@@ -1,4 +1,5 @@
 import { types } from 'node:util'
+import { CallerAbort, deadlineSignal, isAbortOf, untilAborted } from '../call-signal.js'
 import type { ConnectPool } from '../connect-pool.js'
 import { KeycloakAdminError, KeycloakTransportError } from '../errors.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
@@ -38,6 +39,22 @@ export interface AdminHttp {
   readonly tokenProvider: TokenProvider
   /** The `AdminClient`'s connection pool — connect bounded by `connectTimeoutMs`, closed by `AdminClient.close`. */
   readonly pool: ConnectPool
+  /** The caller's signal, on the resources of `AdminClient.withOptions` — the client's own resources have none. */
+  readonly signal?: AbortSignal
+}
+
+/**
+ * Runs one step of a call — the send, or the read of a body — under the caller's signal: a failure that is the caller's
+ * abort leaves as {@link CallerAbort}, any other as it is. An already aborted signal ends the call before the step.
+ */
+async function cancellable<T>(http: AdminHttp, step: () => Promise<T>): Promise<T> {
+  const { signal } = http
+  if (signal?.aborted === true) throw new CallerAbort(signal.reason)
+  try {
+    return await step()
+  } catch (e) {
+    throw isAbortOf(signal, e) ? new CallerAbort(signal?.reason) : e
+  }
 }
 
 /**
@@ -154,6 +171,9 @@ function target(http: AdminHttp, path: string, query: ReadonlyArray<QueryParam> 
  * 그다음 토큰을 얻는다 — admin-client 도 주소를 짓기 전에 얻는다. Bearer 는 {@link sendableBearer} 가 돌려준 값이다(앞뒤
  * SP·HTAB·CR·LF 를 뗀 값 · `b64token` 이 아니면 요청 전에 거부). 응답과 함께 그 값(`Bearer ` 뒤에 실은 그대로)을 돌려준다 —
  * {@link reject} 가 오류 본문이 그것을 되읊는지 본다. 공급자를 나중에 다시 읽으면 그 사이 갱신된 다른 토큰과 비교하게 된다.
+ *
+ * 호출자의 신호({@link AdminHttp.signal})가 있으면 토큰을 기다리는 것도 요청도 그 신호로 끝난다({@link cancellable}). 토큰 발급은
+ * 나눠 쓰는 것이라 취소하지 않는다 — 떠나는 것은 이 호출의 기다림뿐이다({@link untilAborted}).
  */
 async function send(
   http: AdminHttp,
@@ -162,6 +182,16 @@ async function send(
   query: ReadonlyArray<QueryParam> = [],
   body?: unknown,
 ): Promise<Sent> {
+  return cancellable(http, () => sendNow(http, method, path, query, body))
+}
+
+async function sendNow(
+  http: AdminHttp,
+  method: string,
+  path: string,
+  query: ReadonlyArray<QueryParam>,
+  body: unknown,
+): Promise<Sent> {
   let json: string | undefined
   try {
     json =
@@ -169,7 +199,9 @@ async function send(
   } catch (e) {
     throw new KeycloakTransportError(UNENCODABLE_BODY, { cause: e })
   }
-  const bearer = sendableBearer(await http.tokenProvider.getAccessToken())
+  const bearer = sendableBearer(
+    await untilAborted(http.signal, http.tokenProvider.getAccessToken()),
+  )
   const headers = new Headers([
     ['authorization', `Bearer ${bearer}`],
     ['accept', 'application/json, text/plain, */*'],
@@ -187,7 +219,7 @@ async function send(
       headers,
       method,
       // 읽기 기한은 늘 있다 — `AdminClient.create` 가 설정을 다시 검사해 readTimeoutMs 는 1..2^31-1 이다.
-      signal: AbortSignal.timeout(http.timeoutMs),
+      signal: deadlineSignal(http.timeoutMs, http.signal),
     }),
   )
   if (res.status === 401) invalidate(http.tokenProvider, bearer)
@@ -230,9 +262,9 @@ function parse(text: string): unknown {
  * 오류 본문 — {@link TOKEN_RESPONSE_MAX_BYTES} 까지만 읽어 admin-client 처럼 해석한다. 그보다 길다고 알린 본문은 읽지
  * 않고(취소), 상한을 넘는 본문과 읽다 실패한(멈춰 기한에 걸린 · 끊긴) 본문은 `''` 이다 — 분류는 상태가 하고 잃는 것은
  * 메시지뿐이다. 상한 안에서 끝까지 읽은 본문의 연결은 풀로 돌아간다. 세는 것은 undici 가 `content-encoding` 을 푼 뒤의
- * 바이트다(알린 길이는 받은 바이트의 것이라 그대로 비교한다).
+ * 바이트다(알린 길이는 받은 바이트의 것이라 그대로 비교한다). 호출자가 중단한 읽기만은 `''` 이 아니라 그 중단으로 던진다.
  */
-async function errorBody(res: Response): Promise<unknown> {
+async function errorBody(http: AdminHttp, res: Response): Promise<unknown> {
   const body = res.body
   // 본문이 없는 상태(304)도 `Content-Length` 를 달 수 있다 — 그 길이로 취소하러 가지 않는다.
   if (body === null) return ''
@@ -243,7 +275,8 @@ async function errorBody(res: Response): Promise<unknown> {
   }
   try {
     return parse(new TextDecoder().decode(await readCapped(body, TOKEN_RESPONSE_MAX_BYTES)))
-  } catch {
+  } catch (e) {
+    if (isAbortOf(http.signal, e)) throw e
     return ''
   }
 }
@@ -267,8 +300,8 @@ function lowerMessage(data: unknown): string {
  * {@link BODY_WITHHELD} 만 싣는다 — `responseData` 가 없어 {@link call} 의 메시지도, 원인의 메시지 · 스택도 그 문구다.
  * 상태 · 클래스 · 메시지 모양은 그대로다.
  */
-async function reject(res: Response, bearer: string): Promise<never> {
-  const data = await errorBody(res)
+async function reject(http: AdminHttp, { res, bearer }: Sent): Promise<never> {
+  const data = await cancellable(http, () => errorBody(http, res))
   if (carried(data).some((text) => withholds(text, bearer))) {
     throw Object.assign(new Error(BODY_WITHHELD), { response: { status: res.status } })
   }
@@ -357,12 +390,12 @@ function encoded(res: Response): boolean {
  * `KeycloakNotFoundError` 였다. 목록은 원소도 본다(묶음 y3 · 등록부 admin-list-element-shape-divergent) — 원소 하나라도
  * JSON 객체(`null` · 배열이 아닌)가 아니면 같은 오류다. 객체의 안(멤버)은 보지 않는다.
  */
-async function successBody(res: Response, shape: Shape): Promise<unknown> {
+async function successBody(http: AdminHttp, res: Response, shape: Shape): Promise<unknown> {
   if (!jsonMedia(res.headers.get('content-type')) || encoded(res)) {
     await discard(res)
     throw new KeycloakTransportError('admin response is not UTF-8 JSON')
   }
-  const bytes = new Uint8Array(await res.arrayBuffer())
+  const bytes = new Uint8Array(await cancellable(http, () => res.arrayBuffer()))
   // BOM 은 디코드 전에 바이트로 거부한다 — `ignoreBOM` 이 남긴 U+FEFF 를 `JSON.parse` 도 거부하지만 판정을 그 파서의
   // 공백 규칙에 맡기지 않는다.
   if (bytes[0] !== 0xef || bytes[1] !== 0xbb || bytes[2] !== 0xbf) {
@@ -388,9 +421,10 @@ export async function read<T>(
   path: string,
   query: ReadonlyArray<QueryParam> = [],
 ): Promise<T> {
-  const { res, bearer } = await send(http, 'GET', path, query)
-  if (!res.ok) return reject(res, bearer)
-  return (await successBody(res, 'array')) as T
+  const sent = await send(http, 'GET', path, query)
+  const { res } = sent
+  if (!res.ok) return reject(http, sent)
+  return (await successBody(http, res, 'array')) as T
 }
 
 /**
@@ -399,13 +433,14 @@ export async function read<T>(
  * {@link read} reads it, except that its top-level value must be a JSON object — a 200 `null` is that error, not absence.
  */
 export async function readOne<T>(http: AdminHttp, path: string): Promise<T | null> {
-  const { res, bearer } = await send(http, 'GET', path)
+  const sent = await send(http, 'GET', path)
+  const { res } = sent
   if (res.status === 404) {
-    await errorBody(res)
+    await cancellable(http, () => errorBody(http, res))
     return null
   }
-  if (!res.ok) return reject(res, bearer)
-  return (await successBody(res, 'object')) as T
+  if (!res.ok) return reject(http, sent)
+  return (await successBody(http, res, 'object')) as T
 }
 
 /**
@@ -417,9 +452,10 @@ export async function readSecret<T>(
   method: 'GET' | 'POST',
   path: string,
 ): Promise<T> {
-  const { res, bearer } = await send(http, method, path)
-  if (!res.ok) return reject(res, bearer)
-  return (await successBody(res, 'object')) as T
+  const sent = await send(http, method, path)
+  const { res } = sent
+  if (!res.ok) return reject(http, sent)
+  return (await successBody(http, res, 'object')) as T
 }
 
 /**
@@ -434,8 +470,9 @@ export async function write(
   path: string,
   body: unknown,
 ): Promise<void> {
-  const { res, bearer } = await send(http, method, path, [], body)
-  if (!res.ok) return reject(res, bearer)
+  const sent = await send(http, method, path, [], body)
+  const { res } = sent
+  if (!res.ok) return reject(http, sent)
   await discard(res)
 }
 
@@ -497,8 +534,9 @@ async function posted(
   path: string,
   body: unknown,
 ): Promise<{ res: Response; location: string }> {
-  const { res, bearer } = await send(http, 'POST', path, [], body)
-  if (!res.ok) return reject(res, bearer)
+  const sent = await send(http, 'POST', path, [], body)
+  const { res } = sent
+  if (!res.ok) return reject(http, sent)
   await discard(res)
   const location = res.headers.get('location')
   if (typeof location !== 'string') {

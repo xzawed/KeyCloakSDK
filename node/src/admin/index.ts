@@ -1,4 +1,5 @@
 import KcAdminClient from '@keycloak/keycloak-admin-client'
+import type { CallOptions } from '../call-signal.js'
 import { revalidateForAdmin, type KeycloakConfig } from '../config.js'
 import { ConnectPool } from '../connect-pool.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
@@ -15,6 +16,25 @@ export { ClientsResource } from './clients.js'
 export { RealmsResource } from './realms.js'
 export { RolesResource } from './roles.js'
 export { GroupsResource } from './groups.js'
+
+/** The five resource accessors of the admin facade — what {@link AdminClient.withOptions} returns. */
+export interface AdminResources {
+  readonly users: UsersResource
+  readonly clients: ClientsResource
+  readonly realms: RealmsResource
+  readonly roles: RolesResource
+  readonly groups: GroupsResource
+}
+
+function resources(http: AdminHttp, realm: string): AdminResources {
+  return {
+    users: new UsersResource(http, realm),
+    clients: new ClientsResource(http, realm),
+    realms: new RealmsResource(http),
+    roles: new RolesResource(http, realm),
+    groups: new GroupsResource(http, realm),
+  }
+}
 
 /**
  * Entry point of the Admin API facade. Exposes the resource accessors
@@ -44,16 +64,19 @@ export class AdminClient {
   readonly roles: RolesResource
   readonly groups: GroupsResource
   readonly #kc: KcAdminClient
+  readonly #realm: string
   readonly #http: AdminHttp
 
   private constructor(kc: KcAdminClient, http: AdminHttp, realm: string) {
     this.#kc = kc
     this.#http = http
-    this.users = new UsersResource(http, realm)
-    this.clients = new ClientsResource(http, realm)
-    this.realms = new RealmsResource(http)
-    this.roles = new RolesResource(http, realm)
-    this.groups = new GroupsResource(http, realm)
+    this.#realm = realm
+    const { users, clients, realms, roles, groups } = resources(http, realm)
+    this.users = users
+    this.clients = clients
+    this.realms = realms
+    this.roles = roles
+    this.groups = groups
   }
 
   /**
@@ -117,6 +140,26 @@ export class AdminClient {
       pool,
     }
     return new AdminClient(kc, http, cfg.realm)
+  }
+
+  /**
+   * The same five resources with `options` applied to every call made through them:
+   *
+   * ```ts
+   * const user = await admin.withOptions({ signal }).users.get(id)
+   * ```
+   *
+   * If `options.signal` is already aborted a call sends nothing; if it aborts while the call waits for its token or its
+   * request is in flight, the wait ends and the request is closed. Either way the call rejects with the signal's own
+   * `reason`, not with a `KeycloakTransportError` — the read timeout still ends in that error.
+   *
+   * ⚠️ Aborting a write does not undo it: the server may already have applied it. A token grant is shared with the other
+   * calls, so it is not cancelled. One signal covers every call made through the returned object — once it has aborted they
+   * all reject, so take a new one per operation. It costs no request and holds nothing to close; {@link raw} and
+   * this client's own resources are not affected.
+   */
+  withOptions(options: CallOptions): AdminResources {
+    return resources({ ...this.#http, signal: options.signal }, this.#realm)
   }
 
   /**

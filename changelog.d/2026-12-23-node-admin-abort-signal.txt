@@ -1,0 +1,4 @@
+langs: node
+section: Added
+---
+Node: admin 호출도 `AbortSignal` 로 취소한다 — `admin.withOptions({ signal })` 가 같은 다섯 리소스(`AdminResources`)를 돌려주고, 그것으로 하는 모든 호출이 신호를 받는다. 규칙은 auth 와 같다: 이미 취소된 신호는 아무것도(토큰 발급도) 보내지 않고, 도중 취소는 요청을 닫으며, 신호의 `reason` 으로 거부한다. 쓰기의 취소는 되돌리기가 아니다 — 서버가 이미 적용했을 수 있다. 다른 호출과 나눠 쓰는 토큰 발급은 취소하지 않고 그 호출의 기다림만 끝낸다. `raw()` 와 기존 호출은 그대로다.
