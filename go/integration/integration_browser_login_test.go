@@ -1,6 +1,6 @@
 //go:build integration
 
-package keycloak
+package integration
 
 // Browserless login — fills the real Keycloak login form over HTTP to obtain an authorization code.
 // Three steps, the same shape as python/tests/integration/browser_login.py:
@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	keycloak "github.com/xzawed/KeyCloakSDK/go"
 )
 
 const loginFormID = "kc-form-login"
@@ -68,7 +70,7 @@ func loginRoundTrip(t *testing.T, browser *http.Client, req *http.Request) (*htt
 
 // browserLogin logs username in through req (the SDK's BuildAuthorizationRequest result) and returns
 // the authorization code the server issued.
-func browserLogin(t *testing.T, req AuthorizationRequest, redirectURI, username, password string) string {
+func browserLogin(t *testing.T, req keycloak.AuthorizationRequest, redirectURI, username, password string) string {
 	t.Helper()
 	// No cookie jar and no redirect following — both on purpose (see the cookie note below).
 	browser := &http.Client{

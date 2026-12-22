@@ -4874,9 +4874,18 @@ function run(l) {
     // 옛 프로필(단위는 그 기록도)을 먼저 지운다(php 와 같은 이유 — 일찍 멈춘 run 뒤에 지난 실행의 것이 남지 않게). 통합은 레인의 E2E
     // (`-tags=integration -run TestE2E`)다. 단위 미도달 장부(`unit go`)는 레인의 단위 명령 `go test -count=1 ./...` 에 같은 프로필 자리를
     // 더한다 — 태그가 없어 `//go:build integration` 뒤의 통합 시험은 컴파일되지 않는다. 이름은 `.unit` 이 붙는다(SUITE).
+    // 통합 시험은 제 모듈(`<dir>/integration` — testcontainers-go 가 SDK 의 go.mod 에 실리지 않게)이라, 그 모듈에서 돌리고 재는 패키지를
+    // `-coverpkg` 로 SDK 모듈 하나에 둔다 — 프로필의 경로는 전과 같은 `<SDK 모듈>/<파일>` 이다.
     const prof = GO_DATA()
     rmSync(prof, { force: true })
-    if (SUITE !== 'unit') return spawnStep('go', ['test', '-tags=integration', '-run', 'TestE2E', '-count=1', `-coverprofile=${prof}`, './...'], cwd)
+    if (SUITE !== 'unit') {
+      const mod = /^module\s+(\S+)/m.exec(readFileSync(join(cwd, 'go.mod'), 'utf8'))?.[1]
+      if (!mod) {
+        fail('go', `${d.dir}/go.mod has no module line — the integration run cannot name the package it measures`)
+        return 2
+      }
+      return spawnStep('go', ['test', '-tags=integration', '-run', 'TestE2E', '-count=1', `-coverpkg=${mod}`, `-coverprofile=${prof}`, './...'], join(cwd, 'integration'))
+    }
     rmSync(GO_RUN(), { force: true })
     // 경계 파일의 바이트 — 커버 프로필에는 소스 해시가 없다. 실행 앞뒤로 재서 같을 때만 기록에 싣는다(dotnet 과 같다 — 빌드가 그 바이트를
     // 컴파일했다). unit-report 가 그것을 트리의 바이트와 대조한다.

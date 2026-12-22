@@ -34,7 +34,7 @@ Ask `node scripts/doctor.mjs go` which Go is on `PATH` rather than assuming a pa
 export GOTOOLCHAIN=local   # go 는 PATH 에 있다. 없으면 `node scripts/doctor.mjs go` 가 어디 있는지 말해준다
 go -C go build ./...
 go -C go test ./...                                          # unit (E2E excluded)
-go -C go test -tags=integration -run TestE2E -count=1 ./...   # integration E2E. Needs Docker
+go -C go/integration test -tags=integration -run TestE2E -count=1 ./...   # integration E2E (its own module). Needs Docker
 go -C go vet ./...
 gofmt -l go                                                  # no output means OK (see the CRLF note below)
 ```
@@ -51,7 +51,7 @@ gofmt -l go                                                  # no output means O
   - ⚠️ **The proxy cache is immutable** — the only way to withdraw something is `retract` in a later release.
   - ⚠️ **Never probe `@v/<version>.info` *before* pushing the tag — it poisons a negative cache.** Measured (`go/v1.0.0`, 2026-09-01): that probe cached `unknown revision`, and after the push the endpoint stayed **404 for over 20 minutes** while the module was already published. `go-release.yml`'s warm step hit the same 404 and swallowed it (`|| true`), so the workflow went green regardless.
   - ⚠️ **The true post-publish check is the consumer path, not one endpoint.** At the same moment `@latest` returned `{"Version":"v1.0.0","Ref":"refs/tags/go/v1.0.0"}`, `@v/list` contained it, `sum.golang.org/lookup/...` returned the `h1:` hash, and `go list -m <module>@vX.Y.Z` succeeded from a clean `GOMODCACHE`. To split "bad tag" from "stale cache": `GOPROXY=direct go list -m <module>@vX.Y.Z` — if that works, the tag is fine.
-- ⚠️ **Do not read `// indirect` as "a dependency we chose".** Go has no notion of a dev dependency, so the dependency table carries only the modules we actually import. (For example: we never import `testify`; `testcontainers-go` drags it in.)
+- ⚠️ **Do not read `// indirect` as "a dependency we chose".** Go has no notion of a dev dependency, so the dependency table carries only the modules we actually import. Test-only requires go in `go/integration/go.mod`.
 
 ## Gotchas
 

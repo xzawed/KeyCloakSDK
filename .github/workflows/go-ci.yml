@@ -132,7 +132,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.26'
-          cache-dependency-path: go/go.sum
+          cache-dependency-path: go/integration/go.sum
       # 같은 통합 E2E 에 커버 프로필만 더한다. 명령은 `scripts/integration-coverage.mjs` 의 run 이 소유한다 —
       # 로컬(`node scripts/integration-coverage.mjs go`)과 CI 가 같은 명령을 쓰게 여기 다시 적지 않는다.
       # 종료코드는 테스트의 것이다.

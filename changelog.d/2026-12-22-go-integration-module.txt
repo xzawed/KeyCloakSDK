@@ -1,0 +1,4 @@
+langs: go
+section: Changed
+---
+Go: 통합 시험을 제 모듈(`go/integration`)로 옮겨 SDK 의 `go.mod` 에서 `testcontainers-go` 와, 그것이 끌어오거나 바닥을 올리던 간접 의존 48개가 빠졌습니다. 전에는 시험에서만 쓰는 모듈이 소비자의 모듈 그래프(`go list -m all`)와 `go.sum` 에 실렸습니다. 공개 API 와 남은 의존의 버전은 그대로입니다.

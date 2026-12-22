@@ -1,6 +1,6 @@
 //go:build integration
 
-package keycloak
+package integration
 
 // Authorization-code exchange E2E — codes and id_tokens a real Keycloak issued and signed.
 //
@@ -27,6 +27,7 @@ import (
 	"testing"
 
 	"github.com/go-jose/go-jose/v4/jwt"
+	keycloak "github.com/xzawed/KeyCloakSDK/go"
 )
 
 const (
@@ -36,6 +37,8 @@ const (
 	msgBadNonce     = "authorization code exchange failed: unexpected nonce"
 	msgBadIDToken   = "authorization code exchange failed: invalid id_token"
 	msgNoIDToken    = "authorization code exchange failed: missing id_token for nonce validation"
+	// The same refusal the unit suite pins as msgNotAnIDToken (jwt_test.go) — this module cannot see that test constant.
+	msgNotAnIDToken = `claims: not an id_token (typ is not "ID")`
 )
 
 // itWebSecrets pairs with testdata/it-realm-realm.json: it-web (standard flow · PKCE S256 enforced ·
@@ -45,13 +48,13 @@ const (
 var itWebSecrets = map[string]string{"it-web": "it-web-secret", "it-web-hs256": "it-web-hs256-secret"}
 
 // webClient builds a client for clientID; tune (optional) adjusts the config before New.
-func webClient(t *testing.T, serverURL, clientID string, tune func(*Config)) *Client {
+func webClient(t *testing.T, serverURL, clientID string, tune func(*keycloak.Config)) *keycloak.Client {
 	t.Helper()
-	cfg := Config{ServerURL: serverURL, Realm: "it-realm", ClientID: clientID, ClientSecret: itWebSecrets[clientID]}
+	cfg := keycloak.Config{ServerURL: serverURL, Realm: "it-realm", ClientID: clientID, ClientSecret: itWebSecrets[clientID]}
 	if tune != nil {
 		tune(&cfg)
 	}
-	kc, err := New(cfg)
+	kc, err := keycloak.New(cfg)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -60,7 +63,7 @@ func webClient(t *testing.T, serverURL, clientID string, tune func(*Config)) *Cl
 }
 
 // authzRequest builds the authorization request through the SDK's checked entry point.
-func authzRequest(t *testing.T, kc *Client) AuthorizationRequest {
+func authzRequest(t *testing.T, kc *keycloak.Client) keycloak.AuthorizationRequest {
 	t.Helper()
 	req, err := kc.Auth.BuildAuthorizationRequest(itRedirectURI)
 	if err != nil {
@@ -69,7 +72,7 @@ func authzRequest(t *testing.T, kc *Client) AuthorizationRequest {
 	return req
 }
 
-func aliceLogin(t *testing.T, kc *Client) (AuthorizationRequest, string) {
+func aliceLogin(t *testing.T, kc *keycloak.Client) (keycloak.AuthorizationRequest, string) {
 	t.Helper()
 	req := authzRequest(t, kc)
 	return req, browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
@@ -77,7 +80,7 @@ func aliceLogin(t *testing.T, kc *Client) (AuthorizationRequest, string) {
 
 // stripNonce drops only the nonce parameter from the authorization URL, so the server signs an id_token
 // that carries NO nonce claim.
-func stripNonce(t *testing.T, req AuthorizationRequest) AuthorizationRequest {
+func stripNonce(t *testing.T, req keycloak.AuthorizationRequest) keycloak.AuthorizationRequest {
 	t.Helper()
 	u, err := url.Parse(req.URL)
 	if err != nil {
@@ -95,7 +98,7 @@ func stripNonce(t *testing.T, req AuthorizationRequest) AuthorizationRequest {
 
 // stripOpenidScope sets the authorization URL's scope to "profile", so the request is plain OAuth2 and the
 // server issues no id_token — the SDK itself always sends "openid" first.
-func stripOpenidScope(t *testing.T, req AuthorizationRequest) AuthorizationRequest {
+func stripOpenidScope(t *testing.T, req keycloak.AuthorizationRequest) keycloak.AuthorizationRequest {
 	t.Helper()
 	u, err := url.Parse(req.URL)
 	if err != nil {
@@ -115,7 +118,7 @@ func stripOpenidScope(t *testing.T, req AuthorizationRequest) AuthorizationReque
 // to compare with the id_token's sub.
 func aliceID(ctx context.Context, t *testing.T, serverURL string) string {
 	t.Helper()
-	kc, err := New(Config{ServerURL: serverURL, Realm: "it-realm", ClientID: "it-client", ClientSecret: "it-secret"})
+	kc, err := keycloak.New(keycloak.Config{ServerURL: serverURL, Realm: "it-realm", ClientID: "it-client", ClientSecret: "it-secret"})
 	if err != nil {
 		t.Fatalf("new admin client: %v", err)
 	}
@@ -140,9 +143,9 @@ func aliceID(ctx context.Context, t *testing.T, serverURL string) string {
 	return ids[0]
 }
 
-func requireAuthError(t *testing.T, err error, what string) *AuthError {
+func requireAuthError(t *testing.T, err error, what string) *keycloak.AuthError {
 	t.Helper()
-	var ae *AuthError
+	var ae *keycloak.AuthError
 	if !errors.As(err, &ae) {
 		t.Fatalf("%s: want *AuthError, got %T: %v", what, err, err)
 	}
@@ -266,7 +269,7 @@ func TestE2ECodeExchange(t *testing.T) {
 	t.Run("BindsTokensToTheNonceAndUser", func(t *testing.T) {
 		req, code := aliceLogin(t, kc)
 		alice := aliceID(ctx, t, serverURL)
-		var tokens, refreshed *TokenSet
+		var tokens, refreshed *keycloak.TokenSet
 		var afterLogout error
 		// Every SDK call of the flow runs with the process output captured — none may print or log a secret.
 		printed := captureProcessOutput(t, func() {
@@ -279,7 +282,7 @@ func TestE2ECodeExchange(t *testing.T) {
 				t.Fatalf("exchange must return access, refresh and id tokens: %v", tokens)
 			}
 			// The access-token Validate refuses the id_token: Keycloak types it "ID" (TokenUtil.TOKEN_TYPE_ID).
-			var tve *TokenValidationError
+			var tve *keycloak.TokenValidationError
 			if _, err := kc.Auth.Validate(ctx, tokens.IDToken); !errors.As(err, &tve) ||
 				tve.Msg != "claims: not an access token (typ ID)" {
 				t.Fatalf("Validate must refuse the server-signed id_token as not an access token, got %v", err)
@@ -388,7 +391,7 @@ func TestE2ECodeExchange(t *testing.T) {
 	t.Run("ReusedCodeIsRefusedWithoutLeakingIt", func(t *testing.T) {
 		req, code := aliceLogin(t, kc)
 		// The login itself (the callback URL carries the code) is not the SDK's leak — measure from here.
-		var tokens *TokenSet
+		var tokens *keycloak.TokenSet
 		var reused error
 		printed := captureProcessOutput(t, func() {
 			var err error
@@ -411,7 +414,7 @@ func TestE2ECodeExchange(t *testing.T) {
 	// §3.1.3.7: aud MUST contain the client_id). ExpectedAudience is the access-token audience of a resource
 	// server, so a consumer who sets it still exchanges a code with a nonce — and Validate still uses it.
 	t.Run("AcceptsItsIDTokenUnderAnExpectedAudienceOverride", func(t *testing.T) {
-		other := webClient(t, serverURL, "it-web", func(c *Config) { c.ExpectedAudience = "not-it-web" })
+		other := webClient(t, serverURL, "it-web", func(c *keycloak.Config) { c.ExpectedAudience = "not-it-web" })
 		req, code := aliceLogin(t, other)
 		tokens, err := other.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, req.Nonce)
 		if err != nil {
@@ -433,7 +436,7 @@ func TestE2ECodeExchange(t *testing.T) {
 			t.Fatalf("precondition: access token aud = %v, want it-web", aud)
 		}
 		_, err = other.Auth.Validate(ctx, tokens.AccessToken)
-		var tve *TokenValidationError
+		var tve *keycloak.TokenValidationError
 		if !errors.As(err, &tve) || !strings.HasPrefix(tve.Msg, "claims: ") {
 			t.Fatalf("access token under the override: want a TokenValidationError from the claims check, got %v", err)
 		}
@@ -452,7 +455,7 @@ func TestE2ECodeExchange(t *testing.T) {
 		if alias == "" {
 			t.Skipf("the daemon host %q has no second loopback spelling to authorize through", u.Hostname())
 		}
-		viaAlias := func() (AuthorizationRequest, string) {
+		viaAlias := func() (keycloak.AuthorizationRequest, string) {
 			req := authzRequest(t, kc)
 			req.URL = strings.Replace(req.URL, "://"+u.Host+"/", "://"+alias+":"+u.Port()+"/", 1)
 			return req, browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
@@ -472,7 +475,7 @@ func TestE2ECodeExchange(t *testing.T) {
 		if ae := requireAuthError(t, err, "foreign issuer"); ae.Msg != msgBadIDToken {
 			t.Fatalf("foreign issuer: got Msg=%q", ae.Msg)
 		}
-		var tve *TokenValidationError
+		var tve *keycloak.TokenValidationError
 		if !errors.As(err, &tve) || !strings.HasPrefix(tve.Msg, "claims: ") {
 			t.Fatalf("foreign issuer: want a TokenValidationError from the claims check, got %v", err)
 		}
@@ -481,7 +484,7 @@ func TestE2ECodeExchange(t *testing.T) {
 	// Scopes without openid still get it first, so the server issues an id_token and the nonce exchange
 	// passes (registry nonce-exchange-needs-openid-scope: it used to fail with "no id_token" every time).
 	t.Run("ExchangeWithNonceSucceedsWhenScopesLackOpenid", func(t *testing.T) {
-		plain := webClient(t, serverURL, "it-web", func(c *Config) { c.Scopes = []string{"profile"} })
+		plain := webClient(t, serverURL, "it-web", func(c *keycloak.Config) { c.Scopes = []string{"profile"} })
 		req, code := aliceLogin(t, plain)
 		tokens, err := plain.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, req.Nonce)
 		if err != nil || tokens.IDToken == "" {
@@ -492,8 +495,8 @@ func TestE2ECodeExchange(t *testing.T) {
 	// Without the openid scope Keycloak issues no id_token at all — with a nonce expected, that fails closed.
 	// The SDK always sends openid, so the URL's scope is rewritten by hand (as Rust's strip_openid_scope does).
 	t.Run("RefusesAnExchangeThatReturnsNoIDToken", func(t *testing.T) {
-		plain := webClient(t, serverURL, "it-web", func(c *Config) { c.Scopes = []string{"profile"} })
-		withoutOpenid := func() (AuthorizationRequest, string) {
+		plain := webClient(t, serverURL, "it-web", func(c *keycloak.Config) { c.Scopes = []string{"profile"} })
+		withoutOpenid := func() (keycloak.AuthorizationRequest, string) {
 			req := stripOpenidScope(t, authzRequest(t, plain))
 			return req, browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
 		}
@@ -521,23 +524,23 @@ func TestE2ECodeExchange(t *testing.T) {
 		// validator still refuses HS before the key lookup (jwks_oct_key_test.go, through the internal validator).
 	} {
 		t.Run("IDTokenSignedOutsideTheJWKSIsRefused/"+tc.name, func(t *testing.T) {
-			hs := webClient(t, serverURL, "it-web-hs256", func(c *Config) { c.SignatureAlgorithms = tc.algorithms })
+			hs := webClient(t, serverURL, "it-web-hs256", func(c *keycloak.Config) { c.SignatureAlgorithms = tc.algorithms })
 			req, code := aliceLogin(t, hs)
 			_, err := hs.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, req.Nonce)
 			if ae := requireAuthError(t, err, "HS256 id_token"); ae.Msg != msgBadIDToken {
 				t.Fatalf("HS256 id_token: got Msg=%q", ae.Msg)
 			}
-			var tve *TokenValidationError
+			var tve *keycloak.TokenValidationError
 			if !errors.As(err, &tve) || !strings.HasPrefix(tve.Msg, tc.layer) {
 				t.Fatalf("HS256 id_token: want a TokenValidationError from %q, got %v", tc.layer, err)
 			}
 		})
 	}
 	t.Run("IDTokenSignedOutsideTheJWKSIsRefused/HS256AllowedUnsupportedSignatureAlgorithm", func(t *testing.T) {
-		cfg := Config{ServerURL: serverURL, Realm: "it-realm", ClientID: "it-web-hs256",
+		cfg := keycloak.Config{ServerURL: serverURL, Realm: "it-realm", ClientID: "it-web-hs256",
 			ClientSecret: itWebSecrets["it-web-hs256"], SignatureAlgorithms: []string{"RS256", "HS256"}}
-		var ce *ConfigError
-		if _, err := New(cfg); !errors.As(err, &ce) || ce.Msg != "unsupported signature algorithm: HS256" {
+		var ce *keycloak.ConfigError
+		if _, err := keycloak.New(cfg); !errors.As(err, &ce) || ce.Msg != "unsupported signature algorithm: HS256" {
 			t.Fatalf("HS256 allowed: want ConfigError unsupported signature algorithm: HS256, got %v", err)
 		}
 	})
