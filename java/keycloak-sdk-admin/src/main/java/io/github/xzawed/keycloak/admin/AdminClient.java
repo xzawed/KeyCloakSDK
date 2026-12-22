@@ -35,6 +35,7 @@ import org.keycloak.admin.client.resource.ClientResource;
 import org.keycloak.admin.client.resource.GroupResource;
 import org.keycloak.admin.client.resource.RealmResource;
 import org.keycloak.admin.client.resource.RoleResource;
+import org.keycloak.admin.client.resource.RoleScopeResource;
 import org.keycloak.admin.client.resource.UserResource;
 import org.keycloak.admin.client.spi.StreamMessageBodyReader;
 
@@ -243,14 +244,15 @@ public final class AdminClient implements AutoCloseable {
   public UsersResource users() {
     URI users = collection("users");
     return new UsersResource(raw().realm(config.getRealm()).users(), users,
-        AdminPath.items(keycloak, users, UserResource.class), AdminPath.items(keycloak, users, GroupMembership.class));
+        AdminPath.items(keycloak, users, UserResource.class), AdminPath.items(keycloak, users, GroupMembership.class),
+        AdminPath.items(keycloak, users, RoleScopeResource.class), AdminPath.items(keycloak, users, UserCredential.class));
   }
 
   /** Client CRUD facade (WBS 4.4). */
   public ClientsResource clients() {
     URI clients = collection("clients");
     return new ClientsResource(raw().realm(config.getRealm()).clients(), clients,
-        AdminPath.items(keycloak, clients, ClientResource.class));
+        AdminPath.items(keycloak, clients, ClientResource.class), AdminPath.items(keycloak, clients, RoleResource.class));
   }
 
   /** Realm lookup/create/delete facade (WBS 4.5). A realm is {@code {serverUrl}/admin/realms/{name}}. */

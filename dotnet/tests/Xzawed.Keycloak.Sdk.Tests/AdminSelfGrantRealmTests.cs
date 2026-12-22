@@ -34,8 +34,11 @@ public sealed class AdminSelfGrantRealmTests
         return req.Method switch
         {
             "GET" when !rest.Contains('/') || rest.EndsWith("/role-mappings/realm", StringComparison.Ordinal)
-                || rest.EndsWith("/groups", StringComparison.Ordinal) || rest.EndsWith("/members", StringComparison.Ordinal) => KeepAliveIdp.Resp.Json("[]"),
+                || rest.EndsWith("/groups", StringComparison.Ordinal) || rest.EndsWith("/members", StringComparison.Ordinal)
+                || rest.EndsWith("/roles", StringComparison.Ordinal) || rest.Contains("/role-mappings/clients/", StringComparison.Ordinal)
+                || rest.EndsWith("/credentials", StringComparison.Ordinal) || rest.EndsWith("/sessions", StringComparison.Ordinal) => KeepAliveIdp.Resp.Json("[]"),
             "GET" => KeepAliveIdp.Resp.Json("{}"),
+            "POST" when rest.EndsWith("/client-secret", StringComparison.Ordinal) => KeepAliveIdp.Resp.Json("{}"),
             "POST" => KeepAliveIdp.Resp.Empty(201, $"Location: http://keycloak.test{req.Path}/id1\r\n"),
             _ => KeepAliveIdp.Resp.Empty(204),
         };
@@ -88,6 +91,21 @@ public sealed class AdminSelfGrantRealmTests
         ("Users.JoinGroupAsync", "PUT /users/u1/groups/g1", a => a.Users.JoinGroupAsync("u1", "g1")),
         ("Users.LeaveGroupAsync", "DELETE /users/u1/groups/g1", a => a.Users.LeaveGroupAsync("u1", "g1")),
         ("Groups.MembersAsync", "GET /groups/g1/members?first=0&max=5", a => a.Groups.MembersAsync("g1", 0, 5)),
+        ("Clients.RolesAsync", "GET /clients/c1/roles", a => a.Clients.RolesAsync("c1")),
+        ("Clients.GetRoleAsync", "GET /clients/c1/roles/n", a => a.Clients.GetRoleAsync("c1", "n")),
+        ("Clients.CreateRoleAsync", "POST /clients/c1/roles", a => a.Clients.CreateRoleAsync("c1", new RoleRepresentation { Name = "n" })),
+        ("Clients.UpdateRoleAsync", "PUT /clients/c1/roles/n", a => a.Clients.UpdateRoleAsync("c1", "n", new RoleRepresentation { Name = "n" })),
+        ("Clients.DeleteRoleAsync", "DELETE /clients/c1/roles/n", a => a.Clients.DeleteRoleAsync("c1", "n")),
+        ("Clients.GetSecretAsync", "GET /clients/c1/client-secret", a => a.Clients.GetSecretAsync("c1")),
+        ("Clients.RegenerateSecretAsync", "POST /clients/c1/client-secret", a => a.Clients.RegenerateSecretAsync("c1")),
+        ("Users.ClientRolesAsync", "GET /users/u1/role-mappings/clients/c1", a => a.Users.ClientRolesAsync("u1", "c1")),
+        ("Users.AddClientRolesAsync", "POST /users/u1/role-mappings/clients/c1", a => a.Users.AddClientRolesAsync("u1", "c1", new[] { new RoleRepresentation { Name = "r" } })),
+        ("Users.RemoveClientRolesAsync", "DELETE /users/u1/role-mappings/clients/c1", a => a.Users.RemoveClientRolesAsync("u1", "c1", new[] { new RoleRepresentation { Name = "r" } })),
+        ("Users.ResetPasswordAsync", "PUT /users/u1/reset-password", a => a.Users.ResetPasswordAsync("u1", "p", true)),
+        ("Users.CredentialsAsync", "GET /users/u1/credentials", a => a.Users.CredentialsAsync("u1")),
+        ("Users.DeleteCredentialAsync", "DELETE /users/u1/credentials/k1", a => a.Users.DeleteCredentialAsync("u1", "k1")),
+        ("Users.SessionsAsync", "GET /users/u1/sessions", a => a.Users.SessionsAsync("u1")),
+        ("Users.LogoutAsync", "POST /users/u1/logout", a => a.Users.LogoutAsync("u1")),
     };
 
     public static IEnumerable<object[]> MethodCells =>

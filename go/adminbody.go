@@ -36,7 +36,7 @@ func withoutBody(ctx context.Context) context.Context {
 type adminFacadeReadKey int
 
 // adminShape is the top-level JSON value a facade read's 2xx body must hold, as the byte that value starts with: a
-// listing's is an array, a get's an object — Keycloak 26.6 answers all ten reads that way. A call that reads no success
+// listing's is an array, a get's an object — Keycloak 26.6 answers every one that way. A call that reads no success
 // body (its requests carry withoutBody) has none, so no body could hold it.
 type adminShape byte
 

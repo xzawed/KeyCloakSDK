@@ -105,3 +105,45 @@ async def test_delete_translates_notfound():
 
     with pytest.raises(KeycloakNotFoundError):
         await AsyncClientsResource(kc).delete("missing")
+
+
+# --- 클라이언트 역할 · 시크릿 -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("lower", "act", "args", "returned"),
+    [
+        ("a_get_client_roles", lambda r: r.roles("c1"), ("c1",), [{"name": "ro"}]),
+        ("a_get_client_role", lambda r: r.get_role("c1", "ro"), ("c1", "ro"), {"name": "ro"}),
+        (
+            "a_create_client_role",
+            lambda r: r.create_role("c1", {"name": "ro"}),
+            ("c1", {"name": "ro"}),
+            None,
+        ),
+        (
+            "a_update_client_role",
+            lambda r: r.update_role("c1", "old", {"name": "ro"}),
+            ("c1", "old", {"name": "ro"}),
+            None,
+        ),
+        ("a_delete_client_role", lambda r: r.delete_role("c1", "ro"), ("c1", "ro"), None),
+        ("a_get_client_secrets", lambda r: r.get_secret("c1"), ("c1",), {"type": "secret"}),
+        (
+            "a_generate_client_secrets",
+            lambda r: r.regenerate_secret("c1"),
+            ("c1",),
+            {"type": "secret"},
+        ),
+    ],
+)
+async def test_roles_and_secret_delegate_and_translate_notfound(lower, act, args, returned):
+    kc = _admin()
+    getattr(kc, lower).return_value = {} if returned is None else returned
+
+    assert await act(AsyncClientsResource(kc)) == returned
+    getattr(kc, lower).assert_awaited_once_with(*args)
+
+    getattr(kc, lower).side_effect = KeycloakGetError("no", response_code=404)
+    with pytest.raises(KeycloakNotFoundError):
+        await act(AsyncClientsResource(kc))

@@ -153,13 +153,32 @@ def master_config(keycloak_url: str) -> KeycloakConfig:
     return KeycloakConfig(server_url=keycloak_url, realm="master", client_id="admin-cli")
 
 
+def password_login(keycloak_url: str, client_id: str, secret: str, user: str, password: str) -> int:
+    """비밀번호 그랜트를 직접 보내고 HTTP 상태를 돌려준다 — SDK 에 없는 그랜트라 세션 하나를 만드는
+    데(관리 E2E 의 `sessions` · `logout`)만 쓴다."""
+    response = requests.post(
+        f"{keycloak_url.rstrip('/')}/realms/it-realm/protocol/openid-connect/token",
+        data={
+            "grant_type": "password",
+            "client_id": client_id,
+            "client_secret": secret,
+            "username": user,
+            "password": password,
+        },
+        timeout=30,
+    )
+    return response.status_code
+
+
 @pytest.fixture(scope="session")
 def keycloak_container() -> Iterator[KeycloakContainer]:
     """`it-realm`을 임포트한 Keycloak 26.6 컨테이너를 세션 동안 1회 기동한다. master 관리자
     클라이언트(`get_client()` — Kotlin `container.keycloakAdminClient` 와 같은 자리)도
     여기서 얻는다."""
-    container = _Keycloak("quay.io/keycloak/keycloak:26.6").with_realm_import_file(
-        str(_REALM_IMPORT_FILE)
+    container = (
+        _Keycloak("quay.io/keycloak/keycloak:26.6")
+        .with_kwargs(labels={"project": "keycloaksdk"})  # 도커 엔진을 같이 쓴다 — 주인을 적는다
+        .with_realm_import_file(str(_REALM_IMPORT_FILE))
     )
     with container as started:
         yield started

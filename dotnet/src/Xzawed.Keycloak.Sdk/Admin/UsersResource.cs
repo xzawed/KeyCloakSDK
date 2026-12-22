@@ -77,17 +77,18 @@ public sealed class UsersResource
 
     /// <summary>Maps realm roles to the user (<c>POST …/users/{id}/role-mappings/realm</c>, the roles as a JSON array). Pass
     /// the representations <see cref="RolesResource.GetAsync"/> returns — the SDK does not resolve names to ids.</summary>
-    public Task AddRealmRolesAsync(string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
-        => WriteRoleMappingsAsync(HttpMethod.Post, userId, roles, ct);
+    public async Task AddRealmRolesAsync(string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
+        => await WriteRoleMappingsAsync(HttpMethod.Post, RealmRoleMappings(userId), roles, ct).ConfigureAwait(false);
 
     /// <summary>Removes realm role mappings from the user (<c>DELETE …/users/{id}/role-mappings/realm</c>, the roles as a JSON
-    /// array, as for <see cref="AddRealmRolesAsync"/>).</summary>
-    public Task RemoveRealmRolesAsync(string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
-        => WriteRoleMappingsAsync(HttpMethod.Delete, userId, roles, ct);
+    /// array, as for <see cref="AddRealmRolesAsync"/>). An empty list removes nothing.</summary>
+    public async Task RemoveRealmRolesAsync(string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
+        => await WriteRoleMappingsAsync(HttpMethod.Delete, RealmRoleMappings(userId), roles, ct).ConfigureAwait(false);
 
-    private async Task WriteRoleMappingsAsync(HttpMethod verb, string userId, IEnumerable<RoleRepresentation> roles, CancellationToken ct)
+    // ⚠️ The body is always an array: Keycloak answers a DELETE on role mappings whose body is null or missing by removing
+    // EVERY mapping (204, measured on 26.6), while [] removes nothing. So null is refused here and an empty list goes as [].
+    private async Task WriteRoleMappingsAsync(HttpMethod verb, string url, IEnumerable<RoleRepresentation> roles, CancellationToken ct)
     {
-        var url = RealmRoleMappings(userId);
         ArgumentNullException.ThrowIfNull(roles);
         using var req = new HttpRequestMessage(verb, url) { Content = JsonContent.Create(roles.ToArray()) };
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
@@ -109,4 +110,66 @@ public sealed class UsersResource
     public Task LeaveGroupAsync(string userId, string groupId, CancellationToken ct = default)
         => _a.WriteTypedAsync(c => c.LeaveGroupAsync(_a.RealmSegment, AdminPathSegment.EncodeNonNull(userId),
             AdminPathSegment.EncodeNonNull(groupId), ct));
+
+    // ── Client role mappings ── raw REST, as the realm ones: Keycloak.AuthServices.Sdk 2.7.0 has no call for them.
+
+    private string ClientRoleMappings(string userId, string clientUuid)
+        => $"admin/realms/{_a.RealmSegment}/users/{AdminPathSegment.EncodeNonNull(userId)}/role-mappings/clients/{AdminPathSegment.EncodeNonNull(clientUuid)}";
+
+    /// <summary>The roles of one client mapped <b>directly</b> to the user
+    /// (<c>GET …/users/{id}/role-mappings/clients/{uuid}</c>) — not the ones the user holds only through a composite role or a
+    /// group. <paramref name="clientUuid"/> is the client's internal id, not its <c>clientId</c>.</summary>
+    public async Task<IReadOnlyList<RoleRepresentation>> ClientRolesAsync(string userId, string clientUuid, CancellationToken ct = default)
+        => await _a.GetJsonAsync<List<RoleRepresentation>>(JsonTokenType.StartArray, ClientRoleMappings(userId, clientUuid), ct).ConfigureAwait(false);
+
+    /// <summary>Maps roles of one client to the user (<c>POST …/users/{id}/role-mappings/clients/{uuid}</c>, the roles as a JSON
+    /// array). Pass the representations <see cref="ClientsResource.GetRoleAsync"/> returns: Keycloak needs both <c>Id</c> and
+    /// <c>Name</c>, and either alone is a <see cref="KeycloakNotFoundException"/>.</summary>
+    public async Task AddClientRolesAsync(string userId, string clientUuid, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
+        => await WriteRoleMappingsAsync(HttpMethod.Post, ClientRoleMappings(userId, clientUuid), roles, ct).ConfigureAwait(false);
+
+    /// <summary>Removes mappings of one client's roles from the user (<c>DELETE …/users/{id}/role-mappings/clients/{uuid}</c>, the
+    /// roles as a JSON array, as for <see cref="AddClientRolesAsync"/>). An empty list removes nothing.</summary>
+    public async Task RemoveClientRolesAsync(string userId, string clientUuid, IEnumerable<RoleRepresentation> roles, CancellationToken ct = default)
+        => await WriteRoleMappingsAsync(HttpMethod.Delete, ClientRoleMappings(userId, clientUuid), roles, ct).ConfigureAwait(false);
+
+    // ── Credentials (typed client) · sessions (raw REST — the typed client has no call for them) ──
+
+    /// <summary>Sets the user's password (<c>PUT …/users/{id}/reset-password</c>). With <paramref name="temporary"/> true the
+    /// user must change it at the next login. A password the realm's policy refuses is a <see cref="KeycloakAdminException"/>
+    /// (400).</summary>
+    public Task ResetPasswordAsync(string userId, string password, bool temporary, CancellationToken ct = default)
+        => _a.WriteTypedAsync(c =>
+        {
+            var user = AdminPathSegment.EncodeNonNull(userId);
+            ArgumentNullException.ThrowIfNull(password);
+            return c.ResetPasswordAsync(_a.RealmSegment, user,
+                new CredentialRepresentation { Type = "password", Value = password, Temporary = temporary }, ct);
+        });
+
+    /// <summary>The user's stored credentials (<c>GET …/users/{id}/credentials</c>) — their metadata; Keycloak returns no
+    /// password.</summary>
+    public Task<IReadOnlyList<CredentialRepresentation>> CredentialsAsync(string userId, CancellationToken ct = default)
+        => _a.CallTypedAsync(JsonTokenType.StartArray, async c =>
+            (IReadOnlyList<CredentialRepresentation>)(await c.GetCredentialsAsync(_a.RealmSegment, AdminPathSegment.EncodeNonNull(userId), ct)).ToList());
+
+    /// <summary>Deletes one of the user's credentials (<c>DELETE …/users/{id}/credentials/{credentialId}</c>), by the <c>Id</c>
+    /// <see cref="CredentialsAsync"/> lists.</summary>
+    public Task DeleteCredentialAsync(string userId, string credentialId, CancellationToken ct = default)
+        => _a.WriteTypedAsync(c => c.DeleteCredentialAsync(_a.RealmSegment, AdminPathSegment.EncodeNonNull(userId),
+            AdminPathSegment.EncodeNonNull(credentialId), ct));
+
+    /// <summary>The user's <b>online</b> sessions (<c>GET …/users/{id}/sessions</c>) — offline sessions are not in it.</summary>
+    public async Task<IReadOnlyList<UserSessionRepresentation>> SessionsAsync(string userId, CancellationToken ct = default)
+        => await _a.GetJsonAsync<List<UserSessionRepresentation>>(JsonTokenType.StartArray,
+            $"admin/realms/{_a.RealmSegment}/users/{AdminPathSegment.EncodeNonNull(userId)}/sessions", ct).ConfigureAwait(false);
+
+    /// <summary>Ends <b>all</b> of the user's sessions (<c>POST …/users/{id}/logout</c>, no body) — on every client and device.
+    /// The refresh tokens of those sessions stop working.</summary>
+    public async Task LogoutAsync(string userId, CancellationToken ct = default)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post,
+            $"admin/realms/{_a.RealmSegment}/users/{AdminPathSegment.EncodeNonNull(userId)}/logout");
+        await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
+    }
 }

@@ -26,10 +26,17 @@ private val APS_TOKEN = """{"access_token":"good","token_type":"Bearer","expires
 private val APS_EMPTY_OBJECT = "{}".toByteArray()
 private val APS_EMPTY_ARRAY = "[]".toByteArray()
 private const val APS_USERS = "/admin/realms/$APS_REALM/users/"
+private const val APS_CLIENTS = "/admin/realms/$APS_REALM/clients/"
 
 // 목록을 돌려주는 읽기의 경로 — 서버는 그 GET 에 `[]` 를 답한다(목록 읽기는 최상위 배열만 쓴다).
 private fun apsListRead(rawPath: String): Boolean =
-    rawPath.endsWith("/role-mappings/realm") || rawPath.endsWith("/groups") || rawPath.endsWith("/members")
+    rawPath.endsWith("/role-mappings/realm") ||
+        rawPath.endsWith("/groups") ||
+        rawPath.endsWith("/members") ||
+        rawPath.contains("/role-mappings/clients/") ||
+        rawPath.endsWith("/roles") ||
+        rawPath.endsWith("/credentials") ||
+        rawPath.endsWith("/sessions")
 
 // 값 → 나가야 할 조각(봉인된 규칙의 ENCODED 칸). é 는 소스 인코딩에 기대지 않게 코드 포인트로 쓴다.
 private val APS_ENCODED: List<Pair<String, String>> =
@@ -68,8 +75,8 @@ internal class AdminPathSegmentTest {
         val call: suspend (AdminClient, String) -> Unit,
     )
 
-    // 열다섯 CRUD 와 관계 일곱의 경로 인자 아홉(joinGroup · leaveGroup 은 사용자 · 그룹 두 자리) — update 는 파사드가 받는 가장 작은
-    // 표현을 싣는다. 목록 읽기의 대상은 쿼리까지 날것 그대로다.
+    // 열다섯 CRUD · 관계 일곱의 경로 인자 아홉(joinGroup · leaveGroup 은 사용자 · 그룹 두 자리) · 클라이언트 역할과 사용자 하위 자원
+    // 열다섯의 경로 인자 스물둘(값이 둘인 일곱은 자리마다 한 행) — update 는 파사드가 받는 가장 작은 표현을 싣는다. 목록 읽기의 대상은 쿼리까지 날것 그대로다.
     private val methods: List<Method> =
         listOf(
             Method("users.realmRoles", "GET", null, { s -> "$APS_USERS$s/role-mappings/realm" }) { a, v -> a.users().realmRoles(v) },
@@ -89,6 +96,58 @@ internal class AdminPathSegmentTest {
             Method("groups.members", "GET", null, { s -> "/admin/realms/$APS_REALM/groups/$s/members?first=0&max=10" }) { a, v ->
                 a.groups().members(v, 0, 10)
             },
+            Method("clients.roles", "GET", null, { s -> "$APS_CLIENTS$s/roles" }) { a, v -> a.clients().roles(v) },
+            Method("clients.getRole(client)", "GET", null, { s -> "$APS_CLIENTS$s/roles/r1" }) { a, v -> a.clients().getRole(v, "r1") },
+            Method("clients.getRole(name)", "GET", null, { s -> "${APS_CLIENTS}c1/roles/$s" }) { a, v -> a.clients().getRole("c1", v) },
+            Method("clients.createRole", "POST", null, { s -> "$APS_CLIENTS$s/roles" }) { a, v ->
+                a.clients().createRole(v, RoleRepresentation())
+            },
+            Method("clients.updateRole(client)", "PUT", null, { s -> "$APS_CLIENTS$s/roles/r1" }) { a, v ->
+                a.clients().updateRole(v, "r1", RoleRepresentation())
+            },
+            Method("clients.updateRole(name)", "PUT", null, { s -> "${APS_CLIENTS}c1/roles/$s" }) { a, v ->
+                a.clients().updateRole("c1", v, RoleRepresentation())
+            },
+            Method("clients.deleteRole(client)", "DELETE", null, { s -> "$APS_CLIENTS$s/roles/r1" }) { a, v ->
+                a.clients().deleteRole(v, "r1")
+            },
+            Method("clients.deleteRole(name)", "DELETE", null, { s -> "${APS_CLIENTS}c1/roles/$s" }) { a, v ->
+                a.clients().deleteRole("c1", v)
+            },
+            Method("clients.getSecret", "GET", null, { s -> "$APS_CLIENTS$s/client-secret" }) { a, v -> a.clients().getSecret(v) },
+            Method("clients.regenerateSecret", "POST", null, { s -> "$APS_CLIENTS$s/client-secret" }) { a, v ->
+                a.clients().regenerateSecret(v)
+            },
+            Method("users.clientRoles(user)", "GET", null, { s -> "$APS_USERS$s/role-mappings/clients/c1" }) { a, v ->
+                a.users().clientRoles(v, "c1")
+            },
+            Method("users.clientRoles(client)", "GET", null, { s -> "${APS_USERS}u1/role-mappings/clients/$s" }) { a, v ->
+                a.users().clientRoles("u1", v)
+            },
+            Method("users.addClientRoles(user)", "POST", null, { s -> "$APS_USERS$s/role-mappings/clients/c1" }) { a, v ->
+                a.users().addClientRoles(v, "c1", listOf(RoleRepresentation()))
+            },
+            Method("users.addClientRoles(client)", "POST", null, { s -> "${APS_USERS}u1/role-mappings/clients/$s" }) { a, v ->
+                a.users().addClientRoles("u1", v, listOf(RoleRepresentation()))
+            },
+            Method("users.removeClientRoles(user)", "DELETE", null, { s -> "$APS_USERS$s/role-mappings/clients/c1" }) { a, v ->
+                a.users().removeClientRoles(v, "c1", listOf(RoleRepresentation()))
+            },
+            Method("users.removeClientRoles(client)", "DELETE", null, { s -> "${APS_USERS}u1/role-mappings/clients/$s" }) { a, v ->
+                a.users().removeClientRoles("u1", v, listOf(RoleRepresentation()))
+            },
+            Method("users.resetPassword", "PUT", null, { s -> "$APS_USERS$s/reset-password" }) { a, v ->
+                a.users().resetPassword(v, "fake-pw", false)
+            },
+            Method("users.credentials", "GET", null, { s -> "$APS_USERS$s/credentials" }) { a, v -> a.users().credentials(v) },
+            Method("users.deleteCredential(user)", "DELETE", null, { s -> "$APS_USERS$s/credentials/k1" }) { a, v ->
+                a.users().deleteCredential(v, "k1")
+            },
+            Method("users.deleteCredential(credential)", "DELETE", null, { s -> "${APS_USERS}u1/credentials/$s" }) { a, v ->
+                a.users().deleteCredential("u1", v)
+            },
+            Method("users.sessions", "GET", null, { s -> "$APS_USERS$s/sessions" }) { a, v -> a.users().sessions(v) },
+            Method("users.logout", "POST", null, { s -> "$APS_USERS$s/logout" }) { a, v -> a.users().logout(v) },
             Method("users.get", "GET", "users") { a, v -> a.users().get(v) },
             Method("users.update", "PUT", "users") { a, v -> a.users().update(v, UserRepresentation()) },
             Method("users.delete", "DELETE", "users") { a, v -> a.users().delete(v) },
@@ -125,7 +184,8 @@ internal class AdminPathSegmentTest {
                 ex.responseBody.write(APS_TOKEN)
             } else {
                 adminRequests += "${ex.requestMethod} $target"
-                if (ex.requestMethod == "GET") {
+                // 시크릿 재발급은 POST 인데 표현을 돌려준다.
+                if (ex.requestMethod == "GET" || ex.requestURI.rawPath.endsWith("/client-secret")) {
                     val body = if (apsListRead(ex.requestURI.rawPath)) APS_EMPTY_ARRAY else APS_EMPTY_OBJECT
                     ex.responseHeaders.add("Content-Type", "application/json")
                     ex.sendResponseHeaders(200, body.size.toLong())

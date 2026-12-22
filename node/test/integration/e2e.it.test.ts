@@ -5,6 +5,7 @@ import {
   defineConfig,
   KeycloakAuthError,
   KeycloakClient,
+  KeycloakConflictError,
   KeycloakNotFoundError,
 } from '../../src/index.js'
 import { masterTokenProvider, startKeycloak, type KeycloakHarness } from './support.js'
@@ -314,6 +315,91 @@ describe('Keycloak E2E (testcontainers · 실제 Keycloak 26.6)', () => {
       if (groupId !== undefined) await admin.groups.delete(groupId).catch(() => undefined)
       if (userId !== undefined) await admin.users.delete(userId).catch(() => undefined)
       await admin.roles.delete(roleName).catch(() => undefined)
+    }
+  })
+
+  // 클라이언트 역할 · 시크릿 · 자격 증명 · 세션 열다섯 — 실서버로 한 흐름에 돈다. 역할 이름은 경로 인코딩이 필요한 것이다.
+  // 비밀번호 로그인은 direct access grant 가 켜진 it-client 로 한다. 빈 목록은 매핑을 지우지 않는다(본문 `[]`).
+  it('client roles · secret · credentials · sessions: 열다섯 메서드를 한 흐름으로', async () => {
+    const admin = await client.admin()
+    const suffix = randomUUID().slice(0, 8)
+    const username = `node-it-cred-user-${suffix}`
+    const password = `not-a-real-password-${suffix}`
+    const created = `node/it role ${suffix}`
+    const renamed = `${created} renamed`
+    let clientUuid: string | undefined
+    let userId: string | undefined
+    const names = (roles: { name?: string }[]): (string | undefined)[] => roles.map((r) => r.name)
+    try {
+      clientUuid = await admin.clients.create({
+        clientId: `node-it-cred-client-${suffix}`,
+        publicClient: false,
+      })
+      userId = await admin.users.create({
+        username,
+        enabled: true,
+        email: `${username}@example.com`,
+        emailVerified: true,
+        firstName: 'Node',
+        lastName: 'It',
+      })
+
+      await admin.clients.createRole(clientUuid, { name: created })
+      await expect(admin.clients.createRole(clientUuid, { name: created })).rejects.toBeInstanceOf(
+        KeycloakConflictError,
+      )
+      expect((await admin.clients.getRole(clientUuid, created)).name).toBe(created)
+      expect(names(await admin.clients.roles(clientUuid))).toContain(created)
+      await admin.clients.updateRole(clientUuid, created, { name: renamed })
+      await expect(admin.clients.getRole(clientUuid, created)).rejects.toBeInstanceOf(
+        KeycloakNotFoundError,
+      )
+      const role = await admin.clients.getRole(clientUuid, renamed)
+
+      await admin.users.addClientRoles(userId, clientUuid, [role])
+      await admin.users.addClientRoles(userId, clientUuid, [])
+      expect(names(await admin.users.clientRoles(userId, clientUuid))).toEqual([renamed])
+      await admin.users.removeClientRoles(userId, clientUuid, [])
+      expect(names(await admin.users.clientRoles(userId, clientUuid))).toEqual([renamed])
+      const realmRoles = names(await admin.users.realmRoles(userId))
+      expect(realmRoles.length).toBeGreaterThan(0)
+      await admin.users.removeRealmRoles(userId, [])
+      expect(names(await admin.users.realmRoles(userId))).toEqual(realmRoles)
+      await admin.users.removeClientRoles(userId, clientUuid, [role])
+      expect(await admin.users.clientRoles(userId, clientUuid)).toEqual([])
+      await admin.clients.deleteRole(clientUuid, renamed)
+      expect(names(await admin.clients.roles(clientUuid))).not.toContain(renamed)
+
+      const before = await admin.clients.getSecret(clientUuid)
+      const regenerated = await admin.clients.regenerateSecret(clientUuid)
+      expect(before.value).toBeTruthy()
+      expect(regenerated.value).toBeTruthy()
+      expect(regenerated.value === before.value).toBe(false)
+      expect((await admin.clients.getSecret(clientUuid)).value === regenerated.value).toBe(true)
+
+      await admin.users.resetPassword(userId, password, false)
+      const stored = await admin.users.credentials(userId)
+      expect(stored.map((c) => c.type)).toEqual(['password'])
+      const login = await fetch(`${harness.url}/realms/it-realm/protocol/openid-connect/token`, {
+        method: 'POST',
+        body: new URLSearchParams({
+          grant_type: 'password',
+          client_id: 'it-client',
+          client_secret: 'it-secret',
+          username,
+          password,
+        }),
+      })
+      await login.body?.cancel()
+      expect(login.status).toBe(200)
+      expect((await admin.users.sessions(userId)).map((s) => s.username)).toEqual([username])
+      await admin.users.logout(userId)
+      expect(await admin.users.sessions(userId)).toEqual([])
+      await admin.users.deleteCredential(userId, stored[0]?.id ?? '')
+      expect(await admin.users.credentials(userId)).toEqual([])
+    } finally {
+      if (userId !== undefined) await admin.users.delete(userId).catch(() => undefined)
+      if (clientUuid !== undefined) await admin.clients.delete(clientUuid).catch(() => undefined)
     }
   })
 })

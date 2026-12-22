@@ -6,7 +6,9 @@ namespace Xzawed\Keycloak\Admin;
 
 use Fschmtt\Keycloak\Keycloak;
 use Fschmtt\Keycloak\Http\Criteria;
+use Fschmtt\Keycloak\Representation\Credential;
 use Fschmtt\Keycloak\Representation\User;
+use Fschmtt\Keycloak\Collection\CredentialCollection;
 use Fschmtt\Keycloak\Collection\GroupCollection;
 use Fschmtt\Keycloak\Collection\RoleCollection;
 use Fschmtt\Keycloak\Collection\UserCollection;
@@ -124,7 +126,8 @@ final class UsersResource
 
     /**
      * Maps realm roles to the user (`POST …/users/{id}/role-mappings/realm`, the roles as the JSON body). Pass the
-     * representations `roles()->get()` returns — the SDK sends them as given and resolves no names.
+     * representations `roles()->get()` returns — the SDK sends them as given and resolves no names, and Keycloak needs both
+     * the id and the name: with either alone it answers 404 (`KeycloakNotFoundError`). An empty list maps nothing.
      */
     public function addRealmRoles(string $userId, #[\SensitiveParameter] RoleCollection $roles): void
     {
@@ -133,7 +136,10 @@ final class UsersResource
         ErrorTranslation::call(fn () => $this->kc->users()->addRealmRoles($this->segment, $id, $roles));
     }
 
-    /** Unmaps realm roles from the user (`DELETE …/users/{id}/role-mappings/realm`, the roles as the JSON body) — the direct mapping only, as `realmRoles()` lists it. */
+    /**
+     * Unmaps realm roles from the user (`DELETE …/users/{id}/role-mappings/realm`, the roles as the JSON body) — the direct
+     * mapping only, as `realmRoles()` lists it. The roles are as in `addRealmRoles()`; an empty list removes nothing.
+     */
     public function removeRealmRoles(string $userId, #[\SensitiveParameter] RoleCollection $roles): void
     {
         $id = PathSegment::of($userId);
@@ -163,6 +169,96 @@ final class UsersResource
         $id = PathSegment::of($userId);
         $group = PathSegment::of($groupId);
         ErrorTranslation::call(fn () => $this->kc->users()->leaveGroup($this->segment, $id, $group));
+    }
+
+    /**
+     * The roles of one client mapped to the user **directly** (`GET …/users/{id}/role-mappings/clients/{clientUuid}`) — not the
+     * effective set: roles reached through a composite role or a group are not listed. `$clientUuid` is the client's internal
+     * id. Both ids are one encoded path segment each — the user id is checked first.
+     */
+    public function clientRoles(string $userId, string $clientUuid): RoleCollection
+    {
+        $id = PathSegment::of($userId);
+        $client = PathSegment::of($clientUuid);
+
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): RoleCollection => $this->kc->users()->retrieveClientRoles($this->segment, $id, $client));
+    }
+
+    /**
+     * Maps roles of one client to the user (`POST …/users/{id}/role-mappings/clients/{clientUuid}`, the roles as the JSON
+     * body). Pass the representations `clients()->getRole()` returns: Keycloak needs both the id and the name — with either
+     * alone it answers 404 (`KeycloakNotFoundError`). An empty list maps nothing. Ids as in `clientRoles()`.
+     */
+    public function addClientRoles(string $userId, string $clientUuid, #[\SensitiveParameter] RoleCollection $roles): void
+    {
+        $id = PathSegment::of($userId);
+        $client = PathSegment::of($clientUuid);
+        self::checkRoles($roles);
+        ErrorTranslation::call(fn () => $this->kc->users()->addClientRoles($this->segment, $id, $roles, $client));
+    }
+
+    /**
+     * Unmaps roles of one client from the user (`DELETE …/users/{id}/role-mappings/clients/{clientUuid}`, the roles as the JSON
+     * body) — the direct mapping only, as `clientRoles()` lists it. The roles are as in `addClientRoles()`; an empty list
+     * removes nothing.
+     */
+    public function removeClientRoles(string $userId, string $clientUuid, #[\SensitiveParameter] RoleCollection $roles): void
+    {
+        $id = PathSegment::of($userId);
+        $client = PathSegment::of($clientUuid);
+        self::checkRoles($roles);
+        ErrorTranslation::call(fn () => $this->kc->users()->removeClientRoles($this->segment, $id, $roles, $client));
+    }
+
+    /**
+     * Sets the user's password (`PUT …/users/{id}/reset-password`). With `$temporary` the user must change it at the next login.
+     * A password the realm's policy refuses is a `KeycloakAdminError` with status 400.
+     */
+    public function resetPassword(string $userId, #[\SensitiveParameter] string $password, bool $temporary): void
+    {
+        $id = PathSegment::of($userId);
+        EncodableBody::check(new Credential(value: $password));
+        ErrorTranslation::call(fn () => $this->kc->resource(UserSubresources::class)->resetPassword($this->segment, $id, $password, $temporary));
+    }
+
+    /** The user's stored credentials (`GET …/users/{id}/credentials`) — their id, type and metadata; Keycloak sends no secret value. */
+    public function credentials(string $userId): CredentialCollection
+    {
+        $id = PathSegment::of($userId);
+
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): CredentialCollection => $this->kc->users()->credentials($this->segment, $id));
+    }
+
+    /**
+     * Removes one credential, by the id `credentials()` lists (`DELETE …/users/{id}/credentials/{credentialId}`) —
+     * `KeycloakNotFoundError` when it is absent. Both ids are one encoded path segment each — the user id is checked first.
+     */
+    public function deleteCredential(string $userId, #[\SensitiveParameter] string $credentialId): void
+    {
+        $id = PathSegment::of($userId);
+        $credential = PathSegment::of($credentialId);
+        ErrorTranslation::call(fn () => $this->kc->resource(UserSubresources::class)->deleteCredential($this->segment, $id, $credential));
+    }
+
+    /**
+     * The user's **online** sessions (`GET …/users/{id}/sessions`); offline sessions are not listed. fschmtt has no session
+     * representation, so each one is the decoded JSON object (`id`, `username`, `userId`, `ipAddress`, `start`, `lastAccess`,
+     * `clients`, …).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function sessions(string $userId): array
+    {
+        $id = PathSegment::of($userId);
+
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): array => $this->kc->resource(UserSubresources::class)->sessions($this->segment, $id));
+    }
+
+    /** Ends **all** the user's sessions (`POST …/users/{id}/logout`, no body); their refresh tokens stop working. */
+    public function logout(string $userId): void
+    {
+        $id = PathSegment::of($userId);
+        ErrorTranslation::call(fn () => $this->kc->resource(UserSubresources::class)->logout($this->segment, $id));
     }
 
     /** The role list is the body — each role is judged as a representation is, before any request. */

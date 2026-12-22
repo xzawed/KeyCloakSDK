@@ -9,17 +9,28 @@ import jakarta.ws.rs.core.Response;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.keycloak.admin.client.resource.ClientResource;
+import org.keycloak.admin.client.resource.RoleResource;
 import org.keycloak.representations.idm.ClientRepresentation;
 
 class ClientsResourceTest {
 
   private static final URI CLIENTS = LocationVectors.sentTo("clients");
+
+  /** 클라이언트 역할 경로를 쓰지 않는 시험의 넷째 인자 — 불리면 시험이 실패한다. */
+  static final Function<String, RoleResource> NO_ROLE = path -> {
+    throw new AssertionError("no client role path expected, got " + path);
+  };
+
+  private static ClientsResource facade(org.keycloak.admin.client.resource.ClientsResource kc) {
+    return new ClientsResource(kc, CLIENTS, kc::get, NO_ROLE);
+  }
 
   @Test void create_extractsIdFromLocationHeader() {
     org.keycloak.admin.client.resource.ClientsResource kc =
@@ -29,7 +40,7 @@ class ClientsResourceTest {
     Response created = Response.created(URI.create("https://kc.example.com/admin/realms/r/clients/def-456")).build();
     when(kc.create(rep)).thenReturn(created);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
+    ClientsResource clients = facade(kc);
     assertEquals("def-456", clients.create(rep));
   }
 
@@ -46,7 +57,7 @@ class ClientsResourceTest {
     ClientRepresentation rep = new ClientRepresentation();
     when(kc.create(rep)).thenReturn(LocationVectors.created(location));
 
-    assertEquals(id, new ClientsResource(kc, CLIENTS, kc::get).create(rep), vector);
+    assertEquals(id, facade(kc).create(rep), vector);
   }
 
   @Test void get_existingClient_returnsRepresentation() {
@@ -58,7 +69,7 @@ class ClientsResourceTest {
     when(kc.get("c1")).thenReturn(cr);
     when(cr.toRepresentation()).thenReturn(rep);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
+    ClientsResource clients = facade(kc);
     Optional<ClientRepresentation> result = clients.get("c1");
     assertTrue(result.isPresent());
     assertEquals("c1", result.get().getId());
@@ -71,7 +82,7 @@ class ClientsResourceTest {
     when(kc.get("missing")).thenReturn(cr);
     when(cr.toRepresentation()).thenThrow(new NotFoundException());
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
+    ClientsResource clients = facade(kc);
     assertThrows(KeycloakNotFoundException.class, () -> clients.get("missing"));
   }
 
@@ -81,7 +92,7 @@ class ClientsResourceTest {
     ClientRepresentation rep = new ClientRepresentation();
     when(kc.findByClientId("my-app")).thenReturn(List.of(rep));
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
+    ClientsResource clients = facade(kc);
     List<ClientRepresentation> result = clients.findByClientId("my-app");
     assertEquals(1, result.size());
     verify(kc).findByClientId("my-app");
@@ -94,7 +105,7 @@ class ClientsResourceTest {
     ClientRepresentation rep = new ClientRepresentation();
     when(kc.get("c1")).thenReturn(cr);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
+    ClientsResource clients = facade(kc);
     clients.update("c1", rep);
     verify(cr).update(rep);
   }
@@ -106,7 +117,7 @@ class ClientsResourceTest {
     ClientResource cr = mock(ClientResource.class);
     when(kc.get("c1")).thenReturn(cr);
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
+    ClientsResource clients = facade(kc);
     assertDoesNotThrow(() -> clients.delete("c1"));
     verify(cr).remove();
     verify(kc, never()).delete(anyString());
@@ -119,7 +130,7 @@ class ClientsResourceTest {
     when(kc.get("missing")).thenReturn(cr);
     doThrow(new NotFoundException()).when(cr).remove();
 
-    ClientsResource clients = new ClientsResource(kc, CLIENTS, kc::get);
+    ClientsResource clients = facade(kc);
     assertThrows(KeycloakNotFoundException.class, () -> clients.delete("missing"));
   }
 }

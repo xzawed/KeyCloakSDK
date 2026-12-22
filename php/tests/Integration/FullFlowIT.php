@@ -11,7 +11,9 @@ use Fschmtt\Keycloak\Representation\Group;
 use Fschmtt\Keycloak\Representation\Realm;
 use Fschmtt\Keycloak\Representation\Role;
 use Fschmtt\Keycloak\Representation\User;
+use GuzzleHttp\Client as GuzzleClient;
 use PHPUnit\Framework\TestCase;
+use Xzawed\Keycloak\Exception\KeycloakConflictError;
 use Xzawed\Keycloak\Exception\KeycloakNotFoundError;
 use Xzawed\Keycloak\KeycloakClient;
 use Xzawed\Keycloak\KeycloakConfig;
@@ -246,6 +248,103 @@ final class FullFlowIT extends TestCase
             if ($userId !== null) {
                 self::deleteIfPresent(static fn () => $users->delete($userId));
             }
+        }
+    }
+
+    /**
+     * 클라이언트 · 사용자 하위 자원 열다섯 — 제 클라이언트와 사용자로 돈다: 클라이언트 역할(만들기 → 조회 → 이름 바꾸기 → 목록 → 매핑 →
+     * 회수 → 삭제), 비밀(조회 → 재발급), 비밀번호(설정 → 자격증명 → 로그인 → 세션 → 로그아웃 → 자격증명 삭제). 매핑한 둘째 역할이
+     * 빈 목록은 아무것도 지우지 않음을 보인다 — Keycloak 은 본문 없는 회수를 「전부」로 읽는다.
+     */
+    public function testAdminSubresources(): void
+    {
+        $users = self::$client->admin()->users();
+        $clients = self::$client->admin()->clients();
+        $suffix = bin2hex(random_bytes(4));
+        $username = "php-it-sub-user-{$suffix}";
+        $clientId = "php-it-sub-client-{$suffix}";
+        $uuid = self::uuidV4();
+        $userId = null;
+
+        try {
+            $clients->import(new ClientRepresentation(id: $uuid, clientId: $clientId, enabled: true, publicClient: false, directAccessGrantsEnabled: true));
+            // 이메일과 이름이 없으면 realm 의 사용자 프로필이 비밀번호 로그인을 거부한다("not fully set up").
+            $users->create(new User(username: $username, email: "{$username}@example.com", emailVerified: true, enabled: true, firstName: 'P', lastName: 'Sub'));
+            $userId = $users->findIdByUsername($username);
+            self::assertNotNull($userId);
+
+            // 클라이언트 역할 — 이름은 인코딩이 필요한 값이다: 실제 서버에서도 한 조각이다.
+            $clients->createRole($uuid, new Role(name: 'a/b role'));
+            $clients->createRole($uuid, new Role(name: 'kept'));
+            $conflict = null;
+            try {
+                $clients->createRole($uuid, new Role(name: 'a/b role'));
+            } catch (KeycloakConflictError $e) {
+                $conflict = $e;
+            }
+            self::assertInstanceOf(KeycloakConflictError::class, $conflict, 'a second role of that name must be a conflict');
+            $clients->updateRole($uuid, 'a/b role', $clients->getRole($uuid, 'a/b role')->withName('c/d role'));
+            self::assertNotFound(static fn () => $clients->getRole($uuid, 'a/b role'), 'the old name after the rename');
+            $role = $clients->getRole($uuid, 'c/d role');
+            $kept = $clients->getRole($uuid, 'kept');
+            $names = static function (RoleCollection $roles): array {
+                $names = array_map(static fn (Role $r): ?string => $r->getName(), $roles->all());
+                sort($names);
+
+                return $names;
+            };
+            self::assertSame(['c/d role', 'kept'], $names($clients->roles($uuid)));
+
+            // 매핑 — 둘을 더하고, 빈 목록은 아무것도 안 지우고, 하나를 빼면 다른 하나는 남는다.
+            $mapped = static fn (): array => $names($users->clientRoles($userId, $uuid));
+            self::assertSame([], $mapped());
+            $users->addClientRoles($userId, $uuid, new RoleCollection());
+            $users->addClientRoles($userId, $uuid, new RoleCollection([$role, $kept]));
+            $users->removeClientRoles($userId, $uuid, new RoleCollection());
+            self::assertSame(['c/d role', 'kept'], $mapped(), 'an empty list removes nothing');
+            $users->removeClientRoles($userId, $uuid, new RoleCollection([$role]));
+            self::assertSame(['kept'], $mapped());
+            // realm 매핑도 같다 — 새 사용자는 realm 의 기본 역할을 갖는다.
+            $before = $names($users->realmRoles($userId));
+            self::assertNotSame([], $before, 'the new user holds a realm role, or the check below proves nothing');
+            $users->removeRealmRoles($userId, new RoleCollection());
+            self::assertSame($before, $names($users->realmRoles($userId)), 'an empty list removes no realm role');
+            $clients->deleteRole($uuid, 'c/d role');
+            self::assertNotFound(static fn () => $clients->getRole($uuid, 'c/d role'), 'a deleted client role');
+
+            // 비밀 — 값은 어느 메시지에도 싣지 않는다(assertTrue).
+            $old = $clients->getSecret($uuid)->getValue();
+            $new = $clients->regenerateSecret($uuid)->getValue();
+            self::assertTrue($old !== null && $new !== null && $new !== $old, 'regenerateSecret returns a new secret');
+            self::assertTrue($clients->getSecret($uuid)->getValue() === $new, 'getSecret returns the new secret');
+
+            // 비밀번호 → 로그인 → 세션 → 로그아웃 → 자격증명 삭제.
+            $password = 'php-it-' . bin2hex(random_bytes(12));
+            $users->resetPassword($userId, $password, false);
+            $credentials = $users->credentials($userId)->all();
+            self::assertCount(1, $credentials);
+            $credential = $credentials[0];
+            self::assertSame('password', $credential->getType());
+            self::assertTrue($credential->getValue() === null, 'Keycloak sends no value');
+            $credentialId = $credential->getId();
+            self::assertNotNull($credentialId);
+            $login = static fn (?string $secret): int => (new GuzzleClient(['http_errors' => false]))->post(self::$baseUrl . '/realms/it-realm/protocol/openid-connect/token', ['form_params' => [
+                'grant_type' => 'password', 'client_id' => $clientId, 'client_secret' => $secret, 'username' => $username, 'password' => $password,
+            ]])->getStatusCode();
+            self::assertSame(401, $login($old), 'the replaced secret is refused');
+            self::assertSame(200, $login($new), 'the password login');
+            $online = static fn (): array => array_column($users->sessions($userId), 'username');
+            self::assertSame([$username], $online(), 'the one login');
+            $users->logout($userId);
+            self::assertSame([], $online(), 'logout ends every session');
+            $users->deleteCredential($userId, $credentialId);
+            self::assertCount(0, $users->credentials($userId));
+            self::assertNotFound(static fn () => $users->deleteCredential($userId, $credentialId), 'a deleted credential');
+        } finally {
+            if ($userId !== null) {
+                self::deleteIfPresent(static fn () => $users->delete($userId));
+            }
+            self::deleteIfPresent(static fn () => $clients->delete($uuid));
         }
     }
 

@@ -5,6 +5,10 @@ module KeycloakSdk
     class Users
       include Call
 
+      # A role mapping whose role list is nil — refused before the token and any request (`role_list`).
+      NULL_ROLE_LIST = "role list is null"
+      private_constant :NULL_ROLE_LIST
+
       def initialize(conn, realm)
         @conn = conn
         @realm = realm
@@ -58,16 +62,42 @@ module KeycloakSdk
       end
 
       # Maps realm roles to the user. `roles` is an Array of role representations as `roles.get(name)` returns them
-      # (`id` and `name`) — the SDK does not resolve names.
+      # (`id` and `name`) — the SDK does not resolve names. An empty Array maps nothing; nil raises TransportError
+      # before any request.
       def add_realm_roles(user_id, roles)
-        request { @conn.post(realm_roles_path(user_id), roles, &SettleBody::MARK) }
+        request { @conn.post(realm_roles_path(user_id), role_list(roles), &SettleBody::MARK) }
         nil
       end
 
       # Removes realm role mappings from the user — the same representations `add_realm_roles` takes, sent as the
-      # DELETE body.
+      # DELETE body. An empty Array removes nothing; nil raises TransportError before any request (Keycloak would remove
+      # every mapping).
       def remove_realm_roles(user_id, roles)
-        request { @conn.run_request(:delete, realm_roles_path(user_id), roles, nil, &SettleBody::MARK) }
+        request { @conn.run_request(:delete, realm_roles_path(user_id), role_list(roles), nil, &SettleBody::MARK) }
+        nil
+      end
+
+      # The roles of one client mapped **directly** to the user (`/role-mappings/clients/{client_uuid}`), as Hashes —
+      # roles reached through a composite role or a group are not listed. `client_uuid` is the client's internal id, not
+      # its `clientId`.
+      def client_roles(user_id, client_uuid)
+        request { @conn.get(client_roles_path(user_id, client_uuid), &SettleBody::LIST) }.body
+      end
+
+      # Maps roles of one client to the user. `roles` is an Array of role representations as
+      # `clients.get_role(client_uuid, name)` returns them — Keycloak needs both `id` and `name`, and either alone is a
+      # 404. An empty Array maps nothing; nil raises TransportError before any request.
+      def add_client_roles(user_id, client_uuid, roles)
+        request { @conn.post(client_roles_path(user_id, client_uuid), role_list(roles), &SettleBody::MARK) }
+        nil
+      end
+
+      # Removes role mappings of one client from the user — the same representations `add_client_roles` takes. An empty
+      # Array removes nothing; nil raises TransportError before any request (Keycloak would remove every mapping of that
+      # client).
+      def remove_client_roles(user_id, client_uuid, roles)
+        path = client_roles_path(user_id, client_uuid)
+        request { @conn.run_request(:delete, path, role_list(roles), nil, &SettleBody::MARK) }
         nil
       end
 
@@ -89,7 +119,54 @@ module KeycloakSdk
         nil
       end
 
+      # Sets the user's password. With `temporary: true` the user must change it at the next login. A password the
+      # realm's policy refuses is an AdminError with status 400.
+      def reset_password(user_id, password, temporary:)
+        body = { type: "password", value: password, temporary: temporary }
+        request { @conn.put(user_path(user_id, "reset-password"), body, &SettleBody::MARK) }
+        nil
+      end
+
+      # The user's stored credentials, as Hashes — metadata only (`id`, `type`, `createdDate` …), never the password.
+      def credentials(user_id)
+        request { @conn.get(user_path(user_id, "credentials"), &SettleBody::LIST) }.body
+      end
+
+      # Deletes one stored credential, addressed by the `id` that `credentials` lists.
+      def delete_credential(user_id, credential_id)
+        path = "#{user_path(user_id, 'credentials')}/#{esc(credential_id)}"
+        request { @conn.delete(path, &SettleBody::MARK) }
+        nil
+      end
+
+      # The user's online sessions, as Hashes — offline sessions are not listed.
+      def sessions(user_id)
+        request { @conn.get(user_path(user_id, "sessions"), &SettleBody::LIST) }.body
+      end
+
+      # Ends all of the user's sessions.
+      def logout(user_id)
+        request { @conn.post(user_path(user_id, "logout"), nil, &SettleBody::MARK) }
+        nil
+      end
+
       private
+
+      # ⚠️ 역할 매핑 쓰기의 본문 — nil 이면 Faraday 가 본문을 싣지 않고, Keycloak 26.6 은 본문 없는 매핑 DELETE 에 204 로 답하며
+      # 그 경로(realm · 그 client)의 매핑을 **전부** 지운다. 빈 Array 는 json 미들웨어가 `[]` 로 싣는다(아무것도 지우지 않는다).
+      def role_list(roles)
+        raise TransportError, NULL_ROLE_LIST, cause: nil if roles.nil?
+
+        roles
+      end
+
+      def user_path(user_id, sub)
+        "admin/realms/#{esc(@realm)}/users/#{esc(user_id)}/#{sub}"
+      end
+
+      def client_roles_path(user_id, client_uuid)
+        "admin/realms/#{esc(@realm)}/users/#{esc(user_id)}/role-mappings/clients/#{esc(client_uuid)}"
+      end
 
       def realm_roles_path(user_id)
         "admin/realms/#{esc(@realm)}/users/#{esc(user_id)}/role-mappings/realm"

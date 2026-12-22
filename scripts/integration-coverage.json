@@ -225,6 +225,7 @@
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Roles.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/TokenLead.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/TokenResponseGuard.kt",
+      "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/UserCredential.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Users.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/auth.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/client.kt"

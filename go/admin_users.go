@@ -112,8 +112,10 @@ func (r *UsersResource) RealmRoles(ctx context.Context, userID string) ([]*goclo
 }
 
 // AddRealmRoles maps realm roles to the user (POST …/users/{id}/role-mappings/realm, the roles as the JSON body). Pass the
-// representations Roles.Get returns — the SDK sends them as given and resolves no names.
+// representations Roles.Get returns — the SDK sends them as given and resolves no names; Keycloak needs both the id and the
+// name, and with either alone it answers 404 (ErrNotFound). A nil or empty list maps nothing.
 func (r *UsersResource) AddRealmRoles(ctx context.Context, userID string, roles []gocloak.Role) error {
+	roles = roleArray(roles)
 	seg, tok, err := r.a.writeSegmentToken(ctx, userID, roles)
 	if err != nil {
 		return err
@@ -124,8 +126,10 @@ func (r *UsersResource) AddRealmRoles(ctx context.Context, userID string, roles 
 }
 
 // RemoveRealmRoles unmaps realm roles from the user (DELETE …/users/{id}/role-mappings/realm, the roles as the JSON
-// body) — the direct mapping only, as RealmRoles lists it.
+// body) — the direct mapping only, as RealmRoles lists it. The roles are as in AddRealmRoles; a nil or empty list removes
+// nothing.
 func (r *UsersResource) RemoveRealmRoles(ctx context.Context, userID string, roles []gocloak.Role) error {
+	roles = roleArray(roles)
 	seg, tok, err := r.a.writeSegmentToken(ctx, userID, roles)
 	if err != nil {
 		return err
@@ -175,5 +179,105 @@ func (r *UsersResource) LeaveGroup(ctx context.Context, userID, groupID string) 
 	}
 	return run(ctx, r.a, func(ctx context.Context) error {
 		return r.a.gc.DeleteUserFromGroup(withoutBody(ctx), tok, r.a.realmPath(), useg, gseg)
+	})
+}
+
+// ClientRoles returns the roles of one client mapped to the user directly (GET
+// …/users/{id}/role-mappings/clients/{clientUuid}) — not the effective set: roles reached through a composite role or a
+// group are not listed. clientUUID is the client's internal id (UUID). Both ids are one path segment each; "." and ".." are
+// refused (pathSegment) — the user id first. ErrNotFound if the user or the client is absent.
+func (r *UsersResource) ClientRoles(ctx context.Context, userID, clientUUID string) ([]*gocloak.Role, error) {
+	useg, cseg, tok, err := r.a.segmentsToken(ctx, userID, clientUUID)
+	if err != nil {
+		return nil, err
+	}
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.Role, error) {
+		return r.a.gc.GetClientRolesByUserID(ctx, tok, r.a.realmPath(), cseg, useg)
+	})
+}
+
+// AddClientRoles maps roles of one client to the user (POST …/users/{id}/role-mappings/clients/{clientUuid}, the roles as
+// the JSON body). Pass the representations Clients.GetRole returns: Keycloak needs both the id and the name — with either
+// alone it answers 404 (ErrNotFound). A nil or empty list maps nothing. Ids as in ClientRoles.
+func (r *UsersResource) AddClientRoles(ctx context.Context, userID, clientUUID string, roles []gocloak.Role) error {
+	roles = roleArray(roles)
+	useg, cseg, tok, err := r.a.writeSegmentsToken(ctx, userID, clientUUID, roles)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.AddClientRolesToUser(withoutBody(ctx), tok, r.a.realmPath(), cseg, useg, roles)
+	})
+}
+
+// RemoveClientRoles unmaps roles of one client from the user (DELETE …/users/{id}/role-mappings/clients/{clientUuid}, the
+// roles as the JSON body) — the direct mapping only, as ClientRoles lists it. The roles are as in AddClientRoles; a nil or
+// empty list removes nothing.
+func (r *UsersResource) RemoveClientRoles(ctx context.Context, userID, clientUUID string, roles []gocloak.Role) error {
+	roles = roleArray(roles)
+	useg, cseg, tok, err := r.a.writeSegmentsToken(ctx, userID, clientUUID, roles)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.DeleteClientRolesFromUser(withoutBody(ctx), tok, r.a.realmPath(), cseg, useg, roles)
+	})
+}
+
+// ResetPassword sets the user's password (PUT …/users/{id}/reset-password). With temporary the user must change it at the
+// next login. A password the realm's policy refuses is an *AdminError HTTP 400.
+func (r *UsersResource) ResetPassword(ctx context.Context, userID, password string, temporary bool) error {
+	seg, tok, err := r.a.writeSegmentToken(ctx, userID, password)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.SetPassword(withoutBody(ctx), tok, seg, r.a.realmPath(), password, temporary)
+	})
+}
+
+// Credentials returns the user's stored credentials (GET …/users/{id}/credentials) — their id, type and metadata; Keycloak
+// sends no secret value.
+func (r *UsersResource) Credentials(ctx context.Context, userID string) ([]*gocloak.CredentialRepresentation, error) {
+	seg, tok, err := r.a.segmentToken(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.CredentialRepresentation, error) {
+		return r.a.gc.GetCredentials(ctx, tok, r.a.realmPath(), seg)
+	})
+}
+
+// DeleteCredential removes one credential, by the id Credentials lists (DELETE …/users/{id}/credentials/{credentialId});
+// ErrNotFound if absent. Both ids are one path segment each — the user id is checked first.
+func (r *UsersResource) DeleteCredential(ctx context.Context, userID, credentialID string) error {
+	useg, cseg, tok, err := r.a.segmentsToken(ctx, userID, credentialID)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.DeleteCredentials(withoutBody(ctx), tok, r.a.realmPath(), useg, cseg)
+	})
+}
+
+// Sessions returns the user's online sessions (GET …/users/{id}/sessions); offline sessions are not listed.
+func (r *UsersResource) Sessions(ctx context.Context, userID string) ([]*gocloak.UserSessionRepresentation, error) {
+	seg, tok, err := r.a.segmentToken(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return call(ctx, r.a, adminArray, func(ctx context.Context) ([]*gocloak.UserSessionRepresentation, error) {
+		return r.a.gc.GetUserSessions(ctx, tok, r.a.realmPath(), seg)
+	})
+}
+
+// Logout ends all the user's sessions (POST …/users/{id}/logout, no body); their refresh tokens stop working.
+func (r *UsersResource) Logout(ctx context.Context, userID string) error {
+	seg, tok, err := r.a.segmentToken(ctx, userID)
+	if err != nil {
+		return err
+	}
+	return run(ctx, r.a, func(ctx context.Context) error {
+		return r.a.gc.LogoutAllSessions(withoutBody(ctx), tok, r.a.realmPath(), seg)
 	})
 }

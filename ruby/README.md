@@ -85,6 +85,22 @@ admin.users.groups(user_id, first: 0, max: 20)
 admin.groups.members(group_id, first: 0, max: 20)
 ```
 
+Client roles, client secrets, passwords and sessions are there as well. `client_uuid` is the client's internal id (`clients.create` returns it), not its `clientId`:
+
+```ruby
+admin.clients.create_role(client_uuid, { name: "reader" })
+reader = admin.clients.get_role(client_uuid, "reader")          # also roles, update_role, delete_role
+admin.users.add_client_roles(user_id, client_uuid, [reader])    # remove_client_roles takes the same Array
+admin.users.client_roles(user_id, client_uuid)                  # direct mappings only
+admin.clients.get_secret(client_uuid)["value"]                  # nil for a public client
+admin.clients.regenerate_secret(client_uuid)["value"]           # the old secret stops working at once
+admin.users.reset_password(user_id, new_password, temporary: true) # true: must be changed at the next login
+admin.users.credentials(user_id)                                # delete_credential(user_id, credential_id) removes one
+admin.users.sessions(user_id)                                   # online sessions; logout(user_id) ends them all
+```
+
+An empty role Array changes nothing; the four mapping writes refuse `nil` with a `KeycloakSdk::TransportError` before sending anything, because Keycloak answers a removal without a list by removing every mapping of that kind (realm, or that client).
+
 When an admin resource call (not `raw`) gets HTTP 401, the SDK passes the bearer it sent to the token provider's optional `invalidate(token)` and raises the 401 error as before, without resending. The built-in provider then drops that token if it is still the cached one, so the next call fetches a new token. A provider of your own can implement `invalidate(token)` to do the same.
 
 ## Security defaults

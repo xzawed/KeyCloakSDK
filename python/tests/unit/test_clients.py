@@ -103,3 +103,45 @@ def test_delete_translates_notfound():
 
     with pytest.raises(KeycloakNotFoundError):
         ClientsResource(kc).delete("missing")
+
+
+# --- 클라이언트 역할 · 시크릿 -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("lower", "act", "args", "returned"),
+    [
+        ("get_client_roles", lambda r: r.roles("c1"), ("c1",), [{"name": "ro"}]),
+        ("get_client_role", lambda r: r.get_role("c1", "ro"), ("c1", "ro"), {"name": "ro"}),
+        (
+            "create_client_role",
+            lambda r: r.create_role("c1", {"name": "ro"}),
+            ("c1", {"name": "ro"}),
+            None,
+        ),
+        (
+            "update_client_role",
+            lambda r: r.update_role("c1", "old", {"name": "ro"}),
+            ("c1", "old", {"name": "ro"}),
+            None,
+        ),
+        ("delete_client_role", lambda r: r.delete_role("c1", "ro"), ("c1", "ro"), None),
+        ("get_client_secrets", lambda r: r.get_secret("c1"), ("c1",), {"type": "secret"}),
+        (
+            "generate_client_secrets",
+            lambda r: r.regenerate_secret("c1"),
+            ("c1",),
+            {"type": "secret"},
+        ),
+    ],
+)
+def test_roles_and_secret_delegate_and_translate_notfound(lower, act, args, returned):
+    kc = _admin()
+    getattr(kc, lower).return_value = {} if returned is None else returned
+
+    assert act(ClientsResource(kc)) == returned
+    getattr(kc, lower).assert_called_once_with(*args)
+
+    getattr(kc, lower).side_effect = KeycloakGetError("no", response_code=404)
+    with pytest.raises(KeycloakNotFoundError):
+        act(ClientsResource(kc))

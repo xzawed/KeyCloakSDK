@@ -70,9 +70,31 @@ WRITES: dict[str, tuple[str, Callable[[Any, Any], Any]]] = {
     # 본문이 representation 의 배열인 쓰기 — 원소 하나로 싣는다.
     "users.add_realm_roles": ("POST", lambda a, rep: a.users.add_realm_roles("u1", [rep])),
     "users.remove_realm_roles": ("DELETE", lambda a, rep: a.users.remove_realm_roles("u1", [rep])),
+    "users.add_client_roles": (
+        "POST",
+        lambda a, rep: a.users.add_client_roles("u1", "c1", [rep]),
+    ),
+    "users.remove_client_roles": (
+        "DELETE",
+        lambda a, rep: a.users.remove_client_roles("u1", "c1", [rep]),
+    ),
+    "clients.create_role": ("POST", lambda a, rep: a.clients.create_role("c1", rep)),
+    "clients.update_role": ("PUT", lambda a, rep: a.clients.update_role("c1", "ro", rep)),
+    # 본문이 인자로 조립되는 쓰기 — 비밀번호 자리에 싣는다.
+    "users.reset_password": ("PUT", lambda a, rep: a.users.reset_password("u1", rep, True)),
 }
-#: 본문을 받는 파사드 연산의 이름 — 쓰기 열 둘과 역할 매핑 둘.
-_TAKES_A_BODY = {"create", "update", "add_realm_roles", "remove_realm_roles"}
+#: 본문을 받는 파사드 연산의 이름 — 쓰기 열 둘 · 역할 매핑 넷 · 비밀번호.
+_TAKES_A_BODY = {
+    "create",
+    "update",
+    "add_realm_roles",
+    "remove_realm_roles",
+    "add_client_roles",
+    "remove_client_roles",
+    "create_role",
+    "update_role",
+    "reset_password",
+}
 
 
 def _cyclic() -> dict[str, Any]:
@@ -148,7 +170,7 @@ def _handler(idp: _Idp) -> type[BaseHTTPRequestHandler]:
                     idp.admin.append(self.command)
                     idp.bodies.append(body)
                 # 역할 매핑의 POST 는 204 다(python-keycloak 이 그것만 받는다) — create 는 201.
-                created = self.command == "POST" and not path.endswith("/role-mappings/realm")
+                created = self.command == "POST" and "/role-mappings/" not in path
                 self.send_response(201 if created else 204)
                 self.send_header("Location", f"{idp.url}{path}/new-id")
             self.send_header("Content-Type", "application/json")

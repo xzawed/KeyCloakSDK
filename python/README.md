@@ -61,6 +61,17 @@ with KeycloakClient.create(config) as kc:
     group_id = kc.admin.groups.create({"name": "eng"})
     kc.admin.users.join_group(user_id, group_id)
     members = kc.admin.groups.members(group_id, first=0, max=20)
+    # Client roles are addressed by the client's internal UUID (not its clientId) and the role name.
+    client_uuid = kc.admin.clients.find_by_client_id("my-api")
+    kc.admin.clients.create_role(client_uuid, {"name": "reader"})
+    reader = kc.admin.clients.get_role(client_uuid, "reader")
+    kc.admin.users.add_client_roles(user_id, client_uuid, [reader])
+    # regenerate_secret invalidates the current secret at once; the new one is in ["value"].
+    new_secret = kc.admin.clients.regenerate_secret(client_uuid)["value"]
+    # temporary=True makes the user change the password at the next login.
+    kc.admin.users.reset_password(user_id, "changeme", temporary=True)
+    sessions = kc.admin.users.sessions(user_id)  # online sessions only
+    kc.admin.users.logout(user_id)  # ends all of them
 ```
 
 `validate()` expects the token's `aud` to contain `client_id` by default, but a stock realm does not put the client id into a client-credentials token. Either set `expected_audience="my-api"` on the config to check the audience your tokens actually carry, or add an audience mapper to the client in Keycloak (Client scopes → dedicated scope → Add mapper → Audience). `expected_audience` applies to access tokens only: the id_token that `exchange_code(..., nonce=...)` verifies must always carry `client_id` in `aud` (OIDC Core §3.1.3.7).

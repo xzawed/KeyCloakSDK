@@ -19,8 +19,8 @@ from testcontainers.keycloak import KeycloakContainer
 from keycloak_sdk.aio import AsyncKeycloakClient
 from keycloak_sdk.aio.admin import AsyncAdminClient
 from keycloak_sdk.config import KeycloakConfig
-from keycloak_sdk.exceptions import KeycloakNotFoundError
-from tests.integration.conftest import master_config, unique_name
+from keycloak_sdk.exceptions import KeycloakConflictError, KeycloakNotFoundError
+from tests.integration.conftest import master_config, password_login, unique_name
 
 pytestmark = pytest.mark.integration
 
@@ -208,6 +208,88 @@ async def test_role_mapping_and_group_membership_flow(keycloak_url: str) -> None
             await kc.admin.groups.delete(gid)
             await kc.admin.roles.delete(role_name)
             await kc.admin.users.delete(user_id)
+
+
+async def test_client_roles_secret_credentials_and_sessions_flow(keycloak_url: str) -> None:
+    """sync 와 같다 — 하위 자원 열다섯을 한 흐름으로 돈다."""
+    async with AsyncKeycloakClient.create(_config(keycloak_url)) as kc:
+        username = unique_name("e2e-sub-user-async")
+        client_id = unique_name("e2e-sub-client-async")
+        realm_role = unique_name("e2e-sub-role-async")
+        password = unique_name("fake-password")
+        users, clients, roles = kc.admin.users, kc.admin.clients, kc.admin.roles
+        user_id = await users.create(
+            {
+                "username": username,
+                "enabled": True,
+                "email": f"{username}@example.com",
+                "emailVerified": True,
+                "firstName": "Sub",
+                "lastName": "Resource",
+            }
+        )
+        client = await clients.create(
+            {"clientId": client_id, "publicClient": False, "directAccessGrantsEnabled": True}
+        )
+        await roles.create({"name": realm_role})
+        try:
+            # 이름의 `/` 와 공백 — 경로에서는 한 조각이고, `Location` 에는 `a%2Fb%20role` 로 온다.
+            assert (
+                await clients.create_role(client, {"name": "a/b role", "description": "d"}) is None
+            )
+            with pytest.raises(KeycloakConflictError):
+                await clients.create_role(client, {"name": "a/b role"})
+            created = await clients.get_role(client, "a/b role")
+            assert (created["name"], created["description"]) == ("a/b role", "d")
+            assert [r["id"] for r in await clients.roles(client)] == [created["id"]]
+            await clients.update_role(client, "a/b role", {"name": "renamed"})
+            with pytest.raises(KeycloakNotFoundError):
+                await clients.get_role(client, "a/b role")
+            role = await clients.get_role(client, "renamed")
+            assert role["id"] == created["id"]
+
+            assert await users.client_roles(user_id, client) == []
+            await users.add_client_roles(user_id, client, [])
+            assert await users.client_roles(user_id, client) == []
+            await users.add_client_roles(user_id, client, [role])
+            await users.remove_client_roles(user_id, client, [])  # `[]` 는 아무것도 지우지 않는다
+            assert [r["id"] for r in await users.client_roles(user_id, client)] == [role["id"]]
+            await users.remove_client_roles(user_id, client, [role])
+            assert await users.client_roles(user_id, client) == []
+
+            mapped = await roles.get(realm_role)
+            await users.add_realm_roles(user_id, [mapped])
+            before = {r["id"] for r in await users.realm_roles(user_id)}
+            await users.remove_realm_roles(user_id, [])
+            assert mapped["id"] in before
+            assert {r["id"] for r in await users.realm_roles(user_id)} == before
+
+            await clients.delete_role(client, "renamed")
+            assert await clients.roles(client) == []
+
+            old = (await clients.get_secret(client))["value"]
+            new = (await clients.regenerate_secret(client))["value"]
+            rotated = old != new and (await clients.get_secret(client))["value"] == new
+            assert rotated, "시크릿이 바뀌지 않았다 (***)"
+
+            assert await users.credentials(user_id) == []
+            await users.reset_password(user_id, password, False)
+            (credential,) = await users.credentials(user_id)
+            assert credential["type"] == "password"
+            assert await users.sessions(user_id) == []
+            assert password_login(keycloak_url, client_id, old, username, password) == 401
+            assert password_login(keycloak_url, client_id, new, username, password) == 200
+            assert [s["username"] for s in await users.sessions(user_id)] == [username]
+            await users.logout(user_id)
+            assert await users.sessions(user_id) == []
+            await users.delete_credential(user_id, credential["id"])
+            assert await users.credentials(user_id) == []
+            with pytest.raises(KeycloakNotFoundError):
+                await users.delete_credential(user_id, credential["id"])
+        finally:
+            await roles.delete(realm_role)
+            await clients.delete(client)
+            await users.delete(user_id)
 
 
 async def test_service_account_lists_and_updates_its_own_realm(keycloak_url: str) -> None:

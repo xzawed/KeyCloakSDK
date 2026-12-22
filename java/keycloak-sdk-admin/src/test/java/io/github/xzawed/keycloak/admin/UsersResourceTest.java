@@ -32,6 +32,20 @@ class UsersResourceTest {
     throw new AssertionError("no group membership path expected, got " + path);
   };
 
+  /** 클라이언트 역할 매핑 · 자격 경로도 같다 — 그 와이어는 {@code AdminClientRolesCredentialsWireTest} 가 잰다. */
+  static UsersResource facade(org.keycloak.admin.client.resource.UsersResource kc, URI collection,
+                              Function<String, GroupMembership> memberships) {
+    return new UsersResource(kc, collection, kc::get, memberships, path -> {
+      throw new AssertionError("no client role mapping path expected, got " + path);
+    }, path -> {
+      throw new AssertionError("no credential path expected, got " + path);
+    });
+  }
+
+  private static UsersResource facade(org.keycloak.admin.client.resource.UsersResource kc) {
+    return facade(kc, USERS, NO_MEMBERSHIP);
+  }
+
   @Test void create_extractsIdFromLocationHeader() {
     org.keycloak.admin.client.resource.UsersResource kc =
         mock(org.keycloak.admin.client.resource.UsersResource.class);
@@ -40,7 +54,7 @@ class UsersResourceTest {
     Response created = Response.created(URI.create("https://kc.example.com/admin/realms/r/users/abc-123")).build();
     when(kc.create(rep)).thenReturn(created);
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertEquals("abc-123", users.create(rep));
   }
 
@@ -57,7 +71,7 @@ class UsersResourceTest {
         LocationVectors.created(LocationVectors.BASE + "/admin/realms/r/users/abc 123"),
         LocationVectors.created("mailto:abc-123"));
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertNull(users.create(rep));
     assertNull(users.create(rep));
   }
@@ -71,7 +85,7 @@ class UsersResourceTest {
         LocationVectors.created(" \t/admin/realms/r/users/abc-123\t "),
         LocationVectors.created(" \t "));
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertEquals("abc-123", users.create(rep));
     assertNull(users.create(rep));
   }
@@ -85,7 +99,7 @@ class UsersResourceTest {
     UserRepresentation rep = new UserRepresentation();
     when(kc.create(rep)).thenReturn(LocationVectors.created(location));
 
-    assertEquals(id, new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP).create(rep), vector);
+    assertEquals(id, facade(kc).create(rep), vector);
   }
 
   @Test void get_existingUser_returnsRepresentation() {
@@ -97,7 +111,7 @@ class UsersResourceTest {
     when(kc.get("u1")).thenReturn(ur);
     when(ur.toRepresentation()).thenReturn(rep);
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     Optional<UserRepresentation> result = users.get("u1");
     assertTrue(result.isPresent());
     assertEquals("u1", result.get().getId());
@@ -110,7 +124,7 @@ class UsersResourceTest {
     when(kc.get("missing")).thenReturn(ur);
     when(ur.toRepresentation()).thenThrow(new NotFoundException());
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertThrows(KeycloakNotFoundException.class, () -> users.get("missing"));
   }
 
@@ -120,7 +134,7 @@ class UsersResourceTest {
     UserRepresentation rep = new UserRepresentation();
     when(kc.search("alice", 0, 10)).thenReturn(List.of(rep));
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     List<UserRepresentation> result = users.search("alice", 0, 10);
     assertEquals(1, result.size());
     verify(kc).search("alice", 0, 10);
@@ -133,7 +147,7 @@ class UsersResourceTest {
     UserRepresentation rep = new UserRepresentation();
     when(kc.get("u1")).thenReturn(ur);
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     users.update("u1", rep);
     verify(ur).update(rep);
   }
@@ -145,7 +159,7 @@ class UsersResourceTest {
     UserResource ur = mock(UserResource.class);
     when(kc.get("u1")).thenReturn(ur);
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertDoesNotThrow(() -> users.delete("u1"));
     verify(ur).remove();
     verify(kc, never()).delete(anyString());
@@ -158,7 +172,7 @@ class UsersResourceTest {
     when(kc.get("missing")).thenReturn(ur);
     doThrow(new NotFoundException()).when(ur).remove();
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertThrows(KeycloakNotFoundException.class, () -> users.delete("missing"));
   }
 
@@ -184,7 +198,7 @@ class UsersResourceTest {
     role.setName("reader");
     when(realm.listAll()).thenReturn(List.of(role));
 
-    List<RoleRepresentation> got = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP).realmRoles("u1");
+    List<RoleRepresentation> got = facade(kc).realmRoles("u1");
 
     assertEquals(List.of(role), got);
     verify(realm).listAll();
@@ -198,7 +212,7 @@ class UsersResourceTest {
     when(kc.get("missing")).thenReturn(ur);
     when(realmScope(ur).listAll()).thenThrow(new NotFoundException());
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertThrows(KeycloakNotFoundException.class, () -> users.realmRoles("missing"));
   }
 
@@ -212,7 +226,7 @@ class UsersResourceTest {
     role.setId("rid");
     role.setName("reader");
 
-    new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP).addRealmRoles("u1", List.of(role));
+    facade(kc).addRealmRoles("u1", List.of(role));
 
     verify(realm).add(List.of(role));
   }
@@ -225,7 +239,7 @@ class UsersResourceTest {
     RoleScopeResource realm = realmScope(ur);
     doThrow(new NotFoundException()).when(realm).add(anyList());
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertThrows(KeycloakNotFoundException.class, () -> users.addRealmRoles("u1", List.of(new RoleRepresentation())));
   }
 
@@ -238,7 +252,7 @@ class UsersResourceTest {
     RoleRepresentation role = new RoleRepresentation();
     role.setName("reader");
 
-    new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP).removeRealmRoles("u1", List.of(role));
+    facade(kc).removeRealmRoles("u1", List.of(role));
 
     verify(realm).remove(List.of(role));
     verify(realm, never()).add(anyList());
@@ -252,7 +266,7 @@ class UsersResourceTest {
     RoleScopeResource realm = realmScope(ur);
     doThrow(new NotFoundException()).when(realm).remove(anyList());
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertThrows(KeycloakNotFoundException.class,
         () -> users.removeRealmRoles("missing", List.of(new RoleRepresentation())));
   }
@@ -265,7 +279,7 @@ class UsersResourceTest {
     GroupRepresentation group = new GroupRepresentation();
     when(ur.groups(5, 7)).thenReturn(List.of(group));
 
-    assertEquals(List.of(group), new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP).groups("u1", 5, 7));
+    assertEquals(List.of(group), facade(kc).groups("u1", 5, 7));
     verify(ur).groups(5, 7);
   }
 
@@ -276,7 +290,7 @@ class UsersResourceTest {
     when(kc.get("missing")).thenReturn(ur);
     when(ur.groups(0, 10)).thenThrow(new NotFoundException());
 
-    UsersResource users = new UsersResource(kc, USERS, kc::get, NO_MEMBERSHIP);
+    UsersResource users = facade(kc);
     assertThrows(KeycloakNotFoundException.class, () -> users.groups("missing", 0, 10));
   }
 
@@ -292,7 +306,7 @@ class UsersResourceTest {
     when(kc.get(anyString())).thenReturn(ur);
     GroupMembership membership = mock(GroupMembership.class);
     List<String> paths = new CopyOnWriteArrayList<>();
-    UsersResource users = new UsersResource(kc, USERS, kc::get, path -> {
+    UsersResource users = facade(kc, USERS, path -> {
       paths.add(path);
       return membership;
     });
@@ -313,7 +327,7 @@ class UsersResourceTest {
     GroupMembership membership = mock(GroupMembership.class);
     doThrow(new NotFoundException()).when(membership).join();
     doThrow(new NotFoundException()).when(membership).leave();
-    UsersResource users = new UsersResource(kc, USERS, kc::get, path -> membership);
+    UsersResource users = facade(kc, USERS, path -> membership);
 
     assertThrows(KeycloakNotFoundException.class, () -> users.joinGroup("u1", "missing"));
     assertThrows(KeycloakNotFoundException.class, () -> users.leaveGroup("u1", "missing"));

@@ -134,8 +134,27 @@ Errors are values, not panics: every fallible call returns `Result<T, KeycloakEr
 `Config` · `Auth` · `Transport` · `Admin` · `TokenValidation`.
 
 The Admin representation types (`UserRepresentation`, `ClientRepresentation`, `RealmRepresentation`,
-`RoleRepresentation`, `GroupRepresentation`) are re-exported from `keycloak_sdk::types`, so the `keycloak`
+`RoleRepresentation`, `GroupRepresentation`, `CredentialRepresentation`, `UserSessionRepresentation`) are re-exported from `keycloak_sdk::types`, so the `keycloak`
 crate does not need to be a direct dependency of your project.
+
+Client roles, the client secret, and a user's password and sessions are on the same facade:
+
+```rust
+use keycloak_sdk::types::RoleRepresentation;
+
+let admin = client.admin();
+admin.create_client_role(&client_uuid, RoleRepresentation { name: Some("reader".into()), ..Default::default() }).await?;
+// Map the representation a lookup returned: Keycloak needs both its id and its name.
+let role = admin.get_client_role(&client_uuid, "reader").await?;
+admin.add_user_client_roles(&user_id, &client_uuid, vec![role]).await?;
+
+admin.reset_user_password(&user_id, &new_password, true).await?; // true: must be changed at the next login
+admin.logout_user(&user_id).await?;                              // ends all of the user's sessions
+
+let secret = admin.regenerate_client_secret(&client_uuid).await?.value; // the old secret stops working at once
+```
+
+`CredentialRepresentation` is the `keycloak` crate's type and its `Debug` prints the secret, so do not log it.
 
 When an admin facade call gets HTTP 401, the facade passes the Bearer it sent to `TokenProvider::invalidate` and the call fails with `Admin(AdminError::Other { status: 401 })`, without a retry. The SDK's own provider then drops that token if it is still the cached one, so the next call fetches a new token. If you inject your own `TokenProvider` into `AdminClient::new`, implement `invalidate` to get the same behaviour; the default does nothing.
 

@@ -4,6 +4,7 @@
 //! `full_flow` — 5 admin 리소스 전부 커버 — client-credentials → validate(실 JWKS·RS256 강화) →
 //! introspect → user/client/role/group CRUD(+ delete 후 조회 → NotFound) → 관계(역할 매핑 · 그룹 멤버십) → raw() 스모크 → realm
 //! CRUD(master-admin).
+//! `client_roles_credentials_and_sessions` — 클라이언트 역할 · 시크릿 · 비밀번호 · 자격 증명 · 세션(파사드 메서드 열다섯).
 //! `code_exchange` — 브라우저 없는 로그인으로 받은 **실서버의** 인가 코드를 교환한다(nonce·서명·재사용).
 //! SDK 소스는 수정하지 않는다(공개 API만 소비). 실 KC로 버그 발견 시 보고.
 
@@ -101,6 +102,7 @@ async fn start_keycloak() -> (ContainerAsync<GenericImage>, String) {
         // ⚠️ 기본 60초는 Docker 가 붐비면 모자란다 — 다른 KC 컨테이너 넷과 함께 뜰 때
         // `WaitContainer(StartupTimeout)` 로 죽었다(실측). 그 실패는 SDK 가 아니라 계측기의 죽음이다.
         .with_startup_timeout(Duration::from_secs(180))
+        .with_label("project", "keycloaksdk")
         .start()
         .await
         .expect("keycloak container must start");
@@ -639,6 +641,144 @@ async fn full_flow() {
         matches!(realm_err, KeycloakError::Admin(AdminError::NotFound)),
         "deleted realm get must map to Admin(NotFound), got {realm_err:?}"
     );
+}
+
+/// 클라이언트 역할 · 시크릿 · 사용자의 자격 증명 · 세션 — 파사드 메서드 열다섯을 실서버 한 흐름으로.
+/// 비밀번호 로그인은 이 시험이 만든 클라이언트로 하고 그 시크릿은 재발급한 것이다 — 옛 시크릿은 거부된다.
+#[tokio::test]
+#[ignore = "Docker 필요 — 실제 Keycloak 26.6 기동"]
+async fn client_roles_credentials_and_sessions() {
+    let (_container, base) = start_keycloak().await;
+    wait_until_realm_ready(&base).await;
+    let cfg = KeycloakConfig::new(base.as_str(), "it-realm", "it-client")
+        .unwrap()
+        .with_client_secret("it-secret");
+    let client = KeycloakClient::new(cfg).unwrap();
+    let a = client.admin();
+
+    let cid = a
+        .create_client(ClientRepresentation {
+            client_id: Some("rust-it-crc".into()),
+            enabled: Some(true),
+            public_client: Some(false),
+            direct_access_grants_enabled: Some(true),
+            secret: Some("fake-first-secret".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .expect("client uuid");
+    // 이메일 · 이름이 없으면 Keycloak 이 비밀번호 로그인을 「Account is not fully set up」으로 막는다.
+    let uid = a
+        .create_user(UserRepresentation {
+            username: Some("rust-it-crc-user".into()),
+            enabled: Some(true),
+            email: Some("rust-it-crc@example.com".into()),
+            first_name: Some("Ada".into()),
+            last_name: Some("Example".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .expect("user id");
+
+    // ── 역할: 생성(이름에 `/` · 공백) → 중복 409 → 단건 → 목록 → rename ──
+    let named = |name: &str| RoleRepresentation {
+        name: Some(name.into()),
+        ..Default::default()
+    };
+    a.create_client_role(&cid, named("a/b role")).await.unwrap();
+    assert!(matches!(
+        a.create_client_role(&cid, named("a/b role")).await,
+        Err(KeycloakError::Admin(AdminError::Conflict))
+    ));
+    let created = a.get_client_role(&cid, "a/b role").await.unwrap();
+    let listed = a.client_roles(&cid, 0, 100).await.unwrap();
+    assert!(listed.iter().any(|r| r.id == created.id));
+    a.update_client_role(&cid, "a/b role", named("renamed"))
+        .await
+        .unwrap();
+    let role = a.get_client_role(&cid, "renamed").await.unwrap();
+    assert_eq!(role.id, created.id, "rename 은 같은 역할이다");
+    assert!(matches!(
+        a.get_client_role(&cid, "a/b role").await,
+        Err(KeycloakError::Admin(AdminError::NotFound))
+    ));
+
+    // ── 매핑: 추가 → 목록 → 빈 목록 제거는 아무것도 지우지 않는다 → 제거 ──
+    a.add_user_client_roles(&uid, &cid, vec![role.clone()])
+        .await
+        .unwrap();
+    a.remove_user_client_roles(&uid, &cid, vec![])
+        .await
+        .unwrap();
+    a.remove_user_realm_roles(&uid, vec![]).await.unwrap();
+    let mapped = a.user_client_roles(&uid, &cid).await.unwrap();
+    assert_eq!(mapped.len(), 1, "빈 목록은 매핑을 지우지 않는다");
+    assert_eq!(mapped[0].id, role.id);
+    assert!(
+        !a.user_realm_roles(&uid).await.unwrap().is_empty(),
+        "빈 목록은 realm 매핑(기본 역할)도 지우지 않는다"
+    );
+    a.remove_user_client_roles(&uid, &cid, vec![role])
+        .await
+        .unwrap();
+    assert!(a.user_client_roles(&uid, &cid).await.unwrap().is_empty());
+    a.delete_client_role(&cid, "renamed").await.unwrap();
+    assert!(a.client_roles(&cid, 0, 100).await.unwrap().is_empty());
+
+    // ── 시크릿: 조회 → 재발급 → 다르다 ──
+    let first = a.get_client_secret(&cid).await.unwrap().value;
+    assert_eq!(first.as_deref(), Some("fake-first-secret"));
+    let second = a.regenerate_client_secret(&cid).await.unwrap().value;
+    assert!(second.is_some() && second != first);
+    assert_eq!(a.get_client_secret(&cid).await.unwrap().value, second);
+
+    // ── 비밀번호 → 자격 증명 → 로그인 → 세션 → 로그아웃 → 자격 증명 삭제 ──
+    a.reset_user_password(&uid, "fake-it-password", false)
+        .await
+        .unwrap();
+    let credentials = a.user_credentials(&uid).await.unwrap();
+    assert_eq!(credentials.len(), 1);
+    assert_eq!(credentials[0].type_.as_deref(), Some("password"));
+
+    let http = reqwest::Client::new();
+    let login = async |secret: &str| {
+        http.post(format!(
+            "{base}/realms/it-realm/protocol/openid-connect/token"
+        ))
+        .form(&[
+            ("grant_type", "password"),
+            ("client_id", "rust-it-crc"),
+            ("client_secret", secret),
+            ("username", "rust-it-crc-user"),
+            ("password", "fake-it-password"),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+    };
+    assert_eq!(
+        login("fake-first-secret").await,
+        401,
+        "옛 시크릿은 곧바로 무효다"
+    );
+    assert_eq!(login(second.as_deref().unwrap()).await, 200);
+
+    let sessions = a.user_sessions(&uid).await.unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].user_id.as_deref(), Some(uid.as_str()));
+    a.logout_user(&uid).await.unwrap();
+    assert!(a.user_sessions(&uid).await.unwrap().is_empty());
+
+    let credential_id = credentials[0].id.as_deref().expect("credential id");
+    a.delete_user_credential(&uid, credential_id).await.unwrap();
+    assert!(a.user_credentials(&uid).await.unwrap().is_empty());
+
+    a.delete_user(&uid).await.unwrap();
+    a.delete_client(&cid).await.unwrap();
 }
 
 // ══ 인가 코드 교환 E2E ══════════════════════════════════════════════════════════════════════

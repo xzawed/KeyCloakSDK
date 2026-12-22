@@ -33,6 +33,7 @@ import org.keycloak.representations.idm.UserRepresentation;
  * 다른 레인에서는 {@code users.delete("..")} 가 HTTP 클라이언트의 점 조각 해석으로 {@code DELETE /admin/realms/<realm>/} 이 되어 실
  * Keycloak 26.6 이 realm 을 지웠다. 관계 일곱(realm 역할 매핑 셋 · 사용자의 그룹 · 가입 · 탈퇴 · 그룹 멤버)의 사용자 · 그룹 id 도 같은
  * 규칙이다 — 가입 · 탈퇴의 그룹 id 는 admin-client 의 {@code @PathParam} 이 아니라 SDK 가 지은 경로로 나간다({@link GroupMembership}).
+ * 클라이언트 역할 · 시크릿과 사용자의 클라이언트 역할 · 자격 · 세션 열다섯도 같다(둘째 값: 역할 이름 · 클라이언트 id · 자격 id).
  *
  * <p>판정은 서버가 받은 <b>날것</b> 요청 대상(요청 줄의 것 — {@link java.net.URI#toString()})이다. 디코드 · 정규화한 경로로 비교하면 바로
  * 이 결함이 가려진다. 서버는 JDK HttpServer 로 토큰 요청과 admin 요청(메서드 · 날것 대상)을 적는다. GET 에는 {@code application/json}
@@ -74,6 +75,7 @@ class AdminPathSegmentTest {
   }
 
   private static final String USERS = "/admin/realms/" + REALM + "/users/";
+  private static final String CLIENTS = "/admin/realms/" + REALM + "/clients/";
 
   /** 관계 메서드의 역할 본문 — 파사드가 받는 가장 작은 표현 하나. */
   private static List<RoleRepresentation> oneRole() {
@@ -81,8 +83,8 @@ class AdminPathSegmentTest {
   }
 
   /**
-   * 열다섯 CRUD 와 관계 일곱의 경로 인자 아홉(joinGroup · leaveGroup 은 사용자 · 그룹 두 자리) — update 는 파사드가 받는 가장 작은
-   * 표현을 싣는다. 목록 읽기의 대상은 쿼리까지 날것 그대로다.
+   * 열다섯 CRUD · 관계 일곱의 경로 인자 아홉(joinGroup · leaveGroup 은 사용자 · 그룹 두 자리) · 클라이언트 역할과 사용자 하위 자원
+   * 열다섯의 경로 인자 스물둘(값이 둘인 일곱은 자리마다 한 행) — update 는 파사드가 받는 가장 작은 표현을 싣는다. 목록 읽기의 대상은 쿼리까지 날것 그대로다.
    */
   private static final List<Method> METHODS = List.of(
       item("users.get", "GET", "users", (a, v) -> a.users().get(v)),
@@ -115,11 +117,50 @@ class AdminPathSegmentTest {
       new Method("users.leaveGroup(group)", "DELETE", s -> USERS + "u1/groups/" + s,
           (a, v) -> a.users().leaveGroup("u1", v)),
       new Method("groups.members", "GET", s -> "/admin/realms/" + REALM + "/groups/" + s + "/members?first=0&max=10",
-          (a, v) -> a.groups().members(v, 0, 10)));
+          (a, v) -> a.groups().members(v, 0, 10)),
+      new Method("clients.roles", "GET", s -> CLIENTS + s + "/roles", (a, v) -> a.clients().roles(v)),
+      new Method("clients.getRole(client)", "GET", s -> CLIENTS + s + "/roles/r1", (a, v) -> a.clients().getRole(v, "r1")),
+      new Method("clients.getRole(name)", "GET", s -> CLIENTS + "c1/roles/" + s, (a, v) -> a.clients().getRole("c1", v)),
+      new Method("clients.createRole", "POST", s -> CLIENTS + s + "/roles",
+          (a, v) -> a.clients().createRole(v, new RoleRepresentation())),
+      new Method("clients.updateRole(client)", "PUT", s -> CLIENTS + s + "/roles/r1",
+          (a, v) -> a.clients().updateRole(v, "r1", new RoleRepresentation())),
+      new Method("clients.updateRole(name)", "PUT", s -> CLIENTS + "c1/roles/" + s,
+          (a, v) -> a.clients().updateRole("c1", v, new RoleRepresentation())),
+      new Method("clients.deleteRole(client)", "DELETE", s -> CLIENTS + s + "/roles/r1",
+          (a, v) -> a.clients().deleteRole(v, "r1")),
+      new Method("clients.deleteRole(name)", "DELETE", s -> CLIENTS + "c1/roles/" + s,
+          (a, v) -> a.clients().deleteRole("c1", v)),
+      new Method("clients.getSecret", "GET", s -> CLIENTS + s + "/client-secret", (a, v) -> a.clients().getSecret(v)),
+      new Method("clients.regenerateSecret", "POST", s -> CLIENTS + s + "/client-secret",
+          (a, v) -> a.clients().regenerateSecret(v)),
+      new Method("users.clientRoles(user)", "GET", s -> USERS + s + "/role-mappings/clients/c1",
+          (a, v) -> a.users().clientRoles(v, "c1")),
+      new Method("users.clientRoles(client)", "GET", s -> USERS + "u1/role-mappings/clients/" + s,
+          (a, v) -> a.users().clientRoles("u1", v)),
+      new Method("users.addClientRoles(user)", "POST", s -> USERS + s + "/role-mappings/clients/c1",
+          (a, v) -> a.users().addClientRoles(v, "c1", oneRole())),
+      new Method("users.addClientRoles(client)", "POST", s -> USERS + "u1/role-mappings/clients/" + s,
+          (a, v) -> a.users().addClientRoles("u1", v, oneRole())),
+      new Method("users.removeClientRoles(user)", "DELETE", s -> USERS + s + "/role-mappings/clients/c1",
+          (a, v) -> a.users().removeClientRoles(v, "c1", oneRole())),
+      new Method("users.removeClientRoles(client)", "DELETE", s -> USERS + "u1/role-mappings/clients/" + s,
+          (a, v) -> a.users().removeClientRoles("u1", v, oneRole())),
+      new Method("users.resetPassword", "PUT", s -> USERS + s + "/reset-password",
+          (a, v) -> a.users().resetPassword(v, "fake-pw", false)),
+      new Method("users.credentials", "GET", s -> USERS + s + "/credentials", (a, v) -> a.users().credentials(v)),
+      new Method("users.deleteCredential(user)", "DELETE", s -> USERS + s + "/credentials/k1",
+          (a, v) -> a.users().deleteCredential(v, "k1")),
+      new Method("users.deleteCredential(credential)", "DELETE", s -> USERS + "u1/credentials/" + s,
+          (a, v) -> a.users().deleteCredential("u1", v)),
+      new Method("users.sessions", "GET", s -> USERS + s + "/sessions", (a, v) -> a.users().sessions(v)),
+      new Method("users.logout", "POST", s -> USERS + s + "/logout", (a, v) -> a.users().logout(v)));
 
   /** 목록을 돌려주는 읽기의 경로 — 서버는 그 GET 에 {@code []} 를 답한다(목록 읽기는 최상위 배열만 쓴다). */
   private static boolean listRead(String rawPath) {
-    return rawPath.endsWith("/role-mappings/realm") || rawPath.endsWith("/groups") || rawPath.endsWith("/members");
+    return rawPath.endsWith("/role-mappings/realm") || rawPath.endsWith("/groups") || rawPath.endsWith("/members")
+        || rawPath.contains("/role-mappings/clients/") || rawPath.endsWith("/roles") || rawPath.endsWith("/credentials")
+        || rawPath.endsWith("/sessions");
   }
 
   private HttpServer server;
@@ -140,7 +181,8 @@ class AdminPathSegmentTest {
         exchange.getResponseBody().write(TOKEN);
       } else {
         adminRequests.add(exchange.getRequestMethod() + " " + target);
-        if ("GET".equals(exchange.getRequestMethod())) {
+        if ("GET".equals(exchange.getRequestMethod())
+            || exchange.getRequestURI().getRawPath().endsWith("/client-secret")) { // 재발급은 POST 인데 표현을 돌려준다
           byte[] body = listRead(exchange.getRequestURI().getRawPath()) ? EMPTY_ARRAY : EMPTY_OBJECT;
           exchange.getResponseHeaders().add("Content-Type", "application/json");
           exchange.sendResponseHeaders(200, body.length);

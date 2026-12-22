@@ -90,7 +90,8 @@ final class AdminPath {
   /**
    * {@code collection} 아래 한 자원 — {@link #segment} 가 낸 조각 하나를 받아 {@code <collection>/<조각>} 에 겨눈 admin-client 프록시를
    * 돌려준다. 프록시를 짓는 것은 요청을 보내지 않는다(요청은 그 프록시의 메서드가 보낸다). 받는 값은 {@link #segment} 가 낸 조각들을 상수
-   * 조각으로 이은 것일 수도 있다 — 그룹 가입({@link GroupMembership})의 {@code <사용자 조각>/groups/<그룹 조각>}.
+   * 조각으로 이은 것일 수도 있다 — 그룹 가입({@link GroupMembership})의 {@code <사용자 조각>/groups/<그룹 조각>}, 클라이언트 역할의
+   * {@code <클라이언트 조각>/roles/<역할 조각>} 처럼 값이 둘인 경로가 그렇다.
    */
   static <T> Function<String, T> items(Keycloak keycloak, URI collection, Class<T> type) {
     return new Items<>(keycloak, collection.toString(), type);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Xzawed\Keycloak\Tests\Unit\Admin;
 
+use Fschmtt\Keycloak\Collection\RoleCollection;
 use Fschmtt\Keycloak\Http\Command;
 use Fschmtt\Keycloak\Http\CommandExecutor;
 use Fschmtt\Keycloak\Http\Method;
@@ -240,7 +241,7 @@ final class AdminResponseBodyTest extends TestCase
     }
 
     /**
-     * 파사드 쓰기 열다섯 — [메서드, 경로, 부르는 법, 뒤따르는 GET(fschmtt 가 되읽는 것) 의 경로와 본문].
+     * 파사드 쓰기 스물셋 — [메서드, 경로, 부르는 법, 뒤따르는 GET(fschmtt 가 되읽는 것) 의 경로와 본문].
      *
      * @return array<string, array{0: string, 1: string, 2: \Closure(AdminClient): mixed, 3: array<string, string>}>
      */
@@ -265,6 +266,14 @@ final class AdminResponseBodyTest extends TestCase
             'groups.create' => ['POST', self::BASE . '/groups', static fn (AdminClient $a) => $a->groups()->create(new Group(name: 'g')), []],
             'groups.update' => ['PUT', self::BASE . '/groups/g1', static fn (AdminClient $a) => $a->groups()->update('g1', new Group(name: 'g')), []],
             'groups.delete' => ['DELETE', self::BASE . '/groups/g1', static fn (AdminClient $a) => $a->groups()->delete('g1'), []],
+            'clients.createRole' => ['POST', self::BASE . '/clients/c1/roles', static fn (AdminClient $a) => $a->clients()->createRole('c1', new Role(name: 'n')), []],
+            'clients.updateRole' => ['PUT', self::BASE . '/clients/c1/roles/n', static fn (AdminClient $a) => $a->clients()->updateRole('c1', 'n', new Role(name: 'n')), []],
+            'clients.deleteRole' => ['DELETE', self::BASE . '/clients/c1/roles/n', static fn (AdminClient $a) => $a->clients()->deleteRole('c1', 'n'), []],
+            'users.addClientRoles' => ['POST', self::BASE . '/users/u1/role-mappings/clients/c1', static fn (AdminClient $a) => $a->users()->addClientRoles('u1', 'c1', new RoleCollection([new Role(name: 'n')])), []],
+            'users.removeClientRoles' => ['DELETE', self::BASE . '/users/u1/role-mappings/clients/c1', static fn (AdminClient $a) => $a->users()->removeClientRoles('u1', 'c1', new RoleCollection([new Role(name: 'n')])), []],
+            'users.resetPassword' => ['PUT', self::BASE . '/users/u1/reset-password', static fn (AdminClient $a) => $a->users()->resetPassword('u1', 'example-fake-password-1', false), []],
+            'users.deleteCredential' => ['DELETE', self::BASE . '/users/u1/credentials/cr1', static fn (AdminClient $a) => $a->users()->deleteCredential('u1', 'cr1'), []],
+            'users.logout' => ['POST', self::BASE . '/users/u1/logout', static fn (AdminClient $a) => $a->users()->logout('u1'), []],
         ];
     }
 
@@ -349,6 +358,19 @@ final class AdminResponseBodyTest extends TestCase
         self::assertNotInstanceOf(\Throwable::class, $result, "$name: " . self::describe($result));
         self::assertNotNull($sent, "$name: 서버 기록이 없다");
         self::assertLessThan(self::HUGE, $sent, "$name: 서버가 $sent 바이트를 다 썼다 — 쓰지 않는 본문을 읽었다");
+    }
+
+    /**
+     * 파사드 읽기의 POST(`clients()->regenerateSecret()`)는 2xx 본문을 받는다 — 위 규칙(GET·HEAD 가 아닌 요청의 2xx 는 받지 않는다)의
+     * 하나뿐인 예외다. 답의 본문이 결과(새 비밀)라, 버리면 이미 바뀐 비밀을 호출자가 잃는다.
+     */
+    #[DataProvider('transports')]
+    public function testThePostOfAFacadeReadReceivesItsBody(string $transport): void
+    {
+        self::route(['POST ' . self::BASE . '/clients/c1/client-secret' => ['status' => 200, 'head' => '{"type":"secret","value":"example-fake-value-2"}']]);
+        $this->useTransport($transport);
+
+        self::assertSame('example-fake-value-2', (new AdminClient(self::config()))->clients()->regenerateSecret('c1')->getValue());
     }
 
     /** 2xx 의 머리 뒤에서 멈춘 본문이 쓰기를 붙들지 않는다 — 곧바로 돌아온다. */
@@ -947,7 +969,8 @@ final class AdminResponseBodyTest extends TestCase
 
     /**
      * fschmtt 가 GET 이 아닌 요청의 응답 본문을 읽지 않는다는 전제 — 이 SDK 가 그 본문을 받지 않는 근거다(파사드 표시 없이 HTTP 층에서
-     * 고른다). 명령은 응답을 버리고(`CommandExecutor::executeCommand(): void`), 조회는 GET 뿐이며, `Keycloak` 은 HTTP 클라이언트를
+     * 고른다). 명령은 응답을 버리고(`CommandExecutor::executeCommand(): void`), 조회는 GET 뿐이며(이 SDK 가 POST 로 보내는 조회 하나는
+     * 파사드 읽기라 받는다 — `testThePostOfAFacadeReadReceivesItsBody`), `Keycloak` 은 HTTP 클라이언트를
      * 내보이지 않는다(`raw()` 소비자도 그 본문에 닿지 못한다). ⚠️ fschmtt 핀(composer.json)이 움직이면 이 시험이 먼저 본다.
      */
     public function testFschmttNeverReadsTheBodyOfARequestThatIsNotAGet(): void

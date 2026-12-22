@@ -106,6 +106,24 @@ final class AdminRelationsTest extends TestCase
         self::assertRolesBody($body);
     }
 
+    /**
+     * An empty role list still sends its body, the empty JSON array: Keycloak 26.6 answers a `DELETE …/role-mappings/realm` that
+     * has no body by removing EVERY direct mapping. (A null list cannot be passed — the parameter type refuses it.)
+     */
+    public function testRealmRoleWritesSendAnEmptyListAsAnEmptyArray(): void
+    {
+        $writes = [
+            'POST' => static fn (AdminClient $a) => $a->users()->addRealmRoles('u 1', new RoleCollection()),
+            'DELETE' => static fn (AdminClient $a) => $a->users()->removeRealmRoles('u 1', new RoleCollection()),
+        ];
+        foreach ($writes as $method => $call) {
+            self::forgetRequests();
+            self::serve(self::jwt('a'), 200, '[]');
+            $call(self::admin());
+            self::assertSame([$method, self::USER . '/role-mappings/realm', '', '[]'], self::onlyAdminRequest());
+        }
+    }
+
     public function testGroupsSendsTheCriteria(): void
     {
         self::serve(self::jwt('a'), 200, '[{"id":"g1","name":"staff"}]');

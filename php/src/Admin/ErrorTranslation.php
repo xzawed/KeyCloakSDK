@@ -161,7 +161,7 @@ final class ErrorTranslation
     }
 
     /**
-     * One facade read — `call()`, whose read GET is used only when its 2xx body's top-level JSON value has `$shape` (an
+     * One facade read — `call()`, whose read request (a GET, or the POST of `clients()->regenerateSecret()`) is used only when its 2xx body's top-level JSON value has `$shape` (an
      * array of JSON objects for a list read, an object for a get read — `AdminResponseBody::shaped`); any other is the
      * `not json` error.
      *

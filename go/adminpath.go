@@ -78,3 +78,23 @@ func (a *AdminClient) writeSegmentToken(ctx context.Context, value string, body 
 	tok, err = a.writeToken(ctx, body)
 	return seg, tok, err
 }
+
+// segmentsToken is segmentToken for a facade call that puts two values into the path — first is judged before second, both
+// before the token is asked for.
+func (a *AdminClient) segmentsToken(ctx context.Context, first, second string) (seg1, seg2, tok string, err error) {
+	if seg1, err = pathSegment(first); err != nil {
+		return "", "", "", err
+	}
+	seg2, tok, err = a.segmentToken(ctx, second)
+	return seg1, seg2, tok, err
+}
+
+// writeSegmentsToken is writeSegmentToken for a facade write that puts two values into the path — first, second, then the
+// body.
+func (a *AdminClient) writeSegmentsToken(ctx context.Context, first, second string, body any) (seg1, seg2, tok string, err error) {
+	if seg1, err = pathSegment(first); err != nil {
+		return "", "", "", err
+	}
+	seg2, tok, err = a.writeSegmentToken(ctx, second, body)
+	return seg1, seg2, tok, err
+}

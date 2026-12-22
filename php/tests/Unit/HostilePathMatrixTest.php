@@ -93,6 +93,28 @@ final class HostilePathMatrixTest extends TestCase
             . '같은 이유. 그 경로는 행 Admin\\RealmsResource::import 가 잰다.',
         'Admin\\RefetchlessUpdates::realm' => 'RealmsResource::update 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
             . '같은 이유. 그 경로는 행 Admin\\RealmsResource::update 가 잰다.',
+        'Admin\\ClientSubresources::createRole' => 'ClientsResource::createRole 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\ClientsResource::createRole 가 잰다.',
+        'Admin\\ClientSubresources::deleteRole' => 'ClientsResource::deleteRole 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\ClientsResource::deleteRole 가 잰다.',
+        'Admin\\ClientSubresources::regenerateSecret' => 'ClientsResource::regenerateSecret 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\ClientsResource::regenerateSecret 가 잰다.',
+        'Admin\\ClientSubresources::role' => 'ClientsResource::getRole 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\ClientsResource::getRole 가 잰다.',
+        'Admin\\ClientSubresources::roles' => 'ClientsResource::roles 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\ClientsResource::roles 가 잰다.',
+        'Admin\\ClientSubresources::updateRole' => 'ClientsResource::updateRole 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\ClientsResource::updateRole 가 잰다.',
+        'Admin\\UserSubresources::deleteCredential' => 'UsersResource::deleteCredential 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\UsersResource::deleteCredential 가 잰다.',
+        'Admin\\UserSubresources::logout' => 'UsersResource::logout 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\UsersResource::logout 가 잰다.',
+        'Admin\\UserSubresources::resetPassword' => 'UsersResource::resetPassword 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\UsersResource::resetPassword 가 잰다.',
+        'Admin\\UserSubresources::sessions' => 'UsersResource::sessions 안에서 만들어 곧바로 버린다 — Admin\\RenamableRoles::updateByName 과 '
+            . '같은 이유. 그 경로는 행 Admin\\UsersResource::sessions 가 잰다.',
+        'Internal\\PostQuery::getMethod' => 'ClientSubresources::regenerateSecret 안에서 만들어 fschmtt 실행기에 넘기고 버리는 값 객체 — 상수 하나를 '
+            . '돌려주고 HTTP 클라이언트를 쥐지 않아 요청을 낼 수 없다. 그 요청은 행 Admin\\ClientsResource::regenerateSecret 이 잰다.',
         'Internal\\PkceKeycloakProvider::getResponse' => 'league 가 토큰 요청을 보내는 자리(상한 싱크를 단다) — AuthClient 의 private 프로퍼티로만 '
             . '쥐는 프로바이더라 소비자가 부를 수 없다(INHERITED_EXEMPT 와 같은 이유). 그 교환은 AuthClient 의 TOKEN_GRANT·CODE_EXCHANGE 행이 '
             . '잰다. 합성기는 PSR-7 요청을 만들지 못한다.',
@@ -178,6 +200,21 @@ final class HostilePathMatrixTest extends TestCase
             [\Fschmtt\Keycloak\Resource\Resource::class],
             'ClientsResource::update · RealmsResource::update 안에서 fschmtt Keycloak::resource() 로 만들어 곧바로 버린다(@internal) — '
                 . 'Admin\\RenamableRoles 와 같은 이유. 그 교환은 행 Admin\\ClientsResource::update · Admin\\RealmsResource::update 가 잰다.',
+        ],
+        'Internal\\PostQuery' => [
+            [\Fschmtt\Keycloak\Http\Query::class],
+            'fschmtt 의 질의 값 객체(@internal) — 경로 · 반환 타입을 들고 있을 뿐 요청을 낼 수 없고, 내보내지 않는다. 그것을 보내는 교환은 '
+                . 'Admin\\ClientsResource 의 행이 잰다.',
+        ],
+        'Admin\\ClientSubresources' => [
+            [\Fschmtt\Keycloak\Resource\Resource::class],
+            'ClientsResource 의 메서드 안에서 fschmtt Keycloak::resource() 로 만들어 곧바로 버린다(@internal) — Admin\\RenamableRoles 와 같은 '
+                . '이유. 그 교환은 Admin\\ClientsResource 의 행들이 잰다.',
+        ],
+        'Admin\\UserSubresources' => [
+            [\Fschmtt\Keycloak\Resource\Resource::class],
+            'UsersResource 의 메서드 안에서 fschmtt Keycloak::resource() 로 만들어 곧바로 버린다(@internal) — Admin\\RenamableRoles 와 같은 '
+                . '이유. 그 교환은 Admin\\UsersResource 의 행들이 잰다.',
         ],
     ];
 

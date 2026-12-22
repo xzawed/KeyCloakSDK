@@ -1,14 +1,18 @@
 package io.github.xzawed.keycloak.admin;
 
 import io.github.xzawed.keycloak.core.exception.KeycloakConflictException;
+import io.github.xzawed.keycloak.core.exception.KeycloakTransportException;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import org.keycloak.admin.client.resource.RoleScopeResource;
 import org.keycloak.admin.client.resource.UserResource;
+import org.keycloak.representations.idm.CredentialRepresentation;
 import org.keycloak.representations.idm.GroupRepresentation;
 import org.keycloak.representations.idm.RoleRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
+import org.keycloak.representations.idm.UserSessionRepresentation;
 
 /**
  * {@code users()} resource facade (WBS 4.3). Wraps the official admin-client's
@@ -27,6 +31,9 @@ import org.keycloak.representations.idm.UserRepresentation;
  */
 public final class UsersResource {
 
+  /** 역할 목록이 null — Keycloak 은 본문 없는(또는 {@code null}) 회수를 「그 사용자의 매핑 전부」로 읽는다(실측 26.6). */
+  static final String NULL_ROLES = "role list is null";
+
   private final org.keycloak.admin.client.resource.UsersResource delegate;
   /** The URL a create is sent to — the users collection ({@link AdminClient#users()}). */
   private final URI collection;
@@ -34,13 +41,20 @@ public final class UsersResource {
   private final Function<String, UserResource> items;
   /** One user's membership of one group — {@code <user segment>/groups/<group segment>} ({@link GroupMembership}). */
   private final Function<String, GroupMembership> memberships;
+  /** One user's role mappings of one client — {@code <user segment>/role-mappings/clients/<client segment>}. */
+  private final Function<String, RoleScopeResource> clientMappings;
+  /** One credential of one user — {@code <user segment>/credentials/<credential segment>} ({@link UserCredential}). */
+  private final Function<String, UserCredential> credentials;
 
   UsersResource(org.keycloak.admin.client.resource.UsersResource delegate, URI collection,
-                Function<String, UserResource> items, Function<String, GroupMembership> memberships) {
+                Function<String, UserResource> items, Function<String, GroupMembership> memberships,
+                Function<String, RoleScopeResource> clientMappings, Function<String, UserCredential> credentials) {
     this.delegate = delegate;
     this.collection = collection;
     this.items = items;
     this.memberships = memberships;
+    this.clientMappings = clientMappings;
+    this.credentials = credentials;
   }
 
   /**
@@ -125,18 +139,23 @@ public final class UsersResource {
   /**
    * Maps these realm roles to the user ({@code POST …/users/{id}/role-mappings/realm}, the list as the body). Pass the
    * representations as {@link RolesResource#get(String)} returns them (they carry both {@code id} and {@code name}); the
-   * SDK does not look roles up by name.
+   * SDK does not look roles up by name. An empty list maps nothing; a null list is refused before any request
+   * ({@link KeycloakTransportException}).
    */
   public void addRealmRoles(String userId, List<RoleRepresentation> roles) {
     String segment = AdminPath.segment(userId);
-    EncodableBody.require(roles);
+    requireRoles(roles);
     AdminExceptions.run(() -> items.apply(segment).roles().realmLevel().add(roles));
   }
 
-  /** Removes these realm-role mappings from the user ({@code DELETE …/users/{id}/role-mappings/realm}, the list as the body). */
+  /**
+   * Removes these realm-role mappings from the user ({@code DELETE …/users/{id}/role-mappings/realm}, the list as the body).
+   * An empty list removes nothing; a null list is refused before any request ({@link KeycloakTransportException}) — Keycloak
+   * reads a missing body as "every realm-role mapping of this user".
+   */
   public void removeRealmRoles(String userId, List<RoleRepresentation> roles) {
     String segment = AdminPath.segment(userId);
-    EncodableBody.require(roles);
+    requireRoles(roles);
     AdminExceptions.run(() -> items.apply(segment).roles().realmLevel().remove(roles));
   }
 
@@ -160,6 +179,97 @@ public final class UsersResource {
   public void leaveGroup(String userId, String groupId) {
     String path = membershipPath(userId, groupId);
     AdminExceptions.run(() -> memberships.apply(path).leave());
+  }
+
+  /**
+   * The roles of one client mapped <b>directly</b> to this user
+   * ({@code GET …/users/{id}/role-mappings/clients/{clientUuid}}) — not the effective set: roles reached only through a
+   * composite role or a group are not in it. {@code clientUuid} is the client's {@code id}, not its {@code clientId}. A
+   * missing user or client throws {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException}.
+   */
+  public List<RoleRepresentation> clientRoles(String userId, String clientUuid) {
+    String path = clientMappingsPath(userId, clientUuid);
+    return AdminExceptions.readList(() -> clientMappings.apply(path).listAll());
+  }
+
+  /**
+   * Maps these roles of the client to the user ({@code POST …/users/{id}/role-mappings/clients/{clientUuid}}, the list as the
+   * body). Pass the representations as {@link ClientsResource#getRole} or {@link ClientsResource#roles} returns them —
+   * Keycloak needs both {@code id} and {@code name}, and answers 404 to either alone. An empty list maps nothing; a null list
+   * is refused before any request ({@link KeycloakTransportException}).
+   */
+  public void addClientRoles(String userId, String clientUuid, List<RoleRepresentation> roles) {
+    String path = clientMappingsPath(userId, clientUuid);
+    requireRoles(roles);
+    AdminExceptions.run(() -> clientMappings.apply(path).add(roles));
+  }
+
+  /**
+   * Removes these client-role mappings from the user
+   * ({@code DELETE …/users/{id}/role-mappings/clients/{clientUuid}}, the list as the body). The representations are as for
+   * {@link #addClientRoles}. An empty list removes nothing; a null list is refused before any request
+   * ({@link KeycloakTransportException}) — Keycloak reads a missing body as "every mapping of this client's roles".
+   */
+  public void removeClientRoles(String userId, String clientUuid, List<RoleRepresentation> roles) {
+    String path = clientMappingsPath(userId, clientUuid);
+    requireRoles(roles);
+    AdminExceptions.run(() -> clientMappings.apply(path).remove(roles));
+  }
+
+  /**
+   * Sets the user's password ({@code PUT …/users/{id}/reset-password}). With {@code temporary} the user must change it at the
+   * next login. A password the realm's policy refuses throws
+   * {@link io.github.xzawed.keycloak.core.exception.KeycloakAdminException} (HTTP 400).
+   */
+  public void resetPassword(String userId, String password, boolean temporary) {
+    String segment = AdminPath.segment(userId);
+    CredentialRepresentation credential = new CredentialRepresentation();
+    credential.setType(CredentialRepresentation.PASSWORD);
+    credential.setValue(password);
+    credential.setTemporary(temporary);
+    AdminExceptions.run(() -> items.apply(segment).resetPassword(credential));
+  }
+
+  /** The user's stored credentials ({@code GET …/users/{id}/credentials}) — metadata; Keycloak does not return the secret itself. */
+  public List<CredentialRepresentation> credentials(String userId) {
+    String segment = AdminPath.segment(userId);
+    return AdminExceptions.readList(() -> items.apply(segment).credentials());
+  }
+
+  /**
+   * Deletes one credential of the user ({@code DELETE …/users/{id}/credentials/{credentialId}}). Both ids go into the path as
+   * exactly one segment each, as for {@link #joinGroup}.
+   */
+  public void deleteCredential(String userId, String credentialId) {
+    String user = AdminPath.segment(userId);
+    String path = user + "/credentials/" + AdminPath.segment(credentialId);
+    AdminExceptions.run(() -> credentials.apply(path).remove());
+  }
+
+  /** The user's online sessions ({@code GET …/users/{id}/sessions}) — offline sessions are not in it. */
+  public List<UserSessionRepresentation> sessions(String userId) {
+    String segment = AdminPath.segment(userId);
+    return AdminExceptions.readList(() -> items.apply(segment).getUserSessions());
+  }
+
+  /** Ends all of the user's sessions ({@code POST …/users/{id}/logout}, no body). */
+  public void logout(String userId) {
+    String segment = AdminPath.segment(userId);
+    AdminExceptions.run(() -> items.apply(segment).logout());
+  }
+
+  /** null 목록과 JSON 이 그대로 싣지 못하는 목록을 요청 전에 거부한다. */
+  private static void requireRoles(List<RoleRepresentation> roles) {
+    if (roles == null) {
+      throw new KeycloakTransportException(NULL_ROLES, null);
+    }
+    EncodableBody.require(roles);
+  }
+
+  /** {@code <user segment>/role-mappings/clients/<client segment>} — 그룹 가입과 같이 두 조각 모두 SDK 의 인코딩이다. */
+  private static String clientMappingsPath(String userId, String clientUuid) {
+    String user = AdminPath.segment(userId);
+    return user + "/role-mappings/clients/" + AdminPath.segment(clientUuid);
   }
 
   /** {@code <user segment>/groups/<group segment>} — both refused or encoded by {@link AdminPath#segment} before any request. */

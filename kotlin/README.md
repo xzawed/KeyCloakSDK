@@ -105,6 +105,18 @@ To look a user up by exact username, call `admin.users().findByUsername("alice")
 
 To map realm roles to a user, pass the representations `admin.roles().get(name)` returns (they carry both `id` and `name`) to `admin.users().addRealmRoles(userId, roles)` / `removeRealmRoles(userId, roles)`; `realmRoles(userId)` lists the roles mapped directly to the user (not the effective set). Group membership is `admin.users().joinGroup(userId, groupId)` / `leaveGroup(userId, groupId)`, listed by `admin.users().groups(userId, first, max)` and `admin.groups().members(groupId, first, max)`.
 
+Client roles live on the client's `id` (its UUID, not its `clientId`), and a user's password, credentials and sessions on `users()`:
+
+```kotlin
+val clients = admin.clients()
+val users = admin.users()
+val role = clients.getRole(clientUuid, "reader")               // also roles, createRole, updateRole, deleteRole
+users.addClientRoles(userId, clientUuid, listOf(role))         // also clientRoles, removeClientRoles
+val secret = clients.regenerateSecret(clientUuid).value        // the old secret stops working at once
+users.resetPassword(userId, newPassword, temporary = true)     // must be changed at the next login
+users.logout(userId)                                           // ends all sessions; also sessions, credentials, deleteCredential
+```
+
 Admin failures surface as the sealed `KeycloakAdminException` (`NotFound` / `Conflict` / `Forbidden` / `Other`, each carrying `status`), or `KeycloakTransportException` on a network failure — so a `when` over them is exhaustive.
 
 ## Security defaults

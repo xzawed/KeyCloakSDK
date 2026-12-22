@@ -422,7 +422,7 @@ func adminMediaClient(t *testing.T, header []string, body []byte) *AdminClient {
 }
 
 // A facade read uses a 2xx application/json body only when its top-level JSON value has the read's
-// shape: a listing's is an array, a get's an object — Keycloak 26.6 answers all ten reads that way.
+// shape: a listing's is an array, a get's an object — Keycloak 26.6 answers every one that way.
 // Any other value, null included, is the not json control's error on the same read (same class,
 // same message), and no message in the chain holds the body. A listing's elements are judged by
 // TestAdminRestCharsetElementRefused below, so no cell here puts a non-object in one.
@@ -475,6 +475,46 @@ var adminShapeReads = []adminShapeRead{
 	{name: "Groups.Get", ids: func(a *AdminClient) ([]string, error) {
 		v, err := a.Groups.Get(context.Background(), "g1")
 		return adminShapeID(v, err, func(g *gocloak.Group) *string { return g.ID })
+	}},
+	{name: "Users.RealmRoles", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Users.RealmRoles(context.Background(), "u1")
+		return adminShapeIDs(v, err, func(r *gocloak.Role) *string { return r.ID })
+	}},
+	{name: "Users.Groups", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Users.Groups(context.Background(), "u1", 0, 10)
+		return adminShapeIDs(v, err, func(g *gocloak.Group) *string { return g.ID })
+	}},
+	{name: "Groups.Members", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Groups.Members(context.Background(), "g1", 0, 10)
+		return adminShapeIDs(v, err, func(u *gocloak.User) *string { return u.ID })
+	}},
+	{name: "Clients.Roles", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Clients.Roles(context.Background(), "c1")
+		return adminShapeIDs(v, err, func(r *gocloak.Role) *string { return r.ID })
+	}},
+	{name: "Clients.GetRole", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Clients.GetRole(context.Background(), "c1", "n")
+		return adminShapeID(v, err, func(r *gocloak.Role) *string { return r.ID })
+	}},
+	{name: "Clients.GetSecret", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Clients.GetSecret(context.Background(), "c1")
+		return adminShapeID(v, err, func(c *gocloak.CredentialRepresentation) *string { return c.ID })
+	}},
+	{name: "Clients.RegenerateSecret", ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Clients.RegenerateSecret(context.Background(), "c1")
+		return adminShapeID(v, err, func(c *gocloak.CredentialRepresentation) *string { return c.ID })
+	}},
+	{name: "Users.ClientRoles", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Users.ClientRoles(context.Background(), "u1", "c1")
+		return adminShapeIDs(v, err, func(r *gocloak.Role) *string { return r.ID })
+	}},
+	{name: "Users.Credentials", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Users.Credentials(context.Background(), "u1")
+		return adminShapeIDs(v, err, func(c *gocloak.CredentialRepresentation) *string { return c.ID })
+	}},
+	{name: "Users.Sessions", list: true, ids: func(a *AdminClient) ([]string, error) {
+		v, err := a.Users.Sessions(context.Background(), "u1")
+		return adminShapeIDs(v, err, func(s *gocloak.UserSessionRepresentation) *string { return s.ID })
 	}},
 }
 
@@ -532,7 +572,7 @@ func TestAdminRestCharsetShapeUsed(t *testing.T) {
 }
 
 // A listing uses a 2xx application/json array only when every element is a JSON object — Keycloak 26.6
-// answers all five listings with representations. An element that is null, a number, a string, a
+// answers every listing with representations. An element that is null, a number, a string, a
 // boolean or an array is the not json control's error on the same read (same class, same message),
 // and no message in the chain holds the body. Objects nested inside an element are not judged.
 
