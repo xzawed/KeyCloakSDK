@@ -133,6 +133,15 @@ const user = await admin.withOptions({ signal: AbortSignal.timeout(2_000) }).use
 
 The call rejects with the signal's `reason`, as above. Aborting a write does not undo it, because the server may already have applied it. A token grant that other calls also wait for is not cancelled, and `raw()` takes no signal from here.
 
+To administer another realm, pass its name as `realm`; `realm` and `signal` can be given together:
+
+```ts
+const tenant = admin.withOptions({ realm: 'tenant-a' })
+const tenantUserId = await tenant.users.create({ username: 'alice', enabled: true })
+```
+
+The token still comes from the configured realm, so the service account needs admin rights in the other realm too — a client in the `master` realm can be given them for any realm. `users`, `clients`, `roles` and `groups` work on that realm; `realms` is the realm collection either way. ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide what the server allows, and with a `master` account that is every realm.
+
 ### Client authentication by TLS certificate
 
 For a confidential client that Keycloak authenticates by its TLS client certificate (Client authenticator: *X509 Certificate*, RFC 8705 `tls_client_auth`), set `clientAuthentication` and leave `clientSecret` unset:

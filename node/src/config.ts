@@ -404,35 +404,46 @@ function clientAuthenticationOf(value: unknown): ConfiguredClientAuthentication 
   return Object.freeze({ method: 'tls_client_auth' })
 }
 
+/**
+ * 필수 문자열 하나. JS 호출자는 타입을 지키지 않는다 — 문자열이 아닌 값은 `.trim` 의 TypeError 가 공개 API 로 새기 전에
+ * 거부한다. 없음(undefined · null)과 빈·공백 문자열은 같은 「Missing」 이다.
+ */
+function requireNonBlank(key: string, value: unknown): void {
+  if (value === undefined || value === null) {
+    throw new KeycloakConfigError(`Missing required config: ${key}`)
+  }
+  if (typeof value !== 'string') {
+    throw new KeycloakConfigError(`${key} must be a string`)
+  }
+  if (value.trim().length === 0) {
+    throw new KeycloakConfigError(`Missing required config: ${key}`)
+  }
+}
+
+/**
+ * realm 이름의 판정 — 설정의 `realm` 과 `AdminClient.withOptions({ realm })` 이 같은 규칙 · 같은 문구다. realm 은 경로
+ * 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 토큰 요청이 다른 경로로 갔다(realm ".." →
+ * `POST /protocol/openid-connect/token`). java · kotlin · go · python · php · .NET 과 같은 메시지로 거부한다.
+ */
+export function requireRealm(realm: string): void {
+  requireNonBlank('realm', realm)
+  if (realm === '.' || realm === '..') {
+    throw new KeycloakConfigError('realm cannot be "." or ".."')
+  }
+}
+
 function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): KeycloakConfig {
   const required = requireClientId
     ? (['serverUrl', 'realm', 'clientId'] as const)
     : (['serverUrl', 'realm'] as const)
-  for (const key of required) {
-    // JS 호출자는 타입을 지키지 않는다 — 문자열이 아닌 값은 `.trim` 의 TypeError 가 공개 API 로 새기 전에 거부한다.
-    // 없음(undefined · null)과 빈·공백 문자열은 전과 같은 「Missing」 이다.
-    const value: unknown = input[key]
-    if (value === undefined || value === null) {
-      throw new KeycloakConfigError(`Missing required config: ${key}`)
-    }
-    if (typeof value !== 'string') {
-      throw new KeycloakConfigError(`${key} must be a string`)
-    }
-    if (value.trim().length === 0) {
-      throw new KeycloakConfigError(`Missing required config: ${key}`)
-    }
-  }
+  for (const key of required) requireNonBlank(key, input[key])
   // 없음(undefined · null)은 기본값이다.
   const scopes = input.scopes == null ? undefined : frozenStringArray(input.scopes, 'scopes')
   const signatureAlgorithms =
     input.signatureAlgorithms == null
       ? undefined
       : frozenStringArray(input.signatureAlgorithms, 'signatureAlgorithms')
-  // realm 은 경로 조각이다 — 정확히 "." · ".." 는 URL 이 점 조각으로 접어 토큰 요청이 다른 경로로 갔다(realm ".." →
-  // `POST /protocol/openid-connect/token`). java · kotlin · go · python · php · .NET 과 같은 메시지로 설정 단계에서 거부한다.
-  if (input.realm === '.' || input.realm === '..') {
-    throw new KeycloakConfigError('realm cannot be "." or ".."')
-  }
+  requireRealm(input.realm)
   requireAbsoluteHttpUrl(input.serverUrl, stripTrailingSlashes(input.serverUrl), 'serverUrl')
   const frontendUrl = frontendUrlOf(input.frontendUrl)
   const tls = tlsOf(input.tls)

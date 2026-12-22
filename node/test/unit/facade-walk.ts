@@ -453,6 +453,7 @@ export async function dumpRoots() {
     ['defineConfig', config],
     ['KeycloakClient.create', kc],
     ['kc.admin()', admin],
+    ['admin.withOptions', admin.withOptions({ realm: 'other' })],
     ['clientCredentialsToken', ts],
     ['createAuthorizationRequest', ar],
     ['introspect', ir],
