@@ -56,6 +56,25 @@ final class PkceKeycloakProvider extends Keycloak
         return parent::getAccessTokenRequest($params);
     }
 
+    /**
+     * league adds `approval_prompt=auto` unless the options hold that exact key. Keycloak compares names ignoring case and
+     * refuses a repeat, so a caller's `Approval_Prompt` (`ExtraAuthorizationParams`) replaces league's own as well.
+     *
+     * @param array<mixed> $options
+     * @return array<mixed>
+     */
+    protected function getAuthorizationParameters(array $options): array
+    {
+        $params = parent::getAuthorizationParameters($options);
+        foreach (array_keys($options) as $name) {
+            if ($name !== 'approval_prompt' && strtolower((string) $name) === 'approval_prompt') {
+                unset($params['approval_prompt']);
+            }
+        }
+
+        return $params;
+    }
+
     protected function getPkceMethod(): string
     {
         return self::PKCE_METHOD_S256;

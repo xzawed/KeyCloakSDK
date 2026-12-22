@@ -74,6 +74,9 @@ final class CodeExchangeIT extends TestCase
 
     public function testExchangeCodeBindsTokensToTheNonceAndUser(): void
     {
+        $hint = '김 철수+a@ex.com';
+        $hinted = self::web()->auth()->createAuthorizationRequest(self::REDIRECT_URI, ['login_hint' => $hint]);
+        self::assertSame($hint, BrowserLogin::prefilledUsername($hinted));
         [$request, $code] = self::login();
         $auth = self::web()->auth();
         $tokens = $auth->exchangeCode($code, $request->codeVerifier, $request->nonce, self::REDIRECT_URI);

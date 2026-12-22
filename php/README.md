@@ -170,6 +170,17 @@ header('Location: ' . $req->url);
 exit;
 ```
 
+To add your own parameters to the login URL, pass them as the second argument of `createAuthorizationRequest()`:
+
+```php
+$req = $auth->createAuthorizationRequest($callback, [
+    'login_hint' => 'alice@example.com', // pre-fills the username
+    'prompt' => 'login',                 // also kc_idp_hint, ui_locales, acr_values, max_age, ...
+]);
+```
+
+A name the SDK sets or that does not belong on this URL (`state`, `redirect_uri`, `client_secret`, `response_mode`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, a name repeated ignoring case, and a value that is not a UTF-8 string throw `KeycloakConfigError`.
+
 **The callback route** — Keycloak redirects the browser here with `code` and `state`:
 
 ```php
@@ -201,7 +212,7 @@ $tokens = $auth->exchangeCode($code, $kc['verifier'], $kc['nonce'], $callback);
 | Method | Returns | What it does |
 |---|---|---|
 | `clientCredentialsToken()` | `TokenSet` | A token for this client itself, for service-to-service calls (client-credentials grant) |
-| `createAuthorizationRequest($redirectUri = null)` | `AuthorizationRequest` | The login URL, plus the `state`, PKCE `codeVerifier` and `nonce` your app keeps in the session |
+| `createAuthorizationRequest($redirectUri = null, $extraParams = [])` | `AuthorizationRequest` | The login URL, plus the `state`, PKCE `codeVerifier` and `nonce` your app keeps in the session |
 | `exchangeCode($code, $codeVerifier, $expectedNonce = null, $redirectUri = null)` | `TokenSet` | Swaps the callback's code for tokens; if you pass the nonce, it also checks the `id_token` |
 | `refresh($refreshToken)` | `TokenSet` | A new token set from a refresh token |
 | `validate($accessToken)` | `ValidatedToken` | The SDK's hardened local check of an access token — see [Security defaults](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#security-defaults) |
