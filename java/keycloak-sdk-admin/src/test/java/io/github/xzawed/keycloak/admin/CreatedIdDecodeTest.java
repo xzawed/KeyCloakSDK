@@ -68,7 +68,7 @@ class CreatedIdDecodeTest {
   private static UsersResource users(Response answer) {
     org.keycloak.admin.client.resource.UsersResource kc = mock(org.keycloak.admin.client.resource.UsersResource.class);
     when(kc.create(org.mockito.ArgumentMatchers.any())).thenReturn(answer);
-    return new UsersResource(kc, LocationVectors.sentTo("users"), kc::get);
+    return new UsersResource(kc, LocationVectors.sentTo("users"), kc::get, UsersResourceTest.NO_MEMBERSHIP);
   }
 
   private static GroupsResource groups(Response answer) {

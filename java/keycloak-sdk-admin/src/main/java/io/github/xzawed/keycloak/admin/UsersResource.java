@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import org.keycloak.admin.client.resource.UserResource;
+import org.keycloak.representations.idm.GroupRepresentation;
+import org.keycloak.representations.idm.RoleRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
 
 /**
@@ -30,12 +32,15 @@ public final class UsersResource {
   private final URI collection;
   /** One user, addressed by an encoded path segment ({@link AdminPath#items}). */
   private final Function<String, UserResource> items;
+  /** One user's membership of one group — {@code <user segment>/groups/<group segment>} ({@link GroupMembership}). */
+  private final Function<String, GroupMembership> memberships;
 
   UsersResource(org.keycloak.admin.client.resource.UsersResource delegate, URI collection,
-                Function<String, UserResource> items) {
+                Function<String, UserResource> items, Function<String, GroupMembership> memberships) {
     this.delegate = delegate;
     this.collection = collection;
     this.items = items;
+    this.memberships = memberships;
   }
 
   /**
@@ -105,5 +110,61 @@ public final class UsersResource {
   public void delete(String id) {
     String segment = AdminPath.segment(id);
     AdminExceptions.run(() -> items.apply(segment).remove());
+  }
+
+  /**
+   * The realm roles mapped <b>directly</b> to this user ({@code GET …/users/{id}/role-mappings/realm}) — not the effective
+   * set: roles reached only through a composite role or a group are not in it. A missing user throws
+   * {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException}.
+   */
+  public List<RoleRepresentation> realmRoles(String userId) {
+    String segment = AdminPath.segment(userId);
+    return AdminExceptions.readList(() -> items.apply(segment).roles().realmLevel().listAll());
+  }
+
+  /**
+   * Maps these realm roles to the user ({@code POST …/users/{id}/role-mappings/realm}, the list as the body). Pass the
+   * representations as {@link RolesResource#get(String)} returns them (they carry both {@code id} and {@code name}); the
+   * SDK does not look roles up by name.
+   */
+  public void addRealmRoles(String userId, List<RoleRepresentation> roles) {
+    String segment = AdminPath.segment(userId);
+    EncodableBody.require(roles);
+    AdminExceptions.run(() -> items.apply(segment).roles().realmLevel().add(roles));
+  }
+
+  /** Removes these realm-role mappings from the user ({@code DELETE …/users/{id}/role-mappings/realm}, the list as the body). */
+  public void removeRealmRoles(String userId, List<RoleRepresentation> roles) {
+    String segment = AdminPath.segment(userId);
+    EncodableBody.require(roles);
+    AdminExceptions.run(() -> items.apply(segment).roles().realmLevel().remove(roles));
+  }
+
+  /** The groups this user is a member of, one page ({@code GET …/users/{id}/groups?first=&max=}). */
+  public List<GroupRepresentation> groups(String userId, int first, int max) {
+    String segment = AdminPath.segment(userId);
+    return AdminExceptions.readList(() -> items.apply(segment).groups(first, max));
+  }
+
+  /**
+   * Adds the user to the group ({@code PUT …/users/{id}/groups/{groupId}}). Both ids go into the path as exactly one segment
+   * each ({@link AdminPath#segment}) — the admin-client's {@code joinGroup(String)} is not used, because it fills the group id
+   * through a {@code @PathParam} that RESTEasy re-encodes ({@link GroupMembership}).
+   */
+  public void joinGroup(String userId, String groupId) {
+    String path = membershipPath(userId, groupId);
+    AdminExceptions.run(() -> memberships.apply(path).join());
+  }
+
+  /** Removes the user from the group ({@code DELETE …/users/{id}/groups/{groupId}}); the path is built as for {@link #joinGroup}. */
+  public void leaveGroup(String userId, String groupId) {
+    String path = membershipPath(userId, groupId);
+    AdminExceptions.run(() -> memberships.apply(path).leave());
+  }
+
+  /** {@code <user segment>/groups/<group segment>} — both refused or encoded by {@link AdminPath#segment} before any request. */
+  private static String membershipPath(String userId, String groupId) {
+    String user = AdminPath.segment(userId);
+    return user + "/groups/" + AdminPath.segment(groupId);
   }
 }
