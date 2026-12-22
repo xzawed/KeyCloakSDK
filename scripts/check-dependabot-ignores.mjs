@@ -125,18 +125,18 @@ const facts = {
   // 요청을 내장 fetch 로 보내고 undici 에서는 Agent 만 가져오는가 — node/src 전체에서 'undici' 지정자가 나오는 자리는
   // connect-pool.ts 의 `import { Agent } from 'undici'` 하나뿐이어야 한다. connect-pool.ts 만 보면 auth.ts · admin/http.ts 가
   // undici 의 fetch 로 옮겨도 초록이었다(Cursor Bugbot, #1528). 어긋난 자리를 한 줄로 돌려준다(없으면 null).
-  // ⚠️ 안전 쪽으로 빨갛다 — 큰따옴표 · 줄 나눔 · 꼬리 주석이 붙은 Agent import, 문자열 속 'undici' 도 「다시 판정」이다.
+  // 규칙은 주석을 해석하지 않는다 — 따옴표로 감싼 'undici'(또는 "undici", `import(\`undici\`)`)는 주석이든 코드든 node/src
+  // 전체에 그 한 줄만 있어야 한다. 주석을 정규식으로 걷거나 주석 줄을 건너뛰면 문자열 속 "/*" · `*/ import …` 줄이 import 를
+  // 숨겼다(Grok 레그 · Cursor Bugbot). 주석에 그 낱말을 쓸 때는 따옴표 대신 백틱으로 쓴다.
+  // ⚠️ 안전 쪽으로 빨갛다 — 큰따옴표 · 줄 나눔이 들어간 Agent import, 문자열 속 'undici' 도 「다시 판정」이다.
   undiciOffAgent: (r) => {
     const files = r.list('node/src').filter((f) => /\.(m|c)?[jt]sx?$/.test(f))
     if (!files.includes('node/src/connect-pool.ts')) throw new Unreadable('node/src/connect-pool.ts 가 목록에 없다')
     let agent = 0
     for (const f of files) {
-      // 주석 줄(`//` · `/*` · 문서 주석의 `*`로 시작)만 건너뛴다. 블록 주석을 정규식으로 걷으면 문자열 속 "/*" 가 그 사이
-      // 코드를 지워 초록이었다(Grok 레그) — 줄 단위로 본다.
-      const text = r(f).split(/\r?\n/).filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n')
-      for (const m of text.matchAll(/^.*['"`]undici(\/[^'"`]*)?['"`].*$/gm)) {
+      for (const m of r(f).matchAll(/^.*(['"]undici(\/[^'"]*)?['"]|(import|require)\s*\(\s*`undici).*$/gm)) {
         const line = m[0].trim()
-        if (f === 'node/src/connect-pool.ts' && /^import\s*(type\s*)?\{\s*Agent\s*\}\s*from\s*'undici'\s*;?$/.test(line)) agent++
+        if (f === 'node/src/connect-pool.ts' && /^import\s*(type\s*)?\{\s*Agent\s*\}\s*from\s*'undici'\s*;?\s*(\/\/.*)?$/.test(line)) agent++
         else return `${f}: ${line}`
       }
     }

@@ -68,9 +68,19 @@ assert_contains "$OUT" 'node/src/view.tsx' 'view.tsx 를 말한다'
 fresh; printf "const a = \"/*\"\nimport { fetch } from 'undici'\nconst b = \"*/\"\n" > "$T/node/src/trick.ts"; guard
 assert_eq 1 "$RC" '문자열 속 "/*" ... "*/" 사이의 import 도 exit 1'
 assert_contains "$OUT" 'node/src/trick.ts' 'trick.ts 를 말한다'
-# 대조군 — 주석 속 'undici' 는 코드가 아니다(블록 · 줄 주석 둘 다).
-fresh; printf "/**\n * see 'undici' docs\n */\n// from 'undici'\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
-assert_eq 0 "$RC" "주석 속 'undici' 만 있는 파일은 초록 ($OUT)"
+# 주석과 같은 줄의 import 도 숨지 못한다(Cursor Bugbot — 주석 줄을 건너뛰던 판은 초록이었다).
+fresh; printf "/* x */ import { fetch } from 'undici'\n" > "$T/node/src/c1.ts"; guard
+assert_eq 1 "$RC" '/* x */ 로 시작하는 줄의 import 도 exit 1'
+fresh; printf "/*\n x\n*/ import { fetch } from 'undici'\n" > "$T/node/src/c2.ts"; guard
+assert_eq 1 "$RC" '*/ 로 시작하는 줄의 import 도 exit 1'
+# 규칙은 주석을 해석하지 않는다 — 따옴표 'undici' 는 주석에서도 빨강, 백틱 낱말은 초록(대조군).
+fresh; printf "// from 'undici'\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
+assert_eq 1 "$RC" "주석 속 따옴표 'undici' 도 exit 1(안전 쪽)"
+fresh; printf "/**\n * the \`undici\` package docs\n */\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
+assert_eq 0 "$RC" "주석 속 백틱 낱말은 초록 ($OUT)"
+# 허용 import 에 꼬리 주석이 붙어도 Agent 하나다(Cursor Bugbot).
+fresh; edit node/src/connect-pool.ts "s|^import { Agent } from 'undici'\$|import { Agent } from 'undici' // dispatcher only|"; guard
+assert_eq 0 "$RC" "꼬리 주석이 붙은 Agent import 는 초록 ($OUT)"
 # 빈 목록은 「어긋난 자리 없음」이 아니다 — connect-pool.ts 가 없으면 모른다(exit 2).
 fresh; rm "$T/node/src/connect-pool.ts"; guard
 assert_eq 2 "$RC" 'connect-pool.ts 가 없으면 exit 2(공허한 초록 금지)'
