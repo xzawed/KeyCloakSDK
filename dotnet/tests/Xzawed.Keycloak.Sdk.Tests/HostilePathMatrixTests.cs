@@ -522,6 +522,17 @@ public sealed class HostilePathMatrixTests
             if (args.Length == 1 && t.IsAssignableFrom(args[0].MakeArrayType()))
                 return Synth(args[0].MakeArrayType(), p, depth + 1);
         }
+        if (t.IsSubclassOf(typeof(MulticastDelegate)) && !t.IsAbstract && !t.ContainsGenericParameters)
+        {
+            // 델리게이트(AddKeycloak 의 Func<IServiceProvider, KeycloakConfig>)는 인자를 무시하고 합성한 반환값을 돌려주는 람다다
+            // — 그 반환값도 같은 규칙으로 합성한다(void 면 아무것도 안 한다).
+            var invoke = t.GetMethod("Invoke")!;
+            var ps = invoke.GetParameters().Select(x => System.Linq.Expressions.Expression.Parameter(x.ParameterType)).ToArray();
+            System.Linq.Expressions.Expression body = invoke.ReturnType == typeof(void)
+                ? System.Linq.Expressions.Expression.Empty()
+                : System.Linq.Expressions.Expression.Constant(Synth(invoke.ReturnType, p, depth + 1), invoke.ReturnType);
+            return System.Linq.Expressions.Expression.Lambda(t, body, ps).Compile();
+        }
         if (t.IsInterface || t.IsAbstract)
         {
             // 외부 인터페이스는 그 어셈블리의 공개 구현 중 매개변수 없는 생성자가 있는 첫 것(IServiceCollection → ServiceCollection).
