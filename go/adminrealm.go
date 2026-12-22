@@ -19,7 +19,7 @@ type RealmAdmin struct {
 // the request path differs. The account needs rights in that realm; without them its calls fail as any forbidden call
 // does (ErrForbidden). This client and other views are not affected.
 //
-// ForRealm sends nothing. It refuses a realm name that Config.Realm refuses — empty, "." or ".." — with the same
+// ForRealm sends nothing. It refuses a realm name that Config.Realm refuses — blank, "." or ".." — with the same
 // *ConfigError. The view holds nothing of its own to close: it ends with this client's Close.
 //
 // ⚠️ Pass a realm name your application chose, never one taken from a request. The server allows whatever the service

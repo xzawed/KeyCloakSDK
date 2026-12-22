@@ -203,7 +203,7 @@ impl AdminClient {
     /// in the request path differs. The account needs rights in that realm; without them its calls fail as any
     /// forbidden call does. This client and other ones made from it are not affected.
     ///
-    /// Nothing is sent here. A name [`KeycloakConfig::new`] refuses — empty, `.` or `..` — is refused with the same
+    /// Nothing is sent here. A name [`KeycloakConfig::new`] refuses — blank, `.` or `..` — is refused with the same
     /// `KeycloakError::Config`.
     ///
     /// Every user, client, role and group method then works on `realm`, and [`Self::get_realm`] reads it. The other

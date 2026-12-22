@@ -62,10 +62,6 @@
     }
   },
   "php": {
-    "php/src/Admin/UsersResource.php:UsersResource::findIdByUsername": {
-      "lines": 1,
-      "why": "integration: search 뒤의 반환 줄 — 단위 시험은 search 가 실패하는 길로만 부른다. FullFlowIT · CodeExchangeIT 가 돈다(#1125)"
-    },
     "php/src/AuthClient.php:AuthClient::introspect": {
       "lines": 1,
       "why": "defensive: catch (KeycloakException) { throw $e; } — 그 try 는 Guzzle 호출 하나라 SDK 예외가 나지 않는다, 지워도 같은 동작(동치 변이, #1125)"
