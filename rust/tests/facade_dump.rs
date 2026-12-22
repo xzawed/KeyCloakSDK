@@ -86,6 +86,10 @@ const FOREIGN_EXEMPT: &[(&str, &str)] = &[
         "§4(b) admin 데이터 모델 — keycloak crate derive(Debug). SDK 는 소비자 입력·서버 응답을 그대로 옮길 뿐 비밀을 심지 않는다",
     ),
     (
+        "CredentialRepresentation",
+        "§4(b) admin 데이터 모델 — keycloak crate derive(Debug) 라 get_client_secret · regenerate_client_secret 이 돌려준 시크릿(value)을 원문으로 찍는다. 두 메서드의 문서와 README 가 로깅하지 말라고 적는다",
+    ),
+    (
         "GroupRepresentation",
         "§4(b) admin 데이터 모델 — keycloak crate derive(Debug). SDK 가 비밀을 심지 않는다",
     ),
@@ -100,6 +104,10 @@ const FOREIGN_EXEMPT: &[(&str, &str)] = &[
     (
         "UserRepresentation",
         "§4(b) admin 데이터 모델 — keycloak crate derive(Debug) 라 소비자가 넣은 credentials[].value 를 원문으로 찍는다. SDK 는 그 값을 요청으로 옮길 뿐 돌려주지 않는다",
+    ),
+    (
+        "UserSessionRepresentation",
+        "§4(b) admin 데이터 모델 — keycloak crate derive(Debug). 세션 id · 사용자 · IP 뿐이고 토큰 · 비밀을 담는 필드가 없다",
     ),
     (
         "KeycloakAdmin",
