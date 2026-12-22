@@ -99,7 +99,7 @@ admin.users.credentials(user_id)                                # delete_credent
 admin.users.sessions(user_id)                                   # online sessions; logout(user_id) ends them all
 ```
 
-An empty role Array changes nothing; the four mapping writes refuse `nil` with a `KeycloakSdk::TransportError` before sending anything, because Keycloak answers a removal without a list by removing every mapping.
+An empty role Array changes nothing; the four mapping writes refuse `nil` with a `KeycloakSdk::TransportError` before sending anything, because Keycloak answers a removal without a list by removing every mapping of that kind (realm, or that client).
 
 When an admin resource call (not `raw`) gets HTTP 401, the SDK passes the bearer it sent to the token provider's optional `invalidate(token)` and raises the 401 error as before, without resending. The built-in provider then drops that token if it is still the cached one, so the next call fetches a new token. A provider of your own can implement `invalidate(token)` to do the same.
 

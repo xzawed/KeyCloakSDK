@@ -8,8 +8,8 @@ import (
 	"github.com/Nerzal/gocloak/v13"
 )
 
-// The empty role list — Keycloak 26.6 reads a role-mapping DELETE whose body is `null`, empty or absent as "every mapping of
-// the user" and answers 204 (measured on a real server); `[]` removes nothing. A nil slice is Go's ordinary empty slice, and
+// The empty role list — Keycloak 26.6 reads a role-mapping DELETE whose body is `null`, empty or absent as "every mapping
+// at that path" and answers 204 (measured on a real server); `[]` removes nothing. A nil slice is Go's ordinary empty slice, and
 // encoding/json writes it as null — so each of the calls sends the literal `[]` for both.
 var roleListWrites = []struct {
 	name, method, target string

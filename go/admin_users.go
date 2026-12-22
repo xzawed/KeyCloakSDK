@@ -184,10 +184,10 @@ func (r *UsersResource) LeaveGroup(ctx context.Context, userID, groupID string) 
 
 // ClientRoles returns the roles of one client mapped to the user directly (GET
 // …/users/{id}/role-mappings/clients/{clientUuid}) — not the effective set: roles reached through a composite role or a
-// group are not listed. clientID is the client's internal id (UUID). Both ids are one path segment each; "." and ".." are
+// group are not listed. clientUUID is the client's internal id (UUID). Both ids are one path segment each; "." and ".." are
 // refused (pathSegment) — the user id first. ErrNotFound if the user or the client is absent.
-func (r *UsersResource) ClientRoles(ctx context.Context, userID, clientID string) ([]*gocloak.Role, error) {
-	useg, cseg, tok, err := r.a.segmentsToken(ctx, userID, clientID)
+func (r *UsersResource) ClientRoles(ctx context.Context, userID, clientUUID string) ([]*gocloak.Role, error) {
+	useg, cseg, tok, err := r.a.segmentsToken(ctx, userID, clientUUID)
 	if err != nil {
 		return nil, err
 	}
@@ -199,9 +199,9 @@ func (r *UsersResource) ClientRoles(ctx context.Context, userID, clientID string
 // AddClientRoles maps roles of one client to the user (POST …/users/{id}/role-mappings/clients/{clientUuid}, the roles as
 // the JSON body). Pass the representations Clients.GetRole returns: Keycloak needs both the id and the name — with either
 // alone it answers 404 (ErrNotFound). A nil or empty list maps nothing. Ids as in ClientRoles.
-func (r *UsersResource) AddClientRoles(ctx context.Context, userID, clientID string, roles []gocloak.Role) error {
+func (r *UsersResource) AddClientRoles(ctx context.Context, userID, clientUUID string, roles []gocloak.Role) error {
 	roles = roleArray(roles)
-	useg, cseg, tok, err := r.a.writeSegmentsToken(ctx, userID, clientID, roles)
+	useg, cseg, tok, err := r.a.writeSegmentsToken(ctx, userID, clientUUID, roles)
 	if err != nil {
 		return err
 	}
@@ -213,9 +213,9 @@ func (r *UsersResource) AddClientRoles(ctx context.Context, userID, clientID str
 // RemoveClientRoles unmaps roles of one client from the user (DELETE …/users/{id}/role-mappings/clients/{clientUuid}, the
 // roles as the JSON body) — the direct mapping only, as ClientRoles lists it. The roles are as in AddClientRoles; a nil or
 // empty list removes nothing.
-func (r *UsersResource) RemoveClientRoles(ctx context.Context, userID, clientID string, roles []gocloak.Role) error {
+func (r *UsersResource) RemoveClientRoles(ctx context.Context, userID, clientUUID string, roles []gocloak.Role) error {
 	roles = roleArray(roles)
-	useg, cseg, tok, err := r.a.writeSegmentsToken(ctx, userID, clientID, roles)
+	useg, cseg, tok, err := r.a.writeSegmentsToken(ctx, userID, clientUUID, roles)
 	if err != nil {
 		return err
 	}

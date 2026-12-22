@@ -153,7 +153,7 @@ module KeycloakSdk
       private
 
       # ⚠️ 역할 매핑 쓰기의 본문 — nil 이면 Faraday 가 본문을 싣지 않고, Keycloak 26.6 은 본문 없는 매핑 DELETE 에 204 로 답하며
-      # 그 사용자의 매핑을 **전부** 지운다. 빈 Array 는 json 미들웨어가 `[]` 로 싣는다(아무것도 지우지 않는다).
+      # 그 경로(realm · 그 client)의 매핑을 **전부** 지운다. 빈 Array 는 json 미들웨어가 `[]` 로 싣는다(아무것도 지우지 않는다).
       def role_list(roles)
         raise TransportError, NULL_ROLE_LIST, cause: nil if roles.nil?
 

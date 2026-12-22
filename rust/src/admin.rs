@@ -1706,7 +1706,7 @@ mod tests {
     }
 
     /// ⚠️ 빈 역할 목록은 본문 `[]` 그대로 나간다 — Keycloak 26.6 은 역할 매핑 DELETE 의 본문이 `null` · 빈 본문 · 없음이면
-    /// 그 사용자의 매핑을 **전부** 지우고 204 를 낸다(실측). `null` 인 목록은 타입이 막는다(`Vec`).
+    /// 그 경로(realm · 그 client)의 매핑을 **전부** 지우고 204 를 낸다(실측). `null` 인 목록은 타입이 막는다(`Vec`).
     #[tokio::test]
     async fn an_empty_role_list_is_sent_as_an_empty_json_array() {
         const REALM: &str = "/admin/realms/it-realm/users/u/role-mappings/realm";

@@ -44,7 +44,7 @@ func encodableBody(body any) error {
 
 // roleArray is the role list of a role-mapping write as encoding/json must see it: a nil slice — Go's ordinary empty slice —
 // becomes an empty one, so the body is `[]`, never `null`. ⚠️ Keycloak 26.6 answers a role-mapping DELETE whose body is
-// `null` (or absent) with 204 and removes EVERY mapping of the user; `[]` removes nothing.
+// `null` (or absent) with 204 and removes every mapping at that path (realm, or that client); `[]` removes nothing.
 func roleArray(roles []gocloak.Role) []gocloak.Role {
 	if roles == nil {
 		return []gocloak.Role{}

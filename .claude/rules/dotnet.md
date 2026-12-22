@@ -54,7 +54,7 @@ cd dotnet && dotnet pack src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj -c R
 
 ## admin surface
 
-- ⚠️ **`Raw` is a typed client, so it only covers users, groups and realm-read.** For every other operation, this SDK's idiom is for the facade to implement it directly against the raw Admin REST API (`SendRawAsync` / `GetJsonAsync`) — do not stop just because a new admin operation is missing from the typed client. Currently 25/25.
+- ⚠️ **`Raw` is a typed client, so it only covers users, groups and realm-read.** For every other operation, this SDK's idiom is for the facade to implement it directly against the raw Admin REST API (`SendRawAsync` / `GetJsonAsync`) — do not stop just because a new admin operation is missing from the typed client.
 - ⚠️ **Namespace shadowing**: inside `Xzawed.Keycloak.Admin`, `new KeycloakClient(http)` binds to the facade (whose ctor is private) and gives CS1729 — the alias `using KcAdminClient = Keycloak.AuthServices.Sdk.Admin.KeycloakClient;` is required.
 - `CreateUserAsync` returns void, so take the id from `CreateUserWithResponseAsync` plus the `Location` header.
 - ⚠️ **`POST /admin/realms` (creating a new realm) is master-realm only** — a service account in any realm gets a 403. The E2E verifies it with the master bootstrap admin.

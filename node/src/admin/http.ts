@@ -425,7 +425,7 @@ export async function readSecret<T>(
 /**
  * Update/delete, and a POST that creates nothing (a role mapping, a logout) — the 2xx body is not read. Like
  * admin-client, DELETE also carries a JSON body (`{}`, or the role array a mapping removal names).
- * ⚠️ `undefined` sends no body at all, which on a role-mapping DELETE removes every mapping of the user on Keycloak 26.6
+ * ⚠️ `undefined` sends no body at all, which on a role-mapping DELETE removes every mapping at that path (realm, or that client) on Keycloak 26.6
  * (`null` does too) — a caller's role list goes through {@link roleList} first.
  */
 export async function write(
