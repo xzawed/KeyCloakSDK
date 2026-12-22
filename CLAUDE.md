@@ -1,5 +1,7 @@
 # CLAUDE.md
-<!-- doc-budget: max-bytes=17991 max-lines=157 -->
+<!-- doc-budget: max-bytes=18006 max-lines=157 -->
+<!-- 17991 → 18006 (2026-12-22, +15B). 규약 (1) — 교환이다. 지운 거짓: 「타깃 TFM 이 허용하는 판」 열거 — node `undici` 메이저가 같은 이유(engines 하한 Node 의
+     내장 fetch 가 받는 판 · #1519)로 ignore 에 들어가 그 열거가 불완전해졌다. +15B 는 `undici` 한 낱말과 「런타임」이고 kind=ignores(min=14)가 양방향으로 대조한다. -->
 <!-- 25467 → 17991 · 308 → 157줄 (2026-12-18, −7476B). **인하**다 — 「확정 의존성」 표 전부(앵커 13 중 12)를 docs/governance/dependencies.md 로 옮겼다. 사람 판정: 매 세션 주입되는 크기를 줄인다. 표 옆 함정은 그 문서와 rules 에 있고, 여기에는 한 줄 포인터만 남겼다. -->
 <!-- 25314 → 25467 (2026-12-14, +153B). 규약 (1) — 교환이다. 지운 거짓: §4(b) 「**네** 자리 … 이 넷 밖에는 없다」 — JVM 공개 `JwtValidator.forRealm` 이
      Nimbus `Set<JWSAlgorithm>` 을 받아 넷 밖의 노출이 있었다(등록부 nimbus-type-on-public-surface). +153B 는 (e) 한 칸과 그것을 재는
@@ -201,8 +203,8 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
      min 6 → 8 (2026-10-23): commons-codec 두 항목(maven /java · gradle /kotlin) — 다섯째 종류 「상위가
      선언한 판」. 사람 판정이다(#805·#806 의 1.15 → 1.23.0 기각 — 값이 RESTEasy 의 선언을 뜻한다).
      ⚠️ 이 주석은 앵커 **앞**에 둔다 — 검사는 앵커 바로 다음 줄을 문단으로 읽는다. -->
-<!-- doc-guard: kind=ignores source=.github/dependabot.yml min=13 -->
-- ⚠️ **dependabot이 올려서는 안 되는 핀 일곱 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`)·스캐너 지원 상한(KGP `jvm`·`kotlin-test-junit5`)·타깃 TFM 이 허용하는 판(`Microsoft.Extensions.DependencyInjection.Abstractions`·`Microsoft.Bcl.Cryptography`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
+<!-- doc-guard: kind=ignores source=.github/dependabot.yml min=14 -->
+- ⚠️ **dependabot이 올려서는 안 되는 핀 일곱 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`)·스캐너 지원 상한(KGP `jvm`·`kotlin-test-junit5`)·타깃 런타임이 허용하는 판(`Microsoft.Extensions.DependencyInjection.Abstractions`·`Microsoft.Bcl.Cryptography`·`undici`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
 
 ## 확정 의존성
 
