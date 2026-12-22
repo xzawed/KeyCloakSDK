@@ -119,6 +119,13 @@ RSpec.describe "Authorization code exchange against a real Keycloak", :integrati
     admin&.close
   end
 
+  it "pre-fills the username from a login_hint in extra_params" do
+    hint = "김 철수+a@ex.com"
+    request = new_client.auth.create_authorization_request(redirect_uri: CodeExchangeIT::REDIRECT_URI,
+                                                           extra_params: { login_hint: hint })
+    expect(BrowserLogin.prefilled_username(request.url)).to eq(hint)
+  end
+
   it "binds the tokens to the nonce and the user, then refreshes, introspects and logs out" do
     kc = new_client
     request, code = login(kc)

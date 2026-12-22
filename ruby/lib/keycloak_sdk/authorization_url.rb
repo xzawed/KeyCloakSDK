@@ -8,11 +8,13 @@ module KeycloakSdk
   # 빈 값(nil · false · 공백뿐인 String · 빈 Array 따위 — ActiveSupport `blank?`)은 빼고, 남은 `키=값` 을 CGI.escape
   # 꼴로 인코딩해(`A-Z a-z 0-9 _ . - ~` 밖의 바이트는 `%XX`, 공백은 `%20`) **문자열째 정렬해** `&` 로 잇고 엔드포인트의
   # 쿼리 뒤에 단다. Array 값은 `키[]=원소` 의 반복이다(ActiveSupport `Array#to_query`). 고정: `authorization_url_spec.rb`.
+  # `extra`(호출자의 추가 매개변수 — `ExtraParams.check!` 를 지난 이름 → String)는 빈 값도 `키=` 로 싣는다.
   module AuthorizationUrl
     module_function
 
-    def build(endpoint, params)
+    def build(endpoint, params, extra = {})
       pairs = params.filter_map { |key, value| pair(key.to_s, value) unless blank?(value) }
+      pairs.concat(extra.map { |name, value| pair(name, value) })
       uri = URI.parse(endpoint)
       uri.query = [uri.query, pairs.sort.join("&")].compact.join("&")
       uri.to_s
