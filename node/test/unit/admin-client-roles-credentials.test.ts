@@ -428,6 +428,8 @@ describe('역할 매핑 쓰기 — 빈 목록 규칙', () => {
   }
 })
 
+// ⚠️ 남긴 자리 — 서버가 비밀번호를 본문의 `error` · `errorMessage` 멤버에 되읊으면 메시지에 실린다. `users.create` 의
+// credentials 도 같다: `http.ts` 의 `withholds` 는 보낸 bearer 와 CR/LF 만 본다.
 describe('비밀번호와 시크릿은 오류에 실리지 않는다', () => {
   /** 오류가 드러내는 모든 글 — 메시지 · 문자열 · inspect · 스택 · JSON · 원인 사슬. */
   function exposed(e: unknown): string {
