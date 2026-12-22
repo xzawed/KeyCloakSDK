@@ -23,7 +23,7 @@ public sealed class AdminSelfGrantRealmTests
     };
 
     /// <summary>Token endpoint under the segment, the configured realm's admin collections and their items; else 404.</summary>
-    private static KeepAliveIdp.Resp Answer(string segment, KeepAliveIdp.Req req)
+    internal static KeepAliveIdp.Resp Answer(string segment, KeepAliveIdp.Req req)
     {
         var admin = $"/admin/realms/{segment}/";
         if (req.Method == "POST" && req.Target == $"/realms/{segment}/protocol/openid-connect/token")
@@ -61,12 +61,17 @@ public sealed class AdminSelfGrantRealmTests
         Assert.Equal(realm, admin.Realm);   // the public property stays the configured realm name
     }
 
+    /// <summary>The four realm-bound resources — of an <see cref="AdminClient"/>, or of a <see cref="RealmAdmin"/>
+    /// (<see cref="AdminForRealmTests"/>).</summary>
+    internal sealed record RealmBound(UsersResource Users, ClientsResource Clients, RolesResource Roles, GroupsResource Groups);
+
     /// <summary>Every facade method that names the configured realm, with the path after <c>/admin/realms/{segment}</c>.</summary>
-    private static readonly (string Name, string Want, Func<AdminClient, Task> Run)[] Methods =
+    internal static readonly (string Name, string Want, Func<RealmBound, Task> Run)[] Methods =
     {
         ("Users.CreateAsync", "POST /users", a => a.Users.CreateAsync(new UserRepresentation { Username = "u" })),
         ("Users.GetAsync", "GET /users/u1", a => a.Users.GetAsync("u1")),
         ("Users.SearchAsync", "GET /users?first=0&max=5", a => a.Users.SearchAsync(null, 0, 5)),
+        ("Users.FindByUsernameAsync", "GET /users?exact=True&first=0&max=2&username=u", a => a.Users.FindByUsernameAsync("u")),
         ("Users.UpdateAsync", "PUT /users/u1", a => a.Users.UpdateAsync("u1", new UserRepresentation())),
         ("Users.DeleteAsync", "DELETE /users/u1", a => a.Users.DeleteAsync("u1")),
         ("Groups.CreateAsync", "POST /groups", a => a.Groups.CreateAsync(new GroupRepresentation { Name = "g" })),
@@ -123,7 +128,7 @@ public sealed class AdminSelfGrantRealmTests
             new AdminResponseBodyTests.Fixed());
         var m = Methods.Single(x => x.Name == method);
 
-        var ex = await Record.ExceptionAsync(() => m.Run(admin));
+        var ex = await Record.ExceptionAsync(() => m.Run(new(admin.Users, admin.Clients, admin.Roles, admin.Groups)));
 
         var verb = m.Want.Split(' ')[0];
         var want = $"{verb} /admin/realms/{segment}{m.Want[(verb.Length + 1)..]}";

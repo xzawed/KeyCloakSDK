@@ -21,13 +21,6 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     private readonly IKeycloakClient _typed;     // typed as interface => default interface methods callable
     public string Realm { get; }
 
-    /// <summary>The configured realm as every admin path on it carries it — the auth lane's issuer segment
-    /// (<see cref="OidcEndpoints.IssuerSegment"/>), so both lanes name one realm. Sent raw, a name like <c>%2e%2e</c> was
-    /// decoded and folded as a dot segment by the client (Keycloak 26.6: <c>GET /admin/users</c> → 405). Neither the typed
-    /// client nor <see cref="Uri"/> escapes it again: <c>my realm</c> goes out as <c>my%20realm</c>
-    /// (<c>AdminSelfGrantRealmTests</c>).</summary>
-    internal string RealmSegment { get; }
-
     /// <summary>The base address the admin requests resolve against — the canonical ServerUrl plus <c>/</c>.</summary>
     internal Uri BaseAddress => _http.BaseAddress!;
 
@@ -42,12 +35,27 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         _http = http;
         _typed = new KcAdminClient(http);        // Keycloak.AuthServices concrete, held as IKeycloakClient
         Realm = realm;
-        RealmSegment = OidcEndpoints.IssuerSegment(realm);
-        Users = new UsersResource(this);
-        Clients = new ClientsResource(this);
+        var configured = new RealmAdmin(this, realm);
+        Users = configured.Users;
+        Clients = configured.Clients;
         Realms = new RealmsResource(this);
-        Roles = new RolesResource(this);
-        Groups = new GroupsResource(this);
+        Roles = configured.Roles;
+        Groups = configured.Groups;
+    }
+
+    /// <summary>The users, clients, roles and groups of another realm, administered with this client. The access token still
+    /// comes from the configured realm (same token provider, connection pool, timeouts and errors); only the realm in the
+    /// request path differs. The account needs rights in that realm; without them its calls fail as any forbidden call does
+    /// (<see cref="KeycloakForbiddenException"/>). This client and other views are not affected.
+    /// <para>Nothing is sent here. A name <see cref="KeycloakConfig.Realm"/> refuses — null, empty, <c>"."</c> or
+    /// <c>".."</c> — is refused with the same <see cref="KeycloakConfigException"/>. The view holds nothing of its own to
+    /// dispose: it ends with this client.</para>
+    /// <para>⚠️ Pass a realm name your application chose, never one taken from a request. The server allows whatever the
+    /// service account's rights allow, and for an account in the <c>master</c> realm that can be every realm.</para></summary>
+    public RealmAdmin ForRealm(string realm)
+    {
+        KeycloakConfig.RequireRealm(realm);
+        return new RealmAdmin(this, realm);
     }
 
     /// <summary>Builds a bearer-authed admin client and authenticates eagerly through <paramref name="tokenProvider"/> (one
