@@ -75,6 +75,24 @@ final class BrowserLogin
         return $codes[0];
     }
 
+    /** `$request` 의 로그인 페이지가 사용자명 칸(`<input id="username">`)에 미리 채운 값 — 칸이나 값이 없으면 null. */
+    public static function prefilledUsername(AuthorizationRequest $request): ?string
+    {
+        $html = (string) (new Client(['timeout' => 30]))->request('GET', $request->url)->getBody();
+        $dom = new \DOMDocument();
+        $quiet = libxml_use_internal_errors(true);
+        try {
+            // loadHTML 은 charset 선언이 앞에 없으면 ISO-8859-1 로 읽는다 — 페이지는 UTF-8 이다.
+            $dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($quiet);
+        }
+        $field = $dom->getElementById('username');
+
+        return $field?->getAttribute('value');
+    }
+
     /** `<form id="kc-form-login">` 의 action 만 집는다(속성 값의 `&amp;` 는 DOM 이 푼다). */
     private static function formAction(string $html): ?string
     {

@@ -103,6 +103,19 @@ An empty role Array changes nothing; the four mapping writes refuse `nil` with a
 
 When an admin resource call (not `raw`) gets HTTP 401, the SDK passes the bearer it sent to the token provider's optional `invalidate(token)` and raises the 401 error as before, without resending. The built-in provider then drops that token if it is still the cached one, so the next call fetches a new token. A provider of your own can implement `invalidate(token)` to do the same.
 
+### Extra login parameters
+
+`create_authorization_request` takes `extra_params:`, added to the authorization URL:
+
+```ruby
+request = client.auth.create_authorization_request(
+  redirect_uri: "https://app.example.com/callback",
+  extra_params: { login_hint: "alice@example.com", prompt: "login" }
+)
+```
+
+A parameter the SDK sets itself (`state`, `scope`, `redirect_uri`, …; `state:`, `nonce:` and `scopes:` keep their own keywords), one that would replace the request, move the answer or put a secret in the URL (`request`, `request_uri`, `response_mode`, `client_secret`, …), a name given twice (case is ignored, as Keycloak does), a name with characters outside `A-Z a-z 0-9 . _ ~ -` and a value that is not a String with a UTF-8 form are refused with `KeycloakSdk::ConfigError`.
+
 ## Security defaults
 
 The SDK replaces the unsafe library defaults rather than inheriting them:

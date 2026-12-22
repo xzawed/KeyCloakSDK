@@ -147,6 +147,19 @@ async def run(config: KeycloakConfig) -> None:
 
 Of the auth client's methods, only `authorization_url` stays synchronous — it builds a URL and needs no network.
 
+### Extra login parameters
+
+`authorization_url` (sync and `aio`) takes `extra_params`, added to the authorization URL:
+
+```python
+request = kc.auth.authorization_url(
+    "https://app.example.com/callback",
+    extra_params={"login_hint": "alice@example.com", "prompt": "login"},
+)
+```
+
+A parameter the SDK sets itself (`state`, `scope`, `redirect_uri`, …), one that would replace the request, move the answer or put a secret in the URL (`request`, `request_uri`, `response_mode`, `client_secret`, …), a name given twice (case is ignored, as Keycloak does), a name with characters outside `A-Z a-z 0-9 . _ ~ -` and a value that is not a `str` encodable as UTF-8 are refused with `KeycloakConfigError`.
+
 ## Security defaults
 
 The SDK replaces the unsafe library defaults rather than inheriting them:

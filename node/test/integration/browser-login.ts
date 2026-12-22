@@ -36,7 +36,26 @@ function decodeEntities(value: string): string {
 
 /** `<form id="kc-form-login">` 의 action 만 집는다. 없으면 undefined. */
 function loginFormAction(html: string): string | undefined {
-  for (const tag of html.matchAll(/<form\b[^>]*>/gi)) {
+  return attributeById(html, 'form', LOGIN_FORM_ID, 'action')
+}
+
+/** 인가 URL `url` 이 그린 로그인 페이지의 사용자명 칸(`<input id="username">`)에 미리 채워진 값. */
+export async function prefilledUsername(url: string): Promise<string | undefined> {
+  const page = await fetch(url, { redirect: 'manual' })
+  if (page.status !== 200) {
+    throw new Error(`login page did not render:\n${await snippet(page, url)}`)
+  }
+  return attributeById(await page.text(), 'input', 'username', 'value')
+}
+
+/** `id` 가 맞는 첫 `<element>` 의 속성 `wanted` 값. */
+function attributeById(
+  html: string,
+  element: string,
+  id: string,
+  wanted: string,
+): string | undefined {
+  for (const tag of html.matchAll(new RegExp(`<${element}\\b[^>]*>`, 'gi'))) {
     const attributes = new Map<string, string>()
     for (const m of tag[0].matchAll(
       /([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g,
@@ -44,7 +63,7 @@ function loginFormAction(html: string): string | undefined {
       const name = (m[1] as string).toLowerCase()
       attributes.set(name, decodeEntities(m[2] ?? m[3] ?? m[4] ?? ''))
     }
-    if (attributes.get('id') === LOGIN_FORM_ID) return attributes.get('action')
+    if (attributes.get('id') === id) return attributes.get(wanted)
   }
   return undefined
 }

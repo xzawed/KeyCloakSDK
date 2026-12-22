@@ -20,7 +20,7 @@ from keycloak_sdk import (
     TokenValidationError,
 )
 from keycloak_sdk.auth import AuthorizationUrl
-from tests.integration.browser_login import browser_login
+from tests.integration.browser_login import browser_login, prefilled_username
 from tests.integration.conftest import (
     ALICE,
     EXTRA_API,
@@ -46,6 +46,12 @@ def kc(keycloak_url: str) -> Iterator[KeycloakClient]:
 def _login(kc: KeycloakClient) -> tuple[AuthorizationUrl, str]:
     request = kc.auth.authorization_url(REDIRECT_URI)
     return request, browser_login(request, REDIRECT_URI, *ALICE)
+
+
+def test_extra_params_login_hint_prefills_the_username(kc: KeycloakClient) -> None:
+    hint = "김 철수+a@ex.com"
+    request = kc.auth.authorization_url(REDIRECT_URI, extra_params={"login_hint": hint})
+    assert prefilled_username(request.url) == hint
 
 
 def test_exchange_code_binds_tokens_to_the_nonce_and_user(

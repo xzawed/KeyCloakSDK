@@ -6,6 +6,7 @@ export { KeycloakClient } from './client.js'
 // 인증 파사드
 export { AuthClient, type AuthorizationRequest } from './auth.js'
 export type { CallOptions } from './call-signal.js'
+export type { AuthorizationRequestOptions } from './extra-params.js'
 
 // 관리 파사드 + 리소스
 export {

@@ -1,0 +1,4 @@
+langs: python dotnet ruby node rust java kotlin go php
+section: Added
+---
+로그인(인가) URL 에 추가 매개변수 — `login_hint` · `prompt` · `kc_idp_hint` · `ui_locales` · `acr_values` · `max_age` 등을 이름 → 값으로 넘긴다. 값은 퍼센트 인코딩되어 준 그대로 도착한다. SDK 가 싣는 이름과 URL 에 있어서는 안 되는 이름(`state` · `redirect_uri` · `request` · `response_mode` · `client_secret` 등), 대소문자만 다른 중복, 허용 밖 글자의 이름, UTF-8 이 아닌 값은 설정 오류로 거부하고 문구는 값을 싣지 않는다. 꼴은 언어 관용을 따른다: Go `BuildAuthorizationRequestWithParams` · Rust `create_authorization_request_with_params` · Python `extra_params=` · Ruby `extra_params:` · Node `{ extraParams }` · PHP 둘째 인자 · Java/Kotlin/.NET 오버로드. 기존 호출은 그대로다.

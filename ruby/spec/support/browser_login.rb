@@ -52,9 +52,21 @@ module BrowserLogin
   end
 
   def login_form_action(html)
-    html.to_s.scan(/<form\b[^>]*>/i).each do |tag|
+    attribute_by_id(html, "form", LOGIN_FORM_ID, "action")
+  end
+
+  # 인가 URL `url` 이 그린 로그인 페이지의 사용자명 칸(`<input id="username">`)에 미리 채워진 값.
+  def prefilled_username(url)
+    page = http_get(URI(url))
+    fail_with("login page did not render", page) unless page.code == "200"
+    attribute_by_id(page.body.dup.force_encoding(Encoding::UTF_8), "input", "username", "value")
+  end
+
+  # `id` 가 맞는 첫 `<element>` 의 속성 `wanted` 값.
+  def attribute_by_id(html, element, id, wanted)
+    html.to_s.scan(/<#{element}\b[^>]*>/i).each do |tag|
       attrs = tag.scan(/([\w:-]+)\s*=\s*"([^"]*)"/).to_h { |name, value| [name.downcase, value] }
-      return decode_entities(attrs["action"]) if attrs["id"] == LOGIN_FORM_ID && attrs["action"]
+      return decode_entities(attrs[wanted]) if attrs["id"] == id && attrs[wanted]
     end
     nil
   end

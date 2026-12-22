@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from typing import Any, TypeVar
 from urllib.parse import urlencode
 
@@ -27,6 +27,7 @@ from .._internal.authorization_scope import authorization_scope
 from .._internal.backoff import JwksFailureBackoff
 from .._internal.client_assertion import assertion_fields
 from .._internal.client_assertion import install as install_assertion
+from .._internal.extra_params import checked_extra_params
 from .._internal.frames import ascrub_frames, scrub_frames
 from .._internal.jwks_cache import JwksKeyCache
 from .._internal.jwks_fetch import afetch_jwks
@@ -190,7 +191,9 @@ class AsyncAuthClient:
         raise error from cause
 
     @scrub_frames
-    def authorization_url(self, redirect_uri: str) -> AuthorizationUrl:
+    def authorization_url(
+        self, redirect_uri: str, *, extra_params: Mapping[str, str] | None = None
+    ) -> AuthorizationUrl:
         """Builds the start URL of a PKCE (S256) authorization-code flow.
 
         sync uses `openid.auth_url()`, but python-keycloak's `auth_url`/`a_auth_url` can both
@@ -206,8 +209,18 @@ class AsyncAuthClient:
         converted with `str()`, as the URL builder always did (a URL object such as Starlette's
         `request.url_for(...)` works; `None` and `bytes` do not); the string checked is the
         string sent, exactly as given — pass the same string to `exchange_code`.
+
+        `extra_params` adds parameters to the URL, name to value: `login_hint`, `prompt`,
+        `kc_idp_hint`, `ui_locales`, `acr_values`, `max_age`, `claims`, `kc_action`, ... Each value
+        is percent-encoded and otherwise sent as given; `""` is sent as `name=`. Refused with
+        `KeycloakConfigError`, also before anything is generated: a name that is not one or more of
+        `A-Z a-z 0-9 . _ ~ -`, a name the SDK sets itself or that would replace the request, move
+        the answer or leak a secret (`state`, `redirect_uri`, `request`, `response_mode`,
+        `client_secret`, ...), a name given twice, and a value that is not a `str` with a UTF-8
+        form. Names are compared ignoring case, as Keycloak does. The error never quotes a value.
         """
         redirect_uri = checked_redirect_uri(redirect_uri)
+        extra = checked_extra_params(extra_params)
         code_verifier, code_challenge = _generate_pkce_pair()
         state = secrets.token_urlsafe(16)
         nonce = secrets.token_urlsafe(16)
@@ -221,6 +234,7 @@ class AsyncAuthClient:
                 "nonce": nonce,
                 "code_challenge": code_challenge,
                 "code_challenge_method": "S256",
+                **extra,
             }
         )
         url = f"{self._endpoints.authorization}?{params}"

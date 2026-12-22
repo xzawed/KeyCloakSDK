@@ -40,6 +40,7 @@ final class BrowserLogin {
   static final String LOGIN_FORM_ID = "kc-form-login";
 
   private static final Pattern FORM_TAG = Pattern.compile("<form\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+  private static final Pattern INPUT_TAG = Pattern.compile("<input\\b[^>]*>", Pattern.CASE_INSENSITIVE);
   private static final Pattern ATTRIBUTE =
       Pattern.compile("([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')");
   private static final Pattern ENTITY = Pattern.compile("&(#[xX][0-9A-Fa-f]+|#[0-9]+|amp|quot|apos|lt|gt);");
@@ -132,6 +133,19 @@ final class BrowserLogin {
     return out;
   }
 
+  /** {@code request} 의 로그인 페이지가 사용자명 칸({@code <input id="username">})에 미리 채운 값 — 칸이나 값이 없으면 null. */
+  static String prefilledUsername(AuthorizationUrlRequest request) {
+    String html = send(new HTTPRequest(HTTPRequest.Method.GET, request.getAuthorizationUrl())).getBody();
+    Matcher input = INPUT_TAG.matcher(html == null ? "" : html);
+    while (input.find()) {
+      Map<String, String> attributes = attributes(input.group());
+      if ("username".equals(attributes.get("id"))) {
+        return attributes.get("value");
+      }
+    }
+    return null;
+  }
+
   /** {@code <form id="kc-form-login">} 의 action — 속성 값의 {@code &amp;} 등 문자 참조는 푼다. 없으면 null. */
   static String loginFormAction(String html) {
     if (html == null) {
@@ -139,17 +153,22 @@ final class BrowserLogin {
     }
     Matcher form = FORM_TAG.matcher(html);
     while (form.find()) {
-      Map<String, String> attributes = new LinkedHashMap<>();
-      Matcher attribute = ATTRIBUTE.matcher(form.group());
-      while (attribute.find()) {
-        String value = attribute.group(2) != null ? attribute.group(2) : attribute.group(3);
-        attributes.put(attribute.group(1).toLowerCase(java.util.Locale.ROOT), unescape(value));
-      }
+      Map<String, String> attributes = attributes(form.group());
       if (LOGIN_FORM_ID.equals(attributes.get("id"))) {
         return attributes.get("action");
       }
     }
     return null;
+  }
+
+  private static Map<String, String> attributes(String tag) {
+    Map<String, String> attributes = new LinkedHashMap<>();
+    Matcher attribute = ATTRIBUTE.matcher(tag);
+    while (attribute.find()) {
+      String value = attribute.group(2) != null ? attribute.group(2) : attribute.group(3);
+      attributes.put(attribute.group(1).toLowerCase(java.util.Locale.ROOT), unescape(value));
+    }
+    return attributes;
   }
 
   private static String unescape(String value) {

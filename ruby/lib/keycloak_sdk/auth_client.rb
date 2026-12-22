@@ -46,9 +46,18 @@ module KeycloakSdk
     # before the verifier is generated. A value that is not a String is turned into one with `to_s`, as before (a `URI`
     # object works; nil does not); the String checked is the String sent, exactly as given — pass the same value to
     # `exchange_code`. `scope` is always `openid` once, first, then the given (or configured) scopes in order.
+    #
+    # `extra_params` adds parameters to the URL — a Hash of name (String or Symbol) to String: `login_hint`, `prompt`,
+    # `kc_idp_hint`, `ui_locales`, `acr_values`, `max_age`, `claims`, `kc_action`, … Each value is percent-encoded and
+    # otherwise sent as given ("" as `name=`). ConfigError refuses, before the verifier is generated, a name that is not
+    # one or more of `A-Z a-z 0-9 . _ ~ -`, a name the SDK sets itself or that would replace the request, move the
+    # answer or leak a secret (`state`, `redirect_uri`, `request`, `response_mode`, `client_secret`, … — `state:`,
+    # `nonce:` and `scopes:` have their own keywords), a name given twice, and a value that is not a String with a UTF-8
+    # form. Names are compared ignoring case, as Keycloak does. The error never quotes a value.
     def create_authorization_request(redirect_uri:, scopes: nil, state: SecureRandom.urlsafe_base64(24),
-                                     nonce: SecureRandom.urlsafe_base64(24))
+                                     nonce: SecureRandom.urlsafe_base64(24), extra_params: nil)
       redirect_uri = RedirectUri.check!(redirect_uri)
+      extra = ExtraParams.check!(extra_params)
       verifier = SecureRandom.urlsafe_base64(64)
       challenge = Base64.urlsafe_encode64(Digest::SHA256.digest(verifier), padding: false)
       params = {
@@ -61,7 +70,7 @@ module KeycloakSdk
         response_type: "code",
         client_id: @config.client_id
       }
-      url = AuthorizationUrl.build(@endpoints.authorization, params)
+      url = AuthorizationUrl.build(@endpoints.authorization, params, extra)
       AuthorizationRequest.new(url: url, state: state, code_verifier: verifier, nonce: nonce)
     end
 

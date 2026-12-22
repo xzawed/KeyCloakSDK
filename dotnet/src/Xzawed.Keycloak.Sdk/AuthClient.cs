@@ -61,6 +61,32 @@ public sealed class AuthClient : ITokenSource
     public AuthorizationRequest CreateAuthorizationRequest(string redirectUri)
     {
         RedirectUri.Require(redirectUri);   // 검사만 한다 — 고치지 않는다(RedirectUri.cs)
+        return BuildAuthorizationRequest(redirectUri, extra: null);
+    }
+
+    /// <summary><see cref="CreateAuthorizationRequest(string)"/> with extra query parameters on the authorization URL —
+    /// <c>login_hint</c>, <c>prompt</c>, <c>kc_idp_hint</c>, <c>ui_locales</c>, <c>acr_values</c>, <c>max_age</c>,
+    /// <c>claims</c>, <c>kc_action</c> and any other name the server knows. Each value is percent-encoded and arrives exactly
+    /// as given; an empty one is sent as <c>name=</c>. Synchronous — no network.</summary>
+    /// <param name="redirectUri">The callback; checked first, as in the overload without extra parameters.</param>
+    /// <param name="extraParams">Names and values, judged entry by entry in the order they are enumerated (once), before
+    /// anything is generated. An empty sequence adds none; null is refused.</param>
+    /// <exception cref="KeycloakConfigException"><paramref name="redirectUri"/> is refused as in the other overload;
+    /// <paramref name="extraParams"/> is null; a name is not one or more of <c>A-Z a-z 0-9 . _ ~ -</c>; a name is one the SDK
+    /// sets itself or that must not be on this URL, ignoring case (<c>response_type</c>, <c>client_id</c>,
+    /// <c>redirect_uri</c>, <c>scope</c>, <c>state</c>, <c>nonce</c>, <c>code_challenge</c>, <c>code_challenge_method</c>,
+    /// <c>request</c>, <c>request_uri</c>, <c>response_mode</c>, <c>client_secret</c>, <c>client_assertion</c>,
+    /// <c>client_assertion_type</c>, <c>code_verifier</c>); a name is given twice, ignoring case; or a value is null or holds
+    /// an unpaired surrogate. The message never quotes a value.</exception>
+    public AuthorizationRequest CreateAuthorizationRequest(string redirectUri, IEnumerable<KeyValuePair<string, string>> extraParams)
+    {
+        RedirectUri.Require(redirectUri);
+        return BuildAuthorizationRequest(redirectUri, ExtraAuthorizationParameters.Require(extraParams));
+    }
+
+    // 두 공개 메서드의 몸통 — redirectUri 와 extra 는 이미 검사한 것이다(RedirectUri.cs · ExtraAuthorizationParameters.cs).
+    private AuthorizationRequest BuildAuthorizationRequest(string redirectUri, Parameters? extra)
+    {
         var codeVerifier = CryptoRandom.CreateUniqueId(32, CryptoRandom.OutputFormat.Base64Url);
         var codeChallenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(codeVerifier)));
         var state = CryptoRandom.CreateUniqueId(16, CryptoRandom.OutputFormat.Base64Url);
@@ -80,7 +106,8 @@ public sealed class AuthClient : ITokenSource
             state: state,
             nonce: nonce,
             codeChallenge: codeChallenge,
-            codeChallengeMethod: OidcConstants.CodeChallengeMethods.Sha256);
+            codeChallengeMethod: OidcConstants.CodeChallengeMethods.Sha256,
+            extra: extra);
 
         return new AuthorizationRequest(url, codeVerifier, state, nonce);
     }

@@ -7,6 +7,7 @@ pub mod client;
 mod client_builder;
 pub mod config;
 pub mod error;
+mod extra_params;
 pub mod jwks;
 pub mod jwt;
 pub mod oidc;

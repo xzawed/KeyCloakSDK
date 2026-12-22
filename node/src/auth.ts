@@ -5,6 +5,7 @@ import { addClientAssertion, clientAuthArguments } from './client-assertion.js'
 import { revalidate, type KeycloakConfig } from './config.js'
 import { ConnectPool } from './connect-pool.js'
 import { KeycloakAuthError, KeycloakTransportError } from './errors.js'
+import { extraParameters, type AuthorizationRequestOptions } from './extra-params.js'
 import { JwtValidator } from './jwt.js'
 import { mask } from './masking.js'
 import { oauthErrorOf } from './oauth-error-code.js'
@@ -205,8 +206,21 @@ export class AuthClient {
    * sent normalized, as the same string `exchangeCode` sends for the same value. `scope` is always `openid` once, first,
    * then the configured scopes in order.
    */
-  createAuthorizationRequest(redirectUri: string): AuthorizationRequest {
+  createAuthorizationRequest(redirectUri: string): AuthorizationRequest
+  /**
+   * As above, with `options.extraParams` added to the URL ({@link AuthorizationRequestOptions}) — `login_hint`, `prompt`,
+   * `kc_idp_hint` and so on. The parameters the SDK sets cannot be given there (`KeycloakConfigError`).
+   */
+  createAuthorizationRequest(
+    redirectUri: string,
+    options?: AuthorizationRequestOptions,
+  ): AuthorizationRequest
+  createAuthorizationRequest(
+    redirectUri: string,
+    options?: AuthorizationRequestOptions,
+  ): AuthorizationRequest {
     const redirect = redirectUrl(redirectUri)
+    const extra = extraParameters(options)
     const codeVerifier = base64url(randomBytes(32))
     const codeChallenge = base64url(createHash('sha256').update(codeVerifier).digest())
     const state = base64url(randomBytes(16))
@@ -226,6 +240,7 @@ export class AuthClient {
     url.searchParams.set('nonce', nonce)
     url.searchParams.set('code_challenge', codeChallenge)
     url.searchParams.set('code_challenge_method', 'S256')
+    for (const [name, value] of extra) url.searchParams.set(name, value)
     return new MaskedAuthorizationRequest(url.href, codeVerifier, state, nonce)
   }
 

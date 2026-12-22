@@ -92,22 +92,32 @@ public class AuthClient {
     return req;
   }
   public AuthorizationUrlRequest createAuthorizationRequest(URI redirectUri) {
+    return createAuthorizationRequest(redirectUri, Map.of());
+  }
+
+  /**
+   * Builds the login URL with extra parameters on it — {@code login_hint}, {@code prompt}, {@code kc_idp_hint},
+   * {@code ui_locales}, {@code acr_values}, {@code max_age} and so on — next to the ones the SDK sets, with no network call.
+   * A name is one or more of {@code A-Z a-z 0-9 . _ ~ -}; a value may be empty and arrives exactly as given.
+   *
+   * @param redirectUri the callback URL, checked first
+   * @param extraParams parameter names and values; an empty map adds nothing
+   * @throws KeycloakConfigException for a bad redirect URI, and then for the first entry with a malformed name, a name the SDK
+   *     sets or that does not belong on this URL ({@code state}, {@code client_secret}, {@code response_mode}, …), a name
+   *     repeated ignoring case, or a value that is null or has no UTF-8 encoding; the message never quotes a value
+   * @throws IllegalArgumentException if either argument is null
+   */
+  public AuthorizationUrlRequest createAuthorizationRequest(URI redirectUri, Map<String, String> extraParams) {
     if (redirectUri == null) {
       throw new IllegalArgumentException("redirectUri must not be null");
     }
     RedirectUri.requireAbsolute(redirectUri);   // 상대 참조는 Nimbus build() 가 통과시킨다 — 검사만 한다(RedirectUri.java)
-    Pkce pkce = Pkce.generate();
-    State state = new State(); Nonce nonce = new Nonce();
     // scope 는 늘 정확한 "openid" 를 담는다(authorizationScope) — 그래서 언제나 OIDC 인가 요청이다. Kotlin 자매와 동형.
-    URI built;
+    var request = new com.nimbusds.openid.connect.sdk.AuthenticationRequest.Builder(
+          new ResponseType(ResponseType.Value.CODE), authorizationScope(), new ClientID(config.getClientId()), redirectUri)
+        .endpointURI(metadata.getAuthorizationEndpoint());
     try {
-      built = new com.nimbusds.openid.connect.sdk.AuthenticationRequest.Builder(
-                new ResponseType(ResponseType.Value.CODE), authorizationScope(),
-                new ClientID(config.getClientId()), redirectUri)
-              .endpointURI(metadata.getAuthorizationEndpoint())
-              .state(state).nonce(nonce)
-              .codeChallenge(pkce.nimbusVerifier(), CodeChallengeMethod.S256)
-              .build().toURI();
+      request.build();   // redirect_uri 만 판정한다 — 추가 매개변수보다, state · PKCE · nonce 를 만드는 것보다 먼저다
     } catch (IllegalStateException e) {
       // ⚠️ Nimbus 는 build() 에서 redirect_uri 를 검사한다 — fragment(RFC 6749 §3.1.2)·금지 scheme
       // (javascript·data 등)·금지 쿼리 파라미터(code·state 등)를 IllegalStateException 으로 거부하고,
@@ -116,9 +126,13 @@ public class AuthClient {
       // 전체를 되울리지 않고, 다른 원인이 섞여도 진단이 남는다).
       throw new KeycloakConfigException("invalid redirect_uri: " + e.getMessage(), e);
     }
+    String extras = ExtraAuthorizationParams.querySuffix(extraParams);
+    Pkce pkce = Pkce.generate();
+    State state = new State(); Nonce nonce = new Nonce();
+    URI built = request.state(state).nonce(nonce).codeChallenge(pkce.nimbusVerifier(), CodeChallengeMethod.S256).build().toURI();
     // ⚠️ Nimbus toURI() 는 URIUtils.stripQueryString 이 디코드된 getPath() 로 경로를 다시 지어 realm 조각을 풀었다 —
     // `a%2Fb` → `a/b` · `%C3%A9` → 날것 é(실측, RealmIssuerSegmentTest). 쿼리만 Nimbus 것을 쓰고 경로는 우리 엔드포인트 그대로다.
-    URI authorizationUrl = URI.create(metadata.getAuthorizationEndpoint() + "?" + built.getRawQuery());
+    URI authorizationUrl = URI.create(metadata.getAuthorizationEndpoint() + "?" + built.getRawQuery() + extras);
     return new AuthorizationUrlRequest(authorizationUrl, pkce.getVerifier(), state.getValue(), nonce.getValue());
   }
   // Authorization Code 그랜트로 토큰 교환 (I.2). PKCE code_verifier를 포함해 토큰 엔드포인트에

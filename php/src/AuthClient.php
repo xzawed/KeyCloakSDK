@@ -16,6 +16,7 @@ use Xzawed\Keycloak\Exception\SanitizedCause;
 use Xzawed\Keycloak\Exception\TokenValidationError;
 use Xzawed\Keycloak\Internal\ClientAssertion;
 use Xzawed\Keycloak\Internal\ClientSecret;
+use Xzawed\Keycloak\Internal\ExtraAuthorizationParams;
 use Xzawed\Keycloak\Internal\JsonMembers;
 use Xzawed\Keycloak\Internal\LogoutAnswer;
 use Xzawed\Keycloak\Internal\OAuthErrorCode;
@@ -89,17 +90,24 @@ final class AuthClient
      *   It must be an absolute URI without a fragment that Keycloak can parse (RFC 6749 §3.1.2 · RFC 3986 §2) — anything
      *   else throws KeycloakConfigError before state, PKCE or nonce exist, and so does null when the config has no
      *   `redirectUri` either (there would be none to send). It is sent exactly as given.
+     * @param array<string> $extraParams More parameters for the login URL, name => value: `login_hint`, `prompt`,
+     *   `kc_idp_hint`, `ui_locales`, `acr_values`, `max_age`, … A name is one or more of `A-Z a-z 0-9 . _ ~ -`; a value is a
+     *   UTF-8 string, may be empty, and arrives exactly as given. Checked after the redirect URI and before anything is
+     *   generated: a malformed name, a name the SDK sets or that does not belong on this URL (`state`, `client_secret`,
+     *   `response_mode`, …), a name repeated ignoring case and any other value throw KeycloakConfigError, which never quotes
+     *   a value.
      */
-    public function createAuthorizationRequest(?string $redirectUri = null): AuthorizationRequest
+    public function createAuthorizationRequest(?string $redirectUri = null, #[\SensitiveParameter] array $extraParams = []): AuthorizationRequest
     {
         RedirectUri::check($redirectUri ?? $this->config->redirectUri);   // 실릴 값 — 둘 다 null 이면 빈 redirect_uri= 다(R1)
+        $extras = ExtraAuthorizationParams::check($extraParams);
         // league/oauth2-client getAuthorizationUrl(['nonce' => $n])는 쿼리에 nonce=를 그대로 싣는다
         // (실측 2026-08-15: HAS_NONCE_KEY=yes MATCHES=yes). pkceMethod 생성자 옵션의 no-op과 다른 부류.
         $nonce = self::randomUrlSafe();
         $options = [
             'scope' => self::authorizationScope($this->config->scopes),
             'nonce' => $nonce,
-        ];
+        ] + $extras;   // `+` 는 int 키(이름 `5`)를 지킨다 — 이름은 위 키들과 겹칠 수 없다(예약)
         // ⚠️ 키가 비어 있으면 상류가 생성자 값으로 채운다(`AbstractProvider::getAuthorizationParameters`).
         // 그래서 null일 때는 **키 자체를 넣지 않는다** — 빈 문자열을 넣으면 config 폴백이 죽는다.
         if ($redirectUri !== null) {

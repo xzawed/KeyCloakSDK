@@ -27,18 +27,40 @@ internal const val LOGIN_FORM_ID = "kc-form-login"
 
 // `<form …>` 시작 태그 — 따옴표 안의 `>` 에 끊기지 않게 속성 값을 통째로 건너뛴다.
 private val FORM_TAG = Regex("""<form\b(?:[^>"']|"[^"]*"|'[^']*')*>""", RegexOption.IGNORE_CASE)
+private val INPUT_TAG = Regex("""<input\b(?:[^>"']|"[^"]*"|'[^']*')*>""", RegexOption.IGNORE_CASE)
 private val ATTRIBUTE = Regex("""([^\s=/>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""")
 private val CHARACTER_REFERENCE = Regex("""&(#[0-9]+|#[xX][0-9a-fA-F]+|amp|quot|apos|lt|gt);""")
 
 /** `<form id="kc-form-login">` 의 action(문자 참조 `&amp;` 등을 푼 값) — 없으면 null. */
 internal fun loginFormAction(html: String): String? =
     FORM_TAG.findAll(html).firstNotNullOfOrNull { tag ->
-        val attributes =
-            ATTRIBUTE.findAll(tag.value).associate { m ->
-                val (name, double, single, bare) = m.destructured
-                name.lowercase() to unescapeHtml(double.ifEmpty { single.ifEmpty { bare } })
-            }
+        val attributes = attributesOf(tag)
         if (attributes["id"] == LOGIN_FORM_ID) attributes["action"] else null
+    }
+
+private fun attributesOf(tag: MatchResult): Map<String, String> =
+    ATTRIBUTE.findAll(tag.value).associate { m ->
+        val (name, double, single, bare) = m.destructured
+        name.lowercase() to unescapeHtml(double.ifEmpty { single.ifEmpty { bare } })
+    }
+
+/** [request] 의 로그인 페이지가 사용자명 칸(`<input id="username">`)에 미리 채운 값 — 칸이나 값이 없으면 null. */
+internal suspend fun prefilledUsername(request: AuthorizationRequest): String? =
+    withContext(Dispatchers.IO) {
+        val page =
+            HttpClient.newHttpClient().send(
+                HttpRequest
+                    .newBuilder(URI.create(request.authorizationUrl))
+                    .timeout(Duration.ofSeconds(30))
+                    .GET()
+                    .build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+        INPUT_TAG
+            .findAll(page.body())
+            .map(::attributesOf)
+            .firstOrNull { it["id"] == "username" }
+            ?.get("value")
     }
 
 private fun unescapeHtml(value: String): String =

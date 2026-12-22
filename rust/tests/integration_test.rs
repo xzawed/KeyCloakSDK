@@ -11,7 +11,7 @@
 mod browser_login;
 
 use async_trait::async_trait;
-use browser_login::browser_login;
+use browser_login::{browser_login, prefilled_username};
 use keycloak::prelude::reqwest;
 use keycloak::types::{
     ClientRepresentation, GroupRepresentation, RealmRepresentation, RoleRepresentation,
@@ -1017,7 +1017,19 @@ fn assert_invalid_grant<T: std::fmt::Debug>(result: &SdkResult<T>, what: &str) {
 
 async fn exchange_binds_tokens_to_the_nonce_and_user(env: Arc<Env>, redirect: Redirect) {
     let kc = web_client(&env.base, IT_WEB, RS256_ONLY, redirect);
-    let (request, code) = login(&kc, redirect).await;
+    let hint = "김 철수+a@ex.com";
+    let request = kc
+        .auth()
+        .create_authorization_request_with_params(
+            match redirect {
+                Redirect::Config => None,
+                Redirect::PerCall => Some(REDIRECT_URI),
+            },
+            &[("login_hint", hint)],
+        )
+        .unwrap();
+    assert_eq!(prefilled_username(&request).await, hint);
+    let code = browser_login(&request, REDIRECT_URI, ALICE.0, ALICE.1).await;
     let tokens = exchange(&kc, redirect, &code, &request, Some(&request.nonce))
         .await
         .expect("the exchange must succeed with the nonce the SDK issued");

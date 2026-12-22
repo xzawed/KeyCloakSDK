@@ -123,13 +123,33 @@ pub async fn browser_login(
     }
 }
 
+/// `request` 의 로그인 페이지를 GET 해 사용자명 칸에 이미 채워진 값을 돌려준다(`login_hint`). 칸이 없으면 실패한다.
+pub async fn prefilled_username(request: &AuthorizationRequest) -> String {
+    let page = reqwest::get(&request.url)
+        .await
+        .expect("GET the authorization URL");
+    let (status, url) = (page.status(), page.url().to_string());
+    let html = page.text().await.expect("login page body");
+    tag_attribute(&html, "<input", "username", "value").unwrap_or_else(|| {
+        panic!(
+            "no username field with a value in the login page:\n{}",
+            snippet(status, &url, &html)
+        )
+    })
+}
+
 /// `<form id="kc-form-login">` 의 action — 속성 값의 문자 참조(`&amp;` 등)는 푼다.
 fn login_form_action(html: &str) -> Option<String> {
+    tag_attribute(html, "<form", LOGIN_FORM_ID, "action")
+}
+
+/// `open`(`<form` · `<input`)으로 여는 태그 중 id 가 `id` 인 첫 태그의 `wanted` 속성.
+fn tag_attribute(html: &str, open: &str, id: &str, wanted: &str) -> Option<String> {
     // ⚠️ ASCII 소문자화는 바이트 길이를 바꾸지 않는다 — 소문자판의 색인을 원문에 그대로 쓴다.
     let lower = html.to_ascii_lowercase();
     let mut from = 0;
-    while let Some(found) = lower[from..].find("<form") {
-        let start = from + found + "<form".len();
+    while let Some(found) = lower[from..].find(open) {
+        let start = from + found + open.len();
         from = start;
         if !lower[start..].starts_with(|c: char| c.is_ascii_whitespace() || c == '>') {
             continue; // `<formx` 같은 다른 태그
@@ -137,11 +157,11 @@ fn login_form_action(html: &str) -> Option<String> {
         let attributes = tag_attributes(&html[start..]);
         if attributes
             .iter()
-            .any(|(name, value)| name == "id" && value == LOGIN_FORM_ID)
+            .any(|(name, value)| name == "id" && value == id)
         {
             return attributes
                 .into_iter()
-                .find(|(name, _)| name == "action")
+                .find(|(name, _)| name == wanted)
                 .map(|(_, value)| value);
         }
     }
