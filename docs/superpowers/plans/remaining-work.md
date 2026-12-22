@@ -569,8 +569,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `nonce-failure-leaves-session-alive` **[L/S · 신규·닫힘 2026-09-27 · 판정 (b) 기각]** 검증에 실패한 교환의 토큰을 revoke 하지 않는다 — 버리고 원래 오류를 던지는 지금 동작이 계약이다(사용자 결정 · Grok 도 (b)). **되살릴 조건**: 검증 통과 뒤의 실패에 한정한 제품 요구 + 잔존 수명 실측 + Keycloak `/revoke` 범위 실측 · 실측 · 근거: `git show c3ceebba:docs/superpowers/plans/remaining-work.md` 의 이 항목
 - [x] `python-traceback-locals-carry-tokens` **[M/S · 닫힘 2026-10-01 #666]** 토큰이 traceback 프레임 로컬에 남았다 — 공개 진입점을 `@scrub_frames`(`_internal/frames.py`)로 · php 인자는 `php-exception-trace-third-party-args` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
 
-- [x] `admin-relations-role-mapping-group-membership` **[H/L · 닫힘 2026-12-22]** 아홉 파사드에 관계 일곱(역할 매핑 · 그룹 소속) · 서사: 그 PR 본문
-- [x] `admin-client-roles-and-user-subresources` **[H/L · 닫힘 2026-12-22]** 아홉 파사드에 열다섯(client role · secret · 자격증명 · 세션) · 서사: 그 PR 본문
+- [x] `admin-relations-role-mapping-group-membership` **[H/L · 닫힘 2026-12-22]** 아홉 파사드에 관계 일곱(역할 매핑 · 그룹 소속)
+- [x] `admin-client-roles-and-user-subresources` **[H/L · 닫힘 2026-12-22]** 아홉 파사드에 열다섯(client role · secret · 자격증명 · 세션)
 - [x] `auth-ropc-password-grant` **[H/M · 기각 2026-12-18 · 위임 PM = Grok]** → `rejected.md` 「비밀번호(ROPC) 그랜트 공개 API」
 - [x] `auth-surface-parity-unguarded` **[M/M · 닫힘 2026-12-15]** 갈림은 고치지 않고 `docs/reference/auth-surface.md` 두 표에 선언 — 가드 `check-auth-surface.mjs` 가 아홉 소스와 집합 대조
 - [x] `admin-family-scope-undeclared` **[M/S · 닫힘 2026-12-15]** admin-capability 의 Scope 절 — 가드 `check-admin-capability.mjs` 가 범위 밖 목록을 아홉 파사드와 대조
