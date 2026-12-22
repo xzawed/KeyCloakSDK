@@ -6,6 +6,7 @@ namespace Xzawed\Keycloak\Tests\Unit\Admin;
 
 use Fschmtt\Keycloak\Builder;
 use Fschmtt\Keycloak\Collection\CredentialCollection;
+use Fschmtt\Keycloak\Collection\RoleCollection;
 use Fschmtt\Keycloak\Exception\VersionDetectionException;
 use Fschmtt\Keycloak\Http\Criteria;
 use Fschmtt\Keycloak\Keycloak;
@@ -267,6 +268,7 @@ final class AdminFacadeErrorLeakTest extends TestCase
             Realm::class => new Realm(realm: 'r2', displayName: self::INPUT),
             Group::class => new Group(name: self::INPUT),
             Role::class => new Role(name: 'role-1', description: self::INPUT),
+            RoleCollection::class => new RoleCollection([new Role(id: 'rid-1', name: 'role-1', description: self::INPUT)]),
             default => self::fail("{$p->getDeclaringClass()?->getName()}::{$p->getDeclaringFunction()->getName()} 의 인자 \${$p->getName()}: 합성할 줄 모르는 타입 $name — 여기 더하라"),
         };
     }

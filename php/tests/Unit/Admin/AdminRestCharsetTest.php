@@ -42,7 +42,7 @@ use Xzawed\Keycloak\KeycloakConfig;
  * control. A 204 holds no content (RFC 9110 §15.3.5), so a facade read answered 204 is that same error, with or without a
  * Content-Type.
  *
- * Batch w adds the top-level shape, on every one of the eleven facade reads (`reads()` — a guard below keeps it complete): a
+ * Batch w adds the top-level shape, on every facade read (`reads()` — a guard below keeps it complete): a
  * list read uses an `application/json` body only when its top-level value is a JSON array, a get read only when it is a
  * JSON object. Any other top-level value (`null` included) is the same `not json` error, compared with the control on the
  * same read (class, message, code, admin status). Keycloak 26.6 answers all eleven with that shape; fschmtt maps any value
@@ -151,7 +151,8 @@ final class AdminRestCharsetTest extends TestCase
     }
 
     /**
-     * Batch w — the eleven facade reads, named as the facade names them: read → [admin path, list?, the call — it returns
+     * Batch w — the facade reads (batch w's eleven and the three relation reads), named as the facade names them: read →
+     * [admin path, list?, the call — it returns
      * [items read, the (first) item's id]]. `users.findByUsername` reads the users list; two answers are its conflict, so
      * the used cells holding two elements skip it (`elementUsedRows`).
      *
@@ -175,6 +176,9 @@ final class AdminRestCharsetTest extends TestCase
             'roles.get' => ['/admin/realms/r/roles/role1', false, static fn (AdminClient $a): array => [1, self::idOf($a->roles()->get('role1'))]],
             'groups.all' => ['/admin/realms/r/groups', true, static fn (AdminClient $a): array => self::listed($a->groups()->all())],
             'groups.get' => ['/admin/realms/r/groups/g1', false, static fn (AdminClient $a): array => [1, self::idOf($a->groups()->get('g1'))]],
+            'users.realmRoles' => ['/admin/realms/r/users/u1/role-mappings/realm', true, static fn (AdminClient $a): array => self::listed($a->users()->realmRoles('u1'))],
+            'users.groups' => ['/admin/realms/r/users/u1/groups', true, static fn (AdminClient $a): array => self::listed($a->users()->groups('u1'))],
+            'groups.members' => ['/admin/realms/r/groups/g1/members', true, static fn (AdminClient $a): array => self::listed($a->groups()->members('g1'))],
         ];
     }
 
@@ -625,7 +629,7 @@ final class AdminRestCharsetTest extends TestCase
         sort($table);
 
         self::assertSame($found, $table);
-        self::assertCount(11, $table);
+        self::assertCount(14, $table);
     }
 
     /**

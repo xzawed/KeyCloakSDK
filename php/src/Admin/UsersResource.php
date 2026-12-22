@@ -7,6 +7,8 @@ namespace Xzawed\Keycloak\Admin;
 use Fschmtt\Keycloak\Keycloak;
 use Fschmtt\Keycloak\Http\Criteria;
 use Fschmtt\Keycloak\Representation\User;
+use Fschmtt\Keycloak\Collection\GroupCollection;
+use Fschmtt\Keycloak\Collection\RoleCollection;
 use Fschmtt\Keycloak\Collection\UserCollection;
 use Xzawed\Keycloak\Exception\KeycloakConflictError;
 use Xzawed\Keycloak\Internal\AdminResponseBody;
@@ -107,6 +109,68 @@ final class UsersResource
         }
 
         return $found->first();
+    }
+
+    /**
+     * The realm roles mapped to the user **directly** (`GET …/users/{id}/role-mappings/realm`) — not the effective set: roles
+     * reached through a composite role or a group are not listed. The id is one encoded path segment, as in `get()`.
+     */
+    public function realmRoles(string $userId): RoleCollection
+    {
+        $id = PathSegment::of($userId);
+
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): RoleCollection => $this->kc->users()->retrieveRealmRoles($this->segment, $id));
+    }
+
+    /**
+     * Maps realm roles to the user (`POST …/users/{id}/role-mappings/realm`, the roles as the JSON body). Pass the
+     * representations `roles()->get()` returns — the SDK sends them as given and resolves no names.
+     */
+    public function addRealmRoles(string $userId, #[\SensitiveParameter] RoleCollection $roles): void
+    {
+        $id = PathSegment::of($userId);
+        self::checkRoles($roles);
+        ErrorTranslation::call(fn () => $this->kc->users()->addRealmRoles($this->segment, $id, $roles));
+    }
+
+    /** Unmaps realm roles from the user (`DELETE …/users/{id}/role-mappings/realm`, the roles as the JSON body) — the direct mapping only, as `realmRoles()` lists it. */
+    public function removeRealmRoles(string $userId, #[\SensitiveParameter] RoleCollection $roles): void
+    {
+        $id = PathSegment::of($userId);
+        self::checkRoles($roles);
+        ErrorTranslation::call(fn () => $this->kc->users()->removeRealmRoles($this->segment, $id, $roles));
+    }
+
+    /** The groups the user is a member of (`GET …/users/{id}/groups`); the criteria (`first`, `max`, …) go into the query, as in `search()`. */
+    public function groups(string $userId, #[\SensitiveParameter] ?Criteria $criteria = null): GroupCollection
+    {
+        $id = PathSegment::of($userId);
+
+        return ErrorTranslation::read(AdminResponseBody::LIST, $this->kc->getVersion(...), fn (): GroupCollection => $this->kc->users()->retrieveGroups($this->segment, $id, $criteria));
+    }
+
+    /** Makes the user a member of the group (`PUT …/users/{id}/groups/{groupId}`). Both ids are one encoded path segment each — the user id is checked first. */
+    public function joinGroup(string $userId, string $groupId): void
+    {
+        $id = PathSegment::of($userId);
+        $group = PathSegment::of($groupId);
+        ErrorTranslation::call(fn () => $this->kc->users()->joinGroup($this->segment, $id, $group));
+    }
+
+    /** Removes the user from the group (`DELETE …/users/{id}/groups/{groupId}`); ids as in `joinGroup()`. */
+    public function leaveGroup(string $userId, string $groupId): void
+    {
+        $id = PathSegment::of($userId);
+        $group = PathSegment::of($groupId);
+        ErrorTranslation::call(fn () => $this->kc->users()->leaveGroup($this->segment, $id, $group));
+    }
+
+    /** The role list is the body — each role is judged as a representation is, before any request. */
+    private static function checkRoles(#[\SensitiveParameter] RoleCollection $roles): void
+    {
+        foreach ($roles as $role) {
+            EncodableBody::check($role);
+        }
     }
 
     /** Convenience: looks up a created user's id by username (needed because create is void). */

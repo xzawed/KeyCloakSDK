@@ -81,7 +81,8 @@ if (str_ends_with($path, '/protocol/openid-connect/token')) {
         header('Content-Type: application/json');
         echo '[]';
     } else {
-        http_response_code(204);
+        // `"write_status"` — every admin write answers that status with no body (`Admin/AdminRelationsTest`); 204 when absent.
+        http_response_code(is_int($state['write_status'] ?? null) ? $state['write_status'] : 204);
     }
 } else {
     http_response_code(404);
