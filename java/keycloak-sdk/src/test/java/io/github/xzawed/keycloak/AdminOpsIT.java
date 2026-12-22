@@ -7,6 +7,7 @@ import io.github.xzawed.keycloak.admin.ClientsResource;
 import io.github.xzawed.keycloak.admin.GroupsResource;
 import io.github.xzawed.keycloak.admin.RealmsResource;
 import io.github.xzawed.keycloak.admin.RolesResource;
+import io.github.xzawed.keycloak.admin.UsersResource;
 import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
 import io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException;
