@@ -116,7 +116,7 @@ To cancel an auth call, pass `{ signal }` as its last argument: `clientCredentia
 
 ### Client authentication by TLS certificate
 
-For a confidential client that Keycloak authenticates by its TLS client certificate (Client authenticator: _X509 Certificate_, RFC 8705 `tls_client_auth`), set `clientAuthentication` and leave `clientSecret` unset:
+For a confidential client that Keycloak authenticates by its TLS client certificate (Client authenticator: *X509 Certificate*, RFC 8705 `tls_client_auth`), set `clientAuthentication` and leave `clientSecret` unset:
 
 ```ts
 const client = KeycloakClient.create({
@@ -128,16 +128,16 @@ const client = KeycloakClient.create({
 })
 ```
 
-| Setting                                               | Behaviour                                                                                                                                                                                          |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `clientAuthentication` unset (default)                | With `clientSecret`, the secret goes in the form body. Without it, the client is public and `admin()` throws `KeycloakConfigError`.                                                                |
+| Setting | Behaviour |
+| --- | --- |
+| `clientAuthentication` unset (default) | With `clientSecret`, the secret goes in the form body. Without it, the client is public and `admin()` throws `KeycloakConfigError`. |
 | `clientAuthentication: { method: 'tls_client_auth' }` | Grants, introspection, logout and the admin token grant send `client_id` in the form body only, and `admin()` works without a secret. Setting `clientSecret` as well throws `KeycloakConfigError`. |
 
 Without a secret, in either mode, no request carries a `client_secret` field or an `Authorization` header.
 
 ### Client authentication by signed JWT (`private_key_jwt`)
 
-For a confidential client that Keycloak authenticates by a JWT signed with the client's private key (Client authenticator: _Signed JWT_, RFC 7523 `private_key_jwt`), pass the key and leave `clientSecret` unset:
+For a confidential client that Keycloak authenticates by a JWT signed with the client's private key (Client authenticator: *Signed JWT*, RFC 7523 `private_key_jwt`), pass the key and leave `clientSecret` unset:
 
 ```ts
 const client = KeycloakClient.create({
@@ -155,7 +155,7 @@ const client = KeycloakClient.create({
 
 - Every request that identifies the client (the three grants, introspection, logout, the token provider and the admin token grant) carries a fresh `client_assertion` with `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, plus `client_id`. No `client_secret` field and no `Authorization` header. `admin()` works without a secret.
 - The assertion is signed per request and never reused: `iss` = `sub` = `clientId`, `aud` = the realm issuer (the `frontendUrl` one when set, the same value the SDK expects in token `iss`), a random `jti`, `iat` = now and `exp` = `iat` + 60 seconds.
-- `algorithm` is one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 and must match the key: an RSA key of at least 2048 bits for RS\*/PS\*, a P-256 / P-384 key for ES256 / ES384 (ES512 is not supported). Use the algorithm the client's _Signature algorithm_ setting in Keycloak names, and register the matching certificate or public key there (with a `kid` only if Keycloak knows it).
+- `algorithm` is one of RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384 and must match the key: an RSA key of at least 2048 bits for RS\*/PS\*, a P-256 / P-384 key for ES256 / ES384 (ES512 is not supported). Use the algorithm the client's *Signature algorithm* setting in Keycloak names, and register the matching certificate or public key there (with a `kid` only if Keycloak knows it).
 - The key is parsed once, by `defineConfig`. `privateKeyPem` must be exactly one `PRIVATE KEY` block (surrounding whitespace is ignored, any other text is not). A key that is not an unencrypted PKCS#8 PEM (PKCS#1 `RSA PRIVATE KEY`, SEC1 `EC PRIVATE KEY` or an encrypted key) throws `KeycloakConfigError` — convert it with `openssl pkcs8 -topk8 -nocrypt`. So does a key that does not match `algorithm`, or setting `clientSecret` as well. No message quotes the key.
 - The configuration keeps only the parsed key, not the PEM: `JSON.stringify` and `util.inspect` of the configuration show `{ method: 'private_key_jwt', algorithm, keyId }`.
 
@@ -166,7 +166,7 @@ Hardened JWT validation, not the unsafe library defaults:
 - **Algorithm pinning** — signature algorithms are pinned by configuration (`RS256` by default); `alg: none` and header-supplied algorithms are rejected.
 - **Strict claim checks** — exact `iss` match, `aud` containment check, mandatory `exp`, and a bounded clock skew (30s by default). `validate()` also refuses a token whose payload `typ` is not `Bearer` or `DPoP` (compared case-insensitively, as Keycloak does), such as an id, refresh, offline or logout token. The id_token that a nonce-checked `exchangeCode` validates must carry an `azp` equal to the client id when it has more than one audience, and any `azp` it carries must equal the client id.
 - **id_token** — `auth.validateIdToken(idToken)` checks an id_token you already hold. It runs the same check that a nonce-checked `exchangeCode` runs after openid-client compares `nonce`, and uses `validate()`'s JWKS cache: `aud` must contain the client id (not `expectedAudience`), payload `typ` must be exactly `ID`, and `azp` must be the client id when present and is required when `aud` has several values. It does not compare `nonce`. A failed check throws `KeycloakTokenValidationError`.
-- **DoS-safe JWKS refetch** — a fetched key set is used for 300 seconds. After that, the next validation fetches it again as on a cold cache and fails if that fetch fails (expired keys are never used, not even during an IdP outage). Until then, the key set is refetched only on an unresolved key ID and never on a bad signature, and a cooldown rate-limits refetches to a minimum interval (`jwksMinRefetchSeconds`, 30s by default) — so **while the key set is fresh**, no number of forged tokens can make the SDK send more than one JWKS request per interval. A _failed_ fetch is bounded separately: consecutive failures back off exponentially (0.2s, doubling, capped at 5s, with jitter), and inside that window the SDK **fails fast without contacting the IdP**. So a cold or expired cache during an IdP outage no longer turns every validation into a request (measured: 20 attempts → 1 request, down from 20). ⚠️ The SDK never sleeps — it returns the error immediately, so you decide how to pace retries.
+- **DoS-safe JWKS refetch** — a fetched key set is used for 300 seconds. After that, the next validation fetches it again as on a cold cache and fails if that fetch fails (expired keys are never used, not even during an IdP outage). Until then, the key set is refetched only on an unresolved key ID and never on a bad signature, and a cooldown rate-limits refetches to a minimum interval (`jwksMinRefetchSeconds`, 30s by default) — so **while the key set is fresh**, no number of forged tokens can make the SDK send more than one JWKS request per interval. A *failed* fetch is bounded separately: consecutive failures back off exponentially (0.2s, doubling, capped at 5s, with jitter), and inside that window the SDK **fails fast without contacting the IdP**. So a cold or expired cache during an IdP outage no longer turns every validation into a request (measured: 20 attempts → 1 request, down from 20). ⚠️ The SDK never sleeps — it returns the error immediately, so you decide how to pace retries.
 - **Bounded token input** — a token longer than 256,000 bytes is rejected with `KeycloakTokenValidationError` before it is decoded and before any JWKS request. An `id_token` in a 200 token response is held to the same bound before anything decodes it: an id_token longer than 256,000 bytes fails the call with `KeycloakAuthError`, with or without a nonce. ⚠️ An id_token within the bound is still parsed by openid-client's `authorizationCodeGrant` along with the token response (capped at 1,048,576 bytes) before `exchangeCode` verifies it.
 - **Secret handling** — `clientSecret` and tokens are masked as `***` in `toString`, `JSON.stringify`, and `util.inspect` output; TLS verification is on by default.
 
