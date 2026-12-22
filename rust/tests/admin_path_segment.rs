@@ -2,7 +2,8 @@
 //!
 //! 호출자 값(id · 역할 이름 · realm 이름)을 경로에 넣는 메서드 — 규칙의 열다섯(get · update · delete × users · clients ·
 //! groups · roles · realms) 중 rust 파사드에 있는 열넷. ⚠️ `get_realm()` 은 인자가 없다 — 설정된 realm 을 읽고(규칙 밖),
-//! realm 을 이름으로 읽는 파사드 메서드는 없다. 관계 메서드 일곱(역할 매핑 · 그룹 멤버십 — 조각 자리 아홉)도 같은 둘을 잰다:
+//! realm 을 이름으로 읽는 파사드 메서드는 없다. 관계 메서드 스물둘(역할 매핑 · 그룹 멤버십 · 클라이언트 역할 · 시크릿 · 자격
+//! 증명 · 세션 — 조각 자리 서른하나)도 같은 둘을 잰다:
 //!   (a) `.` · `..` 는 요청을 보내기 전에 거부한다 — `KeycloakError::Transport`, 문구 `admin request failed: a path segment
 //!       cannot be "." or ".."`. 고치기 전에는 reqwest 의 URL 파서가 점 조각을 풀어 `delete_user("..")` 가
 //!       `DELETE /admin/realms/<realm>/` 로 나갔고, Keycloak 26.6 은 그것에 204 로 답하며 realm 을 지웠다.
@@ -87,13 +88,17 @@ fn handle(mut s: TcpStream, seen: &Mutex<Vec<String>>) {
         parts.next().unwrap_or_default(),
     );
     seen.lock().unwrap().push(format!("{method} {target}"));
-    // 관계의 목록 GET(역할 매핑 · 사용자의 그룹 · 그룹 멤버)은 배열이다 — 조각은 인코딩돼 `?` 가 날것으로 없다.
+    // 관계의 목록 GET 은 배열이다 — 조각은 인코딩돼 `?` 가 날것으로 없다.
     let list = target.ends_with("/role-mappings/realm")
+        || target.contains("/role-mappings/clients/")
+        || target.contains("/roles?")
+        || target.ends_with("/credentials")
+        || target.ends_with("/sessions")
         || target.contains("/groups?")
         || target.contains("/members?");
     let reply = if method == "GET" && list {
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]"
-    } else if method == "GET" {
+    } else if method == "GET" || target.ends_with("/client-secret") {
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 10\r\nConnection: close\r\n\r\n{\"id\":\"x\"}"
     } else {
         "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
@@ -278,8 +283,8 @@ fn the_table_is_fourteen_methods_by_two_refused_and_seven_encoded_values() {
 
 // ── 관계(역할 매핑 · 그룹 멤버십) — 조각이 경로 가운데에 있고 꼬리가 붙는다 ──
 
-/// 관계 메서드 일곱의 조각 자리 아홉 — `join_group` · `leave_group` 은 사용자 · 그룹 두 자리다. 잰 자리가 아닌 쪽은
-/// 평범한 값(`u` · `g`)이다.
+/// 관계 메서드 스물둘의 조각 자리 서른하나 — 값 둘을 받는 메서드는 자리마다 한 행이다(`join_group` 은 사용자 · 그룹). 잰
+/// 자리가 아닌 쪽은 평범한 값(`u` · `g` · `c` · `n` · `k`)이다.
 #[derive(Clone, Copy, Debug)]
 enum Relation {
     UserRealmRoles,
@@ -291,9 +296,31 @@ enum Relation {
     LeaveGroupUser,
     LeaveGroupGroup,
     GroupMembers,
+    ClientRoles,
+    GetClientRoleClient,
+    GetClientRoleName,
+    CreateClientRole,
+    UpdateClientRoleClient,
+    UpdateClientRoleName,
+    DeleteClientRoleClient,
+    DeleteClientRoleName,
+    GetClientSecret,
+    RegenerateClientSecret,
+    UserClientRolesUser,
+    UserClientRolesClient,
+    AddUserClientRolesUser,
+    AddUserClientRolesClient,
+    RemoveUserClientRolesUser,
+    RemoveUserClientRolesClient,
+    ResetUserPassword,
+    UserCredentials,
+    DeleteUserCredentialUser,
+    DeleteUserCredentialCredential,
+    UserSessions,
+    LogoutUser,
 }
 
-const RELATIONS: [Relation; 9] = [
+const RELATIONS: [Relation; 31] = [
     Relation::UserRealmRoles,
     Relation::AddUserRealmRoles,
     Relation::RemoveUserRealmRoles,
@@ -303,6 +330,28 @@ const RELATIONS: [Relation; 9] = [
     Relation::LeaveGroupUser,
     Relation::LeaveGroupGroup,
     Relation::GroupMembers,
+    Relation::ClientRoles,
+    Relation::GetClientRoleClient,
+    Relation::GetClientRoleName,
+    Relation::CreateClientRole,
+    Relation::UpdateClientRoleClient,
+    Relation::UpdateClientRoleName,
+    Relation::DeleteClientRoleClient,
+    Relation::DeleteClientRoleName,
+    Relation::GetClientSecret,
+    Relation::RegenerateClientSecret,
+    Relation::UserClientRolesUser,
+    Relation::UserClientRolesClient,
+    Relation::AddUserClientRolesUser,
+    Relation::AddUserClientRolesClient,
+    Relation::RemoveUserClientRolesUser,
+    Relation::RemoveUserClientRolesClient,
+    Relation::ResetUserPassword,
+    Relation::UserCredentials,
+    Relation::DeleteUserCredentialUser,
+    Relation::DeleteUserCredentialCredential,
+    Relation::UserSessions,
+    Relation::LogoutUser,
 ];
 
 /// 그 자리에 `seg` 가 들어간 요청 줄(동사 · 날 대상).
@@ -321,6 +370,46 @@ fn relation_target(r: Relation, seg: &str) -> String {
         Relation::LeaveGroupUser => format!("DELETE /admin/realms/r/users/{seg}/groups/g"),
         Relation::LeaveGroupGroup => format!("DELETE /admin/realms/r/users/u/groups/{seg}"),
         Relation::GroupMembers => format!("GET /admin/realms/r/groups/{seg}/members?first=0&max=1"),
+        Relation::ClientRoles => format!("GET /admin/realms/r/clients/{seg}/roles?first=0&max=1"),
+        Relation::GetClientRoleClient => format!("GET /admin/realms/r/clients/{seg}/roles/n"),
+        Relation::GetClientRoleName => format!("GET /admin/realms/r/clients/c/roles/{seg}"),
+        Relation::CreateClientRole => format!("POST /admin/realms/r/clients/{seg}/roles"),
+        Relation::UpdateClientRoleClient => format!("PUT /admin/realms/r/clients/{seg}/roles/n"),
+        Relation::UpdateClientRoleName => format!("PUT /admin/realms/r/clients/c/roles/{seg}"),
+        Relation::DeleteClientRoleClient => format!("DELETE /admin/realms/r/clients/{seg}/roles/n"),
+        Relation::DeleteClientRoleName => format!("DELETE /admin/realms/r/clients/c/roles/{seg}"),
+        Relation::GetClientSecret => format!("GET /admin/realms/r/clients/{seg}/client-secret"),
+        Relation::RegenerateClientSecret => {
+            format!("POST /admin/realms/r/clients/{seg}/client-secret")
+        }
+        Relation::UserClientRolesUser => {
+            format!("GET /admin/realms/r/users/{seg}/role-mappings/clients/c")
+        }
+        Relation::UserClientRolesClient => {
+            format!("GET /admin/realms/r/users/u/role-mappings/clients/{seg}")
+        }
+        Relation::AddUserClientRolesUser => {
+            format!("POST /admin/realms/r/users/{seg}/role-mappings/clients/c")
+        }
+        Relation::AddUserClientRolesClient => {
+            format!("POST /admin/realms/r/users/u/role-mappings/clients/{seg}")
+        }
+        Relation::RemoveUserClientRolesUser => {
+            format!("DELETE /admin/realms/r/users/{seg}/role-mappings/clients/c")
+        }
+        Relation::RemoveUserClientRolesClient => {
+            format!("DELETE /admin/realms/r/users/u/role-mappings/clients/{seg}")
+        }
+        Relation::ResetUserPassword => format!("PUT /admin/realms/r/users/{seg}/reset-password"),
+        Relation::UserCredentials => format!("GET /admin/realms/r/users/{seg}/credentials"),
+        Relation::DeleteUserCredentialUser => {
+            format!("DELETE /admin/realms/r/users/{seg}/credentials/k")
+        }
+        Relation::DeleteUserCredentialCredential => {
+            format!("DELETE /admin/realms/r/users/u/credentials/{seg}")
+        }
+        Relation::UserSessions => format!("GET /admin/realms/r/users/{seg}/sessions"),
+        Relation::LogoutUser => format!("POST /admin/realms/r/users/{seg}/logout"),
     }
 }
 
@@ -335,10 +424,40 @@ async fn call_relation(a: &AdminClient, r: Relation, v: &str) -> Result<(), Keyc
         Relation::LeaveGroupUser => a.leave_group(v, "g").await,
         Relation::LeaveGroupGroup => a.leave_group("u", v).await,
         Relation::GroupMembers => a.group_members(v, 0, 1).await.map(drop),
+        Relation::ClientRoles => a.client_roles(v, 0, 1).await.map(drop),
+        Relation::GetClientRoleClient => a.get_client_role(v, "n").await.map(drop),
+        Relation::GetClientRoleName => a.get_client_role("c", v).await.map(drop),
+        Relation::CreateClientRole => a.create_client_role(v, RoleRepresentation::default()).await,
+        Relation::UpdateClientRoleClient => {
+            a.update_client_role(v, "n", RoleRepresentation::default())
+                .await
+        }
+        Relation::UpdateClientRoleName => {
+            a.update_client_role("c", v, RoleRepresentation::default())
+                .await
+        }
+        Relation::DeleteClientRoleClient => a.delete_client_role(v, "n").await,
+        Relation::DeleteClientRoleName => a.delete_client_role("c", v).await,
+        Relation::GetClientSecret => a.get_client_secret(v).await.map(drop),
+        Relation::RegenerateClientSecret => a.regenerate_client_secret(v).await.map(drop),
+        Relation::UserClientRolesUser => a.user_client_roles(v, "c").await.map(drop),
+        Relation::UserClientRolesClient => a.user_client_roles("u", v).await.map(drop),
+        Relation::AddUserClientRolesUser => a.add_user_client_roles(v, "c", Vec::new()).await,
+        Relation::AddUserClientRolesClient => a.add_user_client_roles("u", v, Vec::new()).await,
+        Relation::RemoveUserClientRolesUser => a.remove_user_client_roles(v, "c", Vec::new()).await,
+        Relation::RemoveUserClientRolesClient => {
+            a.remove_user_client_roles("u", v, Vec::new()).await
+        }
+        Relation::ResetUserPassword => a.reset_user_password(v, "pw", false).await,
+        Relation::UserCredentials => a.user_credentials(v).await.map(drop),
+        Relation::DeleteUserCredentialUser => a.delete_user_credential(v, "k").await,
+        Relation::DeleteUserCredentialCredential => a.delete_user_credential("u", v).await,
+        Relation::UserSessions => a.user_sessions(v).await.map(drop),
+        Relation::LogoutUser => a.logout_user(v).await,
     }
 }
 
-/// (a) · (b) 를 관계 자리 아홉에 — 점 조각은 토큰도 요청도 없이 그 문구로 거부되고, 그 밖의 값은 한 조각이다.
+/// (a) · (b) 를 관계 자리 서른하나에 — 점 조각은 토큰도 요청도 없이 그 문구로 거부되고, 그 밖의 값은 한 조각이다.
 #[tokio::test]
 async fn relation_path_segments_are_refused_or_encoded() {
     let server = serve();

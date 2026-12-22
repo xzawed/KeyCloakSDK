@@ -1013,6 +1013,53 @@ fn drivers() -> Vec<Driver> {
         drv!("AdminClient::group_members", Client, |k, c| {
             k.admin().group_members(c.a(), c.a(), c.a()).await
         }),
+        drv!("AdminClient::client_roles", Client, |k, c| {
+            k.admin().client_roles(c.a(), c.a(), c.a()).await
+        }),
+        drv!("AdminClient::get_client_role", Client, |k, c| {
+            k.admin().get_client_role(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::create_client_role", Client, |k, c| {
+            k.admin().create_client_role(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::update_client_role", Client, |k, c| {
+            k.admin().update_client_role(c.a(), c.a(), c.a()).await
+        }),
+        drv!("AdminClient::delete_client_role", Client, |k, c| {
+            k.admin().delete_client_role(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::get_client_secret", Client, |k, c| {
+            k.admin().get_client_secret(c.a()).await
+        }),
+        drv!("AdminClient::regenerate_client_secret", Client, |k, c| {
+            k.admin().regenerate_client_secret(c.a()).await
+        }),
+        drv!("AdminClient::user_client_roles", Client, |k, c| {
+            k.admin().user_client_roles(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::add_user_client_roles", Client, |k, c| {
+            k.admin().add_user_client_roles(c.a(), c.a(), c.a()).await
+        }),
+        drv!("AdminClient::remove_user_client_roles", Client, |k, c| {
+            k.admin()
+                .remove_user_client_roles(c.a(), c.a(), c.a())
+                .await
+        }),
+        drv!("AdminClient::reset_user_password", Client, |k, c| {
+            k.admin().reset_user_password(c.a(), c.a(), c.a()).await
+        }),
+        drv!("AdminClient::user_credentials", Client, |k, c| {
+            k.admin().user_credentials(c.a()).await
+        }),
+        drv!("AdminClient::delete_user_credential", Client, |k, c| {
+            k.admin().delete_user_credential(c.a(), c.a()).await
+        }),
+        drv!("AdminClient::user_sessions", Client, |k, c| {
+            k.admin().user_sessions(c.a()).await
+        }),
+        drv!("AdminClient::logout_user", Client, |k, c| {
+            k.admin().logout_user(c.a()).await
+        }),
         drv!("AdminClient::raw", Client, |k, c| k.admin().raw()),
         // ── 저수준 부품 ──
         drv!(

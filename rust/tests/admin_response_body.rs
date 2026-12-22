@@ -18,8 +18,8 @@
 
 use async_trait::async_trait;
 use keycloak_sdk::types::{
-    ClientRepresentation, GroupRepresentation, RealmRepresentation, RoleRepresentation,
-    UserRepresentation,
+    ClientRepresentation, CredentialRepresentation, GroupRepresentation, RealmRepresentation,
+    RoleRepresentation, UserRepresentation,
 };
 use keycloak_sdk::{
     AdminClient, AdminError, KeycloakConfig, KeycloakError, RawKeycloakError, TokenProvider,
@@ -702,9 +702,17 @@ impl Respond for Echo {
             "/admin/realms",
             "/role-mappings/realm",
             "/members",
+            "/credentials",
+            "/sessions",
         ]
         .iter()
-        .any(|tail| path.ends_with(tail));
+        .any(|tail| path.ends_with(tail))
+            || path.contains("/role-mappings/clients/");
+        // 시크릿은 POST(재발급)도 본문을 읽는다.
+        if path.ends_with("/client-secret") {
+            return ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"type": "secret", "value": "fake"}));
+        }
         match req.method.as_str() {
             "GET" if list => ResponseTemplate::new(200).set_body_json(serde_json::json!([])),
             "GET" => ResponseTemplate::new(200).set_body_json(serde_json::json!({})),
@@ -862,7 +870,15 @@ fn roles() -> Vec<RoleRepresentation> {
         role(),
     ]
 }
-/// 둘째 경로 조각(그룹 id) — 첫째와 **다르게** 둔다(같으면 두 인자를 뒤바꾼 구현이 같은 와이어를 낸다).
+fn credential() -> CredentialRepresentation {
+    CredentialRepresentation {
+        type_: Some("password".into()),
+        value: Some("pw é".into()),
+        temporary: Some(true),
+        ..Default::default()
+    }
+}
+/// 둘째 경로 조각(그룹 id 등) — 첫째와 **다르게** 둔다(같으면 두 인자를 뒤바꾼 구현이 같은 와이어를 낸다).
 fn other(id: &str) -> String {
     format!("g{}", id.chars().rev().collect::<String>())
 }
@@ -871,7 +887,7 @@ fn d<T: std::fmt::Debug>(r: T) -> String {
     format!("{r:?}")
 }
 
-/// 파사드 메서드 서른셋 — `search_users` 는 username 이 있을 때와 없을 때 둘이다.
+/// 파사드 메서드 마흔여덟 — `search_users` 는 username 이 있을 때와 없을 때 둘이다.
 #[derive(Clone, Copy, Debug)]
 enum Method {
     CreateUser,
@@ -908,9 +924,24 @@ enum Method {
     JoinGroup,
     LeaveGroup,
     GroupMembers,
+    ClientRoles,
+    GetClientRole,
+    CreateClientRole,
+    UpdateClientRole,
+    DeleteClientRole,
+    GetClientSecret,
+    RegenerateClientSecret,
+    UserClientRoles,
+    AddUserClientRoles,
+    RemoveUserClientRoles,
+    ResetUserPassword,
+    UserCredentials,
+    DeleteUserCredential,
+    UserSessions,
+    LogoutUser,
 }
 
-const METHODS: [Method; 34] = [
+const METHODS: [Method; 49] = [
     Method::CreateUser,
     Method::GetUser,
     Method::SearchUsers,
@@ -945,6 +976,21 @@ const METHODS: [Method; 34] = [
     Method::JoinGroup,
     Method::LeaveGroup,
     Method::GroupMembers,
+    Method::ClientRoles,
+    Method::GetClientRole,
+    Method::CreateClientRole,
+    Method::UpdateClientRole,
+    Method::DeleteClientRole,
+    Method::GetClientSecret,
+    Method::RegenerateClientSecret,
+    Method::UserClientRoles,
+    Method::AddUserClientRoles,
+    Method::RemoveUserClientRoles,
+    Method::ResetUserPassword,
+    Method::UserCredentials,
+    Method::DeleteUserCredential,
+    Method::UserSessions,
+    Method::LogoutUser,
 ];
 
 /// 파사드로 부른 결과(성공이면 그 값의 `Debug`).
@@ -984,6 +1030,23 @@ async fn via_facade(a: &AdminClient, m: Method, id: &str) -> String {
         Method::JoinGroup => d(a.join_group(id, &other(id)).await),
         Method::LeaveGroup => d(a.leave_group(id, &other(id)).await),
         Method::GroupMembers => d(a.group_members(id, 8, 11).await),
+        Method::ClientRoles => d(a.client_roles(id, 2, 13).await),
+        Method::GetClientRole => d(a.get_client_role(id, &other(id)).await),
+        Method::CreateClientRole => d(a.create_client_role(id, role()).await),
+        Method::UpdateClientRole => d(a.update_client_role(id, &other(id), role()).await),
+        Method::DeleteClientRole => d(a.delete_client_role(id, &other(id)).await),
+        Method::GetClientSecret => d(a.get_client_secret(id).await),
+        Method::RegenerateClientSecret => d(a.regenerate_client_secret(id).await),
+        Method::UserClientRoles => d(a.user_client_roles(id, &other(id)).await),
+        Method::AddUserClientRoles => d(a.add_user_client_roles(id, &other(id), roles()).await),
+        Method::RemoveUserClientRoles => {
+            d(a.remove_user_client_roles(id, &other(id), roles()).await)
+        }
+        Method::ResetUserPassword => d(a.reset_user_password(id, "pw é", true).await),
+        Method::UserCredentials => d(a.user_credentials(id).await),
+        Method::DeleteUserCredential => d(a.delete_user_credential(id, &other(id)).await),
+        Method::UserSessions => d(a.user_sessions(id).await),
+        Method::LogoutUser => d(a.logout_user(id).await),
     }
 }
 
@@ -1139,10 +1202,73 @@ async fn via_crate(a: &AdminClient, m: Method, realm: &str, id: &str) -> String 
         Method::GroupMembers => d(k
             .realm_groups_with_group_id_members_get(realm, id, None, Some(8), Some(11))
             .await),
+        Method::ClientRoles => d(k
+            .realm_clients_with_client_uuid_roles_get(realm, id, None, Some(2), Some(13), None)
+            .await),
+        Method::GetClientRole => d(k
+            .realm_clients_with_client_uuid_roles_with_role_name_get(realm, id, &other(id))
+            .await),
+        Method::CreateClientRole => d(k
+            .realm_clients_with_client_uuid_roles_post(realm, id, role())
+            .await
+            .map(drop)),
+        Method::UpdateClientRole => d(k
+            .realm_clients_with_client_uuid_roles_with_role_name_put(realm, id, &other(id), role())
+            .await
+            .map(drop)),
+        Method::DeleteClientRole => d(k
+            .realm_clients_with_client_uuid_roles_with_role_name_delete(realm, id, &other(id))
+            .await
+            .map(drop)),
+        Method::GetClientSecret => d(k
+            .realm_clients_with_client_uuid_client_secret_get(realm, id)
+            .await),
+        Method::RegenerateClientSecret => d(k
+            .realm_clients_with_client_uuid_client_secret_post(realm, id)
+            .await),
+        Method::UserClientRoles => d(k
+            .realm_users_with_user_id_role_mappings_clients_with_client_id_get(
+                realm,
+                id,
+                &other(id),
+            )
+            .await),
+        Method::AddUserClientRoles => d(k
+            .realm_users_with_user_id_role_mappings_clients_with_client_id_post(
+                realm,
+                id,
+                &other(id),
+                roles(),
+            )
+            .await
+            .map(drop)),
+        Method::RemoveUserClientRoles => d(k
+            .realm_users_with_user_id_role_mappings_clients_with_client_id_delete(
+                realm,
+                id,
+                &other(id),
+                roles(),
+            )
+            .await
+            .map(drop)),
+        Method::ResetUserPassword => d(k
+            .realm_users_with_user_id_reset_password_put(realm, id, credential())
+            .await
+            .map(drop)),
+        Method::UserCredentials => d(k.realm_users_with_user_id_credentials_get(realm, id).await),
+        Method::DeleteUserCredential => d(k
+            .realm_users_with_user_id_credentials_with_credential_id_delete(realm, id, &other(id))
+            .await
+            .map(drop)),
+        Method::UserSessions => d(k.realm_users_with_user_id_sessions_get(realm, id).await),
+        Method::LogoutUser => d(k
+            .realm_users_with_user_id_logout_post(realm, id)
+            .await
+            .map(drop)),
     }
 }
 
-/// 파사드 메서드 서른셋(+ `search_users` 의 username 없는 갈래)이 `raw()` 의 crate 메서드와 **같은 요청**을 보내고
+/// 파사드 메서드 마흔여덟(+ `search_users` 의 username 없는 갈래)이 `raw()` 의 crate 메서드와 **같은 요청**을 보내고
 /// **같은 결과**를 낸다 — 메서드 · URL(경로의 퍼센트 인코딩 · 쿼리와 그 순서) · 머리 전부 · 본문 바이트. realm 과
 /// id(이름·username 으로도 쓴다)에 바이트 0x00–0x7F 전부와 비ASCII 를 넣되 **서로 다르게** 두어(둘이 같으면 인자를
 /// 뒤바꾼 구현이 같은 와이어를 낸다), server_url 에 경로 접두(`/auth/`)를 둔다. 경로에 실리는 realm · id 는

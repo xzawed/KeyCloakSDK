@@ -14,8 +14,8 @@
 use keycloak_sdk::{
     Jwk, KeycloakAdmin, RawKeycloakError, SdkTokenSupplier,
     types::{
-        ClientRepresentation, GroupRepresentation, RealmRepresentation, RoleRepresentation,
-        UserRepresentation,
+        ClientRepresentation, CredentialRepresentation, GroupRepresentation, RealmRepresentation,
+        RoleRepresentation, UserRepresentation, UserSessionRepresentation,
     },
 };
 
@@ -23,12 +23,14 @@ use keycloak_sdk::{
 fn reexports_cover_the_public_surface() {
     // `type_name::<T>()` 은 T 를 **이름 붙일 수 있어야** 컴파일된다 — 값이 필요 없다.
     let named = [
-        // admin 파사드가 데이터 모델로 노출하는 representation 5종
+        // admin 파사드가 데이터 모델로 노출하는 representation 7종
         std::any::type_name::<ClientRepresentation>(),
         std::any::type_name::<GroupRepresentation>(),
         std::any::type_name::<RealmRepresentation>(),
         std::any::type_name::<RoleRepresentation>(),
         std::any::type_name::<UserRepresentation>(),
+        std::any::type_name::<CredentialRepresentation>(),
+        std::any::type_name::<UserSessionRepresentation>(),
         // `AdminClient::raw()` 의 반환 타입과 그 메서드들이 돌려주는 오류
         std::any::type_name::<KeycloakAdmin<SdkTokenSupplier>>(),
         std::any::type_name::<RawKeycloakError>(),
@@ -39,7 +41,7 @@ fn reexports_cover_the_public_surface() {
     ];
     assert_eq!(
         named.len(),
-        9,
+        11,
         "공개 표면의 foreign 타입 수가 바뀌었다 — 재노출과 이 목록을 함께 옮길 것(§4(b))"
     );
     assert!(

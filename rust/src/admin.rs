@@ -26,8 +26,8 @@ use crate::token_provider::{TokenProvider, sendable_bearer};
 use async_trait::async_trait;
 use keycloak::prelude::reqwest;
 use keycloak::types::{
-    ClientRepresentation, GroupRepresentation, RealmRepresentation, RoleRepresentation,
-    UserRepresentation,
+    ClientRepresentation, CredentialRepresentation, GroupRepresentation, RealmRepresentation,
+    RoleRepresentation, UserRepresentation, UserSessionRepresentation,
 };
 use keycloak::{KeycloakAdmin, KeycloakError as KcError, KeycloakTokenSupplier};
 use serde::de::DeserializeOwned;
@@ -240,7 +240,7 @@ impl AdminClient {
         }
     }
 
-    /// GET — 2xx 본문을 미디어 타입이 `application/json` 이고 **UTF-8 JSON 텍스트일 때만** 읽는다. 미디어 타입은 토큰 응답과
+    /// 응답을 읽는 요청(GET — 과 새 시크릿을 돌려주는 POST) — 2xx 본문을 미디어 타입이 `application/json` 이고 **UTF-8 JSON 텍스트일 때만** 읽는다. 미디어 타입은 토큰 응답과
     /// 같은 판정이다([`token_content_type_is_json`] — 모든 줄을 ", " 로 이은 값, 쉼표가 어디든 있으면 아니다 · 헤더 없음도
     /// 아니다): 아니면 본문을 읽지 않고 같은 오류다(묶음 v — 완전한 JSON 이어도 `text/plain` · `application/problem+json` 은
     /// 쓰지 않는다). Content-Type 의 `charset` 은 보지 않는다(RFC 8259 §8.1 · §11 — 묶음 u, 등록부
@@ -546,13 +546,14 @@ impl AdminClient {
         Ok(())
     }
     /// Removes realm role mappings from a user (`DELETE …/users/{id}/role-mappings/realm`, body = the roles as a
-    /// JSON array, as for [`Self::add_user_realm_roles`]).
+    /// JSON array, as for [`Self::add_user_realm_roles`]). An empty `roles` removes nothing.
     pub async fn remove_user_realm_roles(
         &self,
         user_id: &str,
         roles: Vec<RoleRepresentation>,
     ) -> Result<()> {
         let url = self.user_realm_roles_url(user_id)?;
+        // ⚠️ 빈 목록도 본문 `[]` 로 나가야 한다 — 본문이 없거나 `null` 이면 Keycloak 은 그 매핑을 **전부** 지운다(204 — 26.6 실측).
         self.send(self.http.delete(url).json(&roles)).await?;
         Ok(())
     }
@@ -610,6 +611,205 @@ impl AdminClient {
             .query(&[("first", first)])
             .query(&[("max", max)]);
         self.fetch(req).await
+    }
+
+    // ── Client roles · client secret ──
+    /// `{realm}/clients/{client_uuid}/roles` — the roles the client defines.
+    fn client_roles_url(&self, client_uuid: &str) -> Result<String> {
+        Ok(format!(
+            "{}/clients/{}/roles",
+            self.realm_url()?,
+            segment(client_uuid)?
+        ))
+    }
+    /// `{realm}/clients/{client_uuid}/roles/{name}` — one of them.
+    fn client_role_url(&self, client_uuid: &str, name: &str) -> Result<String> {
+        Ok(format!(
+            "{}/{}",
+            self.client_roles_url(client_uuid)?,
+            segment(name)?
+        ))
+    }
+    /// `{realm}/clients/{client_uuid}/client-secret`.
+    fn client_secret_url(&self, client_uuid: &str) -> Result<String> {
+        Ok(format!(
+            "{}/clients/{}/client-secret",
+            self.realm_url()?,
+            segment(client_uuid)?
+        ))
+    }
+    /// Lists the roles a client defines (`GET …/clients/{uuid}/roles`). The caller sets the page bounds (the same
+    /// contract as [`Self::list_clients`]).
+    pub async fn client_roles(
+        &self,
+        client_uuid: &str,
+        first: i32,
+        max: i32,
+    ) -> Result<Vec<RoleRepresentation>> {
+        let req = self
+            .http
+            .get(self.client_roles_url(client_uuid)?)
+            .query(&[("first", first)])
+            .query(&[("max", max)]);
+        self.fetch(req).await
+    }
+    /// Gets a single client role by name (404→`AdminError::NotFound` when the client or the role is absent).
+    pub async fn get_client_role(
+        &self,
+        client_uuid: &str,
+        name: &str,
+    ) -> Result<RoleRepresentation> {
+        let url = self.client_role_url(client_uuid, name)?;
+        self.fetch(self.http.get(url)).await
+    }
+    /// Creates a client role (409→`AdminError::Conflict` when the client already has a role of that name).
+    pub async fn create_client_role(
+        &self,
+        client_uuid: &str,
+        role: RoleRepresentation,
+    ) -> Result<()> {
+        let url = self.client_roles_url(client_uuid)?;
+        self.send(self.http.post(url).json(&role)).await?;
+        Ok(())
+    }
+    /// Updates a client role, addressed by its **current name**. A new name in `role.name` is a rename.
+    ///
+    /// ⚠️ Do not merge the path (`current_name`) and the body (`role`) — see [`Self::update_realm`] for why.
+    pub async fn update_client_role(
+        &self,
+        client_uuid: &str,
+        current_name: &str,
+        role: RoleRepresentation,
+    ) -> Result<()> {
+        let url = self.client_role_url(client_uuid, current_name)?;
+        self.send(self.http.put(url).json(&role)).await?;
+        Ok(())
+    }
+    /// Deletes a client role by name.
+    pub async fn delete_client_role(&self, client_uuid: &str, name: &str) -> Result<()> {
+        let url = self.client_role_url(client_uuid, name)?;
+        self.send(self.http.delete(url)).await?;
+        Ok(())
+    }
+    /// Gets the client's current secret (`GET …/clients/{uuid}/client-secret`), in the credential's `value`. The answer
+    /// for a public client has no value (`None`).
+    ///
+    /// ⚠️ `CredentialRepresentation` is the crate's type: its `Debug` prints the secret. Do not log it.
+    pub async fn get_client_secret(&self, client_uuid: &str) -> Result<CredentialRepresentation> {
+        let url = self.client_secret_url(client_uuid)?;
+        self.fetch(self.http.get(url)).await
+    }
+    /// Generates a new client secret and returns it (`POST …/clients/{uuid}/client-secret`, no body).
+    ///
+    /// ⚠️ The current secret stops working at once. On a public client Keycloak still creates and returns one. As for
+    /// [`Self::get_client_secret`], the returned value's `Debug` prints the secret.
+    pub async fn regenerate_client_secret(
+        &self,
+        client_uuid: &str,
+    ) -> Result<CredentialRepresentation> {
+        let url = self.client_secret_url(client_uuid)?;
+        self.fetch(self.http.post(url)).await
+    }
+
+    // ── Client role mappings · credentials · sessions of a user ──
+    /// `{realm}/users/{user_id}/role-mappings/clients/{client_uuid}` — the user's **direct** mappings of one client's roles.
+    fn user_client_roles_url(&self, user_id: &str, client_uuid: &str) -> Result<String> {
+        Ok(format!(
+            "{}/users/{}/role-mappings/clients/{}",
+            self.realm_url()?,
+            segment(user_id)?,
+            segment(client_uuid)?
+        ))
+    }
+    /// `{realm}/users/{user_id}/{tail}` — `tail` is a literal of this file, never a caller's value.
+    fn user_url(&self, user_id: &str, tail: &'static str) -> Result<String> {
+        Ok(format!(
+            "{}/users/{}/{tail}",
+            self.realm_url()?,
+            segment(user_id)?
+        ))
+    }
+    /// Lists the roles of one client mapped **directly** to a user (`GET …/users/{id}/role-mappings/clients/{uuid}`).
+    /// Roles that reach the user only through a composite role or a group are not included. `client_uuid` is the client's
+    /// internal id, not its `clientId`.
+    pub async fn user_client_roles(
+        &self,
+        user_id: &str,
+        client_uuid: &str,
+    ) -> Result<Vec<RoleRepresentation>> {
+        let url = self.user_client_roles_url(user_id, client_uuid)?;
+        self.fetch(self.http.get(url)).await
+    }
+    /// Maps roles of one client to a user (`POST …/users/{id}/role-mappings/clients/{uuid}`, body = the roles as a JSON
+    /// array). Pass the representations [`Self::get_client_role`] returns: Keycloak needs both `id` and `name`, and either
+    /// alone is a 404 (`AdminError::NotFound`).
+    pub async fn add_user_client_roles(
+        &self,
+        user_id: &str,
+        client_uuid: &str,
+        roles: Vec<RoleRepresentation>,
+    ) -> Result<()> {
+        let url = self.user_client_roles_url(user_id, client_uuid)?;
+        self.send(self.http.post(url).json(&roles)).await?;
+        Ok(())
+    }
+    /// Removes mappings of one client's roles from a user (`DELETE …/users/{id}/role-mappings/clients/{uuid}`, body = the
+    /// roles as a JSON array, as for [`Self::add_user_client_roles`]). An empty `roles` removes nothing.
+    pub async fn remove_user_client_roles(
+        &self,
+        user_id: &str,
+        client_uuid: &str,
+        roles: Vec<RoleRepresentation>,
+    ) -> Result<()> {
+        let url = self.user_client_roles_url(user_id, client_uuid)?;
+        // ⚠️ 빈 목록도 본문 `[]` 로 나가야 한다 — 본문이 없거나 `null` 이면 Keycloak 은 그 매핑을 **전부** 지운다(204 — 26.6 실측).
+        self.send(self.http.delete(url).json(&roles)).await?;
+        Ok(())
+    }
+    /// Sets a user's password (`PUT …/users/{id}/reset-password`). With `temporary` the user must change it at the next
+    /// login. A password the realm's policy refuses is `AdminError::Other { status: 400 }`.
+    pub async fn reset_user_password(
+        &self,
+        user_id: &str,
+        password: &str,
+        temporary: bool,
+    ) -> Result<()> {
+        let url = self.user_url(user_id, "reset-password")?;
+        let credential = CredentialRepresentation {
+            type_: Some("password".into()),
+            value: Some(password.into()),
+            temporary: Some(temporary),
+            ..Default::default()
+        };
+        self.send(self.http.put(url).json(&credential)).await?;
+        Ok(())
+    }
+    /// Lists a user's stored credentials (`GET …/users/{id}/credentials`) — their metadata; Keycloak returns no password.
+    pub async fn user_credentials(&self, user_id: &str) -> Result<Vec<CredentialRepresentation>> {
+        let url = self.user_url(user_id, "credentials")?;
+        self.fetch(self.http.get(url)).await
+    }
+    /// Deletes one of a user's credentials (`DELETE …/users/{id}/credentials/{credential_id}`), by the `id`
+    /// [`Self::user_credentials`] lists.
+    pub async fn delete_user_credential(&self, user_id: &str, credential_id: &str) -> Result<()> {
+        let url = format!(
+            "{}/{}",
+            self.user_url(user_id, "credentials")?,
+            segment(credential_id)?
+        );
+        self.send(self.http.delete(url)).await?;
+        Ok(())
+    }
+    /// Lists a user's **online** sessions (`GET …/users/{id}/sessions`) — offline sessions are not included.
+    pub async fn user_sessions(&self, user_id: &str) -> Result<Vec<UserSessionRepresentation>> {
+        let url = self.user_url(user_id, "sessions")?;
+        self.fetch(self.http.get(url)).await
+    }
+    /// Ends **all** of a user's sessions (`POST …/users/{id}/logout`, no body).
+    pub async fn logout_user(&self, user_id: &str) -> Result<()> {
+        let url = self.user_url(user_id, "logout")?;
+        self.send(self.http.post(url)).await?;
+        Ok(())
     }
 
     /// Escape hatch — the inner `KeycloakAdmin` (every generated method, representation access). A documented hiding
@@ -1475,5 +1675,369 @@ mod tests {
             7,
             "점 조각은 보내지 않는다"
         );
+    }
+
+    // ── 클라이언트 역할 · 시크릿 · 사용자의 자격 증명 · 세션 ──
+    // 동사 · 날 대상(자리마다 인코딩 · 점 조각 거부)은 `tests/admin_path_segment.rs`, crate 와 같은 와이어인지는
+    // `tests/admin_response_body.rs` 가 잰다. 여기선 본문 · 읽은 값 · 상태의 분류 · 비밀이 오류에 없는지를 본다.
+
+    /// 받은 admin 요청 하나 — 동사 · 경로 · 본문.
+    async fn only_request(server: &MockServer) -> (String, String, String) {
+        let seen = server.received_requests().await.unwrap();
+        assert_eq!(seen.len(), 1, "정확히 한 요청");
+        (
+            seen[0].method.to_string(),
+            seen[0].url.path().to_string(),
+            String::from_utf8(seen[0].body.clone()).unwrap(),
+        )
+    }
+
+    async fn answering(status: u16, body: Option<serde_json::Value>) -> MockServer {
+        let server = MockServer::start().await;
+        let reply = ResponseTemplate::new(status);
+        Mock::given(wiremock::matchers::any())
+            .respond_with(match body {
+                Some(json) => reply.set_body_json(json),
+                None => reply,
+            })
+            .mount(&server)
+            .await;
+        server
+    }
+
+    /// ⚠️ 빈 역할 목록은 본문 `[]` 그대로 나간다 — Keycloak 26.6 은 역할 매핑 DELETE 의 본문이 `null` · 빈 본문 · 없음이면
+    /// 그 사용자의 매핑을 **전부** 지우고 204 를 낸다(실측). `null` 인 목록은 타입이 막는다(`Vec`).
+    #[tokio::test]
+    async fn an_empty_role_list_is_sent_as_an_empty_json_array() {
+        const REALM: &str = "/admin/realms/it-realm/users/u/role-mappings/realm";
+        const CLIENT: &str = "/admin/realms/it-realm/users/u/role-mappings/clients/c";
+        for (verb, target, call) in [
+            ("POST", REALM, 0),
+            ("DELETE", REALM, 1),
+            ("POST", CLIENT, 2),
+            ("DELETE", CLIENT, 3),
+        ] {
+            let server = answering(204, None).await;
+            let a = admin_against(&server);
+            match call {
+                0 => a.add_user_realm_roles("u", vec![]).await,
+                1 => a.remove_user_realm_roles("u", vec![]).await,
+                2 => a.add_user_client_roles("u", "c", vec![]).await,
+                _ => a.remove_user_client_roles("u", "c", vec![]).await,
+            }
+            .unwrap();
+            assert_eq!(
+                only_request(&server).await,
+                (verb.into(), target.into(), "[]".into())
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn client_role_mapping_writes_send_the_representations_as_a_json_array() {
+        for verb in ["POST", "DELETE"] {
+            let server = answering(204, None).await;
+            let a = admin_against(&server);
+            let roles = vec![role_rep("r-1", "reader"), role_rep("r-2", "writer")];
+            if verb == "POST" {
+                a.add_user_client_roles("u", "c", roles).await.unwrap();
+            } else {
+                a.remove_user_client_roles("u", "c", roles).await.unwrap();
+            }
+            let (sent_verb, _, body) = only_request(&server).await;
+            assert_eq!(sent_verb, verb);
+            assert_eq!(
+                body,
+                r#"[{"id":"r-1","name":"reader"},{"id":"r-2","name":"writer"}]"#
+            );
+        }
+    }
+
+    /// 경로는 현재 이름, 본문은 새 이름 — 합치면 rename 이 조용한 no-op 이 된다.
+    #[tokio::test]
+    async fn update_client_role_addresses_by_current_name_not_by_the_body() {
+        let server = answering(204, None).await;
+        admin_against(&server)
+            .update_client_role(
+                "c",
+                "old-role",
+                RoleRepresentation {
+                    name: Some("new-role".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            only_request(&server).await,
+            (
+                "PUT".into(),
+                "/admin/realms/it-realm/clients/c/roles/old-role".into(),
+                r#"{"name":"new-role"}"#.into()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn create_client_role_posts_the_representation() {
+        let server = answering(201, None).await;
+        admin_against(&server)
+            .create_client_role("c", role_rep("r-1", "reader"))
+            .await
+            .unwrap();
+        assert_eq!(
+            only_request(&server).await,
+            (
+                "POST".into(),
+                "/admin/realms/it-realm/clients/c/roles".into(),
+                r#"{"id":"r-1","name":"reader"}"#.into()
+            )
+        );
+    }
+
+    /// 본문은 정확히 셋이다 — `type` · `value` · `temporary`.
+    #[tokio::test]
+    async fn reset_user_password_sends_exactly_type_value_and_temporary() {
+        for temporary in [false, true] {
+            let server = answering(204, None).await;
+            admin_against(&server)
+                .reset_user_password("u", "fake-password", temporary)
+                .await
+                .unwrap();
+            let (verb, target, body) = only_request(&server).await;
+            assert_eq!(
+                (verb.as_str(), target.as_str()),
+                ("PUT", "/admin/realms/it-realm/users/u/reset-password")
+            );
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+                serde_json::json!({"type":"password","value":"fake-password","temporary":temporary})
+            );
+        }
+    }
+
+    /// 재발급 · 로그아웃은 본문이 없다 · 시크릿 둘은 crate 의 자격 증명 표현이고 공개 클라이언트의 조회에는 값이 없다.
+    #[tokio::test]
+    async fn the_client_secret_calls_and_logout_send_no_body() {
+        const SECRET: &str = "/admin/realms/it-realm/clients/c/client-secret";
+        let fake = serde_json::json!({"type":"secret","value":"fake-secret"});
+
+        let server = answering(200, Some(fake.clone())).await;
+        let got = admin_against(&server).get_client_secret("c").await.unwrap();
+        assert_eq!(got.value.as_deref(), Some("fake-secret"));
+        assert_eq!(
+            only_request(&server).await,
+            ("GET".into(), SECRET.into(), String::new())
+        );
+
+        let server = answering(200, Some(fake)).await;
+        let got = admin_against(&server)
+            .regenerate_client_secret("c")
+            .await
+            .unwrap();
+        assert_eq!(got.value.as_deref(), Some("fake-secret"));
+        assert_eq!(
+            only_request(&server).await,
+            ("POST".into(), SECRET.into(), String::new())
+        );
+
+        let server = answering(200, Some(serde_json::json!({"type":"secret"}))).await;
+        let got = admin_against(&server).get_client_secret("c").await.unwrap();
+        assert_eq!((got.type_.as_deref(), got.value), (Some("secret"), None));
+
+        let server = answering(204, None).await;
+        admin_against(&server).logout_user("u").await.unwrap();
+        assert_eq!(
+            only_request(&server).await,
+            (
+                "POST".into(),
+                "/admin/realms/it-realm/users/u/logout".into(),
+                String::new()
+            )
+        );
+    }
+
+    /// 읽기 다섯이 돌려주는 값 — Keycloak 26.6 이 낸 본문의 모양 그대로.
+    #[tokio::test]
+    async fn the_reads_return_the_representations() {
+        let role =
+            serde_json::json!({"id":"r-1","name":"reader","clientRole":true,"containerId":"c"});
+        let server = answering(200, Some(role.clone())).await;
+        let got = admin_against(&server)
+            .get_client_role("c", "reader")
+            .await
+            .unwrap();
+        assert_eq!(
+            (got.name.as_deref(), got.client_role),
+            (Some("reader"), Some(true))
+        );
+
+        let server = answering(200, Some(serde_json::json!([role]))).await;
+        let a = admin_against(&server);
+        assert_eq!(
+            a.client_roles("c", 0, 10).await.unwrap()[0].id.as_deref(),
+            Some("r-1")
+        );
+        assert_eq!(
+            a.user_client_roles("u", "c").await.unwrap()[0]
+                .name
+                .as_deref(),
+            Some("reader")
+        );
+
+        let server = answering(
+            200,
+            Some(serde_json::json!([{"id":"k","type":"password","createdDate":1797946305664i64,"credentialData":"{}"}])),
+        )
+        .await;
+        let got = admin_against(&server).user_credentials("u").await.unwrap();
+        assert_eq!(
+            (got[0].type_.as_deref(), got[0].created_date),
+            (Some("password"), Some(1_797_946_305_664))
+        );
+
+        let server = answering(
+            200,
+            Some(
+                serde_json::json!([{"id":"s","username":"ada","userId":"u","ipAddress":"127.0.0.1",
+                "start":1797946305000i64,"lastAccess":1797946305000i64,"rememberMe":false,
+                "clients":{"c":"app"},"transientUser":false}]),
+            ),
+        )
+        .await;
+        let got = admin_against(&server).user_sessions("u").await.unwrap();
+        assert_eq!(
+            (got[0].username.as_deref(), got[0].last_access),
+            (Some("ada"), Some(1_797_946_305_000))
+        );
+        assert_eq!(
+            got[0].clients.as_ref().unwrap()["c"].to_string(),
+            "app".to_string()
+        );
+    }
+
+    /// 열다섯 모두 상태로 분류한다 — 404 · 403 · 409(생성의 이름 충돌).
+    #[tokio::test]
+    async fn the_client_role_credential_and_session_methods_map_statuses() {
+        for status in [404u16, 403, 409] {
+            let server = answering(status, None).await;
+            let a = admin_against(&server);
+            let got: [(&str, Result<()>); 15] = [
+                ("client_roles", a.client_roles("c", 0, 1).await.map(drop)),
+                (
+                    "get_client_role",
+                    a.get_client_role("c", "n").await.map(drop),
+                ),
+                (
+                    "create_client_role",
+                    a.create_client_role("c", role_rep("i", "n")).await,
+                ),
+                (
+                    "update_client_role",
+                    a.update_client_role("c", "n", role_rep("i", "n")).await,
+                ),
+                ("delete_client_role", a.delete_client_role("c", "n").await),
+                (
+                    "get_client_secret",
+                    a.get_client_secret("c").await.map(drop),
+                ),
+                (
+                    "regenerate_client_secret",
+                    a.regenerate_client_secret("c").await.map(drop),
+                ),
+                (
+                    "user_client_roles",
+                    a.user_client_roles("u", "c").await.map(drop),
+                ),
+                (
+                    "add_user_client_roles",
+                    a.add_user_client_roles("u", "c", vec![]).await,
+                ),
+                (
+                    "remove_user_client_roles",
+                    a.remove_user_client_roles("u", "c", vec![]).await,
+                ),
+                (
+                    "reset_user_password",
+                    a.reset_user_password("u", "p", false).await,
+                ),
+                ("user_credentials", a.user_credentials("u").await.map(drop)),
+                (
+                    "delete_user_credential",
+                    a.delete_user_credential("u", "k").await,
+                ),
+                ("user_sessions", a.user_sessions("u").await.map(drop)),
+                ("logout_user", a.logout_user("u").await),
+            ];
+            for (name, result) in got {
+                let ok = match status {
+                    404 => matches!(result, Err(KeycloakError::Admin(AdminError::NotFound))),
+                    403 => matches!(result, Err(KeycloakError::Admin(AdminError::Forbidden))),
+                    _ => matches!(result, Err(KeycloakError::Admin(AdminError::Conflict))),
+                };
+                assert!(ok, "{name} {status}: {result:?}");
+            }
+        }
+    }
+
+    /// 오류의 `Display` · `Debug` 와 그 원인 사슬 전부.
+    fn rendered(e: &(dyn std::error::Error + 'static)) -> String {
+        let mut out = String::new();
+        let mut at = Some(e);
+        while let Some(e) = at {
+            out.push_str(&format!("{e}\n{e:?}\n{e:#?}\n"));
+            at = e.source();
+        }
+        out
+    }
+
+    /// 비밀번호와 시크릿 값은 오류 어디에도 없다 — (a) 정책 400 · (b) 본문이 비밀번호를 되돌려 주는 500 · (c) 시크릿이 든
+    /// 잘린 JSON 의 200(조회 · 재발급). 서버가 받은 본문에 비밀번호가 있었는지도 본다(없으면 (b) 가 공허하다).
+    #[tokio::test]
+    async fn passwords_and_client_secrets_never_reach_an_error() {
+        const FAKE: &str = "fake-value-not-a-secret";
+        for (status, body) in [
+            (
+                400,
+                serde_json::json!({"error":"invalidPasswordMinLengthMessage","error_description":"Invalid password: minimum length 8."}),
+            ),
+            (
+                500,
+                serde_json::json!({"error": format!("cannot store {FAKE}")}),
+            ),
+        ] {
+            let server = answering(status, Some(body)).await;
+            let e = admin_against(&server)
+                .reset_user_password("u", FAKE, false)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(&e, KeycloakError::Admin(AdminError::Other { status: s }) if *s == status),
+                "{e:?}"
+            );
+            assert!(
+                !rendered(&e).contains(FAKE),
+                "{status}: 오류가 비밀번호를 담았다"
+            );
+            assert!(only_request(&server).await.2.contains(FAKE));
+        }
+
+        let server = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(200).set_body_raw(
+                format!(r#"{{"type":"secret","value":"{FAKE}""#),
+                "application/json",
+            ))
+            .mount(&server)
+            .await;
+        let a = admin_against(&server);
+        for result in [
+            a.get_client_secret("c").await,
+            a.regenerate_client_secret("c").await,
+        ] {
+            let e = result.expect_err("잘린 JSON 은 오류다");
+            assert!(matches!(&e, KeycloakError::Transport(m) if m == UNDECODABLE_BODY));
+            assert!(!rendered(&e).contains(FAKE), "오류가 시크릿을 담았다");
+        }
     }
 }

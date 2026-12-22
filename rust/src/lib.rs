@@ -33,11 +33,11 @@ pub use tokens::{AuthorizationRequest, IntrospectionResult, TokenSet, ValidatedT
 // admin 파사드를 호출할 수 있다(공개 퀵스타트가 그대로는 컴파일되지 않는다).
 
 /// The representation types that the admin facade exposes, unchanged, as its data model (a mirror of `keycloak::types`).
-/// These are all five that appear in admin.rs's public signatures.
+/// These are all seven that appear in admin.rs's public signatures.
 pub mod types {
     pub use keycloak::types::{
-        ClientRepresentation, GroupRepresentation, RealmRepresentation, RoleRepresentation,
-        UserRepresentation,
+        ClientRepresentation, CredentialRepresentation, GroupRepresentation, RealmRepresentation,
+        RoleRepresentation, UserRepresentation, UserSessionRepresentation,
     };
 }
 
