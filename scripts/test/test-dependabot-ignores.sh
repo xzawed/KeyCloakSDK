@@ -61,6 +61,13 @@ assert_contains "$OUT" 'node/src/auth.ts' 'auth.ts 를 말한다'
 fresh; mkdir -p "$T/node/src/admin"; printf "export async function f() {\n  const { fetch } = await import(\"undici\")\n  return fetch\n}\n" > "$T/node/src/admin/http.ts"; guard
 assert_eq 1 "$RC" '하위 디렉터리의 동적 import("undici") 도 exit 1'
 assert_contains "$OUT" 'node/src/admin/http.ts' 'admin/http.ts 를 말한다'
+# .tsx 도 본다 · 문자열 속 "/*" 가 그 사이 코드를 숨기지 못한다(Grok 레그 — 둘 다 초록이었다).
+fresh; printf "import { fetch } from 'undici'\nexport const f = fetch\n" > "$T/node/src/view.tsx"; guard
+assert_eq 1 "$RC" '.tsx 의 undici import 도 exit 1'
+assert_contains "$OUT" 'node/src/view.tsx' 'view.tsx 를 말한다'
+fresh; printf "const a = \"/*\"\nimport { fetch } from 'undici'\nconst b = \"*/\"\n" > "$T/node/src/trick.ts"; guard
+assert_eq 1 "$RC" '문자열 속 "/*" ... "*/" 사이의 import 도 exit 1'
+assert_contains "$OUT" 'node/src/trick.ts' 'trick.ts 를 말한다'
 # 대조군 — 주석 속 'undici' 는 코드가 아니다(블록 · 줄 주석 둘 다).
 fresh; printf "/**\n * see 'undici' docs\n */\n// from 'undici'\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
 assert_eq 0 "$RC" "주석 속 'undici' 만 있는 파일은 초록 ($OUT)"

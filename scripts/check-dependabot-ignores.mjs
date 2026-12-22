@@ -125,13 +125,15 @@ const facts = {
   // 요청을 내장 fetch 로 보내고 undici 에서는 Agent 만 가져오는가 — node/src 전체에서 'undici' 지정자가 나오는 자리는
   // connect-pool.ts 의 `import { Agent } from 'undici'` 하나뿐이어야 한다. connect-pool.ts 만 보면 auth.ts · admin/http.ts 가
   // undici 의 fetch 로 옮겨도 초록이었다(Cursor Bugbot, #1528). 어긋난 자리를 한 줄로 돌려준다(없으면 null).
+  // ⚠️ 안전 쪽으로 빨갛다 — 큰따옴표 · 줄 나눔 · 꼬리 주석이 붙은 Agent import, 문자열 속 'undici' 도 「다시 판정」이다.
   undiciOffAgent: (r) => {
-    const files = r.list('node/src').filter((f) => /\.(m|c)?[jt]s$/.test(f))
+    const files = r.list('node/src').filter((f) => /\.(m|c)?[jt]sx?$/.test(f))
     if (!files.includes('node/src/connect-pool.ts')) throw new Unreadable('node/src/connect-pool.ts 가 목록에 없다')
     let agent = 0
     for (const f of files) {
-      // 블록 주석(문서 주석의 `undici` 같은 낱말)을 걷고 줄 주석도 걷는다 — 남는 것은 코드다.
-      const text = noComments(r(f).replace(/\/\*[\s\S]*?\*\//g, ''), '//')
+      // 주석 줄(`//` · `/*` · 문서 주석의 `*`로 시작)만 건너뛴다. 블록 주석을 정규식으로 걷으면 문자열 속 "/*" 가 그 사이
+      // 코드를 지워 초록이었다(Grok 레그) — 줄 단위로 본다.
+      const text = r(f).split(/\r?\n/).filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n')
       for (const m of text.matchAll(/^.*['"`]undici(\/[^'"`]*)?['"`].*$/gm)) {
         const line = m[0].trim()
         if (f === 'node/src/connect-pool.ts' && /^import\s*(type\s*)?\{\s*Agent\s*\}\s*from\s*'undici'\s*;?$/.test(line)) agent++
