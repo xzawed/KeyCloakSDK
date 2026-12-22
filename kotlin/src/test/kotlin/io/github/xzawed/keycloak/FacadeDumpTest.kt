@@ -431,6 +431,8 @@ internal suspend fun dumpRoots(
             "realms()" to admin.realms(),
             "roles()" to admin.roles(),
             "groups()" to admin.groups(),
+            "forRealm()" to admin.forRealm("other"),
+            "forRealm().users()" to admin.forRealm("other").users(),
             "createAuthorizationRequest" to ar,
             "clientCredentialsToken" to cc,
             "exchangeCode" to exchanged,

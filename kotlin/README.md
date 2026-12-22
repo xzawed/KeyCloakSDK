@@ -128,6 +128,15 @@ users.resetPassword(userId, newPassword, temporary = true)     // must be change
 users.logout(userId)                                           // ends all sessions; also sessions, credentials, deleteCredential
 ```
 
+To work on another realm with the same client, take its resources from `admin.forRealm(name)`:
+
+```kotlin
+val customers = admin.forRealm("customers")                    // users(), clients(), roles(), groups()
+val id = customers.users().create(user)
+```
+
+The token still comes from the configured realm, so the client's service account needs admin rights in the other realm (for example, a client in `master`). The realm collection and `raw()` stay on the admin client, and a name the config refuses throws `KeycloakConfigException`. ⚠️ Pass a realm name your application chose, never one taken from a request — the service account's rights decide what the server allows, and with a `master` account that is every realm.
+
 Admin failures surface as the sealed `KeycloakAdminException` (`NotFound` / `Conflict` / `Forbidden` / `Other`, each carrying `status`), or `KeycloakTransportException` on a network failure — so a `when` over them is exhaustive.
 
 ## Security defaults

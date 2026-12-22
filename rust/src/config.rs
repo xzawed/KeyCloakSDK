@@ -33,6 +33,26 @@ pub struct KeycloakConfig {
     pub redirect_uri: Option<String>,
 }
 
+fn realm_present(realm: &str) -> Result<()> {
+    if realm.trim().is_empty() {
+        return Err(KeycloakError::Config("realm is required".into()));
+    }
+    Ok(())
+}
+
+/// The rule for a realm name an application configures: [`KeycloakConfig::new`] and `AdminClient::for_realm`.
+/// A realm of exactly "." or ".." is a dot path segment: the URL parser folds it, so the token request went to
+/// `/realms/protocol/...` or `/protocol/...` instead of the realm's endpoint.
+pub(crate) fn check_realm(realm: &str) -> Result<()> {
+    realm_present(realm)?;
+    if realm == "." || realm == ".." {
+        return Err(KeycloakError::Config(
+            r#"realm cannot be "." or "..""#.into(),
+        ));
+    }
+    Ok(())
+}
+
 impl KeycloakConfig {
     /// Validates the required values and stores `server_url` in its canonical form (lowercase scheme, host verbatim,
     /// default or zero-padded port normalised, trailing slash stripped). `server_url` must be an absolute http(s) URL
@@ -50,19 +70,11 @@ impl KeycloakConfig {
         if server_url.trim().is_empty() {
             return Err(KeycloakError::Config("server_url is required".into()));
         }
-        if realm.trim().is_empty() {
-            return Err(KeycloakError::Config("realm is required".into()));
-        }
+        realm_present(&realm)?;
         if client_id.trim().is_empty() {
             return Err(KeycloakError::Config("client_id is required".into()));
         }
-        // A realm of exactly "." or ".." is a dot path segment: the URL parser folds it, so the token request went to
-        // `/realms/protocol/...` or `/protocol/...` instead of the realm's endpoint.
-        if realm == "." || realm == ".." {
-            return Err(KeycloakError::Config(
-                r#"realm cannot be "." or "..""#.into(),
-            ));
-        }
+        check_realm(&realm)?;
         check_server_url(&server_url)?;
         Ok(Self {
             server_url: canonical_server_url(&server_url),

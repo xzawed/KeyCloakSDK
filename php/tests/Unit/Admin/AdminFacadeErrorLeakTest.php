@@ -224,24 +224,29 @@ final class AdminFacadeErrorLeakTest extends TestCase
     }
 
     /**
-     * `AdminClient` 가 내주는 자원 클래스의 공개 메서드 전부 — `짧은클래스::메서드 => [클래스, 메서드]`.
+     * `AdminClient` 가 (`forRealm()` 의 보기를 거쳐서도) 내주는 자원 클래스의 공개 메서드 전부 — `짧은클래스::메서드 => [클래스, 메서드]`.
      *
      * @return array<string, array{0: class-string, 1: string}>
      */
     private static function facadeMethods(): array
     {
         $out = [];
-        foreach ((new \ReflectionClass(AdminClient::class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $accessor) {
-            $type = $accessor->getReturnType();
-            if (!$type instanceof \ReflectionNamedType || !str_starts_with($type->getName(), 'Xzawed\\Keycloak\\Admin\\')) {
-                continue;   // raw() 는 fschmtt 를 그대로 내준다(§4(b) 탈출구) — 파사드가 아니다.
-            }
-            $class = $type->getName();
-            self::assertTrue(class_exists($class));
-            $rc = new \ReflectionClass($class);
+        $classes = [AdminClient::class];
+        for ($i = 0; $i < \count($classes); $i++) {
+            $rc = new \ReflectionClass($classes[$i]);
             foreach ($rc->getMethods(\ReflectionMethod::IS_PUBLIC) as $m) {
-                if (!$m->isStatic() && !str_starts_with($m->getName(), '__') && $m->getDeclaringClass()->getName() === $class) {
-                    $out[$rc->getShortName() . '::' . $m->getName()] = [$class, $m->getName()];
+                if ($m->isStatic() || str_starts_with($m->getName(), '__') || $m->getDeclaringClass()->getName() !== $classes[$i]) {
+                    continue;
+                }
+                $type = $m->getReturnType();
+                if ($type instanceof \ReflectionNamedType && str_starts_with($type->getName(), 'Xzawed\\Keycloak\\Admin\\')) {
+                    // 접근자다(users() · forRealm() …) — 요청을 안 낸다. 그것이 내주는 클래스를 이어서 훑는다.
+                    self::assertTrue(class_exists($type->getName()));
+                    if (!\in_array($type->getName(), $classes, true)) {
+                        $classes[] = $type->getName();
+                    }
+                } elseif ($i > 0) {   // AdminClient 의 raw() 는 fschmtt 를 그대로 내준다(§4(b) 탈출구) — 파사드가 아니다.
+                    $out[$rc->getShortName() . '::' . $m->getName()] = [$classes[$i], $m->getName()];
                 }
             }
         }

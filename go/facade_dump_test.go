@@ -220,6 +220,12 @@ func dumpRoots(t *testing.T) ([]dumpRoot, []string) {
 		t.Fatalf("injected admin: %v", err)
 	}
 
+	// 다른 realm 의 뷰 — 같은 provider(캐시된 토큰)를 쥔 자원 넷에 닿는다.
+	view, err := def.ForRealm("other")
+	if err != nil {
+		t.Fatalf("for realm: %v", err)
+	}
+
 	// 오류 타입 — 실제 실패 호출에서 얻는다(원인 사슬이 요청 본문의 비밀을 쥔다).
 	bad, err := New(Config{ServerURL: srv.URL, Realm: "bad", ClientID: "c", ClientSecret: dumpCanarySecret})
 	if err != nil {
@@ -260,7 +266,7 @@ func dumpRoots(t *testing.T) ([]dumpRoot, []string) {
 	roots := []dumpRoot{
 		{"New", c}, {"ClientCredentialsToken", ts}, {"BuildAuthorizationRequest", ar},
 		{"Introspect", ir}, {"Validate", vt}, {"NewClientCredentialsTokenProvider", prov},
-		{"NewAdminClient", injected}, {"AuthError", authErr}, {"TokenValidationError", valErr},
+		{"NewAdminClient", injected}, {"ForRealm", view}, {"AuthError", authErr}, {"TokenValidationError", valErr},
 		{"AdminError", adminErr}, {"TransportError", transportErr}, {"ConfigError", cfgErr},
 		{"New(TLSClientAuth)", tlsc}, {"Config(PrivateKeyJWT)", pkCfg}, {"New(PrivateKeyJWT)", pkc},
 	}

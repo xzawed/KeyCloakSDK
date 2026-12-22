@@ -31,6 +31,7 @@ from ..exceptions import KeycloakConfigError, KeycloakSdkError
 from ..oidc import OidcEndpoints
 from .clients import ClientsResource
 from .groups import GroupsResource
+from .realm_admin import RealmAdmin
 from .realms import RealmsResource
 from .roles import RolesResource
 from .users import UsersResource
@@ -127,6 +128,23 @@ class AdminClient:
     @property
     def groups(self) -> GroupsResource:
         return GroupsResource(self.raw)
+
+    def for_realm(self, realm: str) -> RealmAdmin:
+        """The users, clients, roles and groups of another realm, administered with this client's
+        token and connections — `admin.for_realm("tenant-a").users.get(user_id)`.
+
+        Only the realm in the request path changes. The token is still granted in the configured
+        realm to the configured client, so that service account needs admin rights in `realm`
+        (a client in the `master` realm can be given them for any realm). Sends no request. There is
+        nothing to close: closing this client ends the view too. This client and other views are
+        not affected. A name the configuration would refuse as `realm` raises the same
+        `KeycloakConfigError` here.
+
+        ⚠️ Pass a realm name your application chose, never one taken from a request: the service
+        account's rights decide what the server allows, and with a `master` account that is every
+        realm.
+        """
+        return RealmAdmin(realm, lambda: self.raw)
 
     def close(self) -> None:
         """Closes **both** sync `requests.Session`s of the underlying `KeycloakAdmin`.

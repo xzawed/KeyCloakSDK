@@ -103,6 +103,17 @@ An empty role Array changes nothing; the four mapping writes refuse `nil` with a
 
 When an admin resource call (not `raw`) gets HTTP 401, the SDK passes the bearer it sent to the token provider's optional `invalidate(token)` and raises the 401 error as before, without resending. The built-in provider then drops that token if it is still the cached one, so the next call fetches a new token. A provider of your own can implement `invalidate(token)` to do the same.
 
+### Another realm
+
+The admin resources work on the configured realm. `admin.for_realm` returns the same `users`, `clients`, `roles` and `groups` for another realm:
+
+```ruby
+tenant = client.admin.for_realm("tenant-a")
+tenant_user_id = tenant.users.create({ username: "alice", enabled: true })
+```
+
+The token still comes from the configured realm, so the service account needs admin rights in the other realm too — a client in the `master` realm can be given them for any realm. The view shares the client's token, connections and settings, sends nothing when it is created, and ends when the client is closed. ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide what the server allows, and with a `master` account that is every realm.
+
 ### Extra login parameters
 
 `create_authorization_request` takes `extra_params:`, added to the authorization URL:

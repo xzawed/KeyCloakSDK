@@ -74,16 +74,11 @@ module KeycloakSdk
       # with a space in it ("http://kc example.com") as URI::InvalidURIError. Neither is a ConfigError — both are
       # exceptions leaking out of the public API — so they are closed off at construction, and the canonical form is
       # kept: issuer, OIDC endpoints, JWKS, the admin base URL and its self-grant all derive from it.
-      @server_url = base_url("server_url", normalize_required("server_url", server_url))
+      @server_url = base_url("server_url", Required.text("server_url", server_url))
       # The public URL (issuer and authorization URL only), checked by the same rule. nil or exactly "" = server_url.
       @frontend_url = frontend_url.nil? || frontend_url == "" ? nil : base_url("frontend_url", frontend_url.to_s)
-      @realm = normalize_required("realm", realm)
-      # The realm is a path segment — exactly "." or ".." went out raw (realm ".." → `POST /realms/../protocol/…`)
-      # and a normalizing hop folds it onto another path. Refused here with the java · kotlin · go · python · php ·
-      # .NET message.
-      raise ConfigError, 'realm cannot be "." or ".."' if [".", ".."].include?(@realm)
-
-      @client_id = normalize_required("client_id", client_id)
+      @realm = Required.realm(realm)
+      @client_id = Required.text("client_id", client_id)
       @client_secret = client_secret
       @scopes = Array(scopes).freeze
       # Pin of the algorithms allowed for JWT signature verification (default RS256). Configurable for ES256/PS256
@@ -241,15 +236,6 @@ module KeycloakSdk
         host = "#{host}:#{digits}" unless digits == DEFAULT_PORTS[scheme]
       end
       "#{scheme}://#{host}#{rest}"
-    end
-
-    def normalize_required(name, value)
-      raise ConfigError, "#{name} is required" if value.nil?
-
-      str = value.to_s
-      raise ConfigError, "#{name} must not be blank" if str.strip.empty?
-
-      str
     end
 
     def positive(name, value)

@@ -1,6 +1,6 @@
 import KcAdminClient from '@keycloak/keycloak-admin-client'
 import type { CallOptions } from '../call-signal.js'
-import { revalidateForAdmin, type KeycloakConfig } from '../config.js'
+import { requireRealm, revalidateForAdmin, type KeycloakConfig } from '../config.js'
 import { ConnectPool } from '../connect-pool.js'
 import { sendableBearer, type TokenProvider } from '../token-provider.js'
 import { call } from './call.js'
@@ -24,6 +24,20 @@ export interface AdminResources {
   readonly realms: RealmsResource
   readonly roles: RolesResource
   readonly groups: GroupsResource
+}
+
+/** Options of the admin calls made through {@link AdminClient.withOptions}. */
+export interface AdminOptions extends CallOptions {
+  /**
+   * The realm whose users, clients, roles and groups the calls administer; `undefined` is the configured realm. Only the
+   * realm in the request path changes: the token still comes from the client's own token provider (the configured
+   * realm), so that service account needs admin rights in this realm too — a client in the `master` realm can be given
+   * them for any realm. `realms` is not bound to a realm and is the same either way.
+   *
+   * ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide what
+   * the server allows, and with a `master` account that is every realm.
+   */
+  realm?: string
 }
 
 function resources(http: AdminHttp, realm: string): AdminResources {
@@ -147,7 +161,11 @@ export class AdminClient {
    *
    * ```ts
    * const user = await admin.withOptions({ signal }).users.get(id)
+   * const tenantUser = await admin.withOptions({ realm: 'tenant-a' }).users.get(id)
    * ```
+   *
+   * `options.realm` administers another realm with this client's token and connections ({@link AdminOptions.realm}). A
+   * name the configuration would refuse as `realm` throws the same `KeycloakConfigError` here, before any request.
    *
    * If `options.signal` is already aborted a call sends nothing; if it aborts while the call waits for its token or its
    * request is in flight, the wait ends and the request is closed. Either way the call rejects with the signal's own
@@ -158,8 +176,10 @@ export class AdminClient {
    * all reject, so take a new one per operation. It costs no request and holds nothing to close; {@link raw} and
    * this client's own resources are not affected.
    */
-  withOptions(options: CallOptions): AdminResources {
-    return resources({ ...this.#http, signal: options.signal }, this.#realm)
+  withOptions(options: AdminOptions): AdminResources {
+    const { realm = this.#realm, signal } = options
+    requireRealm(realm)
+    return resources({ ...this.#http, signal }, realm)
   }
 
   /**

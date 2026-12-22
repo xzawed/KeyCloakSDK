@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from ._internal.client_assertion import SigningKey, parse_signing_key
 from ._internal.frames import scrub_frames
 from ._internal.jwt import VERIFIABLE_SIGNATURE_ALGORITHMS
+from ._internal.realm_segment import require_present, require_realm
 from ._internal.secrets import mask
 from .exceptions import KeycloakConfigError
 
@@ -254,9 +255,7 @@ class KeycloakConfig:
 
     def __post_init__(self) -> None:
         for name in ("server_url", "realm", "client_id"):
-            v = getattr(self, name)
-            if not v or not str(v).strip():
-                raise KeycloakConfigError(f"Missing required config: {name}")
+            require_present(name, getattr(self, name))
         _require_absolute_http_url(self.server_url)
         # 정규형으로 바꿔 둔다 — OIDC 엔드포인트 · JWKS · admin(기반 URL · 자기 그랜트)과
         # (frontend_url 이 없으면) issuer 가 전부 이 값에서 나온다(sync · aio 공통).
@@ -267,9 +266,7 @@ class KeycloakConfig:
             # None · 정확히 "" 는 미설정(= server_url)이라 검사하지 않는다(오늘과 같다).
             _require_absolute_http_url(self.frontend_url, "frontend_url")
             object.__setattr__(self, "frontend_url", _canonical_server_url(self.frontend_url))
-        # realm 은 관리자 경로 조각이다 — 정확히 "." / ".." 는 URL 정규화에서 다른 경로로 접힌다.
-        if self.realm in (".", ".."):
-            raise KeycloakConfigError('realm cannot be "." or ".."')
+        require_realm(self.realm)
         for name in ("scopes", "signature_algorithms"):
             # 문자열 하나는 글자마다 돈다 — `scopes="openid profile"` 이면 그랜트가
             # `scope="o p e n i d ..."` 를 보냈다. 빈 집합 검사보다 먼저다(`""` 도 문자열이다).

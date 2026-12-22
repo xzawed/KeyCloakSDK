@@ -11,6 +11,7 @@ export type { AuthorizationRequestOptions } from './extra-params.js'
 // 관리 파사드 + 리소스
 export {
   AdminClient,
+  type AdminOptions,
   type AdminResources,
   UsersResource,
   ClientsResource,

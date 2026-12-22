@@ -76,6 +76,17 @@ with KeycloakClient.create(config) as kc:
 
 `validate()` expects the token's `aud` to contain `client_id` by default, but a stock realm does not put the client id into a client-credentials token. Either set `expected_audience="my-api"` on the config to check the audience your tokens actually carry, or add an audience mapper to the client in Keycloak (Client scopes → dedicated scope → Add mapper → Audience). `expected_audience` applies to access tokens only: the id_token that `exchange_code(..., nonce=...)` verifies must always carry `client_id` in `aud` (OIDC Core §3.1.3.7).
 
+### Another realm
+
+The admin resources work on the configured realm. `admin.for_realm(...)` (sync and `aio`; it is not a coroutine) returns the same `users`, `clients`, `roles` and `groups` for another realm:
+
+```python
+tenant = kc.admin.for_realm("tenant-a")
+user_id = tenant.users.create({"username": "alice", "enabled": True})
+```
+
+The token still comes from the configured realm, so the service account needs admin rights in the other realm too — a client in the `master` realm can be given them for any realm. The view shares the client's token, connections and settings, sends nothing when it is created, and ends when the client is closed. ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide what the server allows, and with a `master` account that is every realm.
+
 ### Client authentication without a secret (`tls_client_auth`)
 
 A confidential client can authenticate by its TLS client certificate instead of a secret (RFC 8705 §2 — the Keycloak client authenticator "X509 Certificate"):

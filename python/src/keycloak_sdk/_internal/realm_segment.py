@@ -25,6 +25,20 @@ from ..exceptions import KeycloakConfigError
 UNENCODABLE_REALM = "realm has no valid UTF-8 encoding"
 
 
+def require_present(name: str, value: object) -> None:
+    """필수 설정 하나 — 없거나 빈 · 공백뿐인 값이면 `KeycloakConfigError`."""
+    if not value or not str(value).strip():
+        raise KeycloakConfigError(f"Missing required config: {name}")
+
+
+def require_realm(realm: str) -> None:
+    """realm 이름의 판정 — 설정의 realm 과 `for_realm` 의 것이 같은 규칙 · 같은 문구다. realm 은
+    관리자 경로 조각이다 — 정확히 "." / ".." 는 URL 정규화에서 다른 경로로 접힌다."""
+    require_present("realm", realm)
+    if realm in (".", ".."):
+        raise KeycloakConfigError('realm cannot be "." or ".."')
+
+
 def realm_segment(realm: str) -> str:
     """`realm` 이름을 issuer · OIDC 엔드포인트의 경로 조각으로 — Keycloak 이 쓰는 형태 그대로."""
     try:

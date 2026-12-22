@@ -701,6 +701,7 @@ private val HP_BUILDERS: List<HpBuilder> =
         HpBuilder("admin.realms()") { p, c -> hpClient(p, c).admin.realms() },
         HpBuilder("admin.roles()") { p, c -> hpClient(p, c).admin.roles() },
         HpBuilder("admin.groups()") { p, c -> hpClient(p, c).admin.groups() },
+        HpBuilder("admin.forRealm()") { p, c -> hpClient(p, c).admin.forRealm("other") },
         // private_key_jwt 설정의 클라이언트 — ClientAuthentication.PrivateKeyJwt 의 수신자는 이것에서만 닿는다(설정이 그 값을 쥔다)
         HpBuilder("KeycloakClient.create(private_key_jwt)") { p, c ->
             val pk = ClientAuthentication.PrivateKeyJwt(PkjwtFixtures.pem("rsa2048"))

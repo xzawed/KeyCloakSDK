@@ -15,6 +15,7 @@ use Xzawed\Keycloak\Internal\AdminTokenStorage;
 use Xzawed\Keycloak\Internal\BearerToken;
 use Xzawed\Keycloak\Internal\ClientAssertion;
 use Xzawed\Keycloak\Internal\ClientSecret;
+use Xzawed\Keycloak\Internal\RealmName;
 use Xzawed\Keycloak\Internal\RealmSegment;
 use Xzawed\Keycloak\Internal\TokenResponseCap;
 use Xzawed\Keycloak\KeycloakConfig;
@@ -28,6 +29,8 @@ final class AdminClient
 {
     private readonly Keycloak $kc;
     private readonly string $realm;
+    /** The configured realm's resources — the same assembly `forRealm()` returns. */
+    private readonly RealmAdmin $own;
     /** The admin token cache fschmtt uses — held here too so the dump guards (`FacadeDumpTest`) walk it. */
     private readonly AdminTokenStorage $tokens;
 
@@ -72,6 +75,7 @@ final class AdminClient
             // 그 응답의 `systemInfo` 를 숨겨, 감지가 실패하면 최소 권한 계정의 admin 호출이 전부 실패했다(`AdminServerVersionTest`).
             ->withVersion($config->adminServerVersion)
             ->build());
+        $this->own = new RealmAdmin($this->kc, $config->realm);
     }
 
     /**
@@ -85,14 +89,33 @@ final class AdminClient
         return ['realm' => $this->realm];
     }
 
+    /**
+     * The users, clients, roles and groups of another realm: `$admin->forRealm('customers')->users()`. Only the realm in the
+     * request path changes. The token is still obtained in the configured realm with the configured client, so that client's
+     * service account needs admin rights in the other realm (for example, a client in `master`). Nothing is sent by this call,
+     * and this client keeps using its configured realm.
+     *
+     * ⚠️ Pass a realm name your application chose, never one taken from a request: the rights of the service account decide
+     * what the server allows, and with a `master` account that is every realm.
+     *
+     * @param string $realm The realm NAME, not percent-encoded — it is sent as one path segment, as the configured realm is.
+     * @throws KeycloakConfigError when the name is one `KeycloakConfig` refuses (blank, `.` or `..`)
+     */
+    public function forRealm(string $realm): RealmAdmin
+    {
+        RealmName::check($realm);
+
+        return new RealmAdmin($this->kc, $realm);
+    }
+
     public function users(): UsersResource
     {
-        return new UsersResource($this->kc, $this->realm);
+        return $this->own->users();
     }
 
     public function clients(): ClientsResource
     {
-        return new ClientsResource($this->kc, $this->realm);
+        return $this->own->clients();
     }
 
     public function realms(): RealmsResource
@@ -102,12 +125,12 @@ final class AdminClient
 
     public function roles(): RolesResource
     {
-        return new RolesResource($this->kc, $this->realm);
+        return $this->own->roles();
     }
 
     public function groups(): GroupsResource
     {
-        return new GroupsResource($this->kc, $this->realm);
+        return $this->own->groups();
     }
 
     /** Escape hatch — the underlying fschmtt client (a documented hiding exception). */

@@ -112,6 +112,14 @@ await admin.Users.LogoutAsync(userId);                                      // e
 var secret = (await admin.Clients.RegenerateSecretAsync(clientUuid)).Value; // the old secret stops working at once
 ```
 
+`ForRealm` gives the same `Users`, `Clients`, `Roles` and `Groups` for another realm:
+
+```csharp
+var user = await admin.ForRealm("customers").Users.GetAsync(userId);
+```
+
+The access token still comes from the configured realm, so the service account needs rights in the other realm (for example an account in `master`). ⚠️ Pass a realm name your application chose, never one taken from a request: the account's rights decide what the server allows, and with a `master` account that can be every realm.
+
 When a facade call (not `Raw`) is answered HTTP 401, the token provider's optional `ITokenInvalidator.Invalidate(token)` hears the bearer that call sent; the built-in provider then drops that token if it is still the cached one, so the next call fetches a new one. The 401 call itself still fails and is not retried.
 
 ## Security defaults

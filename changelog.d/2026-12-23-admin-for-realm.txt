@@ -1,0 +1,4 @@
+langs: python dotnet ruby node rust java kotlin go php
+section: Added
+---
+다른 realm 의 사용자 · 클라이언트 · 역할 · 그룹을 같은 admin 클라이언트로 관리한다 — `forRealm(name)`(Python · Ruby · Rust `for_realm` · Go · .NET `ForRealm` · Node `withOptions({ realm })`). 바뀌는 것은 요청 경로의 realm 뿐이다: 토큰은 설정된 realm 에서 받은 하나를 함께 쓰므로 그 서비스 계정이 대상 realm 의 권한을 가져야 한다(예: `master` 의 클라이언트). 이름은 설정의 realm 과 같은 검사 · 인코딩을 지난다. ⚠️ 애플리케이션이 고른 이름만 넘긴다 — 요청에서 받은 이름을 그대로 넘기면 `master` 계정은 모든 realm 을 연다. 전에는 `raw()` 로 내려가야 했다.
