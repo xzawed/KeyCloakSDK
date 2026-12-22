@@ -51,8 +51,8 @@ func percentEncode(s string, keepApostrophe bool) string {
 	return string(out)
 }
 
-// realmPath is the configured realm as the path segment every realm-scoped facade call (users · clients · roles · groups)
-// sends: issuerSegment, the encoding the auth lane's URLs and the admin self-grant use (`%2e%2e` → `%252e%252e`,
+// realmPath is a.realm — the configured realm, or in a view the one ForRealm was given — as the path segment every
+// realm-scoped facade call (users · clients · roles · groups) sends: issuerSegment, the encoding the auth lane's URLs and the admin self-grant use (`%2e%2e` → `%252e%252e`,
 // `my realm` → `my%20realm`). gocloak concatenates it unescaped and url.Parse keeps it in RawPath, so it is sent once, as
 // is — measured by admin_self_grant_realm_test.go on the raw request target. The raw name sent `/admin/realms/%2e%2e/…`,
 // which Keycloak 26.6 answers 400 missingNormalization. Not pathSegment: a realm name the caller passes to the realms

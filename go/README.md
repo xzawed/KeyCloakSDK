@@ -135,6 +135,18 @@ err = admin.Users.Logout(ctx, userID)                           // ends all the 
 
 Also there: `Clients.Roles` / `UpdateRole` (current name first, so a rename works) / `DeleteRole` / `GetSecret`, and `Users.ClientRoles` / `RemoveClientRoles` / `Credentials` / `DeleteCredential` / `Sessions`. An empty or nil role list adds or removes nothing.
 
+`admin.ForRealm(realm)` gives the same `Users`, `Clients`, `Roles` and `Groups` for another realm:
+
+```go
+other, err := admin.ForRealm("customers")
+if err != nil {
+	return err // a *ConfigError: the name is empty, "." or ".."
+}
+user, err := other.Users.Get(ctx, userID)
+```
+
+The access token still comes from the configured realm, so the service account needs rights in the other realm (for example an account in `master`). ⚠️ Pass a realm name your application chose, never one taken from a request: the account's rights decide what the server allows, and with a `master` account that can be every realm.
+
 ## Client authentication
 
 `Config.ClientAuthentication` selects how the client authenticates to the token, introspection and logout endpoints.
@@ -180,7 +192,7 @@ client, err := keycloak.New(keycloak.Config{
 - **DoS-safe JWKS** — a fetched key set is used for 300 seconds; after that the next validation fetches it again as on a cold cache and fails if that fetch fails (expired keys are never used, not even during an IdP outage). Until then a refetch is triggered only by an unresolved key ID (rotation) and never by a bad signature, and is rate-limited by `Config.JwksMinRefetch` (default 30s), where 0 means the default (an explicit zero interval cannot be expressed before the next major) — so **while the key set is fresh**, no number of forged random `kid`s can make the SDK send more than one JWKS request per interval. A *failed* fetch is bounded separately: consecutive failures back off exponentially (0.2s, doubling, capped at 5s, with jitter), and inside that window the SDK **fails fast without contacting the IdP**. So a cold or expired cache during an IdP outage no longer turns every validation into a request (measured: 20 attempts → 1 request, down from 20). ⚠️ The SDK never sleeps — it returns the error immediately, so you decide how to pace retries.
 - **Secret handling** — `Config`, `TokenSet` and `AuthorizationRequest` mask secrets, tokens and the PKCE verifier fully (`***`, no prefix) in both `String()` and their `slog.LogValuer` hook; TLS verification is on by default and both connect and read timeouts are always applied.
 
-Masking covers this SDK's own `String()` methods, which `%v`/`%s` formatting reaches; its `GoString()` methods, which `%#v` reaches; its `Format` methods (`fmt.Formatter`), which every other verb reaches (`%d`, `%e`, `%t` … print fmt's wrong-verb form around the masked text, such as `%!d(keycloak.Config=Config{…})`); and its `LogValue() slog.Value` hook, which `log/slog`'s JSON and Text handlers reach. ⚠️ `%p` with a value (not a pointer) is the one case fmt handles before it calls any method, so it still prints the fields; `go vet` flags such a call. The masked types are `Config`, `TokenSet`, `AuthorizationRequest`, `*Client` (a copied `Client` value holds a mutex — `go vet` flags the copy — and prints its fields), `AuthClient`, `AdminClient` and the provider that `NewClientCredentialsTokenProvider` returns. It does not cover a third-party structured logger that reflects over the struct fields without honouring `slog.LogValuer` — masking is defence in depth, not a guarantee about your logs. (⚠️ This line used to say `%#v` was *not* covered; `GoString()` landed on all three masked types and [SECURITY.md](../SECURITY.md) already said so.)
+Masking covers this SDK's own `String()` methods, which `%v`/`%s` formatting reaches; its `GoString()` methods, which `%#v` reaches; its `Format` methods (`fmt.Formatter`), which every other verb reaches (`%d`, `%e`, `%t` … print fmt's wrong-verb form around the masked text, such as `%!d(keycloak.Config=Config{…})`); and its `LogValue() slog.Value` hook, which `log/slog`'s JSON and Text handlers reach. ⚠️ `%p` with a value (not a pointer) is the one case fmt handles before it calls any method, so it still prints the fields; `go vet` flags such a call. The masked types are `Config`, `TokenSet`, `AuthorizationRequest`, `*Client` (a copied `Client` value holds a mutex — `go vet` flags the copy — and prints its fields), `AuthClient`, `AdminClient`, `RealmAdmin` and the provider that `NewClientCredentialsTokenProvider` returns. It does not cover a third-party structured logger that reflects over the struct fields without honouring `slog.LogValuer` — masking is defence in depth, not a guarantee about your logs. (⚠️ This line used to say `%#v` was *not* covered; `GoString()` landed on all three masked types and [SECURITY.md](../SECURITY.md) already said so.)
 
 ## Versioning and support
 
