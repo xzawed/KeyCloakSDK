@@ -267,7 +267,15 @@ func TestE2ECodeExchange(t *testing.T) {
 	kc := webClient(t, serverURL, "it-web", nil)
 
 	t.Run("BindsTokensToTheNonceAndUser", func(t *testing.T) {
-		req, code := aliceLogin(t, kc)
+		const hint = "김 철수+a@ex.com"
+		req, err := kc.Auth.BuildAuthorizationRequestWithParams(itRedirectURI, map[string]string{"login_hint": hint})
+		if err != nil {
+			t.Fatalf("authorization request: %v", err)
+		}
+		if got := prefilledUsername(t, req); got != hint {
+			t.Fatalf("login_hint must pre-fill the username field: got %q, want %q", got, hint)
+		}
+		code := browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
 		alice := aliceID(ctx, t, serverURL)
 		var tokens, refreshed *keycloak.TokenSet
 		var afterLogout error

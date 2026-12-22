@@ -35,7 +35,7 @@ cd go && go build ./... && go test ./...
 
 ## Quickstart
 
-The SDK is synchronous, and every network method takes a `context.Context` as its first argument. `BuildAuthorizationRequest` needs no context, because it performs no I/O. It replaces the deprecated `CreateAuthorizationRequest`, which cannot report an invalid redirect URI.
+The SDK is synchronous, and every network method takes a `context.Context` as its first argument. `BuildAuthorizationRequest` and `BuildAuthorizationRequestWithParams` need no context, because they perform no I/O. They replace the deprecated `CreateAuthorizationRequest`, which cannot report an invalid redirect URI.
 
 ```go
 package main
@@ -91,6 +91,21 @@ func main() {
 ```
 
 A stock realm does **not** put the client id in a client-credentials token's `aud`, so step 2 fails until the audience matches. Either add an *Audience* protocol mapper to the client in Keycloak, or set `Config.ExpectedAudience` to the value your tokens actually carry (the API/resource name, when the token is meant for a resource server).
+
+To send a user to the login page, build the authorization URL. `BuildAuthorizationRequestWithParams` adds query parameters to it, such as `login_hint` (pre-fills the username) and `prompt`:
+
+```go
+req, err := client.Auth.BuildAuthorizationRequestWithParams("https://app.example.com/callback", map[string]string{
+	"login_hint": "alice@example.com",
+	"prompt":     "login",
+})
+if err != nil {
+	return err
+}
+// Keep req.State, req.Nonce and req.CodeVerifier for the callback, then redirect the browser to req.URL.
+```
+
+A parameter the SDK sets itself (`client_id`, `redirect_uri`, `scope`, `state`, …) or that must not be on this URL (`request`, `response_mode`, `client_secret`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, two names that differ only in case and a value that is not valid UTF-8 are refused with a `*ConfigError` that never quotes the value.
 
 Errors are values, not panics. Use `errors.Is` to match the sentinel errors `ErrNotFound` / `ErrConflict` / `ErrForbidden`, or `errors.As` to reach the concrete `*AuthError`, `*AdminError`, `*TokenValidationError` or `*TransportError`. On the token, introspection and admin-login requests, `*TransportError` means the request was not sent or the response did not arrive in full (network failure, timeout, a body cut short, a response over the size cap). On those requests, a response that arrived but is not usable is an `*AuthError`, whatever its HTTP status, so a token endpoint's 404 never matches `ErrNotFound`.
 
