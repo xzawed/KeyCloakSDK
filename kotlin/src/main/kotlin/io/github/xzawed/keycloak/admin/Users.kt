@@ -193,12 +193,13 @@ public class UsersResource internal constructor(
     ) {
         val userSegment = adminPathSegment(userId)
         val membership = memberships
-        if (membership != null) {
-            val path = "$userSegment/groups/${adminPathSegment(groupId)}"
-            adminCall { membership(path).join() }
-        } else {
-            val group = legacyPathSegment(groupId, "group id")
-            adminCall { user(userSegment, userId).joinGroup(group) }
+        val groupSegment = if (membership != null) adminPathSegment(groupId) else legacyPathSegment(groupId, "group id")
+        adminCall {
+            if (membership != null) {
+                membership("$userSegment/groups/$groupSegment").join()
+            } else {
+                user(userSegment, userId).joinGroup(groupSegment)
+            }
         }
     }
 
@@ -209,12 +210,13 @@ public class UsersResource internal constructor(
     ) {
         val userSegment = adminPathSegment(userId)
         val membership = memberships
-        if (membership != null) {
-            val path = "$userSegment/groups/${adminPathSegment(groupId)}"
-            adminCall { membership(path).leave() }
-        } else {
-            val group = legacyPathSegment(groupId, "group id")
-            adminCall { user(userSegment, userId).leaveGroup(group) }
+        val groupSegment = if (membership != null) adminPathSegment(groupId) else legacyPathSegment(groupId, "group id")
+        adminCall {
+            if (membership != null) {
+                membership("$userSegment/groups/$groupSegment").leave()
+            } else {
+                user(userSegment, userId).leaveGroup(groupSegment)
+            }
         }
     }
 
@@ -295,12 +297,14 @@ public class UsersResource internal constructor(
     ) {
         val userSegment = adminPathSegment(userId)
         val credential = credentialItems
-        if (credential != null) {
-            val path = "$userSegment/credentials/${adminPathSegment(credentialId)}"
-            adminCall { credential(path).remove() }
-        } else {
-            val id = legacyPathSegment(credentialId, "credential id")
-            adminCall { user(userSegment, userId).removeCredential(id) }
+        val credentialSegment =
+            if (credential != null) adminPathSegment(credentialId) else legacyPathSegment(credentialId, "credential id")
+        adminCall {
+            if (credential != null) {
+                credential("$userSegment/credentials/$credentialSegment").remove()
+            } else {
+                user(userSegment, userId).removeCredential(credentialSegment)
+            }
         }
     }
 
