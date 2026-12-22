@@ -79,15 +79,30 @@ internal static partial class BrowserLogin
     }
 
     /// <summary><c>&lt;form id="kc-form-login"&gt;</c> 의 action(속성 값의 <c>&amp;amp;</c> 는 푼다). 속성 순서는 가리지 않는다.</summary>
-    private static string? FormAction(string html)
+    private static string? FormAction(string html) => TagAttribute(html, FormTag(), LoginFormId, "action");
+
+    /// <summary><paramref name="request"/> 의 로그인 페이지를 GET 해 사용자명 칸에 이미 채워진 값을 돌려준다(<c>login_hint</c>).
+    /// 로그인 페이지가 아니면 실패한다.</summary>
+    public static async Task<string?> PrefilledUsernameAsync(AuthorizationRequest request)
     {
-        foreach (Match form in FormTag().Matches(html))
+        using var browser = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        using var page = await browser.GetAsync(request.Url);
+        var html = await page.Content.ReadAsStringAsync();
+        if (FormAction(html) is null)
+            throw FailException.ForFailure($"login page did not render:\n{Snippet(page, html)}");
+        return TagAttribute(html, InputTag(), "username", "value");
+    }
+
+    /// <summary><paramref name="tag"/> 에 맞는 태그 중 id 가 <paramref name="wantedId"/> 인 첫 태그의 속성 값.</summary>
+    private static string? TagAttribute(string html, Regex tag, string wantedId, string wanted)
+    {
+        foreach (Match match in tag.Matches(html))
         {
-            var attributes = Attribute().Matches(form.Value)
+            var attributes = Attribute().Matches(match.Value)
                 .GroupBy(a => a.Groups["name"].Value.ToLowerInvariant())
                 .ToDictionary(g => g.Key, g => WebUtility.HtmlDecode(g.First().Groups["value"].Value));
-            if (attributes.TryGetValue("id", out var id) && id == LoginFormId)
-                return attributes.GetValueOrDefault("action");
+            if (attributes.TryGetValue("id", out var id) && id == wantedId)
+                return attributes.GetValueOrDefault(wanted);
         }
         return null;
     }
@@ -97,6 +112,9 @@ internal static partial class BrowserLogin
 
     [GeneratedRegex("<form\\b[^>]*>", RegexOptions.IgnoreCase)]
     private static partial Regex FormTag();
+
+    [GeneratedRegex("<input\\b[^>]*>", RegexOptions.IgnoreCase)]
+    private static partial Regex InputTag();
 
     [GeneratedRegex("(?<name>[A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*\"(?<value>[^\"]*)\"")]
     private static partial Regex Attribute();
