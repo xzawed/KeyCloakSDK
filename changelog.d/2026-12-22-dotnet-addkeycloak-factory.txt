@@ -1,4 +1,4 @@
 langs: dotnet
 section: Added
 ---
-.NET: `AddKeycloak(Func<IServiceProvider, KeycloakConfig>)` 오버로드 — 설정을 컨테이너에서(예: `IOptions<KeycloakConfig>`) 받는다. 팩토리는 처음 해석될 때 한 번 돌고, 잘못된 설정은 그때 `KeycloakConfigException` 이다. 새 의존은 없다. 설정 바인딩은 목록 기본값에 덧붙인다(`SignatureAlgorithms` 에 `ES256` → `["RS256", "ES256"]`) — README 에 경고와 고정 방법을 적었다.
+.NET: `AddKeycloak(Func<IServiceProvider, KeycloakConfig>)` 오버로드 — 설정을 컨테이너에서(예: `IOptions<KeycloakConfig>`) 받는다. 팩토리는 처음 해석될 때 돌고(던졌으면 다음 해석에서 다시), 잘못된 설정은 그때 `KeycloakConfigException` 이다. 새 의존은 없다. 설정 바인딩은 목록 기본값에 덧붙인다(`SignatureAlgorithms` 에 `ES256` → `["RS256", "ES256"]`) — README 에 경고와 고정 방법을 적었다.

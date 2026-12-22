@@ -16,8 +16,9 @@ public static class ServiceCollectionExtensions
     /// <summary>Registers the same two singletons as <see cref="AddKeycloak(IServiceCollection, KeycloakConfig)"/>, with the
     /// config taken from the container — for example
     /// <c>services.AddKeycloak(sp =&gt; sp.GetRequiredService&lt;IOptions&lt;KeycloakConfig&gt;&gt;().Value)</c> after
-    /// <c>services.Configure&lt;KeycloakConfig&gt;(configuration.GetSection("Keycloak"))</c>. The factory runs once, when
-    /// <see cref="KeycloakConfig"/> or <see cref="KeycloakClient"/> is first resolved, so a missing or invalid setting
+    /// <c>services.Configure&lt;KeycloakConfig&gt;(configuration.GetSection("Keycloak"))</c>. The factory runs when
+    /// <see cref="KeycloakConfig"/> or <see cref="KeycloakClient"/> is first resolved, and once only if that succeeds (the
+    /// container caches no failure — a resolution after a throw runs it again). A missing or invalid setting therefore
     /// throws <see cref="KeycloakConfigException"/> there, not at registration; a factory that returns <c>null</c> throws
     /// <c>AddKeycloak config factory returned null</c>.
     /// <para>⚠️ Configuration binding adds to a list's default instead of replacing it: <c>SignatureAlgorithms:0 = ES256</c>

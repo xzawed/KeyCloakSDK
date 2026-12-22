@@ -72,7 +72,7 @@ Dependency injection is **optional** — `KeycloakClient.Create(config)` works s
 builder.Services.AddKeycloak(config); // registers KeycloakConfig + KeycloakClient as singletons
 ```
 
-To take the config from the container instead, for example from `appsettings.json` through `IOptions<KeycloakConfig>`, pass a factory. It runs once, when `KeycloakConfig` or `KeycloakClient` is first resolved, so a missing or invalid setting throws `KeycloakConfigException` there rather than at startup:
+To take the config from the container instead, for example from `appsettings.json` through `IOptions<KeycloakConfig>`, pass a factory. It runs when `KeycloakConfig` or `KeycloakClient` is first resolved (and again on a later resolution if it threw), so a missing or invalid setting throws `KeycloakConfigException` there rather than at startup:
 
 ```csharp
 builder.Services.Configure<KeycloakConfig>(builder.Configuration.GetSection("Keycloak"));

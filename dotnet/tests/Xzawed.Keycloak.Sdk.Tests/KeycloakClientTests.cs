@@ -85,6 +85,23 @@ public class KeycloakClientTests
     }
 
     [Fact]
+    public void AddKeycloak_factory_that_threw_runs_again_at_the_next_resolution()
+    {
+        var calls = 0;
+        var services = new ServiceCollection();
+        services.AddKeycloak(_ =>
+        {
+            calls++;
+            return new KeycloakConfig { ServerUrl = calls == 1 ? "" : "https://kc.example.com", Realm = "r", ClientId = "c" };
+        });
+        using var sp = services.BuildServiceProvider();
+        Assert.Throws<KeycloakConfigException>(() => sp.GetRequiredService<KeycloakClient>());
+        Assert.NotNull(sp.GetRequiredService<KeycloakClient>()); // the container caches no failure
+        sp.GetRequiredService<KeycloakClient>();
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public void AddKeycloak_factory_config_is_validated_at_resolution()
     {
         var services = new ServiceCollection();
