@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 290건 (열림 18)
+## C. 품질 부채 — 290건 (열림 17)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -526,13 +526,13 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [ ] `audit-1218-major-removals` **[L/S · 유예 — 다음 메이저]** java `TokenStore`(폐기 표시) · 비지 않는 `Optional` · .NET `Issuer` · go `Validator` 비공개화 · go 0 값 표현 · php `read()` 의 `$detectVersion`
 - [x] `audit-1218-duplication` **[L/S · 닫힘 2026-12-22 · P3]** 인코더 하나(5) · php `Scalar` · 둔 것은 PR 본문 · 재측정: jscpd
 - [x] `audit-1218-lifecycle-races` **[L/S · 닫힘 2026-12-19 · P2]** 닫은 뒤 admin 은 예외 · 재판정: `admin.?after.?(close|dispose)`
-- [ ] `audit-1218-reparse` **[L/S · P3]** 남은 것 kotlin 캐시 적중 디스패처 전환(16.9 µs · Nimbus 캐시 조회가 비공개라 설계부터) · 둠: 키(java 3.8 µs · rust 0.29 µs · 재판정 `jwk.?parsed.?once`) · 토큰 응답(그랜트마다 · node 17.9 µs · 셋 안 잼) · admin 본문(go 3.0 µs)
+- [x] `audit-1218-reparse` **[L/S · 닫힘 2026-12-23 · P3]** 둠: kotlin 캐시 적중 디스패처(16.9 µs — 되살릴 조건: Nimbus 가 캐시 적중을 공개) · 키(java 3.8 µs · rust 0.29 µs · 재판정 `jwk.?parsed.?once`) · 토큰 응답(node 17.9 µs) · admin 본문(go 3.0 µs)
 - [ ] `audit-1218-extensibility` **[L/M · 유예 — 다음 메이저 · P3]** rust `#[non_exhaustive]` · `Transport(String)`
 - [x] `audit-1218-correctness-misc` **[L/S · 닫힘 2026-12-19 · P2]** 판정은 PR 본문 · 재판정: `non_finite` · `single_string` · `expires_in_overflow` · `admin.?path.?segment` · `clock.?skew.?overflow` · `config.?(array.?copied|non.?string)`
 - [x] `node-authclient-direct-config-unchecked` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `AuthClient direct config`
 - [x] `rust-clock-skew-beyond-now-panics` **[L/S · 닫힘 2026-12-19 · P3]** leeway = min(skew, now) · 재판정: `clock_skew_beyond_now`
 
-## D. 원장 밖 — 111건 (열림 3)
+## D. 원장 밖 — 111건 (열림 2)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -575,7 +575,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `auth-surface-parity-unguarded` **[M/M · 닫힘 2026-12-15]** 갈림은 고치지 않고 `docs/reference/auth-surface.md` 두 표에 선언 — 가드 `check-auth-surface.mjs` 가 아홉 소스와 집합 대조
 - [x] `admin-family-scope-undeclared` **[M/S · 닫힘 2026-12-15]** admin-capability 의 Scope 절 — 가드 `check-admin-capability.mjs` 가 범위 밖 목록을 아홉 파사드와 대조
 - [x] `tenth-language-registration-registry` **[M/M · 기각 2026-12-15]** → `rejected.md` 「열 번째 언어 등록 지점 목록」
-- [ ] `admin-error-echoes-sent-password` **[L/S · 신규]** 서버 5xx 가 비밀번호를 되적으면 node · .NET · go · java(`users.create`) 예외에 실린다 — 실제로 되적는 자리는 못 봤다 · `node/src/admin/http.ts:261`
+- [x] `admin-error-echoes-sent-password` **[L/S · 기각 2026-12-23]** 26.6 은 거부 요청 47 꼴에서 보낸 비밀 값을 되적지 않았다 · 되살릴 조건: 값을 되적는 서버 · 프록시 실례 · `node/src/admin/http.ts:261`
 - [ ] `cross-cutting-http-capabilities` **[L/M]** User-Agent·프록시·재시도·로깅 훅이 9개 언어 전부 없다 — 횡단 HTTP 능력이 축에서 빠졌다 · `node/src/config.ts:7`
 - [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용) · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 536행
 
