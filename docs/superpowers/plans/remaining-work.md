@@ -527,7 +527,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `audit-1218-duplication` **[L/S · 닫힘 2026-12-22 · P3]** 인코더 하나(5) · php `Scalar` · 둔 것은 PR 본문 · 재측정: jscpd
 - [x] `audit-1218-lifecycle-races` **[L/S · 닫힘 2026-12-19 · P2]** 닫은 뒤 admin 은 예외 · 재판정: `admin.?after.?(close|dispose)`
 - [ ] `audit-1218-reparse` **[L/S · P3]** 남은 것 kotlin 캐시 적중 디스패처 전환(16.9 µs · Nimbus 캐시 조회가 비공개라 설계부터) · 둠: 키(java 3.8 µs · rust 0.29 µs · 재판정 `jwk.?parsed.?once`) · 토큰 응답(그랜트마다 · node 17.9 µs · 셋 안 잼) · admin 본문(go 3.0 µs)
-- [ ] `audit-1218-extensibility` **[L/M · P3 · 묶음]** node 로그인 추가 파라미터 · `AbortSignal` admin 쪽(auth 는 닫힘) · JVM 다른 realm 관리 · rust `#[non_exhaustive]` · `Transport(String)`
+- [ ] `audit-1218-extensibility` **[L/M · P3 · 묶음]** `AbortSignal` admin 쪽(auth 는 닫힘) · JVM 다른 realm 관리 · rust `#[non_exhaustive]` · `Transport(String)`
 - [x] `audit-1218-correctness-misc` **[L/S · 닫힘 2026-12-19 · P2]** 판정은 PR 본문 · 재판정: `non_finite` · `single_string` · `expires_in_overflow` · `admin.?path.?segment` · `clock.?skew.?overflow` · `config.?(array.?copied|non.?string)`
 - [x] `node-authclient-direct-config-unchecked` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `AuthClient direct config`
 - [x] `rust-clock-skew-beyond-now-panics` **[L/S · 닫힘 2026-12-19 · P3]** leeway = min(skew, now) · 재판정: `clock_skew_beyond_now`
