@@ -698,6 +698,12 @@ public sealed class HostilePathMatrixTests
         await using var p = await PrepareAsync(idp, row, builderOf, dumpTypes, boolArg);
         p.Cell.ResetLog(); // 뿌리를 만들며 나간 요청(admin 워밍업 등)은 이 메서드의 몫이 아니다
         var (_, err) = await InvokeAsync(row, p, null);
+        // void RequestRefresh() 는 조회를 기다리지 않는다 — IdentityModel 의 첫 RequestRefresh 는 Task.Run 으로 /certs 를 내고 그 전에
+        // 돌아온다. 그 요청이 스냅샷보다 먼저 닿느냐는 러너 속도 문제라(net8.0 CI 에서 한 번 JWKS_FETCH 로 갈려 콜드 축이 빨갰다),
+        // 이 행은 로그를 봉인하고 비운 뒤 본다: 호출이 503 을 볼 길이 없으니 콜드 JWKS 대상이 아니다. JwtValidator 의 길은 맨 위
+        // ForcedRefetch 의 RequestRefresh 이고, 그것은 콜드 캐시에서 조회하지 않는다(ForcedRefetchConfigurationManager.RequestRefresh).
+        if (row.Member is MethodInfo { Name: "RequestRefresh", ReturnType: var rt } && rt == typeof(void))
+            p.Cell.SealAndClear();
         var reqs = p.Cell.Snapshot();
         return (Classify(reqs, err is not null), reqs, Format(reqs, p.Cell.Universal), p.RecvName, err);
     }
@@ -1409,6 +1415,7 @@ public sealed class HostilePathMatrixTests
         private readonly List<Req> _reqs = new();
         private HostileResp? _tokenOverride;
         private bool _certsDown;
+        private bool _sealed;
 
         public Cell(Idp idp, string prefix, string baseUrl)
         {
@@ -1450,7 +1457,20 @@ public sealed class HostilePathMatrixTests
         public void Record(Req r)
         {
             lock (_gate)
-                _reqs.Add(r);
+            {
+                if (!_sealed)
+                    _reqs.Add(r);
+            }
+        }
+
+        /// <summary>이후 요청을 기록하지 않고 지금까지의 것을 비운다 — 기다리지 않는 호출이 남긴 백그라운드 요청을 그 행에서 뗀다.</summary>
+        public void SealAndClear()
+        {
+            lock (_gate)
+            {
+                _sealed = true;
+                _reqs.Clear();
+            }
         }
 
         public void ResetLog()
