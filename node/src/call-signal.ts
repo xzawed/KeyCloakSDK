@@ -50,9 +50,25 @@ export function deadlineSignal(ms: number, caller: AbortSignal | undefined): Abo
 }
 
 /**
- * What a failed call throws: the signal's reason when the caller aborted, else `wrapped()` (the lane's SDK error).
- * Checked after the failure, so an abort that lands while the SDK's own deadline fires still reads as the caller's.
+ * What a failed call throws: the signal's reason when the failure `e` **is** the caller's abort — the reason itself or a
+ * link of its cause chain (at most 8, as `transportInChain`; openid-client wraps a fetch rejection in
+ * `ClientError({ cause })`) — else `wrapped()`, the lane's SDK error.
+ *
+ * ⚠️ Not `signal.aborted` alone: a caller that aborts after the SDK's own deadline rejected the fetch, or after a 400
+ * `invalid_grant` was buffered, would turn that failure into its own reason (`test/unit/call-signal.test.ts`).
  */
-export function abortedOr(signal: AbortSignal | undefined, wrapped: () => unknown): unknown {
-  return signal?.aborted === true ? signal.reason : wrapped()
+export function abortedOr(
+  signal: AbortSignal | undefined,
+  e: unknown,
+  wrapped: () => unknown,
+): unknown {
+  if (signal?.aborted !== true) return wrapped()
+  const reason: unknown = signal.reason
+  let link: unknown = e
+  for (let depth = 0; depth < 8; depth += 1) {
+    if (link === reason) return reason
+    if (!(link instanceof Error)) break
+    link = link.cause
+  }
+  return wrapped()
 }

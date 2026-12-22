@@ -371,7 +371,7 @@ export class AuthClient {
         claims: response as Record<string, unknown>,
       }
     } catch (e) {
-      throw abortedOr(signal, () =>
+      throw abortedOr(signal, e, () =>
         failure('Token introspection failed', e, [this.#cfg.clientSecret, token]),
       )
     }
@@ -429,7 +429,7 @@ export class AuthClient {
         }),
       )
     } catch (e) {
-      throw abortedOr(signal, () =>
+      throw abortedOr(signal, e, () =>
         failure('Logout request error', e, [this.#cfg.clientSecret, refreshToken]),
       )
     }
@@ -442,7 +442,9 @@ export class AuthClient {
       try {
         await drainCapped(response.body)
       } catch (e) {
-        throw abortedOr(signal, () => failure(message, e, [this.#cfg.clientSecret, refreshToken]))
+        throw abortedOr(signal, e, () =>
+          failure(message, e, [this.#cfg.clientSecret, refreshToken]),
+        )
       }
       throw new KeycloakAuthError(message)
     }
@@ -557,7 +559,7 @@ export class AuthClient {
       const response = await withCallerSignal(signal, fn)
       return tokenSetFromResponse(response as unknown as Record<string, unknown>)
     } catch (e) {
-      throw abortedOr(signal, () => failure(message, e, sent))
+      throw abortedOr(signal, e, () => failure(message, e, sent))
     }
   }
 }
