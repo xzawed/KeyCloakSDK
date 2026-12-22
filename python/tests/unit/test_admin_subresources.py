@@ -3,9 +3,9 @@
 aio 두 레인. 경로의 조각 둘은 `test_admin_path_segment.py` 의 봉인 표로 자리마다 잰다.
 
 **빈 목록 규칙**(실측 Keycloak 26.6): `DELETE …/role-mappings/…` 는 본문 `[]` 이면 아무것도 지우지
-않지만 `null` · 빈 본문 · 본문 없음이면 그 사용자의 매핑을 **전부** 지운다(204). 그래서 역할 매핑
-쓰기 넷(realm · client 의 add · remove)의 빈 목록은 글자 그대로 `[]` 로 나가야 하고, `None` 은 토큰
-그랜트도 요청도 없이 `KeycloakTransportError("role list is null")` 다(전에는 python-keycloak 이
+않지만 `null` · 빈 본문 · 본문 없음이면 그 경로(realm · 그 클라이언트)의 매핑을 **전부**
+지운다(204). 그래서 역할 매핑 쓰기 넷(realm · client 의 add · remove)의 빈 목록은 글자 그대로
+`[]` 로 나가야 하고, `None` 은 토큰 그랜트도 요청도 없이 `KeycloakTransportError("role list is null")` 다(전에는 python-keycloak 이
 `[null]` 로 감싸 보냈다 — 실측 sync · aio).
 
 **비밀**: `reset_password` 의 비밀번호와 `get_secret` · `regenerate_secret` 의 값은 오류의 메시지 ·

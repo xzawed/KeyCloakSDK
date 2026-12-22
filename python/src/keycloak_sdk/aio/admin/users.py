@@ -79,7 +79,7 @@ class AsyncUsersResource:
     async def remove_realm_roles(self, user_id: str, roles: list[dict[str, Any]]) -> None:
         """Removes direct realm role mappings (role representations) from the user. An empty list
         removes nothing; `None` raises `KeycloakTransportError` (Keycloak would read a null body
-        as every mapping)."""
+        as every realm mapping)."""
         segment = path_segment(user_id)
         role_list(roles)
         await awrite_call(self._admin.a_delete_realm_roles_of_user(segment, roles))
@@ -129,7 +129,8 @@ class AsyncUsersResource:
     ) -> None:
         """Removes direct client role mappings from the user. `roles` are role representations,
         as for `add_client_roles`. An empty list removes nothing; `None` raises
-        `KeycloakTransportError` (Keycloak would read a null body as every mapping)."""
+        `KeycloakTransportError` (Keycloak would read a null body as every mapping of that
+        client)."""
         user = path_segment(user_id)
         client = path_segment(client_uuid)
         role_list(roles)
