@@ -1075,6 +1075,9 @@ fn drivers() -> Vec<Driver> {
         drv!("AdminClient::logout_user", Client, |k, c| {
             k.admin().logout_user(c.a()).await
         }),
+        drv!("AdminClient::for_realm", Client, |k, c| k
+            .admin()
+            .for_realm(c.a())),
         drv!("AdminClient::raw", Client, |k, c| k.admin().raw()),
         // ── 저수준 부품 ──
         drv!(

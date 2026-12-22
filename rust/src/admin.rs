@@ -18,7 +18,7 @@
 //! has no place to intercept the response.
 //! Coverage omit (network boundary) — CRUD is verified by the Task 11 integration test, and the request shape by the
 //! unit tests below and `tests/admin_response_body.rs`.
-use crate::config::KeycloakConfig;
+use crate::config::{KeycloakConfig, check_realm};
 use crate::error::{AdminError, KeycloakError, Result, token_content_type_is_json};
 use crate::jwks::TOKEN_RESPONSE_MAX_BYTES;
 use crate::path_segment::{self, segment};
@@ -70,8 +70,9 @@ fn unsendable() -> KeycloakError {
 }
 
 pub struct AdminClient {
-    /// `raw()` 탈출구 — crate 그대로다. 파사드는 이것을 거치지 않는다(같은 `http` 연결 풀을 쓴다).
-    admin: KeycloakAdmin<SdkTokenSupplier>,
+    /// `raw()` 탈출구 — crate 그대로다. 파사드는 이것을 거치지 않는다(같은 `http` 연결 풀을 쓴다). realm 을 쥐지 않으므로
+    /// [`Self::for_realm`] 의 클라이언트와 나눈다(crate 의 타입은 `Clone` 이 아니다).
+    admin: Arc<KeycloakAdmin<SdkTokenSupplier>>,
     http: reqwest::Client,
     token_provider: Arc<dyn TokenProvider>,
     /// crate 에 준 것과 같은 server_url — 요청 URL 이 crate 의 것과 같은 문자열이 된다.
@@ -189,7 +190,7 @@ impl AdminClient {
             http.clone(),
         );
         Self {
-            admin,
+            admin: Arc::new(admin),
             http,
             token_provider,
             url: config.server_url.clone(),
@@ -197,7 +198,39 @@ impl AdminClient {
         }
     }
 
-    /// `{server}/admin/realms/{realm}` — 설정된 realm 의 주소. realm 도 호출자 값과 같은 [`segment`] 를 지난다 — `.` · `..`
+    /// Returns a client for another realm that shares this one's HTTP client and token provider. The access token
+    /// still comes from the configured realm (same token cache, connection pool, timeouts and errors); only the realm
+    /// in the request path differs. The account needs rights in that realm; without them its calls fail as any
+    /// forbidden call does. This client and other ones made from it are not affected.
+    ///
+    /// Nothing is sent here. A name [`KeycloakConfig::new`] refuses — empty, `.` or `..` — is refused with the same
+    /// `KeycloakError::Config`.
+    ///
+    /// Every user, client, role and group method then works on `realm`, and [`Self::get_realm`] reads it. The other
+    /// realm methods ([`Self::create_realm`], [`Self::list_realms`], [`Self::update_realm`], [`Self::delete_realm`]) are
+    /// not bound to a realm and do the same on both, and [`Self::raw`] is the same client.
+    ///
+    /// ⚠️ Pass a realm name your application chose, never one taken from a request. The server allows whatever the
+    /// service account's rights allow, and for an account in the `master` realm that can be every realm.
+    ///
+    /// ```no_run
+    /// # async fn f(admin: &keycloak_sdk::AdminClient) -> Result<(), keycloak_sdk::KeycloakError> {
+    /// let user = admin.for_realm("customers")?.get_user("user-id").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn for_realm(&self, realm: &str) -> Result<AdminClient> {
+        check_realm(realm)?;
+        Ok(Self {
+            admin: Arc::clone(&self.admin),
+            http: self.http.clone(),
+            token_provider: Arc::clone(&self.token_provider),
+            url: self.url.clone(),
+            realm: realm.to_string(),
+        })
+    }
+
+    /// `{server}/admin/realms/{realm}` — 설정된 realm([`Self::for_realm`] 이면 준 realm)의 주소. realm 도 호출자 값과 같은 [`segment`] 를 지난다 — `.` · `..`
     /// 인 realm 은 요청 전에 거부된다.
     fn realm_url(&self) -> Result<String> {
         Ok(format!(
@@ -394,7 +427,8 @@ impl AdminClient {
     }
 
     // ── Realms ──
-    /// Gets the configured realm's top-level representation (nested Users/Clients not included).
+    /// Gets the configured realm's — or, on a client from [`Self::for_realm`], that realm's — top-level representation
+    /// (nested Users/Clients not included).
     pub async fn get_realm(&self) -> Result<RealmRepresentation> {
         self.fetch(self.http.get(self.realm_url()?)).await
     }

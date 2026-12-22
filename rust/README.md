@@ -173,6 +173,14 @@ let secret = admin.regenerate_client_secret(&client_uuid).await?.value; // the o
 
 `CredentialRepresentation` is the `keycloak` crate's type and its `Debug` prints the secret, so do not log it.
 
+`for_realm` returns an `AdminClient` for another realm:
+
+```rust
+let user = client.admin().for_realm("customers")?.get_user(&user_id).await?;
+```
+
+It shares the HTTP client and the access token, which still comes from the configured realm, so the service account needs rights in the other realm (for example an account in `master`). `get_realm` then reads that realm; the other realm methods and `raw()` are unchanged. ⚠️ Pass a realm name your application chose, never one taken from a request: the account's rights decide what the server allows, and with a `master` account that can be every realm.
+
 When an admin facade call gets HTTP 401, the facade passes the Bearer it sent to `TokenProvider::invalidate` and the call fails with `Admin(AdminError::Other { status: 401 })`, without a retry. The SDK's own provider then drops that token if it is still the cached one, so the next call fetches a new token. If you inject your own `TokenProvider` into `AdminClient::new`, implement `invalidate` to get the same behaviour; the default does nothing.
 
 ## Security defaults
