@@ -15,6 +15,7 @@ public sealed class KeycloakFixture : IAsyncLifetime
     private readonly KeycloakContainer _container = new KeycloakBuilder("quay.io/keycloak/keycloak:26.6")
         .WithResourceMapping(FilePath.Of(Path.GetFullPath("testdata/it-realm-realm.json")), DirectoryPath.Of("/opt/keycloak/data/import/"))
         .WithCommand("--import-realm")
+        .WithLabel("project", "keycloaksdk")
         .Build();
 
     public string BaseUrl { get; private set; } = string.Empty;

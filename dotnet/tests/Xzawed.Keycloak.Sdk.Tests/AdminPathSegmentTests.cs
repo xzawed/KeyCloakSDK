@@ -7,7 +7,8 @@ namespace Xzawed.Keycloak.Sdk.Tests;
 /// <summary>
 /// The fifteen facade methods that put a caller value into the admin path — get · update · delete × users · clients ·
 /// groups · roles (by name) · realms (by realm name) — and the seven relation methods (role mappings · group membership,
-/// nine value positions: join · leave take a user and a group), whose value sits mid-path, under the sealed rule of batch w:
+/// nine value positions: join · leave take a user and a group), whose value sits mid-path, and the fifteen for client roles,
+/// the client secret, client role mappings, credentials and sessions (twenty-two positions), under the sealed rule of batch w:
 /// <list type="bullet">
 /// <item>(a) <c>"."</c> and <c>".."</c> are refused before any admin request, as <see cref="KeycloakTransportException"/>
 /// with the message all nine SDKs share and no cause. Sent, the client resolved the dot segment onto the realm path, and
@@ -55,6 +56,29 @@ public sealed class AdminPathSegmentTests
         ["Users.LeaveGroupAsync(user)"] = new("DELETE", "/admin/realms/r/users/", (a, v) => a.Users.LeaveGroupAsync(v, "g"), "/groups/g"),
         ["Users.LeaveGroupAsync(group)"] = new("DELETE", "/admin/realms/r/users/u/groups/", (a, v) => a.Users.LeaveGroupAsync("u", v)),
         ["Groups.MembersAsync"] = new("GET", "/admin/realms/r/groups/", (a, v) => a.Groups.MembersAsync(v), "/members?first=0&max=100"),
+        // Client roles · client secret · client role mappings · credentials · sessions — a row per value position.
+        ["Clients.RolesAsync"] = new("GET", "/admin/realms/r/clients/", (a, v) => a.Clients.RolesAsync(v), "/roles"),
+        ["Clients.GetRoleAsync(client)"] = new("GET", "/admin/realms/r/clients/", (a, v) => a.Clients.GetRoleAsync(v, "n"), "/roles/n"),
+        ["Clients.GetRoleAsync(role)"] = new("GET", "/admin/realms/r/clients/c/roles/", (a, v) => a.Clients.GetRoleAsync("c", v)),
+        ["Clients.CreateRoleAsync"] = new("POST", "/admin/realms/r/clients/", (a, v) => a.Clients.CreateRoleAsync(v, new RoleRepresentation()), "/roles"),
+        ["Clients.UpdateRoleAsync(client)"] = new("PUT", "/admin/realms/r/clients/", (a, v) => a.Clients.UpdateRoleAsync(v, "n", new RoleRepresentation()), "/roles/n"),
+        ["Clients.UpdateRoleAsync(role)"] = new("PUT", "/admin/realms/r/clients/c/roles/", (a, v) => a.Clients.UpdateRoleAsync("c", v, new RoleRepresentation())),
+        ["Clients.DeleteRoleAsync(client)"] = new("DELETE", "/admin/realms/r/clients/", (a, v) => a.Clients.DeleteRoleAsync(v, "n"), "/roles/n"),
+        ["Clients.DeleteRoleAsync(role)"] = new("DELETE", "/admin/realms/r/clients/c/roles/", (a, v) => a.Clients.DeleteRoleAsync("c", v)),
+        ["Clients.GetSecretAsync"] = new("GET", "/admin/realms/r/clients/", (a, v) => a.Clients.GetSecretAsync(v), "/client-secret"),
+        ["Clients.RegenerateSecretAsync"] = new("POST", "/admin/realms/r/clients/", (a, v) => a.Clients.RegenerateSecretAsync(v), "/client-secret"),
+        ["Users.ClientRolesAsync(user)"] = new("GET", "/admin/realms/r/users/", (a, v) => a.Users.ClientRolesAsync(v, "c"), "/role-mappings/clients/c"),
+        ["Users.ClientRolesAsync(client)"] = new("GET", "/admin/realms/r/users/u/role-mappings/clients/", (a, v) => a.Users.ClientRolesAsync("u", v)),
+        ["Users.AddClientRolesAsync(user)"] = new("POST", "/admin/realms/r/users/", (a, v) => a.Users.AddClientRolesAsync(v, "c", Array.Empty<RoleRepresentation>()), "/role-mappings/clients/c"),
+        ["Users.AddClientRolesAsync(client)"] = new("POST", "/admin/realms/r/users/u/role-mappings/clients/", (a, v) => a.Users.AddClientRolesAsync("u", v, Array.Empty<RoleRepresentation>())),
+        ["Users.RemoveClientRolesAsync(user)"] = new("DELETE", "/admin/realms/r/users/", (a, v) => a.Users.RemoveClientRolesAsync(v, "c", Array.Empty<RoleRepresentation>()), "/role-mappings/clients/c"),
+        ["Users.RemoveClientRolesAsync(client)"] = new("DELETE", "/admin/realms/r/users/u/role-mappings/clients/", (a, v) => a.Users.RemoveClientRolesAsync("u", v, Array.Empty<RoleRepresentation>())),
+        ["Users.ResetPasswordAsync"] = new("PUT", "/admin/realms/r/users/", (a, v) => a.Users.ResetPasswordAsync(v, "p", false), "/reset-password"),
+        ["Users.CredentialsAsync"] = new("GET", "/admin/realms/r/users/", (a, v) => a.Users.CredentialsAsync(v), "/credentials"),
+        ["Users.DeleteCredentialAsync(user)"] = new("DELETE", "/admin/realms/r/users/", (a, v) => a.Users.DeleteCredentialAsync(v, "k"), "/credentials/k"),
+        ["Users.DeleteCredentialAsync(credential)"] = new("DELETE", "/admin/realms/r/users/u/credentials/", (a, v) => a.Users.DeleteCredentialAsync("u", v)),
+        ["Users.SessionsAsync"] = new("GET", "/admin/realms/r/users/", (a, v) => a.Users.SessionsAsync(v), "/sessions"),
+        ["Users.LogoutAsync"] = new("POST", "/admin/realms/r/users/", (a, v) => a.Users.LogoutAsync(v), "/logout"),
     };
 
     /// <summary>Value → the segment it must be sent as. <c>"..."</c> is a legal segment, sent as is.</summary>
@@ -106,14 +130,18 @@ public sealed class AdminPathSegmentTests
     /// <summary>The relation methods, which main did not have: a null id is refused with <see cref="ArgumentNullException"/>
     /// before any request — sent as <c>""</c>, it would address the collection (<c>…/users//groups</c>).</summary>
     private static readonly HashSet<string> NullRefused = Methods.Keys.Where(k => Methods[k].Suffix.Length > 0
-        || k.EndsWith("(group)", StringComparison.Ordinal)).ToHashSet();
+        || k.EndsWith(')')).ToHashSet();
 
     /// <summary>GET answers an empty JSON object — an empty array for the relation listings, whose value cannot hold a raw
-    /// <c>/</c> — every other verb 204: the call succeeds whatever the path.</summary>
-    private static KeepAliveIdp Idp() => new(req => req.Method != "GET"
+    /// <c>/</c> — every other verb 204: the call succeeds whatever the path. Regenerating a client secret is the one POST whose
+    /// answer is read.</summary>
+    private static KeepAliveIdp Idp() => new(req => req.Method != "GET" && !req.Path.EndsWith("/client-secret", StringComparison.Ordinal)
         ? KeepAliveIdp.Resp.Empty(204)
         : req.Path.EndsWith("/role-mappings/realm", StringComparison.Ordinal) || req.Path.EndsWith("/members", StringComparison.Ordinal)
-          || req.Path.StartsWith("/admin/realms/r/users/", StringComparison.Ordinal) && req.Path.EndsWith("/groups", StringComparison.Ordinal)
+          || req.Path.StartsWith("/admin/realms/r/users/", StringComparison.Ordinal) && (req.Path.EndsWith("/groups", StringComparison.Ordinal)
+              || req.Path.Contains("/role-mappings/clients/", StringComparison.Ordinal)
+              || req.Path.EndsWith("/credentials", StringComparison.Ordinal) || req.Path.EndsWith("/sessions", StringComparison.Ordinal))
+          || req.Path.StartsWith("/admin/realms/r/clients/", StringComparison.Ordinal) && req.Path.EndsWith("/roles", StringComparison.Ordinal)
             ? KeepAliveIdp.Resp.Json("[]")
             : KeepAliveIdp.Resp.Json("{}"));
 

@@ -300,10 +300,15 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
     }
 
     /// <summary>A raw read, <paramref name="shape"/> as for <see cref="CallTypedAsync{T}"/>.</summary>
-    internal async Task<T> GetJsonAsync<T>(JsonTokenType shape, string relativeUrl, CancellationToken ct)
+    internal Task<T> GetJsonAsync<T>(JsonTokenType shape, string relativeUrl, CancellationToken ct)
+        => ReadJsonAsync<T>(HttpMethod.Get, shape, relativeUrl, ct);
+
+    /// <summary><see cref="GetJsonAsync{T}"/> under another verb — a POST without a body whose answer is read
+    /// (<see cref="ClientsResource.RegenerateSecretAsync"/>).</summary>
+    internal async Task<T> ReadJsonAsync<T>(HttpMethod verb, JsonTokenType shape, string relativeUrl, CancellationToken ct)
     {
         AdminResponseBody.MarkFacadeRead(shape);
-        using var req = new HttpRequestMessage(HttpMethod.Get, relativeUrl);
+        using var req = new HttpRequestMessage(verb, relativeUrl);
         using var resp = await SendRawAsync(req, ct).ConfigureAwait(false);
         T? value;
         // No charset lookup can fail here: the body reached this read only as application/json (AdminResponseBody.SettleAsync),

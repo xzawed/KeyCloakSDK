@@ -47,6 +47,101 @@ public class E2ETests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => admin.Realms.GetAsync(KeycloakFixture.Realm));
     }
 
+    // Client roles · client secret · client role mappings · password · credentials · sessions — the fifteen facade methods in one
+    // flow. The password login goes through the client this test creates, with its regenerated secret.
+    [Fact]
+    public async Task Client_roles_credentials_and_sessions()
+    {
+        await using var client = NewClient();
+        var admin = await client.AdminAsync();
+        var clientId = Unique("e2e-crc");
+        var username = Unique("e2e-crc-user");
+        const string FirstSecret = "fake-first-secret";
+        const string Password = "fake-it-password";
+        string? cid = null, uid = null;
+        try
+        {
+            cid = await admin.Clients.CreateAsync(new ClientRepresentation
+            {
+                ClientId = clientId,
+                Enabled = true,
+                PublicClient = false,
+                DirectAccessGrantsEnabled = true,
+                Secret = FirstSecret,
+            });
+            // Without an email and names Keycloak refuses the password login ("Account is not fully set up").
+            uid = await admin.Users.CreateAsync(new UserRepresentation
+            {
+                Username = username,
+                Enabled = true,
+                Email = $"{username}@example.com",
+                FirstName = "Ada",
+                LastName = "Example",
+            });
+
+            await admin.Clients.CreateRoleAsync(cid, new RoleRepresentation { Name = "a/b role" });
+            await Assert.ThrowsAsync<KeycloakConflictException>(() => admin.Clients.CreateRoleAsync(cid, new RoleRepresentation { Name = "a/b role" }));
+            var created = await admin.Clients.GetRoleAsync(cid, "a/b role");
+            Assert.Contains(await admin.Clients.RolesAsync(cid), r => r.Id == created.Id);
+            await admin.Clients.UpdateRoleAsync(cid, "a/b role", new RoleRepresentation { Name = "renamed" });
+            var role = await admin.Clients.GetRoleAsync(cid, "renamed");
+            Assert.Equal(created.Id, role.Id);
+            await Assert.ThrowsAsync<KeycloakNotFoundException>(() => admin.Clients.GetRoleAsync(cid, "a/b role"));
+
+            await admin.Users.AddClientRolesAsync(uid, cid, new[] { role });
+            // An empty list removes nothing — a missing or null body would remove every mapping.
+            await admin.Users.RemoveClientRolesAsync(uid, cid, Array.Empty<RoleRepresentation>());
+            await admin.Users.RemoveRealmRolesAsync(uid, Array.Empty<RoleRepresentation>());
+            Assert.Equal(role.Id, Assert.Single(await admin.Users.ClientRolesAsync(uid, cid)).Id);
+            Assert.NotEmpty(await admin.Users.RealmRolesAsync(uid));
+            await admin.Users.RemoveClientRolesAsync(uid, cid, new[] { role });
+            Assert.Empty(await admin.Users.ClientRolesAsync(uid, cid));
+            await admin.Clients.DeleteRoleAsync(cid, "renamed");
+            Assert.Empty(await admin.Clients.RolesAsync(cid));
+
+            Assert.Equal(FirstSecret, (await admin.Clients.GetSecretAsync(cid)).Value);
+            var second = (await admin.Clients.RegenerateSecretAsync(cid)).Value;
+            Assert.False(string.IsNullOrEmpty(second));
+            Assert.NotEqual(FirstSecret, second);
+            Assert.Equal(second, (await admin.Clients.GetSecretAsync(cid)).Value);
+
+            await admin.Users.ResetPasswordAsync(uid, Password, temporary: false);
+            var credential = Assert.Single(await admin.Users.CredentialsAsync(uid));
+            Assert.Equal("password", credential.Type);
+
+            using var http = new HttpClient();
+            async Task<int> LoginAsync(string secret)
+            {
+                using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "password",
+                    ["client_id"] = clientId,
+                    ["client_secret"] = secret,
+                    ["username"] = username,
+                    ["password"] = Password,
+                });
+                using var resp = await http.PostAsync($"{_kc.BaseUrl}/realms/{KeycloakFixture.Realm}/protocol/openid-connect/token", form);
+                return (int)resp.StatusCode;
+            }
+            Assert.Equal(401, await LoginAsync(FirstSecret));
+            Assert.Equal(200, await LoginAsync(second!));
+
+            Assert.Equal(uid, Assert.Single(await admin.Users.SessionsAsync(uid)).UserId);
+            await admin.Users.LogoutAsync(uid);
+            Assert.Empty(await admin.Users.SessionsAsync(uid));
+
+            await admin.Users.DeleteCredentialAsync(uid, credential.Id!);
+            Assert.Empty(await admin.Users.CredentialsAsync(uid));
+        }
+        finally
+        {
+            if (uid is not null)
+                await BestEffortAsync(() => admin.Users.DeleteAsync(uid));
+            if (cid is not null)
+                await BestEffortAsync(() => admin.Clients.DeleteAsync(cid));
+        }
+    }
+
     [Fact]
     public async Task Full_flow()
     {

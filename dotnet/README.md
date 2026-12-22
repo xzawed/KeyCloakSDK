@@ -85,6 +85,20 @@ Admin failures surface as `KeycloakNotFoundException` / `KeycloakConflictExcepti
 
 `Users.SearchAsync(username)` is Keycloak's substring match (`"al"` also finds `sally`). For the one user with exactly that username use `Users.FindByUsernameAsync(username)`: `null` when there is none, and `KeycloakConflictException` if the server ever returns two.
 
+Client roles, the client secret, and a user's password and sessions are on the same facade (`clientUuid` is the client's internal id, not its `clientId`):
+
+```csharp
+await admin.Clients.CreateRoleAsync(clientUuid, new RoleRepresentation { Name = "reader" });
+// Map the representation a lookup returned: Keycloak needs both its Id and its Name.
+var role = await admin.Clients.GetRoleAsync(clientUuid, "reader");
+await admin.Users.AddClientRolesAsync(userId, clientUuid, new[] { role });
+
+await admin.Users.ResetPasswordAsync(userId, newPassword, temporary: true); // must be changed at the next login
+await admin.Users.LogoutAsync(userId);                                      // ends all of the user's sessions
+
+var secret = (await admin.Clients.RegenerateSecretAsync(clientUuid)).Value; // the old secret stops working at once
+```
+
 When a facade call (not `Raw`) is answered HTTP 401, the token provider's optional `ITokenInvalidator.Invalidate(token)` hears the bearer that call sent; the built-in provider then drops that token if it is still the cached one, so the next call fetches a new one. The 401 call itself still fails and is not retried.
 
 ## Security defaults

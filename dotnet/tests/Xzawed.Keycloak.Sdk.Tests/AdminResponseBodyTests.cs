@@ -80,6 +80,14 @@ public sealed class AdminResponseBodyTests
         new("raw Users.RemoveRealmRolesAsync", "DELETE", "/admin/realms/r/users/u1/role-mappings/realm", false, async a => { await a.Users.RemoveRealmRolesAsync("u1", new[] { new RoleRepresentation { Name = "n" } }); return null; }),
         new("typed Users.JoinGroupAsync", "PUT", "/admin/realms/r/users/u1/groups/g1", false, async a => { await a.Users.JoinGroupAsync("u1", "g1"); return null; }),
         new("typed Users.LeaveGroupAsync", "DELETE", "/admin/realms/r/users/u1/groups/g1", false, async a => { await a.Users.LeaveGroupAsync("u1", "g1"); return null; }),
+        new("raw Clients.CreateRoleAsync", "POST", "/admin/realms/r/clients/c1/roles", false, async a => { await a.Clients.CreateRoleAsync("c1", new RoleRepresentation { Name = "n" }); return null; }),
+        new("raw Clients.UpdateRoleAsync", "PUT", "/admin/realms/r/clients/c1/roles/n", false, async a => { await a.Clients.UpdateRoleAsync("c1", "n", new RoleRepresentation { Name = "n" }); return null; }),
+        new("raw Clients.DeleteRoleAsync", "DELETE", "/admin/realms/r/clients/c1/roles/n", false, async a => { await a.Clients.DeleteRoleAsync("c1", "n"); return null; }),
+        new("raw Users.AddClientRolesAsync", "POST", "/admin/realms/r/users/u1/role-mappings/clients/c1", false, async a => { await a.Users.AddClientRolesAsync("u1", "c1", new[] { new RoleRepresentation { Name = "r" } }); return null; }),
+        new("raw Users.RemoveClientRolesAsync", "DELETE", "/admin/realms/r/users/u1/role-mappings/clients/c1", false, async a => { await a.Users.RemoveClientRolesAsync("u1", "c1", new[] { new RoleRepresentation { Name = "r" } }); return null; }),
+        new("typed Users.ResetPasswordAsync", "PUT", "/admin/realms/r/users/u1/reset-password", false, async a => { await a.Users.ResetPasswordAsync("u1", "p", true); return null; }),
+        new("typed Users.DeleteCredentialAsync", "DELETE", "/admin/realms/r/users/u1/credentials/k1", false, async a => { await a.Users.DeleteCredentialAsync("u1", "k1"); return null; }),
+        new("raw Users.LogoutAsync", "POST", "/admin/realms/r/users/u1/logout", false, async a => { await a.Users.LogoutAsync("u1"); return null; }),
     };
 
     public static IEnumerable<object[]> WriteNames => Writes.Select(w => new object[] { w.Name });
