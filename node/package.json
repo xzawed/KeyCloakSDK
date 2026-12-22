@@ -42,7 +42,7 @@
     "@keycloak/keycloak-admin-client": "~26.8.0",
     "jose": "^6",
     "openid-client": "^6",
-    "undici": "^7"
+    "undici": "^8"
   },
   "devDependencies": {
     "@types/node": "^22",
