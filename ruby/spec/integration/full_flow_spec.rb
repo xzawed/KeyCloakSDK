@@ -141,7 +141,70 @@ RSpec.describe "Keycloak full flow", :integration do
     client&.close
   end
 
+  # 클라이언트 역할 · 시크릿 · 자격 증명 · 세션 열다섯 — 실서버로 한 흐름에 돈다. 역할 이름은 경로 인코딩이 필요한 것이고, 비밀번호
+  # 로그인은 direct access grant 가 켜진 it-client 로 한다. 빈 목록은 매핑을 지우지 않는다(본문 `[]`).
+  it "runs client roles, client secret, credentials and sessions: all fifteen methods in one flow" do
+    admin = client.admin
+    suffix = SecureRandom.hex(4)
+    username = "ruby-it-cred-user-#{suffix}"
+    password = "not-a-real-password-#{suffix}"
+    created = "ruby/it role #{suffix}"
+    renamed = "#{created} renamed"
+    cid = admin.clients.create({ clientId: "ruby-it-cred-client-#{suffix}", publicClient: false })
+    uid = admin.users.create({ username: username, enabled: true, email: "#{username}@example.com",
+                               emailVerified: true, firstName: "Ruby", lastName: "It" })
+    names = ->(roles) { roles.map { |r| r["name"] } }
+
+    admin.clients.create_role(cid, { name: created })
+    expect { admin.clients.create_role(cid, { name: created }) }.to raise_error(KeycloakSdk::ConflictError)
+    expect(admin.clients.get_role(cid, created)["name"]).to eq(created)
+    expect(names.call(admin.clients.roles(cid))).to include(created)
+    expect(names.call(admin.clients.roles(cid, search: "no-such-role"))).to be_empty
+    admin.clients.update_role(cid, created, { name: renamed })
+    expect { admin.clients.get_role(cid, created) }.to raise_error(KeycloakSdk::NotFoundError)
+    role = admin.clients.get_role(cid, renamed)
+
+    admin.users.add_client_roles(uid, cid, [role])
+    admin.users.add_client_roles(uid, cid, [])
+    admin.users.remove_client_roles(uid, cid, [])
+    expect(names.call(admin.users.client_roles(uid, cid))).to eq([renamed])
+    realm_roles = names.call(admin.users.realm_roles(uid))
+    expect(realm_roles).not_to be_empty
+    admin.users.remove_realm_roles(uid, [])
+    expect(names.call(admin.users.realm_roles(uid))).to eq(realm_roles)
+    admin.users.remove_client_roles(uid, cid, [role])
+    expect(admin.users.client_roles(uid, cid)).to eq([])
+    admin.clients.delete_role(cid, renamed)
+    expect(names.call(admin.clients.roles(cid))).not_to include(renamed)
+
+    before = admin.clients.get_secret(cid)["value"]
+    regenerated = admin.clients.regenerate_secret(cid)["value"]
+    expect([before.to_s.empty?, regenerated.to_s.empty?, regenerated == before]).to eq([false, false, false])
+    expect(admin.clients.get_secret(cid)["value"] == regenerated).to be(true)
+
+    admin.users.reset_password(uid, password, temporary: false)
+    stored = admin.users.credentials(uid)
+    expect(stored.map { |c| c["type"] }).to eq(["password"])
+    expect(password_login_status(username, password)).to eq(200)
+    expect(admin.users.sessions(uid).map { |s| s["username"] }).to eq([username])
+    admin.users.logout(uid)
+    expect(admin.users.sessions(uid)).to eq([])
+    admin.users.delete_credential(uid, stored.first["id"])
+    expect(admin.users.credentials(uid)).to eq([])
+  ensure
+    best_effort { admin.users.delete(uid) } if uid
+    best_effort { admin.clients.delete(cid) } if cid
+    client&.close
+  end
+
   private
+
+  # it-client 로 하는 비밀번호 그랜트의 HTTP 상태 — SDK 는 이 그랜트를 감싸지 않는다.
+  def password_login_status(username, password)
+    uri = URI("#{@base}/realms/it-realm/protocol/openid-connect/token")
+    Net::HTTP.post_form(uri, grant_type: "password", client_id: "it-client", client_secret: "it-secret",
+                             username: username, password: password).code.to_i
+  end
 
   # 정리는 원래 실패를 가리지 않는다 — 이미 지워졌으면 조용히 넘기고, 그 밖의 SDK 오류는 경고만 남긴다.
   def best_effort

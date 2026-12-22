@@ -10,7 +10,8 @@ require_relative "../support/body_server"
 # (`admin_response_body_spec.rb` 의 300 행)만 쟀다. 여기서는 통합 admin 표면 스위트가 도는 25 연산 전부(다섯 리소스 × create ·
 # get · list · update · delete)를 300 · 302(Location 없음) · 399 로 잰다. 본문은 그 호출의 성공 본문 모양인 유효한 JSON 이다
 # (get · create · update · delete 는 객체, list 는 배열). 토큰 엔드포인트는 정상으로 답한다 — 칸마다 진짜 그랜트를 거친다.
-# 표는 그 뒤 붙은 관계 메서드 일곱(역할 매핑 · 그룹 가입 · 멤버)까지 파사드의 공개 연산 전부다 — 아래 `covers every public` 가 지킨다.
+# 표는 그 뒤 붙은 관계 메서드 일곱(역할 매핑 · 그룹 가입 · 멤버)과 클라이언트 역할 · 시크릿 · 자격 증명 · 세션
+# 열다섯까지 파사드의 공개 연산 전부다 — 아래 `covers every public` 가 지킨다.
 #
 # 칸마다 오류 클래스(`AdminError` 그 자체 — 404 가 받는 계층, 하위 클래스 아님)와 그 상태를 **함께** 본다. 전송 · 해석 오류는
 # 실패다 — 본문 모양이 어긋나 난 오류가 거짓 초록을 내지 않게. 호출이 그 동사 · 경로의 admin 요청 하나로 서버에 닿았는지도 본다.
@@ -57,11 +58,32 @@ module Admin3xxSpec
     "users.groups" => ["GET", "#{BASE}/users/u1/groups", ->(a) { a.users.groups("u1") }],
     "users.join_group" => ["PUT", "#{BASE}/users/u1/groups/g1", ->(a) { a.users.join_group("u1", "g1") }],
     "users.leave_group" => ["DELETE", "#{BASE}/users/u1/groups/g1", ->(a) { a.users.leave_group("u1", "g1") }],
+    "users.client_roles" => ["GET", "#{BASE}/users/u1/role-mappings/clients/c1",
+                             ->(a) { a.users.client_roles("u1", "c1") }],
+    "users.add_client_roles" => ["POST", "#{BASE}/users/u1/role-mappings/clients/c1",
+                                 ->(a) { a.users.add_client_roles("u1", "c1", [{ id: "ro1", name: "ro" }]) }],
+    "users.remove_client_roles" => ["DELETE", "#{BASE}/users/u1/role-mappings/clients/c1",
+                                    ->(a) { a.users.remove_client_roles("u1", "c1", [{ id: "ro1", name: "ro" }]) }],
+    "users.reset_password" => ["PUT", "#{BASE}/users/u1/reset-password",
+                               ->(a) { a.users.reset_password("u1", "not-a-real-password", temporary: true) }],
+    "users.credentials" => ["GET", "#{BASE}/users/u1/credentials", ->(a) { a.users.credentials("u1") }],
+    "users.delete_credential" => ["DELETE", "#{BASE}/users/u1/credentials/cr1",
+                                  ->(a) { a.users.delete_credential("u1", "cr1") }],
+    "users.sessions" => ["GET", "#{BASE}/users/u1/sessions", ->(a) { a.users.sessions("u1") }],
+    "users.logout" => ["POST", "#{BASE}/users/u1/logout", ->(a) { a.users.logout("u1") }],
     "clients.create" => ["POST", "#{BASE}/clients", ->(a) { a.clients.create(clientId: "c") }],
     "clients.get" => ["GET", "#{BASE}/clients/c1", ->(a) { a.clients.get("c1") }],
     "clients.list" => ["GET", "#{BASE}/clients", ->(a) { a.clients.list }],
     "clients.update" => ["PUT", "#{BASE}/clients/c1", ->(a) { a.clients.update("c1", clientId: "c") }],
     "clients.delete" => ["DELETE", "#{BASE}/clients/c1", ->(a) { a.clients.delete("c1") }],
+    "clients.roles" => ["GET", "#{BASE}/clients/c1/roles", ->(a) { a.clients.roles("c1") }],
+    "clients.get_role" => ["GET", "#{BASE}/clients/c1/roles/ro", ->(a) { a.clients.get_role("c1", "ro") }],
+    "clients.create_role" => ["POST", "#{BASE}/clients/c1/roles", ->(a) { a.clients.create_role("c1", name: "ro") }],
+    "clients.update_role" => ["PUT", "#{BASE}/clients/c1/roles/ro", ->(a) { a.clients.update_role("c1", "ro", {}) }],
+    "clients.delete_role" => ["DELETE", "#{BASE}/clients/c1/roles/ro", ->(a) { a.clients.delete_role("c1", "ro") }],
+    "clients.get_secret" => ["GET", "#{BASE}/clients/c1/client-secret", ->(a) { a.clients.get_secret("c1") }],
+    "clients.regenerate_secret" => ["POST", "#{BASE}/clients/c1/client-secret",
+                                    ->(a) { a.clients.regenerate_secret("c1") }],
     "groups.create" => ["POST", "#{BASE}/groups", ->(a) { a.groups.create(name: "g") }],
     "groups.get" => ["GET", "#{BASE}/groups/g1", ->(a) { a.groups.get("g1") }],
     "groups.list" => ["GET", "#{BASE}/groups", ->(a) { a.groups.list }],
@@ -81,8 +103,8 @@ module Admin3xxSpec
   }.freeze
 
   # 성공 본문이 배열인 연산 — 나머지는 객체다.
-  LISTS = %w[users.list users.find_by_username users.realm_roles users.groups clients.list groups.list groups.members
-             roles.list realms.list].freeze
+  LISTS = %w[users.list users.find_by_username users.realm_roles users.client_roles users.groups users.credentials
+             users.sessions clients.list clients.roles groups.list groups.members roles.list realms.list].freeze
 
   RESOURCES = {
     "users" => KeycloakSdk::Admin::Users,
@@ -189,7 +211,7 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
     it "covers every public #{resource} operation" do
       table = Admin3xxSpec::OPS.keys.filter_map { |op| op.split(".").last if op.start_with?("#{resource}.") }
       expect(klass.public_instance_methods(false).map(&:to_s)).to match_array(table)
-      expect([Admin3xxSpec::OPS.size, Admin3xxSpec::LISTS.size]).to eq([33, 9])
+      expect([Admin3xxSpec::OPS.size, Admin3xxSpec::LISTS.size]).to eq([48, 13])
       expect(Admin3xxSpec::LISTS - Admin3xxSpec::OPS.keys).to be_empty
     end
   end
