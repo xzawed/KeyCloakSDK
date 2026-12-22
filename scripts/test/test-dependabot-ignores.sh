@@ -54,6 +54,19 @@ assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한�
 fresh; edit node/src/connect-pool.ts "s|^import { Agent } from 'undici'|import { Agent, fetch } from 'undici'|"; guard
 assert_eq 1 "$RC" 'undici 자신의 fetch 를 가져오면 exit 1 — ignore 의 이유(내장 fetch)가 바뀌었다'
 assert_contains "$OUT" 'connect-pool.ts' 'connect-pool.ts 를 말한다'
+# 다른 모듈이 undici 를 직접 쓰면 빨갛다 — connect-pool.ts 만 보던 판은 초록이었다(Cursor Bugbot, #1528).
+fresh; mkdir -p "$T/node/src/admin"; printf "import { fetch } from 'undici'\nexport const f = fetch\n" > "$T/node/src/auth.ts"; guard
+assert_eq 1 "$RC" 'auth.ts 가 undici 의 fetch 를 가져오면 exit 1'
+assert_contains "$OUT" 'node/src/auth.ts' 'auth.ts 를 말한다'
+fresh; mkdir -p "$T/node/src/admin"; printf "export async function f() {\n  const { fetch } = await import(\"undici\")\n  return fetch\n}\n" > "$T/node/src/admin/http.ts"; guard
+assert_eq 1 "$RC" '하위 디렉터리의 동적 import("undici") 도 exit 1'
+assert_contains "$OUT" 'node/src/admin/http.ts' 'admin/http.ts 를 말한다'
+# 대조군 — 주석 속 'undici' 는 코드가 아니다(블록 · 줄 주석 둘 다).
+fresh; printf "/**\n * see 'undici' docs\n */\n// from 'undici'\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
+assert_eq 0 "$RC" "주석 속 'undici' 만 있는 파일은 초록 ($OUT)"
+# 빈 목록은 「어긋난 자리 없음」이 아니다 — connect-pool.ts 가 없으면 모른다(exit 2).
+fresh; rm "$T/node/src/connect-pool.ts"; guard
+assert_eq 2 "$RC" 'connect-pool.ts 가 없으면 exit 2(공허한 초록 금지)'
 
 # ── 3. dotnet — net8.0 이 빠지면 두 ignore 다 해제 조건 충족 ───────────────────────
 fresh; edit dotnet/Directory.Build.props 's|net8.0;net10.0|net10.0|'; guard
