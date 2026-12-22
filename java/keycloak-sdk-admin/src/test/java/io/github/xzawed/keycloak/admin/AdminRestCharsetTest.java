@@ -403,7 +403,11 @@ class AdminRestCharsetTest {
       new ListRead("realms.list", a -> a.realms().list(), "RealmRepresentation"),
       new ListRead("users.realmRoles", a -> a.users().realmRoles("u1"), "RoleRepresentation"),
       new ListRead("users.groups", a -> a.users().groups("u1", 0, 10), "GroupRepresentation"),
-      new ListRead("groups.members", a -> a.groups().members("g1", 0, 10), "UserRepresentation"));
+      new ListRead("groups.members", a -> a.groups().members("g1", 0, 10), "UserRepresentation"),
+      new ListRead("clients.roles", a -> a.clients().roles("c1"), "RoleRepresentation"),
+      new ListRead("users.clientRoles", a -> a.users().clientRoles("u1", "c1"), "RoleRepresentation"),
+      new ListRead("users.credentials", a -> a.users().credentials("u1"), "CredentialRepresentation"),
+      new ListRead("users.sessions", a -> a.users().sessions("u1"), "UserSessionRepresentation"));
 
   /** A top-level array with one element that is not a JSON object — {cell, body}. */
   private static final List<String[]> ELEMENT_REFUSED = List.of(

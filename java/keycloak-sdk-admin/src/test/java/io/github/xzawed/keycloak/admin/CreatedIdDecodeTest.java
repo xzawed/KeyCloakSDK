@@ -62,13 +62,13 @@ class CreatedIdDecodeTest {
   private static ClientsResource clients(Response answer) {
     org.keycloak.admin.client.resource.ClientsResource kc = mock(org.keycloak.admin.client.resource.ClientsResource.class);
     when(kc.create(org.mockito.ArgumentMatchers.any())).thenReturn(answer);
-    return new ClientsResource(kc, LocationVectors.sentTo("clients"), kc::get);
+    return new ClientsResource(kc, LocationVectors.sentTo("clients"), kc::get, ClientsResourceTest.NO_ROLE);
   }
 
   private static UsersResource users(Response answer) {
     org.keycloak.admin.client.resource.UsersResource kc = mock(org.keycloak.admin.client.resource.UsersResource.class);
     when(kc.create(org.mockito.ArgumentMatchers.any())).thenReturn(answer);
-    return new UsersResource(kc, LocationVectors.sentTo("users"), kc::get, UsersResourceTest.NO_MEMBERSHIP);
+    return UsersResourceTest.facade(kc, LocationVectors.sentTo("users"), UsersResourceTest.NO_MEMBERSHIP);
   }
 
   private static GroupsResource groups(Response answer) {

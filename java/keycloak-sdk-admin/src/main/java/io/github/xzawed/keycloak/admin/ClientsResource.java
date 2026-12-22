@@ -5,7 +5,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import org.keycloak.admin.client.resource.ClientResource;
+import org.keycloak.admin.client.resource.RoleResource;
 import org.keycloak.representations.idm.ClientRepresentation;
+import org.keycloak.representations.idm.CredentialRepresentation;
+import org.keycloak.representations.idm.RoleRepresentation;
 
 /**
  * {@code clients()} resource facade (WBS 4.4). Wraps the official admin-client's
@@ -25,12 +28,15 @@ public final class ClientsResource {
   private final URI collection;
   /** One client, addressed by an encoded path segment ({@link AdminPath#items}). */
   private final Function<String, ClientResource> items;
+  /** One role of one client — {@code <client segment>/roles/<role segment>}. */
+  private final Function<String, RoleResource> roleItems;
 
   ClientsResource(org.keycloak.admin.client.resource.ClientsResource delegate, URI collection,
-                  Function<String, ClientResource> items) {
+                  Function<String, ClientResource> items, Function<String, RoleResource> roleItems) {
     this.delegate = delegate;
     this.collection = collection;
     this.items = items;
+    this.roleItems = roleItems;
   }
 
   /**
@@ -79,5 +85,73 @@ public final class ClientsResource {
   public void delete(String id) {
     String segment = AdminPath.segment(id);
     AdminExceptions.run(() -> items.apply(segment).remove());
+  }
+
+  /**
+   * All roles of the client ({@code GET …/clients/{uuid}/roles}). {@code clientUuid} is the client's {@code id}, not its
+   * {@code clientId}, here and in every method below.
+   */
+  public List<RoleRepresentation> roles(String clientUuid) {
+    String segment = AdminPath.segment(clientUuid);
+    return AdminExceptions.readList(() -> items.apply(segment).roles().list());
+  }
+
+  /**
+   * The client role with this name ({@code GET …/clients/{uuid}/roles/{name}}). A missing client or role throws
+   * {@link io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException}.
+   *
+   * <p>Both values go into the path as exactly one segment each ({@link AdminPath#segment}) — the admin-client's
+   * {@code roles().get(String)} is not used, because it fills the name through a {@code @PathParam} that RESTEasy re-encodes.
+   */
+  public RoleRepresentation getRole(String clientUuid, String name) {
+    String path = rolePath(clientUuid, name);
+    return AdminExceptions.read(() -> roleItems.apply(path).toRepresentation());
+  }
+
+  /** Creates a role of the client ({@code POST …/clients/{uuid}/roles}); a name already taken is a 409 conflict. */
+  public void createRole(String clientUuid, RoleRepresentation representation) {
+    String segment = AdminPath.segment(clientUuid);
+    EncodableBody.require(representation);
+    AdminExceptions.run(() -> items.apply(segment).roles().create(representation));
+  }
+
+  /**
+   * Updates the client role addressed by its <b>current</b> name ({@code PUT …/clients/{uuid}/roles/{currentName}}). A new
+   * name in {@code representation.name} makes it a rename — the path never comes from the representation.
+   */
+  public void updateRole(String clientUuid, String currentName, RoleRepresentation representation) {
+    String path = rolePath(clientUuid, currentName);
+    EncodableBody.require(representation);
+    AdminExceptions.run(() -> roleItems.apply(path).update(representation));
+  }
+
+  /** Deletes the client role with this name ({@code DELETE …/clients/{uuid}/roles/{name}}). */
+  public void deleteRole(String clientUuid, String name) {
+    String path = rolePath(clientUuid, name);
+    AdminExceptions.run(() -> roleItems.apply(path).remove());
+  }
+
+  /**
+   * The client's current secret ({@code GET …/clients/{uuid}/client-secret}), in the representation's {@code value}. The
+   * answer for a public client has no value ({@code getValue()} is null).
+   */
+  public CredentialRepresentation getSecret(String clientUuid) {
+    String segment = AdminPath.segment(clientUuid);
+    return AdminExceptions.read(() -> items.apply(segment).getSecret());
+  }
+
+  /**
+   * Generates a new secret for the client and returns it ({@code POST …/clients/{uuid}/client-secret}, no body). ⚠️ The current
+   * secret stops working at once. On a public client Keycloak still creates one.
+   */
+  public CredentialRepresentation regenerateSecret(String clientUuid) {
+    String segment = AdminPath.segment(clientUuid);
+    return AdminExceptions.read(() -> items.apply(segment).generateNewSecret());
+  }
+
+  /** {@code <client segment>/roles/<role segment>} — both refused or encoded by {@link AdminPath#segment} before any request. */
+  private static String rolePath(String clientUuid, String name) {
+    String client = AdminPath.segment(clientUuid);
+    return client + "/roles/" + AdminPath.segment(name);
   }
 }

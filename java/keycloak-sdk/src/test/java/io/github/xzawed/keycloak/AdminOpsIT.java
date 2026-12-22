@@ -10,15 +10,25 @@ import io.github.xzawed.keycloak.admin.RolesResource;
 import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
 import io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.keycloak.representations.idm.ClientRepresentation;
+import org.keycloak.representations.idm.CredentialRepresentation;
 import org.keycloak.representations.idm.GroupRepresentation;
 import org.keycloak.representations.idm.RealmRepresentation;
 import org.keycloak.representations.idm.RoleRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
+import org.keycloak.representations.idm.UserSessionRepresentation;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
@@ -45,6 +55,7 @@ class AdminOpsIT {
   @Container
   static KeycloakContainer KC =
       new KeycloakContainer("quay.io/keycloak/keycloak:26.6").withRealmImportFile("/it-realm-realm.json")
+          .withLabel("project", "keycloaksdk")
           .withEnv("KC_BOOTSTRAP_ADMIN_CLIENT_ID", MASTER_ADMIN_CLIENT)
           .withEnv("KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", MASTER_ADMIN_SECRET);
 
@@ -326,6 +337,95 @@ class AdminOpsIT {
         deleteQuietly(() -> admin.roles().delete(roleName));
       }
     }
+  }
+
+  /**
+   * The fifteen client-role, client-secret and user-credential methods on a real server, on a confidential client and a user
+   * of its own. A role name with a slash and a space survives create → get → rename → mapping → delete; an empty
+   * {@code removeClientRoles} keeps the mapping; the regenerated secret logs the user in with the new password while the old
+   * secret is refused; that login is one online session, gone after {@code logout}.
+   */
+  @Test
+  void clientRoles_secret_credentials_and_sessions() throws Exception {
+    try (KeycloakClient client = KeycloakClient.create(config())) {
+      var clients = client.admin().clients();
+      var users = client.admin().users();
+      String suffix = UUID.randomUUID().toString();
+      String clientId = "java-it-crc-client-" + suffix;
+      ClientRepresentation newClient = new ClientRepresentation();
+      newClient.setClientId(clientId);
+      newClient.setPublicClient(false);
+      newClient.setDirectAccessGrantsEnabled(true);
+      String uuid = clients.create(newClient);
+      String username = "java-it-crc-user-" + suffix;
+      UserRepresentation newUser = new UserRepresentation();
+      newUser.setUsername(username);
+      newUser.setEnabled(true);
+      newUser.setEmail(username + "@example.com"); // the default user profile requires these three before a login
+      newUser.setFirstName("It");
+      newUser.setLastName("User");
+      String userId = users.create(newUser);
+      try {
+        String roleName = "a/b role " + suffix;
+        RoleRepresentation newRole = new RoleRepresentation();
+        newRole.setName(roleName);
+        clients.createRole(uuid, newRole);
+        RoleRepresentation role = clients.getRole(uuid, roleName);
+        assertEquals(roleName, role.getName());
+        assertTrue(clients.roles(uuid).stream().anyMatch(r -> roleName.equals(r.getName())));
+
+        String renamed = "renamed " + suffix;
+        role.setName(renamed);
+        clients.updateRole(uuid, roleName, role);
+        assertThrows(KeycloakNotFoundException.class, () -> clients.getRole(uuid, roleName));
+        RoleRepresentation current = clients.getRole(uuid, renamed);
+
+        users.addClientRoles(userId, uuid, List.of(current));
+        users.removeClientRoles(userId, uuid, List.of()); // an empty list removes nothing
+        assertEquals(List.of(renamed), users.clientRoles(userId, uuid).stream().map(RoleRepresentation::getName).toList());
+        users.removeClientRoles(userId, uuid, List.of(current));
+        assertEquals(List.of(), users.clientRoles(userId, uuid));
+        clients.deleteRole(uuid, renamed);
+        assertThrows(KeycloakNotFoundException.class, () -> clients.getRole(uuid, renamed));
+
+        String oldSecret = clients.getSecret(uuid).getValue();
+        String newSecret = clients.regenerateSecret(uuid).getValue();
+        assertNotNull(newSecret);
+        assertNotEquals(oldSecret, newSecret);
+        assertEquals(newSecret, clients.getSecret(uuid).getValue());
+
+        String password = "fake-password-" + suffix;
+        users.resetPassword(userId, password, false);
+        List<CredentialRepresentation> credentials = users.credentials(userId);
+        assertEquals(List.of("password"), credentials.stream().map(CredentialRepresentation::getType).toList());
+
+        assertEquals(401, passwordLogin(clientId, oldSecret, username, password));
+        assertEquals(List.of(), users.sessions(userId));
+        assertEquals(200, passwordLogin(clientId, newSecret, username, password));
+        assertEquals(List.of(userId), users.sessions(userId).stream().map(UserSessionRepresentation::getUserId).toList());
+        users.logout(userId);
+        assertEquals(List.of(), users.sessions(userId));
+
+        users.deleteCredential(userId, credentials.get(0).getId());
+        assertEquals(List.of(), users.credentials(userId));
+      } finally {
+        deleteQuietly(() -> users.delete(userId));
+        deleteQuietly(() -> clients.delete(uuid));
+      }
+    }
+  }
+
+  /** The status of a password grant — outside the SDK, which has no such grant. */
+  private static int passwordLogin(String clientId, String secret, String username, String password) throws Exception {
+    String form = Map.of("grant_type", "password", "client_id", clientId, "client_secret", secret, "username", username,
+            "password", password).entrySet().stream()
+        .map(e -> e.getKey() + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+        .collect(Collectors.joining("&"));
+    HttpRequest request = HttpRequest
+        .newBuilder(URI.create(KC.getAuthServerUrl() + "/realms/it-realm/protocol/openid-connect/token"))
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .POST(HttpRequest.BodyPublishers.ofString(form)).build();
+    return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
   }
 
   /**
