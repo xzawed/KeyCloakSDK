@@ -1,6 +1,8 @@
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using WireMock.RequestBuilders;
 using WireMock.ResponseBuilders;
 using WireMock.Server;
@@ -39,6 +41,101 @@ public class KeycloakClientTests
         var kc = sp.GetRequiredService<KeycloakClient>();
         Assert.NotNull(kc.Auth);
         Assert.Same(kc, sp.GetRequiredService<KeycloakClient>()); // singleton
+    }
+
+    private static IConfiguration Settings(params (string Key, string Value)[] pairs)
+        => new ConfigurationBuilder()
+            .AddInMemoryCollection(pairs.Select(p => new KeyValuePair<string, string?>(p.Key, p.Value)))
+            .Build();
+
+    [Fact]
+    public void AddKeycloak_factory_takes_the_config_from_IOptions()
+    {
+        var services = new ServiceCollection();
+        services.Configure<KeycloakConfig>(Settings(
+            ("ServerUrl", "https://kc.example.com/"), ("Realm", "r"), ("ClientId", "c"), ("Scopes:0", "profile")));
+        services.AddKeycloak(sp => sp.GetRequiredService<IOptions<KeycloakConfig>>().Value);
+        using var sp = services.BuildServiceProvider();
+
+        var config = sp.GetRequiredService<KeycloakConfig>();
+        Assert.Equal("https://kc.example.com", config.ServerUrl); // normalized, as the KeycloakConfig overload registers it
+        Assert.Equal(new[] { "profile" }, config.Scopes);
+        var kc = sp.GetRequiredService<KeycloakClient>();
+        Assert.NotNull(kc.Auth);
+        Assert.Same(kc, sp.GetRequiredService<KeycloakClient>()); // singleton
+        Assert.Same(config, sp.GetRequiredService<KeycloakConfig>());
+    }
+
+    [Fact]
+    public void AddKeycloak_factory_runs_once_at_first_resolution()
+    {
+        var calls = 0;
+        var services = new ServiceCollection();
+        services.AddKeycloak(_ =>
+        {
+            calls++;
+            return new KeycloakConfig { ServerUrl = "https://kc.example.com", Realm = "r", ClientId = "c" };
+        });
+        Assert.Equal(0, calls); // not at registration
+        using var sp = services.BuildServiceProvider();
+        sp.GetRequiredService<KeycloakClient>();
+        sp.GetRequiredService<KeycloakConfig>();
+        sp.GetRequiredService<KeycloakClient>();
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void AddKeycloak_factory_config_is_validated_at_resolution()
+    {
+        var services = new ServiceCollection();
+        services.Configure<KeycloakConfig>(Settings(("Realm", "r"), ("ClientId", "c"))); // no ServerUrl
+        services.AddKeycloak(sp => sp.GetRequiredService<IOptions<KeycloakConfig>>().Value);
+        using var sp = services.BuildServiceProvider();
+        var e = Assert.Throws<KeycloakConfigException>(() => sp.GetRequiredService<KeycloakClient>());
+        Assert.Equal("Missing required config: ServerUrl", e.Message);
+    }
+
+    [Fact]
+    public void AddKeycloak_factory_returning_null_is_a_config_error()
+    {
+        var services = new ServiceCollection();
+        services.AddKeycloak(_ => null!);
+        using var sp = services.BuildServiceProvider();
+        var e = Assert.Throws<KeycloakConfigException>(() => sp.GetRequiredService<KeycloakClient>());
+        Assert.Equal("AddKeycloak config factory returned null", e.Message);
+    }
+
+    [Fact]
+    public void AddKeycloak_rejects_a_null_factory()
+        => Assert.Throws<ArgumentNullException>(
+            () => new ServiceCollection().AddKeycloak((Func<IServiceProvider, KeycloakConfig>)null!));
+
+    // The AddKeycloak(factory) doc warns about this: configuration binding ADDS to a list property's default instead of
+    // replacing it, so a configured ES256 still leaves RS256 accepted. If the binder ever replaces, revisit that warning.
+    [Fact]
+    public void Configuration_binding_appends_to_the_SignatureAlgorithms_default()
+    {
+        var services = new ServiceCollection();
+        services.Configure<KeycloakConfig>(Settings(
+            ("ServerUrl", "https://kc.example.com"), ("Realm", "r"), ("ClientId", "c"), ("SignatureAlgorithms:0", "ES256")));
+        using var sp = services.BuildServiceProvider();
+        var bound = sp.GetRequiredService<IOptions<KeycloakConfig>>().Value;
+        Assert.Equal(new[] { "RS256", "ES256" }, bound.SignatureAlgorithms);
+    }
+
+    [Fact]
+    public void AddKeycloak_factory_can_pin_SignatureAlgorithms_over_the_bound_value()
+    {
+        var services = new ServiceCollection();
+        services.Configure<KeycloakConfig>(Settings(
+            ("ServerUrl", "https://kc.example.com"), ("Realm", "r"), ("ClientId", "c"), ("SignatureAlgorithms:0", "ES256")));
+        services.AddKeycloak(sp =>
+        {
+            var bound = sp.GetRequiredService<IOptions<KeycloakConfig>>().Value;
+            return bound with { SignatureAlgorithms = new[] { "ES256" } };
+        });
+        using var sp = services.BuildServiceProvider();
+        Assert.Equal(new[] { "ES256" }, sp.GetRequiredService<KeycloakConfig>().SignatureAlgorithms);
     }
 
     [Fact]

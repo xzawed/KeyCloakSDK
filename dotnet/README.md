@@ -72,6 +72,15 @@ Dependency injection is **optional** — `KeycloakClient.Create(config)` works s
 builder.Services.AddKeycloak(config); // registers KeycloakConfig + KeycloakClient as singletons
 ```
 
+To take the config from the container instead, for example from `appsettings.json` through `IOptions<KeycloakConfig>`, pass a factory. It runs once, when `KeycloakConfig` or `KeycloakClient` is first resolved, so a missing or invalid setting throws `KeycloakConfigException` there rather than at startup:
+
+```csharp
+builder.Services.Configure<KeycloakConfig>(builder.Configuration.GetSection("Keycloak"));
+builder.Services.AddKeycloak(sp => sp.GetRequiredService<IOptions<KeycloakConfig>>().Value);
+```
+
+> **Binding adds to list defaults** — configuration binding appends to a list property's default instead of replacing it: `"SignatureAlgorithms": ["ES256"]` binds as `["RS256", "ES256"]`, so RS256 stays accepted. To pin the algorithms, set them in the factory: `sp => sp.GetRequiredService<IOptions<KeycloakConfig>>().Value with { SignatureAlgorithms = new[] { "ES256" } }`.
+
 Admin failures surface as `KeycloakNotFoundException` / `KeycloakConflictException` / `KeycloakForbiddenException` (all carrying `KeycloakAdminException.StatusCode`), or `KeycloakTransportException` on a network failure.
 
 `Users.SearchAsync(username)` is Keycloak's substring match (`"al"` also finds `sally`). For the one user with exactly that username use `Users.FindByUsernameAsync(username)`: `null` when there is none, and `KeycloakConflictException` if the server ever returns two.
