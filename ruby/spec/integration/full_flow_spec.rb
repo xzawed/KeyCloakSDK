@@ -112,6 +112,35 @@ RSpec.describe "Keycloak full flow", :integration do
     client&.close
   end
 
+  # 관계 메서드 일곱 — 역할 매핑(realm 직접 매핑)과 그룹 가입 · 멤버를 실서버로 한 흐름에 돈다. 역할은 `roles.get` 이 돌려준
+  # Hash(id · name)를 그대로 넘긴다. 만든 사용자 · 역할 · 그룹은 ensure 가 지운다.
+  it "maps realm roles and group membership: add -> list -> remove, join -> groups · members -> leave" do
+    admin = client.admin
+    suffix = SecureRandom.hex(4)
+    role_name = "ruby-it-rel-role-#{suffix}"
+    admin.roles.create({ name: role_name })
+    uid = admin.users.create({ username: "ruby-it-rel-user-#{suffix}", enabled: true })
+    role = admin.roles.get(role_name)
+
+    admin.users.add_realm_roles(uid, [role])
+    expect(admin.users.realm_roles(uid).map { |r| r["name"] }).to include(role_name)
+    admin.users.remove_realm_roles(uid, [role])
+    expect(admin.users.realm_roles(uid).map { |r| r["name"] }).not_to include(role_name)
+
+    gid = admin.groups.create({ name: "ruby-it-rel-grp-#{suffix}" })
+    admin.users.join_group(uid, gid)
+    expect(admin.users.groups(uid).map { |g| g["id"] }).to include(gid)
+    expect(admin.groups.members(gid).map { |u| u["id"] }).to include(uid)
+    admin.users.leave_group(uid, gid)
+    expect(admin.users.groups(uid).map { |g| g["id"] }).not_to include(gid)
+    expect(admin.groups.members(gid).map { |u| u["id"] }).not_to include(uid)
+  ensure
+    best_effort { admin.groups.delete(gid) } if gid
+    best_effort { admin.users.delete(uid) } if uid
+    best_effort { admin.roles.delete(role_name) } if role_name
+    client&.close
+  end
+
   private
 
   # 정리는 원래 실패를 가리지 않는다 — 이미 지워졌으면 조용히 넘기고, 그 밖의 SDK 오류는 경고만 남긴다.

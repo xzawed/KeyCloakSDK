@@ -10,6 +10,7 @@ require_relative "../support/body_server"
 # (`admin_response_body_spec.rb` 의 300 행)만 쟀다. 여기서는 통합 admin 표면 스위트가 도는 25 연산 전부(다섯 리소스 × create ·
 # get · list · update · delete)를 300 · 302(Location 없음) · 399 로 잰다. 본문은 그 호출의 성공 본문 모양인 유효한 JSON 이다
 # (get · create · update · delete 는 객체, list 는 배열). 토큰 엔드포인트는 정상으로 답한다 — 칸마다 진짜 그랜트를 거친다.
+# 표는 그 뒤 붙은 관계 메서드 일곱(역할 매핑 · 그룹 가입 · 멤버)까지 파사드의 공개 연산 전부다 — 아래 `covers every public` 가 지킨다.
 #
 # 칸마다 오류 클래스(`AdminError` 그 자체 — 404 가 받는 계층, 하위 클래스 아님)와 그 상태를 **함께** 본다. 전송 · 해석 오류는
 # 실패다 — 본문 모양이 어긋나 난 오류가 거짓 초록을 내지 않게. 호출이 그 동사 · 경로의 admin 요청 하나로 서버에 닿았는지도 본다.
@@ -48,6 +49,14 @@ module Admin3xxSpec
                                  ->(a) { a.users.find_by_username("a b/c") }],
     "users.update" => ["PUT", "#{BASE}/users/u1", ->(a) { a.users.update("u1", username: "alice") }],
     "users.delete" => ["DELETE", "#{BASE}/users/u1", ->(a) { a.users.delete("u1") }],
+    "users.realm_roles" => ["GET", "#{BASE}/users/u1/role-mappings/realm", ->(a) { a.users.realm_roles("u1") }],
+    "users.add_realm_roles" => ["POST", "#{BASE}/users/u1/role-mappings/realm",
+                                ->(a) { a.users.add_realm_roles("u1", [{ id: "ro1", name: "ro" }]) }],
+    "users.remove_realm_roles" => ["DELETE", "#{BASE}/users/u1/role-mappings/realm",
+                                   ->(a) { a.users.remove_realm_roles("u1", [{ id: "ro1", name: "ro" }]) }],
+    "users.groups" => ["GET", "#{BASE}/users/u1/groups", ->(a) { a.users.groups("u1") }],
+    "users.join_group" => ["PUT", "#{BASE}/users/u1/groups/g1", ->(a) { a.users.join_group("u1", "g1") }],
+    "users.leave_group" => ["DELETE", "#{BASE}/users/u1/groups/g1", ->(a) { a.users.leave_group("u1", "g1") }],
     "clients.create" => ["POST", "#{BASE}/clients", ->(a) { a.clients.create(clientId: "c") }],
     "clients.get" => ["GET", "#{BASE}/clients/c1", ->(a) { a.clients.get("c1") }],
     "clients.list" => ["GET", "#{BASE}/clients", ->(a) { a.clients.list }],
@@ -58,6 +67,7 @@ module Admin3xxSpec
     "groups.list" => ["GET", "#{BASE}/groups", ->(a) { a.groups.list }],
     "groups.update" => ["PUT", "#{BASE}/groups/g1", ->(a) { a.groups.update("g1", name: "g") }],
     "groups.delete" => ["DELETE", "#{BASE}/groups/g1", ->(a) { a.groups.delete("g1") }],
+    "groups.members" => ["GET", "#{BASE}/groups/g1/members", ->(a) { a.groups.members("g1") }],
     "roles.create" => ["POST", "#{BASE}/roles", ->(a) { a.roles.create(name: "ro") }],
     "roles.get" => ["GET", "#{BASE}/roles/ro", ->(a) { a.roles.get("ro") }],
     "roles.list" => ["GET", "#{BASE}/roles", ->(a) { a.roles.list }],
@@ -71,7 +81,8 @@ module Admin3xxSpec
   }.freeze
 
   # 성공 본문이 배열인 연산 — 나머지는 객체다.
-  LISTS = %w[users.list users.find_by_username clients.list groups.list roles.list realms.list].freeze
+  LISTS = %w[users.list users.find_by_username users.realm_roles users.groups clients.list groups.list groups.members
+             roles.list realms.list].freeze
 
   RESOURCES = {
     "users" => KeycloakSdk::Admin::Users,
@@ -178,7 +189,7 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
     it "covers every public #{resource} operation" do
       table = Admin3xxSpec::OPS.keys.filter_map { |op| op.split(".").last if op.start_with?("#{resource}.") }
       expect(klass.public_instance_methods(false).map(&:to_s)).to match_array(table)
-      expect([Admin3xxSpec::OPS.size, Admin3xxSpec::LISTS.size]).to eq([26, 6])
+      expect([Admin3xxSpec::OPS.size, Admin3xxSpec::LISTS.size]).to eq([33, 9])
       expect(Admin3xxSpec::LISTS - Admin3xxSpec::OPS.keys).to be_empty
     end
   end
