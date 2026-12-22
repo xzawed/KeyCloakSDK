@@ -54,6 +54,36 @@ assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한�
 fresh; edit node/src/connect-pool.ts "s|^import { Agent } from 'undici'|import { Agent, fetch } from 'undici'|"; guard
 assert_eq 1 "$RC" 'undici 자신의 fetch 를 가져오면 exit 1 — ignore 의 이유(내장 fetch)가 바뀌었다'
 assert_contains "$OUT" 'connect-pool.ts' 'connect-pool.ts 를 말한다'
+# 다른 모듈이 undici 를 직접 쓰면 빨갛다 — connect-pool.ts 만 보던 판은 초록이었다(Cursor Bugbot, #1528).
+fresh; mkdir -p "$T/node/src/admin"; printf "import { fetch } from 'undici'\nexport const f = fetch\n" > "$T/node/src/auth.ts"; guard
+assert_eq 1 "$RC" 'auth.ts 가 undici 의 fetch 를 가져오면 exit 1'
+assert_contains "$OUT" 'node/src/auth.ts' 'auth.ts 를 말한다'
+fresh; mkdir -p "$T/node/src/admin"; printf "export async function f() {\n  const { fetch } = await import(\"undici\")\n  return fetch\n}\n" > "$T/node/src/admin/http.ts"; guard
+assert_eq 1 "$RC" '하위 디렉터리의 동적 import("undici") 도 exit 1'
+assert_contains "$OUT" 'node/src/admin/http.ts' 'admin/http.ts 를 말한다'
+# .tsx 도 본다 · 문자열 속 "/*" 가 그 사이 코드를 숨기지 못한다(Grok 레그 — 둘 다 초록이었다).
+fresh; printf "import { fetch } from 'undici'\nexport const f = fetch\n" > "$T/node/src/view.tsx"; guard
+assert_eq 1 "$RC" '.tsx 의 undici import 도 exit 1'
+assert_contains "$OUT" 'node/src/view.tsx' 'view.tsx 를 말한다'
+fresh; printf "const a = \"/*\"\nimport { fetch } from 'undici'\nconst b = \"*/\"\n" > "$T/node/src/trick.ts"; guard
+assert_eq 1 "$RC" '문자열 속 "/*" ... "*/" 사이의 import 도 exit 1'
+assert_contains "$OUT" 'node/src/trick.ts' 'trick.ts 를 말한다'
+# 주석과 같은 줄의 import 도 숨지 못한다(Cursor Bugbot — 주석 줄을 건너뛰던 판은 초록이었다).
+fresh; printf "/* x */ import { fetch } from 'undici'\n" > "$T/node/src/c1.ts"; guard
+assert_eq 1 "$RC" '/* x */ 로 시작하는 줄의 import 도 exit 1'
+fresh; printf "/*\n x\n*/ import { fetch } from 'undici'\n" > "$T/node/src/c2.ts"; guard
+assert_eq 1 "$RC" '*/ 로 시작하는 줄의 import 도 exit 1'
+# 규칙은 주석을 해석하지 않는다 — 따옴표 'undici' 는 주석에서도 빨강, 백틱 낱말은 초록(대조군).
+fresh; printf "// from 'undici'\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
+assert_eq 1 "$RC" "주석 속 따옴표 'undici' 도 exit 1(안전 쪽)"
+fresh; printf "/**\n * the \`undici\` package docs\n */\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
+assert_eq 0 "$RC" "주석 속 백틱 낱말은 초록 ($OUT)"
+# 허용 import 에 꼬리 주석이 붙어도 Agent 하나다(Cursor Bugbot).
+fresh; edit node/src/connect-pool.ts "s|^import { Agent } from 'undici'\$|import { Agent } from 'undici' // dispatcher only|"; guard
+assert_eq 0 "$RC" "꼬리 주석이 붙은 Agent import 는 초록 ($OUT)"
+# 빈 목록은 「어긋난 자리 없음」이 아니다 — connect-pool.ts 가 없으면 모른다(exit 2).
+fresh; rm "$T/node/src/connect-pool.ts"; guard
+assert_eq 2 "$RC" 'connect-pool.ts 가 없으면 exit 2(공허한 초록 금지)'
 
 # ── 3. dotnet — net8.0 이 빠지면 두 ignore 다 해제 조건 충족 ───────────────────────
 fresh; edit dotnet/Directory.Build.props 's|net8.0;net10.0|net10.0|'; guard

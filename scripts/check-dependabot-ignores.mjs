@@ -10,8 +10,8 @@
 // 표 밖의 ignore · ignore 가 사라진 표 행 · 모양(update-types/versions)이 바뀐 ignore 는 전부 빨강이다 —
 // 새 ignore 를 들이는 PR 이 그 이유를 기계가 잴지 말지를 함께 정한다.
 // 읽기 실패(파일 없음 · 모양을 모름)는 exit 2 — 「모른다」를 「참」으로 반올림하지 않는다.
-import { readFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, dirname, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dotnetTfms } from './lib/dotnet-tfm.mjs'
 
@@ -122,10 +122,25 @@ const facts = {
   nodeEnginesMajor: (r) => majorOf(JSON.parse(r('node/package.json')).engines?.node, 'node/package.json engines.node'),
   typesNodeMajor: (r) => majorOf(JSON.parse(r('node/package.json')).devDependencies?.['@types/node'], "node/package.json devDependencies['@types/node']"),
   undiciRange: (r) => need(JSON.parse(r('node/package.json')).dependencies?.undici, 'node/package.json dependencies.undici'),
-  // 요청을 내장 fetch 로 보내고 undici 에서는 Agent 만 가져오는가 — connect-pool.ts 가 이 패키지의 유일한 import 자리다.
-  undiciAgentOnly: (r) => {
-    const imports = [...noComments(r('node/src/connect-pool.ts'), '//').matchAll(/import\s*(type\s*)?\{([^}]*)\}\s*from\s*'undici'/g)]
-    return imports.length > 0 && imports.every((m) => m[1] || m[2].split(',').every((s) => s.trim() === 'Agent' || s.trim() === ''))
+  // 요청을 내장 fetch 로 보내고 undici 에서는 Agent 만 가져오는가 — node/src 전체에서 'undici' 지정자가 나오는 자리는
+  // connect-pool.ts 의 `import { Agent } from 'undici'` 하나뿐이어야 한다. connect-pool.ts 만 보면 auth.ts · admin/http.ts 가
+  // undici 의 fetch 로 옮겨도 초록이었다(Cursor Bugbot, #1528). 어긋난 자리를 한 줄로 돌려준다(없으면 null).
+  // 규칙은 주석을 해석하지 않는다 — 따옴표로 감싼 'undici'(또는 "undici", `import(\`undici\`)`)는 주석이든 코드든 node/src
+  // 전체에 그 한 줄만 있어야 한다. 주석을 정규식으로 걷거나 주석 줄을 건너뛰면 문자열 속 "/*" · `*/ import …` 줄이 import 를
+  // 숨겼다(Grok 레그 · Cursor Bugbot). 주석에 그 낱말을 쓸 때는 따옴표 대신 백틱으로 쓴다.
+  // ⚠️ 안전 쪽으로 빨갛다 — 큰따옴표 · 줄 나눔이 들어간 Agent import, 문자열 속 'undici' 도 「다시 판정」이다.
+  undiciOffAgent: (r) => {
+    const files = r.list('node/src').filter((f) => /\.(m|c)?[jt]sx?$/.test(f))
+    if (!files.includes('node/src/connect-pool.ts')) throw new Unreadable('node/src/connect-pool.ts 가 목록에 없다')
+    let agent = 0
+    for (const f of files) {
+      for (const m of r(f).matchAll(/^.*(['"]undici(\/[^'"]*)?['"]|(import|require)\s*\(\s*`undici).*$/gm)) {
+        const line = m[0].trim()
+        if (f === 'node/src/connect-pool.ts' && /^import\s*(type\s*)?\{\s*Agent\s*\}\s*from\s*'undici'\s*;?\s*(\/\/.*)?$/.test(line)) agent++
+        else return `${f}: ${line}`
+      }
+    }
+    return agent === 1 ? null : `node/src/connect-pool.ts 의 \`import { Agent } from 'undici'\` 가 ${agent}개다`
   },
   dotnetTfms: (r) => {
     const t = dotnetTfms(r('dotnet/Directory.Build.props'))
@@ -188,8 +203,8 @@ export const JOINS = {
       if (e >= 26) return `해제 조건 충족 — engines 하한 Node ${e}. 하한 Node 로 connect-timeout 시험을 다시 재고 이 ignore 를 지운다`
       const range = facts.undiciRange(r)
       if (!/^\^7(\.\d+){0,2}$/.test(range)) return `undici 범위 "${range}" 가 ^7 하나가 아니다 — ignore(메이저)의 전제가 움직였다. Node 22·24 내장 fetch 와 함께 다시 판정한다`
-      if (!facts.undiciAgentOnly(r)) return 'node/src/connect-pool.ts 가 undici 에서 Agent 말고 다른 것을 가져온다(자신의 fetch?) — ignore 의 이유가 바뀌었다. 다시 판정한다'
-      return null
+      const off = facts.undiciOffAgent(r)
+      return off ? `undici 를 Agent(내장 fetch 의 dispatcher) 말고도 쓴다 — ${off}. ignore 의 이유가 바뀌었을 수 있다. 다시 판정한다` : null
     },
   },
   'nuget /dotnet Microsoft.Extensions.DependencyInjection.Abstractions': { shape: MAJOR, check: net8 },
@@ -323,6 +338,19 @@ function main() {
     } catch (e) {
       throw new Unreadable(`${p} 읽기 실패: ${e.code ?? e.message}`)
     }
+  }
+  // 디렉터리 아래 파일 전부(루트 기준 `/` 경로). 비었거나 못 읽으면 Unreadable — 빈 목록을 「어긋난 자리 없음」으로 읽지 않는다.
+  read.list = (dir) => {
+    let out
+    try {
+      out = readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+        .filter((d) => d.isFile())
+        .map((d) => relative(root, join(d.parentPath ?? d.path, d.name)).split(sep).join('/'))
+    } catch (e) {
+      throw new Unreadable(`${dir} 목록 실패: ${e.code ?? e.message}`)
+    }
+    if (!out.length) throw new Unreadable(`${dir} 에 파일이 없다`)
+    return out
   }
   let v
   try {
