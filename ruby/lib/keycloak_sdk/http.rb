@@ -548,6 +548,7 @@ module KeycloakSdk
     def build(config, base_url: nil)
       Faraday.new(
         url: base_url,
+        headers: { "User-Agent" => "keycloak-sdk-ruby/#{VERSION}" },
         request: { timeout: config.read_timeout, open_timeout: config.connect_timeout },
         ssl: TlsOptions.of(config)
       ) do |f|

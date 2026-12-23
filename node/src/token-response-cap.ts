@@ -29,6 +29,7 @@ import { ResponseBodyError } from 'openid-client'
 import { callerSignal } from './call-signal.js'
 import type { ConnectPool } from './connect-pool.js'
 import { JWT_MAX_BYTES } from './jwt.js'
+import { identified } from './user-agent.js'
 
 /**
  * The cap — 16 times the longest Bearer that Keycloak 26.6 accepts with its default settings (65,459 bytes,
@@ -612,7 +613,10 @@ export function tokenEndpointFetch(
     if (caller !== undefined) signals.push(caller)
     const signal = signals.length === 1 ? signals[0] : AbortSignal.any(signals)
     const bounded = { ...init, signal }
-    return fetchTokenEndpointBounded(url, pool === undefined ? bounded : pool.init(bounded))
+    return fetchTokenEndpointBounded(
+      url,
+      pool === undefined ? identified(bounded) : pool.init(bounded),
+    )
   }
 }
 

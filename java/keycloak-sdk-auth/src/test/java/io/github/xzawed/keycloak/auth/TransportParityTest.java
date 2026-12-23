@@ -54,8 +54,7 @@ import org.junit.jupiter.api.io.TempDir;
  * (HttpURLConnection)와 {@link CappedResponseSender} 를 나란히 붙여 서버가 받은 요청 바이트, 돌려받은 응답, TLS·프록시의 결말을
  * 대조한다. JWKS 레인은 Nimbus 의 {@code DefaultResourceRetriever} 와 대조한다.
  *
- * <p>대조의 기준은 지금 이 JVM 의 HttpURLConnection 자신이다 — 그래서 JDK 판마다 다른 값(17 의 Accept 목록 · User-Agent 의 판
- * 번호)도 그 JDK 에서 맞는지 잰다. ⚠️ 응답 헤더 값의 순서는 JDK 17 의 HttpURLConnection 이 뒤집는다(JDK-8133686 은 18 에서
+ * <p>대조의 기준은 지금 이 JVM 의 HttpURLConnection 자신이다 — 그래서 JDK 판마다 다른 값(17 의 Accept 목록)도 그 JDK 에서 맞는지 잰다. ⚠️ 응답 헤더 값의 순서는 JDK 17 의 HttpURLConnection 이 뒤집는다(JDK-8133686 은 18 에서
  * 고쳐졌다) — 같은 이름이 거듭 오는 헤더는 17 에서만 값의 집합으로 비교한다.
  *
  * <p>⚠️ 전역 상태(시스템 프록시 속성 · Nimbus·HttpURLConnection 의 TLS 기본값 · {@code https.protocols})를 바꾸는 시험은 끝에서
@@ -136,9 +135,10 @@ class TransportParityTest {
 
   /** 받은 요청 하나 — 요청 줄, 헤더 줄들, 본문. */
   private record Captured(String requestLine, List<String> headers, String body) {
-    /** 비교용 — 헤더 줄은 순서와 무관하게 같은 묶음이어야 한다(값은 바이트 그대로). */
+    /** 비교용 — 헤더 줄은 순서와 무관하게 같은 묶음이어야 한다(값은 바이트 그대로). User-Agent 는 SDK 의 것이라 뺀다(UserAgentWireTest). */
     String normalized() {
       List<String> sorted = new ArrayList<>(headers);
+      sorted.removeIf(h -> h.regionMatches(true, 0, "User-Agent:", 0, 11));
       Collections.sort(sorted);
       return requestLine + "\n" + String.join("\n", sorted) + "\n\n" + body;
     }

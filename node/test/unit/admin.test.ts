@@ -35,6 +35,7 @@ vi.mock('@keycloak/keycloak-admin-client', () => ({ default: h.ctor }))
 import { AdminClient } from '../../src/admin/index.js'
 import { defineConfig } from '../../src/config.js'
 import { TOKEN_RESPONSE_MAX_BYTES } from '../../src/token-response-cap.js'
+import { USER_AGENT } from '../../src/user-agent.js'
 import {
   KeycloakNotFoundError,
   KeycloakConflictError,
@@ -124,7 +125,11 @@ describe('AdminClient.create — 생성/인증/타임아웃 주입', () => {
       // 들고 가고**(실측) 호출은 성공으로 resolve된다. 이 옵션은 admin-client가 모든 리소스
       // fetch에 전달한다(`raw()` 의 요청). 여기서 함께 고정하지 않으면 생성자 옵션 리팩터에서 조용히 사라진다.
       // dispatcher — AdminClient 의 연결 풀(connectTimeoutMs). `connect-timeout.test.ts` 가 와이어로 잰다.
-      requestOptions: { redirect: 'manual', dispatcher: expect.any(Object) },
+      requestOptions: {
+        redirect: 'manual',
+        dispatcher: expect.any(Object),
+        headers: new Headers({ 'user-agent': USER_AGENT }),
+      },
     })
     // 만료 시 재인증하는 SDK provider를 등록하고, 크래시·refresh-only 만료버그의 원인인 kc.auth()는
     // 호출하지 않는다.

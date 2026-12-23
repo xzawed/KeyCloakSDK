@@ -16,6 +16,7 @@ import {
   KeycloakTransportError,
 } from './errors.js'
 import type { ValidatedToken } from './tokens.js'
+import { identified } from './user-agent.js'
 
 /**
  * 이 검증기가 공개 JWK 로 실제 검증하는 JWS `alg` — 설정(`defineConfig`)과 공개 생성 경로(`JwtValidator.forJwksUri`)가 이
@@ -348,7 +349,7 @@ function remoteJwksWithRefetchWindow(
       }
       lastAttempt = now()
       // 소유한 클라이언트의 연결 풀 — 연결 단계를 `connectTimeoutMs` 로 묶는다. 없으면(`forJwksUri` 단독) 전역 디스패처다.
-      return fetchJwksBounded(url, pool === undefined ? options : pool.init(options))
+      return fetchJwksBounded(url, pool === undefined ? identified(options) : pool.init(options))
     },
   })
   return remote

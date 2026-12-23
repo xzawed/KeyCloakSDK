@@ -17,6 +17,7 @@ import io.github.xzawed.keycloak.RedactedCause
 import io.github.xzawed.keycloak.RefusedTokenResponse
 import io.github.xzawed.keycloak.TOKEN_RESPONSE_MAX_BYTES
 import io.github.xzawed.keycloak.TokenCodingGuard
+import io.github.xzawed.keycloak.UserAgent
 import io.github.xzawed.keycloak.adminItems
 import io.github.xzawed.keycloak.judgedGrantCode
 import io.github.xzawed.keycloak.onIo
@@ -296,6 +297,7 @@ private class BoundedEngineBuilder(
                 .setDefaultRequestConfig(requestConfig)
                 .disableContentCompression()
                 .setRoutePlanner(SystemDefaultRoutePlanner(null as ProxySelector?))
+                .setUserAgent(UserAgent.value)
         if (!client.isCookieManagementEnabled) http.disableCookieManagement()
         if (client.isDisableAutomaticRetries) http.disableAutomaticRetries()
         val built =

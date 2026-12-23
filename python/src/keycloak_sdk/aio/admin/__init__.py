@@ -24,6 +24,7 @@ from ..._internal.realm_segment import realm_segment
 from ..._internal.sdk_keycloak_admin import SdkKeycloakAdmin
 from ..._internal.tls import apply_to_admin as apply_tls
 from ..._internal.upstream_url import upstream_server_url
+from ..._internal.user_agent import identify_admin
 from ...config import KeycloakConfig, PrivateKeyJwt
 from ...exceptions import KeycloakConfigError, KeycloakSdkError
 from ...oidc import OidcEndpoints
@@ -92,6 +93,7 @@ class AsyncAdminClient:
                 timeout=self._config.read_timeout,  # type: ignore[arg-type]
             )
             apply_tls(admin, self._config)  # sync 미러와 같다 — 무장보다 먼저
+            identify_admin(admin)
             # sync 미러와 같다 — 무장이 실패하면 캐시하지 않는다
             arm_admin(admin, _assertion(self._config))
             self._admin = admin

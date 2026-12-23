@@ -276,7 +276,7 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
 ### 4. Node
 
 - One-time setup: §2-B (Pending Publisher, workflow=`node-release.yml`).
-- Version bump: `node/package.json` `version` — guarded against the tag (§1).
+- Version bump: `node/package.json` `version` — guarded against the tag (§1), + `node/src/user-agent.ts`.
 - dry-run: `cd node && npm run build && npm pack --dry-run` — check the printed file list, not just the exit code: it must include `LICENSE` and `README.md` alongside `dist/`.
 - Tag: `node-vX.Y.Z` — guidance command: `./scripts/release-trigger.sh node 0.1.0-rc.1`
   ```bash

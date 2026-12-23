@@ -120,6 +120,13 @@ tasks.test {
     useJUnitPlatform()
 }
 
+// UserAgent 가 읽는 판 — 빌드가 채운다(판의 SSOT 는 위 `version` 하나다).
+tasks.processResources {
+    val sdkVersion = project.version.toString()
+    inputs.property("sdkVersion", sdkVersion)
+    filesMatching("**/version.properties") { expand("version" to sdkVersion) }
+}
+
 // Apache-2.0 §4(a): 배포되는 아카이브가 라이선스 전문을 담아야 한다. `kotlin/LICENSE`는 이미 저장소에
 // 있다(루트 LICENSE와 동일 blob, 다른 8개 언어 디렉터리와 같은 관용)이므로 새 사본을 만들지 않는다.
 // Central에 올라가는 아카이브는 main jar 하나가 아니라 `-sources`·`-javadoc`까지 셋이므로 `tasks.jar`

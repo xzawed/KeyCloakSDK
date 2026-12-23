@@ -1,6 +1,7 @@
 package io.github.xzawed.keycloak.auth;
 
 import io.github.xzawed.keycloak.core.ResponseLimits;
+import io.github.xzawed.keycloak.core.UserAgent;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -113,8 +114,8 @@ import org.apache.http.util.CharArrayBuffer;
  * 않는다({@link #STALE_ONCE} — HttpURLConnection 은 POST 도 다시 보냈다). 연결에는 맺을 때의 TLS 근원({@link TlsKey})을 달아 같은 근원의 교환만 다시 쓴다 —
  * HttpURLConnection 은 소켓 팩토리만 가려 검증기가 다른 교환도 검증 없이 다시 썼다.
  *
- * <p>⚠️ <b>HttpURLConnection 과 같아야 하는 것</b>(실측 대조 — {@code TransportParityTest}): 요청 머리(User-Agent ·
- * Accept · Host · Connection — 아래 상수들), 제한 헤더를 버리는 규칙({@link #restricted}), 리다이렉트를 따르지 않음, 내용 코딩을
+ * <p>⚠️ <b>HttpURLConnection 과 같아야 하는 것</b>(실측 대조 — {@code TransportParityTest}): 요청 머리(Accept ·
+ * Host · Connection — 아래 상수들 · User-Agent 는 SDK 의 것이다 — {@link UserAgent}), 제한 헤더를 버리는 규칙({@link #restricted}), 리다이렉트를 따르지 않음, 내용 코딩을
  * 요청하지도 풀지도 않음(상한은 받은 바이트를 센다), 시스템 프록시({@code http(s).proxyHost} — {@code ProxySelector}), 거절된
  * CONNECT 는 응답이 아니라 IOException, TLS 단계({@link HucTls}), 연결 재사용, 요청·응답을 로그에 찍지 않음. <b>따라하지 않는
  * 것</b>(JVM 전역 훅 — 키클록의 정상 응답에는 닿지 않는다): {@code CookieHandler} · {@code ResponseCache} ·
@@ -158,8 +159,6 @@ final class BoundedTransport {
   static final String INTERRUPTED = "Interrupted while waiting for a pooled connection";
   /** 마감에 아직 오는 응답의 실패 — 읽기 타임아웃과 같은 타입({@link SocketTimeoutException})이고 응답을 인용하지 않는다({@link #due}). */
   static final String LATE = "Read timed out: the response was not fully read within ";
-  /** HttpURLConnection 의 기본 User-Agent — 그 클래스처럼 초기화 때 한 번 읽는다. */
-  static final String USER_AGENT = userAgent(System.getProperty("http.agent"), System.getProperty("java.version"));
   /** HttpURLConnection 의 기본 Accept — JDK 21 부터 {@code *}{@code /*} 다(17 은 옛 목록). */
   static final String ACCEPT = acceptFor(Runtime.version().feature());
 
@@ -336,7 +335,7 @@ final class BoundedTransport {
       .setConnectionManagerShared(true)
       .setRoutePlanner(new SystemDefaultRoutePlanner(null))
       .setRequestExecutor(EXECUTOR)
-      .setUserAgent(USER_AGENT)
+      .setUserAgent(UserAgent.value())
       .addInterceptorFirst(CONNECTION)
       .setConnectionReuseStrategy(DefaultConnectionReuseStrategy.INSTANCE)
       .setKeepAliveStrategy(KEEP_ALIVE)
@@ -647,10 +646,6 @@ final class BoundedTransport {
   static String hostHeader(URL url) {
     int port = url.getPort();
     return port == -1 || port == url.getDefaultPort() ? url.getHost() : url.getHost() + ":" + port;
-  }
-
-  static String userAgent(String agent, String javaVersion) {
-    return agent == null ? "Java/" + javaVersion : agent + " Java/" + javaVersion;
   }
 
   static String acceptFor(int jdkFeature) {

@@ -2,10 +2,13 @@ package io.github.xzawed.keycloak.admin;
 
 import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.ResponseLimits;
+import io.github.xzawed.keycloak.core.UserAgent;
 import io.github.xzawed.keycloak.core.exception.KeycloakConfigException;
 import jakarta.ws.rs.Priorities;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.ClientBuilder;
+import jakarta.ws.rs.client.ClientRequestContext;
+import jakarta.ws.rs.client.ClientRequestFilter;
 import jakarta.ws.rs.client.ClientResponseFilter;
 import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.ext.ReaderInterceptor;
@@ -184,6 +187,7 @@ public final class AdminClient implements AutoCloseable {
     // private_key_jwt — 내장 TokenManager 의 그랜트 · 갱신 · logout 폼에 새 client assertion 을 설정한다(ClientAssertionFilter). 늘 등록하고
     // 방식은 필터가 가른다 — 이 경계 파일에 방식 전용 줄을 두지 않는다(통합 실행은 시크릿 모드다 · scripts/integration-coverage.mjs).
     return builder
+        .register(new SdkUserAgent())
         .register(new ClientAssertionFilter(config), ClientAssertionFilter.PRIORITY)
         .register(gate, GrantGate.PRIORITY)
         .register(gate.after, GrantGate.AFTER_PRIORITY)
@@ -225,6 +229,15 @@ public final class AdminClient implements AutoCloseable {
     PoolingHttpClientConnectionManager pool = AdminSockets.pool(built, context, verifier, ttlMillis);
     built.shutdown(); // 쓰이지 않은 채 버려지는 RESTEasy 의 풀 — 연결이 없으니 닫기만 한다
     return pool;
+  }
+
+  /** SDK 의 User-Agent — raw() 의 프록시가 제 것을 달았으면 그것이 이긴다. */
+  static final class SdkUserAgent implements ClientRequestFilter {
+    @Override public void filter(ClientRequestContext request) {
+      if (!request.getHeaders().containsKey("User-Agent")) {
+        request.getHeaders().putSingle("User-Agent", UserAgent.value());
+      }
+    }
   }
 
   /** RESTEasy 가 공급자를 찾는 그 클래스 로더 — 스레드의 문맥 로더, 없으면 그 타입의 로더. */

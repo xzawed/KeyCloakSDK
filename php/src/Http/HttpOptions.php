@@ -14,6 +14,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\TransportSharing;
 use Psr\Http\Message\RequestInterface;
 use Xzawed\Keycloak\Internal\CaOnlyCurlFactory;
+use Xzawed\Keycloak\Internal\UserAgent;
 use Xzawed\Keycloak\KeycloakConfig;
 
 /**
@@ -46,6 +47,8 @@ final class HttpOptions
             'timeout' => $config->readTimeout,
             'verify' => $config->tlsCaFile() ?? true,
             'http_errors' => true,
+            // 요청이 제 User-Agent 를 달면 그것이 이긴다(Guzzle 의 기본 머리는 없을 때만 붙는다).
+            'headers' => ['User-Agent' => UserAgent::value()],
             // SSRF 하드닝: back-channel 요청은 3xx를 따라가지 않는다.
             // ⚠️ Guzzle은 진입점마다 기본값이 다르다 — PSR-18 `sendRequest()`는 미추종이지만
             // `request()`는 **추종**한다(RedirectMiddleware::$defaultSettings). 이 SDK는 둘 다

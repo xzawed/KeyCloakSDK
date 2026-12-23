@@ -211,11 +211,9 @@ internal class BoundedTransportTest {
         assertEquals("kc.example:8443", BoundedTransport.hostHeader(URI("https://kc.example:8443/x").toURL()))
     }
 
-    // User-Agent·Accept 는 HttpURLConnection 의 값 — http.agent 가 있으면 앞에 붙고, Accept 는 JDK 판을 따른다.
+    // Accept 는 HttpURLConnection 의 값 — JDK 판을 따른다.
     @Test
     fun `jdk defaults mirror HttpURLConnection`() {
-        assertEquals("Java/21.0.1", BoundedTransport.userAgent(null, "21.0.1"))
-        assertEquals("probe/1 Java/21.0.1", BoundedTransport.userAgent("probe/1", "21.0.1"))
         assertEquals("*/*", BoundedTransport.acceptFor(21))
         assertEquals("*/*", BoundedTransport.acceptFor(25))
         assertEquals("text/html, image/gif, image/jpeg, */*; q=0.2", BoundedTransport.acceptFor(17))
