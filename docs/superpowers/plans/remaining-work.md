@@ -40,7 +40,7 @@
 | 작업량 | S 69 · M 72 · L 12 |
 
 <!-- doc-guard: kind=count source=work-packages -->
-⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `466`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
+⚠️ **이 표를 판정에 쓰지 말 것 — 세 줄이 서로 맞지 않는다.** 체크박스 전수는 `474`인데 심각도·작업량 행의 합은 **153**이다. 어긋난 채로 커밋돼 있었고(2026-09-06 확인), 어느 쪽이 옳은지는 원장을 다시 세야 정해진다. ⚠️ **그리고 그 문장이 「위 두 명령을 돌린다」로 끝나 있었는데 위에는 명령이 없었다** — 세는 법을 지운 채 「세라」만 남은 자리였다(2026-09-16 정정). 세는 명령은 이것이다:
 
 ```sh
 grep -c '^- \[ \]' docs/superpowers/plans/remaining-work.md   # 열림
@@ -175,13 +175,13 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `doc-audit-batch1-remainder` **[H/L · 신규 2026-09-06 · 닫힘 2026-09-06 #416]** 소비자 문서 배치 1(10개) 감사의 **잔여 9건** · `docs/guides/` · `docs/reference/`
 - [x] `doc-audit-batch2-3-not-started` **[M/L · 닫힘 2026-09-07]** 배치 2(#421) · 3(#433) 끝 — 하위가 닫혔는데 상위가 열려 진입점이 끝난 일로 보냈다(상위도 함께 닫는다) · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `doc-audit-batch3-fixes-outstanding` **[M/M · 신규 2026-09-06 · 닫힘 2026-09-06 #433]** 배치 3 발견 50건 전부 처리(#423–#433) · 방법·전제·기각 판정은 `git show b273f67:docs/superpowers/plans/2026-09-06-doc-fact-oracles.md`
-- [x] `masking-type-enumeration-has-no-oracle` **[M/M · 재판정 닫힘 2026-11-17]** 파생 열거는 아홉 언어 facade dump 시험이 한다 · 재판정: 비밀 필드를 쥔 새 타입을 심으면 그 언어의 facade dump 가 빨갛다 · 남은 갭 `facade-dump-reached-empty-secret-field` · 서사: `git show 8787f429:docs/superpowers/plans/remaining-work.md` 의 이 항목
-- [x] `rules-command-reference-existence-guard` **[M/M · 닫힘 2026-11-17 #1124]** 펜스 명령의 참조를 체크아웃과 대조(비-required 잡 `rules-commands`) · 재판정: `node scripts/check-rules-commands.mjs <트리>` · 서사: `git show 8787f429:docs/superpowers/plans/remaining-work.md` 의 이 항목
+- [x] `masking-type-enumeration-has-no-oracle` **[M/M · 재판정 닫힘 2026-11-17]** 파생 열거는 아홉 언어 facade dump 시험이 한다 · 재판정: 비밀 필드를 쥔 새 타입을 심으면 그 언어의 facade dump 가 빨갛다 · 남은 갭 `facade-dump-reached-empty-secret-field`
+- [x] `rules-command-reference-existence-guard` **[M/M · 닫힘 2026-11-17 #1124]** 펜스 명령의 참조를 체크아웃과 대조(비-required 잡 `rules-commands`) · 재판정: `node scripts/check-rules-commands.mjs <트리>`
 - [x] `php-upgrade-note-omits-isexpired-flip` **[L/S · 닫힘 2026-11-04]** `php/README.md` 「Upgrading from `1.0.0`」 — 세면서 나온 게시 문서의 거짓 둘은 `[Unreleased]` 로 바로잡았다 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `openid-scope-fallback-empty-only` **[M/S · 닫힘 2026-09-11]** `Scope.isEmpty()` 는 원소 수를 세 공백 원소 하나가 폴백을 건너뛰었다(IAE 가 §4 를 넘었다) — java · kotlin 이 생성 전에 거른다 · 서사: `git show de07b19c:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `boundary-exception-conversion-incomplete` **[M/M · 닫힘 2026-11-16 #1117]** 소비자가 주는 JWKS 주소의 하위 예외(kotlin URISyntaxException · node TypeError)가 SDK 예외로 — 공개 생성 경로마다 쓸 수 없는 주소를 넣는 시험이 고정한다 · 칸: `git show de07b19c:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `rust-public-client-empty-secret` **[M/S · 닫힘 2026-09-07 #441]** Rust AuthClient가 퍼블릭 클라이언트에도 빈 시크릿을 강제해 Basic 인증을 켰다 · `rust/src/auth.rs:67`
-- [x] `public-client-confidential-grants-not-refused` **[M/M · 닫힘 2026-09-24]** 결함은 java·kotlin 쪽 — 공개 클라이언트의 refresh · logout 을 로컬에서 거부했다(서버는 200 · 204) · 실서버 `AuthFlowIT`·`FullFlowIT` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `public-client-confidential-grants-not-refused` **[M/M · 닫힘 2026-09-24]** 결함은 java·kotlin 쪽 — 공개 클라이언트의 refresh · logout 을 로컬에서 거부했다(서버는 200 · 204) · 실서버 `AuthFlowIT`·`FullFlowIT`
 - [x] `go-tokenprovider-injection-missing` **[M/M · 닫힘 2026-09-09 #449]** Go의 TokenProvider 주입점이 문서에만 있고 실제로는 존재하지 않았다 · `go/tokenprovider.go:11`
 - [x] `python-sync-admin-close-noop` **[M/S · 닫힘 2026-09-11]** sync `close()` 가 매니저 둘을 `finally` 계약으로 닫는다(변이 3/3) · ⚠️ `async_s` 는 sync 경로에서 못 닫는다(과대광고 금지) · 서사: `git show ab9ab447:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-sync-authorization-url-unencoded` **[M/S · 닫힘 2026-09-07 #442]** Python 동기 authorization_url이 퍼센트 인코딩 없이 URL을 조립했다 — async 미러는 `urlencode`를 쓴다 · `python/src/keycloak_sdk/auth.py:151`
@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 290건 (열림 17)
+## C. 품질 부채 — 298건 (열림 23)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -253,14 +253,14 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `ruby-provider-parsing-error-admin-status` **[L/S · 닫힘 2026-11-21 #1197]** `BearerAuth` 가 공급자의 `Faraday::ParsingError` 만 `TransportError` 로 — 다른 공급자 오류는 그대로
 - [ ] `admin-create-no-id-shape-divergent` **[L/S · 신규 2026-11-21 · 유예 2026-11-23 — 다음 메이저 · 목표 = 오류]** create 의 「id 없음」 모양이 갈린다 — Node · .NET · Kotlin · Python 은 오류(계급도 갈린다 — python 은 상태 없는 `KeycloakTransportError`), Java · Go · Rust · Ruby 는 null · `""` · `None` · nil · 어느 쪽으로 맞춰도 MAJOR 다(Java · Go · Rust 의 API 문서가 그 값을 약속하고 나머지는 null 아닌 반환형 — 셋의 문서는 #1204) · 목표는 상태를 실은 오류(PM · Grok 일치) · 되살릴 조건: Java · Go · Rust · Ruby 의 다음 메이저 · `java/keycloak-sdk-admin/src/main/java/io/github/xzawed/keycloak/admin/CreatedIds.java`
 - [x] `oauth-error-echo-projection` **[L/S · 닫힘 2026-12-18 · PM · Grok 일치]** 비밀의 뼈대(ASCII 소문자 `[a-z_]`)와 두 쪽 겹침 · 시험 `V1`–`V12` 공유 행 · 코드 글자까지 지운 부분열은 못 본다
-- [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 298행 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
+- [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
 - [x] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 — 접음]** 참이고 더 넓었다 → `token-error-content-type-divergent`
 - [x] `rust-lowlevel-ctor-redirect-policy` **[L/S · 닫힘 2026-11-27 #1221 · 길 A]** rustdoc 으로 닫음 · 길 B `rust-lowlevel-ctor-builder` · 서사: #1221 본문
 - [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 새 생성자는 config 도 다시 본다(`AdminClient::new` 는 못 거부한다) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
 - [x] `consumer-http-client-redirect-unmeasured` **[L/M · 닫힘 2026-11-27 #1239 · 길 A]** 문서로 닫음 · 길 B `consumer-http-client-redirect-enforce` · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [ ] `consumer-http-client-redirect-enforce` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** 위 항목의 길 B — .NET 두 생성자 · PHP `AuthClient` · admin 리소스가 받은 클라이언트의 리다이렉트를 SDK 가 막는다 · .NET `RequestUri` 는 A→B→A 를 못 본다(DETECT 줄) · 안 잰 자리: Guzzle 밖 PSR-18 둘 · php admin 넷 · 공개 API · semver 판정이다 · `php/src/AuthClient.php:53`
 - [x] `admin-create-relative-location` **[L/M · 닫힘 2026-11-21 #1185 · 아홉 언어]** 요청 URL 에 대해 푼 Location 의 마지막 조각(앞 조각 = 컬렉션) · roles · realms 는 그대로 · kotlin 1.0.9 생성자는 실서버 IT 가 돈다
-- [x] `admin-created-id-non-ascii-location` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1239]** 비 ASCII Location id 의 해석이 언어마다 갈린다 · 재측정: `archive/wip-n3-measure` · 후속 `admin-created-id-encoding-divergent` · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 305행
+- [x] `admin-created-id-non-ascii-location` **[L/S · 신규 2026-11-27 · 닫힘 2026-11-27 #1239]** 비 ASCII Location id 의 해석이 언어마다 갈린다 · 재측정: `archive/wip-n3-measure` · 후속 `admin-created-id-encoding-divergent`
 - [x] `admin-created-id-encoding-divergent` **[L/S · 닫힘 2026-12-13 #1427 · 여덟 언어]** clients 는 보낸 `id`, 그 밖은 Location 조각의 엄격 UTF-8 디코딩(안 되면 그대로) · 실측 · 서사: #1427 본문
 - [x] `lenient-parsing-yields-false-success` **[M/M · 닫힘 2026-09-12 · 부류 다섯]** 불변식(그런 응답은 TokenSet 이 아니다)을 `test-security-defaults.sh` 축 1c 가 집행한다 · 서사: `git show aaedad01:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [ ] `nimbus-type-on-public-surface` **[L/M · 유예 2026-12-14 — 다음 메이저]** JWSAlgorithm이 두 JVM SDK의 공개 `JwtValidator.forRealm` 에 올라 있다 · 3인자 대체 + 4인자 폐기(japicmp 추가만 · `JwtValidatorPublicSurfaceTest` · CLAUDE.md §4(b)(e)) · 되살릴 조건: java · kotlin 2.0 에서 4인자 삭제 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/JwtValidator.java`
@@ -308,8 +308,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `hs-refusal-rests-on-libraries` **[L/S · 신규 2026-11-10 · 닫힘 2026-11-12 · #1030]** 핀 다음 · 키 조회 전에 HS* 거부 — 여덟(php 는 #1013) · 판정 · 칸은 #1030
 - [x] `response-read-deadline-divergent` **[M/S · 신규 2026-10-09 · 판정 2026-10-29 · 닫힘 2026-11-09 #992]** 응답 전체를 설정한 타임아웃 안에 — 아홉 다 · 옮긴 주석은 #992 본문 · `.claude/rules/security.md`
 - [x] `response-framing-unbounded` **[M/M · 신규 2026-10-05 · 닫힘 2026-11-04]** 아홉이 응답 틀을 묶인 메모리로 읽는다 — ruby #760 · go #742 · JVM #756·#761 · python #893 · php ext-curl. node 는 전제 거짓 — 1 GiB 청크 확장에도 최대 RSS 88 MB(기준 53, 함정 (mm)) · 상류 보고 안 함
-- [x] `ruby-framing-hook-breaks-on-net-protocol-0-4` **[H/S · 닫힘 2026-10-22 #797 · 미게시]** 훅이 `limit:` 를 원판(0.3.0+)의 뜻으로 받는다 · 레인 CI 의 `latest-runtime-deps` 가 소비자 시야를 잰다 · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 350행 · `ruby/lib/keycloak_sdk/http.rb`
-- [x] `ruby-boundary-non-faraday-exception-leak` **[H/S · 닫힘 2026-10-22 #798 · 게시본 1.3.0 포함]** introspect · logout · admin 경계도 SDK 밖 예외를 `TransportError` + `RedactedCause` 로 감싼다 · `ruby/lib/keycloak_sdk/auth_client.rb` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `ruby-framing-hook-breaks-on-net-protocol-0-4` **[H/S · 닫힘 2026-10-22 #797 · 미게시]** 훅이 `limit:` 를 원판(0.3.0+)의 뜻으로 받는다 · 레인 CI 의 `latest-runtime-deps` 가 소비자 시야를 잰다 · `ruby/lib/keycloak_sdk/http.rb`
+- [x] `ruby-boundary-non-faraday-exception-leak` **[H/S · 닫힘 2026-10-22 #798 · 게시본 1.3.0 포함]** introspect · logout · admin 경계도 SDK 밖 예외를 `TransportError` + `RedactedCause` 로 감싼다 · `ruby/lib/keycloak_sdk/auth_client.rb`
 - [x] `ruby-admin-error-status-lost-on-bad-json` **[M/S · 신규 2026-10-22 · 닫힘 2026-10-23 #810]** admin 의 오류 상태가 JSON 이라면서 JSON 아닌 본문에서도 상태 클래스를 지킨다 — json 미들웨어의 해석 실패를 응답 상태로 되짚는다
 - [x] `ruby-framing-proxy-connect-unbounded` **[M/M · 신규 2026-10-22 · 닫힘 2026-10-23 #813]** CONNECT 응답을 나르는 소켓(평문 프록시의 TCP · TLS 프록시면 첫 `ssl_socket_connect`)에도 줄 8,192 · 블록 65,536 — net-http `>= 0.9` 하한 · `ruby/lib/keycloak_sdk/http.rb`
 - [x] `jwks-stale-cache-outage-unbounded` **[M/S · 닫힘 2026-10-09 #743 #744]** node·.NET 에 실패 백오프. 남은 판정은 `jwks-cache-lifetime-divergent`
@@ -463,7 +463,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 ### harness 사각지대 — 16
 
-- [x] `H1-conformance-authz-vacuous` **[M/M · 닫힘 2026-09-12]** 공허 셋 — `harness/conformance/authz-url.mjs` · 가드 `scripts/test/test-conformance-authz-url.sh` · 파생 `authz-redirect-uri-not-per-call` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `H1-conformance-authz-vacuous` **[M/M · 닫힘 2026-09-12]** 공허 셋 — `harness/conformance/authz-url.mjs` · 가드 `scripts/test/test-conformance-authz-url.sh` · 파생 `authz-redirect-uri-not-per-call`
 - [x] `H3-harness-image-and-lock-pins` **[M/S · 닫힘 2026-09-12 · 범위 정정]** rust 하네스 락 COPY · `FROM` 판 핀 — 락 재생성은 `scripts/regen-harness-rust-lock.sh` 가 소유 · 서사: `git show ab9ab447:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `ruby-token-provider-inspect-leaks-token` **[M/S · 닫힘 2026-09-12 · 실행 재현]** 공급자 `inspect` 가 `cached="***"`(유무는 남긴다) · 나머지 여덟은 실행으로 노출 없음 · 서사: `git show e4e7c63f:docs/superpowers/plans/remaining-work.md`
 - [x] `php-var-dump-bypasses-all-masking` **[M/M · 닫힘 2026-09-12 · 범위 재정의]** 덤프 경로 마스킹은 훅이 있는 셋(php · go · ruby)만 — 계약은 `SECURITY.md` 가 소유 · 서사: `git show aaedad01:docs/superpowers/plans/remaining-work.md` 의 이 줄
@@ -532,13 +532,26 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `node-authclient-direct-config-unchecked` **[L/S · 닫힘 2026-12-19 · P3]** 재판정: `AuthClient direct config`
 - [x] `rust-clock-skew-beyond-now-panics` **[L/S · 닫힘 2026-12-19 · P3]** leeway = min(skew, now) · 재판정: `clock_skew_beyond_now`
 
+### 2026-12-23 보안 · 안정성 분석 — 8
+
+중간 넷과 재현된 낮음은 같은 PR 이 고쳤다.
+
+- [x] `analysis-1223-fixed` **[M/M · 닫힘 2026-12-23]** 재판정: `CRITCANARY` · `source.?deadline` · `rfc1421` · `expires.?in.?overflow`
+- [x] `jvm-admin-realm-path-raw-reserved` **[L/S · 기각 2026-12-23]** java · kotlin 이 realm 의 `;` 를 날것으로 보낸다 — 26.6 은 400 이고 그런 realm 을 못 만든다 · 되살릴 조건: `;x` 를 떼는 서버
+- [ ] `release-publish-job-runs-build-code` **[M/M · P2]** 게시 잡(`id-token`)이 핀 없는 도구 · 패키지 코드를 돌린다(python · ruby · rust · node) — 빌드와 나눈다 · `.github/workflows/python-release.yml:140`
+- [ ] `jwt-signed-token-divergences` **[L/M · P3]** 서명된 토큰만: `exp: 1e400`(node · php) · 문자열 `exp`(php · .NET) · 배열 `iss`(rust) · 비객체 페이로드(python) · `crit` 무시(php · rust · .NET · ruby)
+- [ ] `ruby-role-removal-blank-list` **[L/S · P3]** 역할 회수에 `""` → 본문 없는 DELETE · `ruby/lib/keycloak_sdk/admin/users.rb:157`
+- [ ] `list-server-default-page-undocumented` **[L/S · P3]** php `search` · `members` · ruby `members` 는 `max` 없이 보낸다
+- [ ] `for-realm-invalid-utf8-unrefused` **[L/S · P3]** .NET · go · php(읽기로만)
+- [ ] `jvm-token-cache-wall-clock` **[L/S · 유예 — 다음 메이저]** 공급자의 공개 생성자가 `Clock` 을 받는다
+
 ## D. 원장 밖 — 111건 (열림 2)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
 ### 유예·되살릴 조건 — 12
 
-- [x] `go-release-persist-credentials` **[M/S · 닫힘 2026-09-11 · 계수 정정]** `contents: write` 이면서 체크아웃하는 잡은 셋이었다 — `check-ci-permissions.mjs` 규칙 1b + 공허 하한 `--min-write-checkout` · 변이 3/3 CAUGHT · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 500행
+- [x] `go-release-persist-credentials` **[M/S · 닫힘 2026-09-11 · 계수 정정]** `contents: write` 이면서 체크아웃하는 잡은 셋이었다 — `check-ci-permissions.mjs` 규칙 1b + 공허 하한 `--min-write-checkout` · 변이 3/3 CAUGHT
 - [x] `revive-conditions-unmeasured` **[M/M · 닫힘 2026-11-16 #1116]** `revive-watch.mjs` — 기각 행마다 탐침(10) 또는 수동 사유(15), 분류 밖 행은 PR 이 빨갛고 주간이 `--require-all` 로 돈다
 - [x] `sonar-tests-revive-instrument` **[M/M · 닫힘 2026-11-14 #1089]** 계측기째 퇴역(#1259)
 - [x] `dependabot-ignore-joins` **[M/M · 닫힘 2026-12-15]** ignore 마다 조인(다른 파일의 사실을 잰다) 또는 못 재는 이유 — 표 밖 · 남은 행 · 넓힘은 빨강 · `scripts/check-dependabot-ignores.mjs`
@@ -566,8 +579,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `id-token-audience-follows-access-audience` **[M/S · 신규 2026-09-27 · 닫힘 2026-10-01 #663–#671 · 아홉 언어]** id_token `aud` 는 `expectedAudience` 가 아니라 clientId 로 검증한다(판정 (a) 2026-09-27 · OIDC Core §3.1.3.7) — `azp` 는 다루지 않는다.
 - [x] `node-auth-error-no-oauth-code` **[L/S · 닫힘 2026-11-19 #1160]** `oauthError` · 실서버 `unauthorized_client`
 - [x] `node-admin-error-no-status` **[L/S · 신규 2026-11-13 · 닫힘 2026-11-14 #1070]** `KeycloakAdminError.status` — 404 · 409 · 403 하위 클래스는 늘 제 상태, 3xx 가드도 필드로 단언
-- [x] `nonce-failure-leaves-session-alive` **[L/S · 신규·닫힘 2026-09-27 · 판정 (b) 기각]** 검증에 실패한 교환의 토큰을 revoke 하지 않는다 — 버리고 원래 오류를 던지는 지금 동작이 계약이다(사용자 결정 · Grok 도 (b)). **되살릴 조건**: 검증 통과 뒤의 실패에 한정한 제품 요구 + 잔존 수명 실측 + Keycloak `/revoke` 범위 실측 · 실측 · 근거: `git show c3ceebba:docs/superpowers/plans/remaining-work.md` 의 이 항목
-- [x] `python-traceback-locals-carry-tokens` **[M/S · 닫힘 2026-10-01 #666]** 토큰이 traceback 프레임 로컬에 남았다 — 공개 진입점을 `@scrub_frames`(`_internal/frames.py`)로 · php 인자는 `php-exception-trace-third-party-args` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `nonce-failure-leaves-session-alive` **[L/S · 신규·닫힘 2026-09-27 · 판정 (b) 기각]** 검증에 실패한 교환의 토큰을 revoke 하지 않는다 — 버리고 원래 오류를 던지는 지금 동작이 계약이다(사용자 결정 · Grok 도 (b)). **되살릴 조건**: 검증 통과 뒤의 실패에 한정한 제품 요구 + 잔존 수명 실측 + Keycloak `/revoke` 범위 실측
+- [x] `python-traceback-locals-carry-tokens` **[M/S · 닫힘 2026-10-01 #666]** 토큰이 traceback 프레임 로컬에 남았다 — 공개 진입점을 `@scrub_frames`(`_internal/frames.py`)로 · php 인자는 `php-exception-trace-third-party-args`
 
 - [x] `admin-relations-role-mapping-group-membership` **[H/L · 닫힘 2026-12-22]** 아홉 파사드에 관계 일곱(역할 매핑 · 그룹 소속)
 - [x] `admin-client-roles-and-user-subresources` **[H/L · 닫힘 2026-12-22]** 아홉 파사드에 열다섯(client role · secret · 자격증명 · 세션)
@@ -577,7 +590,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `tenth-language-registration-registry` **[M/M · 기각 2026-12-15]** → `rejected.md` 「열 번째 언어 등록 지점 목록」
 - [x] `admin-error-echoes-sent-password` **[L/S · 기각 2026-12-23]** 26.6 은 거부 요청 47 꼴에서 보낸 비밀 값을 되적지 않았다 · 되살릴 조건: 값을 되적는 서버 · 프록시 실례 · `node/src/admin/http.ts:261`
 - [ ] `cross-cutting-http-capabilities` **[L/M]** User-Agent·프록시·재시도·로깅 훅이 9개 언어 전부 없다 — 횡단 HTTP 능력이 축에서 빠졌다 · `node/src/config.ts:7`
-- [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용) · 서사: `git show de007a50:docs/superpowers/plans/remaining-work.md` 536행
+- [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용)
 
 ### CI·릴리스 미결 — 15
 
@@ -601,8 +614,8 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 - [x] `realm-copies-unguarded` **[L/S · 신규 2026-09-27 · 닫힘 2026-12-04 #1264]** 전제가 낡았다(해시 다섯) · 가드 각 사본 ⊇ go 핵심(`check-realm-copies.mjs`)
 
-- [x] `integration-code-exchange-never-run` **[H/M · 신규·닫힘 2026-09-27 #640–#648]** 코드 교환이 9/9 통합에서 실서버에 대고 돈다 · 다시 재는 명령: `grep -rliE 'exchange_?code|ExchangeCode' <각 통합 디렉터리>` → 언어마다 ≥ 1 · 함정은 각 헬퍼 머리 주석 · 서사: `git show ab9ab447:docs/superpowers/plans/remaining-work.md` 의 이 줄
-- [x] `integration-coverage-never-measured` **[H/L · 닫힘 2026-11-08 #980]** 아홉 레인이 통합 실행만의 경계 커버리지를 리포트하고 하한을 건다 — 값은 `scripts/integration-coverage.json` 의 `floor`, 세 조건은 `scripts/integration-coverage.mjs` 머리 주석 · PR 목록: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `integration-code-exchange-never-run` **[H/M · 신규·닫힘 2026-09-27 #640–#648]** 코드 교환이 9/9 통합에서 실서버에 대고 돈다 · 다시 재는 명령: `grep -rliE 'exchange_?code|ExchangeCode' <각 통합 디렉터리>` → 언어마다 ≥ 1 · 함정은 각 헬퍼 머리 주석
+- [x] `integration-coverage-never-measured` **[H/L · 닫힘 2026-11-08 #980]** 아홉 레인이 통합 실행만의 경계 커버리지를 리포트하고 하한을 건다 — 값은 `scripts/integration-coverage.json` 의 `floor`, 세 조건은 `scripts/integration-coverage.mjs` 머리 주석
 - [x] `integration-admin-surface-uneven` **[H/M · 계수 정정 2026-09-09 · 닫힘 2026-11-12 · #1035–#1041]** 아홉 통합 스위트(python 둘)가 admin 25 연산을 성공 경로 · 레코드 하나의 수명주기로 돈다 · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `integration-admin-surface-regression-unguarded` **[M/S · 신규 2026-11-12 · 닫힘 2026-11-13 #1057]** 25 연산 하나를 통합에서 지우면 CI 가 운다 — `integration-coverage.json` 의 `surface`(아홉 언어 admin 리소스 파일)에서 소유자 없는 미실행은 exit 4
 - [x] `coverage-omit-overreach` **[M/M · 재판정으로 닫힘 2026-11-14 #1087]** 「게이트 밖」은 아니다 — 통합 하한 아홉(#977–#980)이 그 파일을 잰다 · 거짓 근거 셋을 고쳤다 · 단위로 옮기지 않는다(도달 ≠ 검증)
@@ -626,7 +639,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `jwks-empty-keyset-node` **[M/M · 닫힘 2026-09-24]** 이미 배선된 `[customFetch]` 래퍼가 jose 가 파싱할 응답을 본다 — 던지면 옛 캐시가 남는다 · `jwt-jwks.test.ts` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `jwks-empty-keyset-jvm-dotnet-undetermined` **[M/S · 닫힘 2026-09-24]** 셋 다 오염됐다 — ⚠️ dotnet 의 「면역」은 LKG 폴백이 가린 것(시험은 LKG 를 끄고 단언) · JwksEmptyKeyset 시험 셋 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `nightly-failure-reaches-nobody` **[H/M · 신규 2026-09-16 · 닫힘 2026-09-21 #518]** 저장소 안에 **실패가 사람에게 가는 경로가 0건**이었다 · `.github/workflows/harness.yml:8`
-- [x] `codeql-kotlin-extractor-lags-kgp` **[M/M · 닫힘 2026-11-04 · 전제 소멸]** CodeQL 이 KGP 2.4.20 을 받는다(#572 뒤 실행 전부 success) · 되살릴 조건: KGP 범프 PR 의 `Analyze (java-kotlin)` 이 `KotlinVersionTooRecentError` 로 빨갛다 — required 가 아니니 그 PR 은 병합하지 않는다 · 수치: `git show 06cb32e9:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `codeql-kotlin-extractor-lags-kgp` **[M/M · 닫힘 2026-11-04 · 전제 소멸]** CodeQL 이 KGP 2.4.20 을 받는다(#572 뒤 실행 전부 success) · 되살릴 조건: KGP 범프 PR 의 `Analyze (java-kotlin)` 이 `KotlinVersionTooRecentError` 로 빨갛다 — required 가 아니니 그 PR 은 병합하지 않는다
 - [x] `push-lane-failures-still-silent` **[M/S · 신규 2026-09-21 · 닫힘 2026-11-14 #1075]** 기준: PR 실행은 민 사람이 보고 main push 실행은 아무도 안 본다 — 잡이 둘을 받고 가드가 목록을 예약 ∪ main push 로 파생한다
 - [x] `registry-truth-check` **[H/M · 닫힘 2026-09-24]** `scripts/check-registry-truth.mjs`(유예 · 판정 규칙은 머리 주석) · 주간 `published-floor.yml` · 변이 8/8 CAUGHT
 - [x] `stale-release-comments` **[H/S · 닫힘 2026-09-09 #447]** 릴리스 경로의 주석 **여섯**이 낡았다 · `.github/workflows/install-smoke.yml:57`
@@ -644,7 +657,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 - [x] `runtime-eol-support-window` **[H/M]** 선언된 소비자 런타임 하한 둘이 상류 지원 종료다 — Ruby 3.2는 이미 EOL, .NET 8은 68일 뒤 · `ruby/keycloak-sdk.gemspec:20`
 - [x] `consumer-intake-surface-absent` **[M/S · 닫힘 2026-11-15 #1094]** 이슈 양식 둘 · PR 템플릿 · CODEOWNERS · 행동강령 — 양식의 언어 목록은 트리와 대조한다 · `scripts/test/test-community-intake.sh`
-- [x] `harness-base-images-unmanaged` **[M/M · 닫힘 2026-12-16]** 일관성은 `test-base-images.sh`(2026-09-15), 지원 종료는 주간 `check-base-image-eol.mjs`(alpine 3.21 이 EOL 인 채였다 → 3.24) · dependabot `docker` 는 기각 · `docker run` · `COPY --from` 이미지는 밖 · 옛 실측 `git show 2b6ce837:docs/superpowers/plans/remaining-work.md`
+- [x] `harness-base-images-unmanaged` **[M/M · 닫힘 2026-12-16]** 일관성은 `test-base-images.sh`(2026-09-15), 지원 종료는 주간 `check-base-image-eol.mjs`(alpine 3.21 이 EOL 인 채였다 → 3.24) · dependabot `docker` 는 기각 · `docker run` · `COPY --from` 이미지는 밖
 - [x] `release-artifact-verification-undocumented` **[M/M · 닫힘 2026-11-15 #1095]** 아홉 레지스트리의 검증 명령을 최신 게시본으로 재어 적었다 · `docs/guides/verifying-releases.md`
 - [x] `release-provenance-four-lanes` **[M/M · 신규 2026-11-15 · 닫힘 2026-11-16 #1105]** 네 레인이 게시한 바이트를 증명한다 · `scripts/test/test-release-attestation.sh` · 서사: `git show 06df2713:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `four-lanes-provenance-unproven-on-published-bytes` **[M/S · 닫힘 2026-12-15]** 게시 바이트 55 파일 증명 일치(dotnet DLL 2 · php 52 · ruby 1 · rust 1.2.0 은 없음) · 주간 `check-published-provenance.mjs` · 경계 ↔ 안내서는 자가테스트
@@ -654,10 +667,10 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `java-short-code-verifier-leaks-iae` **[M/S · 신규·닫힘 2026-09-25 #585]** JVM 짝의 로컬 거부를 전부 SDK 타입으로(변이 22/22) · `AuthClientInputBoundaryTest.java` · 서사: `git show c3ceebba:docs/superpowers/plans/remaining-work.md` 의 이 항목
 - [x] `jvm-config-values-leak-lower-exceptions` **[M/M · 신규·닫힘 2026-09-25 #588]** JVM 은 설정값을 생성 시점에 검증해 `KeycloakConfigException` 으로 낸다 — 검증 목록 · 판정 · 프로브 · 변이는 #588 이 소유한다 · `KeycloakConfig.java`
 - [x] `config-url-values-leak-ruby-dotnet-node` **[M/M · 닫힘 2026-09-26 #589]** 셋 다 생성 시 ConfigError(절대 http(s) URL) — 밑줄 호스트는 받는다 · `ruby/lib/keycloak_sdk/config.rb` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
-- [x] `config-timeouts-accept-negative-node-python-php` **[L/S · 닫힘 2026-09-26 #590]** 0·음수 타임아웃은 쓸 수 없거나 위험한 설정이었다(php 0 = 무한 대기) — 타임아웃 유한 > 0 · skew·재조회 유한 ≥ 0 → 생성 시 ConfigError · `node/src/config.ts` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `config-timeouts-accept-negative-node-python-php` **[L/S · 닫힘 2026-09-26 #590]** 0·음수 타임아웃은 쓸 수 없거나 위험한 설정이었다(php 0 = 무한 대기) — 타임아웃 유한 > 0 · skew·재조회 유한 ≥ 0 → 생성 시 ConfigError · `node/src/config.ts`
 - [x] `release-publish-job-holds-contents-write` **[M/S · 닫힘 2026-12-16 — 기각 · PM·Grok 독립 일치]** 권한만을 위한 분리 — 근거 · 되살릴 조건은 `rejected.md` 의 행, 탐침은 `revive-watch.mjs --tree` · dotnet 은 #1350 부터 저장 키 없이 OIDC 다
 - [x] `go-facade-dump-leaks-secret` **[H/S · 닫힘 2026-09-26 #592]** fmt 동사가 시크릿 · 캐시된 토큰을 원문으로 찍었다 — 넷에 String · GoString + 도달 객체 걷기 시험 · `go/facade_dump_test.go` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
-- [x] `php-facade-dump-leaks-secret` **[M/S · 닫힘 2026-09-26 #593]** `var_dump`·`print_r` 가 시크릿 · PKCE verifier 를 찍었다 — 쥔 자리에만 `__debugInfo` · `php/tests/Unit/FacadeDumpTest.php` · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
+- [x] `php-facade-dump-leaks-secret` **[M/S · 닫힘 2026-09-26 #593]** `var_dump`·`print_r` 가 시크릿 · PKCE verifier 를 찍었다 — 쥔 자리에만 `__debugInfo` · `php/tests/Unit/FacadeDumpTest.php`
 - [x] `php-jwtvalidator-trace-arg` **[M/S · 신규·닫힘 2026-09-26 #593]** `JwtValidator::validate`·`decodeHeader` 에 `#[\SensitiveParameter]` — #467 의 파생 정규식에 이름 `jwt` 를 더했다(`$jwt` 선택이 대조군) · `php/src/JwtValidator.php`
 - [x] `php-exception-trace-third-party-args` **[L/M · 닫힘 2026-12-15 — #622 가 고쳤고 등록부만 늦었다 · introspect `SanitizedCause` 를 빼는 변이 CAUGHT]** Guzzle 프레임 인자의 토큰 · 시크릿 — 가드 `FacadeDumpTest` · `MalformedTokenResponseTest` · `raw()` 의 하위 오류는 §4(b)(b) 설계 경계
 - [x] `go-nonstring-verb-bypasses-stringer` **[L/S · 신규 2026-09-26 · 닫힘 2026-11-17 #1127]** 일곱 타입의 `fmt.Formatter` — facade dump 가 fmt 의 동사 전부로 잰다(`%p` 는 메서드가 못 막는다 · `json.Marshal` 은 설계 경계 그대로)

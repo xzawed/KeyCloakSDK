@@ -127,6 +127,8 @@ request = client.auth.create_authorization_request(
 
 A parameter the SDK sets itself (`state`, `scope`, `redirect_uri`, …; `state:`, `nonce:` and `scopes:` keep their own keywords), one that would replace the request, move the answer or put a secret in the URL (`request`, `request_uri`, `response_mode`, `client_secret`, …), a name given twice (case is ignored, as Keycloak does), a name with characters outside `A-Z a-z 0-9 . _ ~ -` and a value that is not a String with a UTF-8 form are refused with `KeycloakSdk::ConfigError`.
 
+`state` and `nonce` are generated unless you pass them. A value you pass is sent as its `to_s`; a blank one, an Array or a Hash is refused with `KeycloakSdk::ConfigError`.
+
 ## Security defaults
 
 The SDK replaces the unsafe library defaults rather than inheriting them:

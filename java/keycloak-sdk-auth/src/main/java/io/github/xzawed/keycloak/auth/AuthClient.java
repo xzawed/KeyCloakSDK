@@ -453,9 +453,17 @@ public class AuthClient {
     return new ClientSecretBasic(new ClientID(config.getClientId()), new Secret(new String(secret)));
   }
 
+  // 서버가 준 수명이다 — 터무니없이 크면 「먼 미래」로 포화한다(예전에는 원시 DateTimeException, 더하기가 넘치면 과거로 감겼다).
+  // 끝 값은 소비자가 Instant.toEpochMilli() 로 옮길 수 있는 마지막 초다. 0 이하는 받은 때 = 이미 만료.
+  private static final long LAST_EPOCH_SECOND = Long.MAX_VALUE / 1000;
+
+  private static Instant expiry(long issuedAtEpoch, long lifetime) {
+    return Instant.ofEpochSecond(issuedAtEpoch + Math.min(Math.max(lifetime, 0), LAST_EPOCH_SECOND - issuedAtEpoch));
+  }
+
   static TokenSet toTokenSet(Tokens tokens, long issuedAtEpoch) {
     var at = tokens.getAccessToken();
-    Instant exp = Instant.ofEpochSecond(issuedAtEpoch + at.getLifetime());
+    Instant exp = expiry(issuedAtEpoch, at.getLifetime());
     String refresh = tokens.getRefreshToken() == null ? null : tokens.getRefreshToken().getValue();
     // authorization_code · refresh 그랜트는 OIDCTokens(=id_token 포함 가능)를 돌려준다 — id_token을 실어
     // nonce 재생 방지 · 로그아웃 힌트에 쓴다. client-credentials 는 플레인 Tokens라 null.

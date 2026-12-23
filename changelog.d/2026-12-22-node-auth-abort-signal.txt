@@ -1,4 +1,4 @@
 langs: node
 section: Added
 ---
-Node: `AuthClient` 의 네트워크 메서드 다섯(`clientCredentialsToken` · `exchangeCode` · `refresh` · `introspect` · `logout`)이 마지막 인자로 `{ signal }`(`CallOptions`)을 받는다 — 이미 취소된 신호는 아무것도 보내지 않고, 도중 취소는 요청을 닫는다. 어느 쪽이든 신호의 `reason` 으로 거부한다(`KeycloakTransportError` 가 아니다). `readTimeoutMs` 는 그대로다. 교환 뒤 id_token 검사와 `validate` 는 취소하지 않는다(JWKS 조회는 끝까지 간다). admin 호출은 아직 받지 않는다. 기존 서명은 오버로드로 남아 선언된 API 줄은 사라지지 않는다.
+Node: `AuthClient` 의 네트워크 메서드 다섯(`clientCredentialsToken` · `exchangeCode` · `refresh` · `introspect` · `logout`)이 마지막 인자로 `{ signal }`(`CallOptions`)을 받는다 — 이미 취소된 신호는 아무것도 보내지 않고, 도중 취소는 요청을 닫는다. 어느 쪽이든 신호의 `reason` 으로 거부한다(`KeycloakTransportError` 가 아니다). `readTimeoutMs` 는 그대로다. 교환 뒤 id_token 검사와 `validate` 는 취소하지 않는다(JWKS 조회는 끝까지 간다). 기존 서명은 오버로드로 남아 선언된 API 줄은 사라지지 않는다.

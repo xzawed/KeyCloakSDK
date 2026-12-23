@@ -64,7 +64,8 @@ final readonly class TokenSet implements \JsonSerializable
             refreshToken: isset($r['refresh_token']) ? Scalar::toStr($r['refresh_token']) : null,
             idToken: isset($r['id_token']) ? Scalar::toStr($r['id_token']) : null,
             scope: isset($r['scope']) ? Scalar::toStr($r['scope']) : null,
-            expiresAt: $expiresIn > 0 ? $now + $expiresIn : null,
+            // 서버가 준 수명이다 — 넘치면 PHP 는 float 로 바꿔 원시 `\TypeError` 가 났다. 먼 미래로 포화한다.
+            expiresAt: $expiresIn > 0 ? $now + min($expiresIn, PHP_INT_MAX - $now) : null,
         );
     }
 
@@ -74,7 +75,7 @@ final readonly class TokenSet implements \JsonSerializable
     {
         return match (true) {
             \is_int($v) => $v,
-            \is_float($v) => (int) $v,
+            \is_float($v) => Scalar::toInt($v),
             \is_string($v) && \is_numeric($v) => (int) $v,
             default => $default,
         };

@@ -62,7 +62,9 @@ with KeycloakClient.create(config) as kc:
     kc.admin.users.join_group(user_id, group_id)
     members = kc.admin.groups.members(group_id, first=0, max=20)
     # Client roles are addressed by the client's internal UUID (not its clientId) and the role name.
-    client_uuid = kc.admin.clients.find_by_client_id("my-api")
+    client_uuid = kc.admin.clients.find_by_client_id("my-api")  # None when absent
+    if client_uuid is None:
+        raise SystemExit("no client named my-api")
     kc.admin.clients.create_role(client_uuid, {"name": "reader"})
     reader = kc.admin.clients.get_role(client_uuid, "reader")
     kc.admin.users.add_client_roles(user_id, client_uuid, [reader])

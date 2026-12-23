@@ -345,6 +345,16 @@ def test_private_key_jwt_surrounding_whitespace_is_ignored() -> None:
     assert PrivateKeyJwt(RSA.replace("\n", "\r\n")).algorithm == "RS256"
 
 
+@pytest.mark.parametrize(("pem", "alg"), [(RSA, "RS256"), (EC256, "ES256")], ids=["rsa", "ec"])
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_private_key_jwt_rfc1421_headers_are_skipped(pem: str, alg: str, eol: str) -> None:
+    """`cryptography` reads a PEM with encapsulated headers; the RSA path decoded them as key bytes
+    and leaked an `IndexError`."""
+    begin, _, body = pem.partition("\n")
+    headed = f"{begin}\nX-Comment: prod key\nX-Owner: ops\n\n{body}".replace("\n", eol)
+    PrivateKeyJwt(headed, alg)
+
+
 def test_private_key_jwt_rsa_key_too_small() -> None:
     assert str(_refused(_pem("rsa1024.pem"))) == SIZE_ERROR
     assert str(_refused(_pem("rsa1024.pem"), algorithm="PS256")) == SIZE_ERROR

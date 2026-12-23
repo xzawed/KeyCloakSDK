@@ -117,6 +117,34 @@ describe('close / asyncDispose', () => {
     expect(h.authClose).toHaveBeenCalledTimes(1)
   })
 
+  it('생성 중인 admin 도 close 가 기다려 닫는다', async () => {
+    let created: (a: unknown) => void = () => {}
+    h.adminCreate.mockReturnValueOnce(new Promise((resolve) => (created = resolve)))
+    const client = KeycloakClient.create(input)
+    const admin = client.admin()
+    const closed = client.close()
+    created(h.adminInstance)
+    await Promise.all([admin, closed])
+    expect(h.adminClose).toHaveBeenCalledTimes(1)
+    expect(h.authClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('admin 생성이나 정리가 실패해도 auth 는 닫는다', async () => {
+    h.adminCreate.mockRejectedValueOnce(new Error('grant refused'))
+    const failing = KeycloakClient.create(input)
+    const admin = failing.admin()
+    admin.catch(() => {})
+    await failing.close()
+    expect(h.authClose).toHaveBeenCalledTimes(1)
+    await expect(admin).rejects.toThrow('grant refused')
+
+    h.adminClose.mockRejectedValueOnce(new Error('close failed'))
+    const client = KeycloakClient.create(input)
+    await client.admin()
+    await expect(client.close()).rejects.toThrow('close failed')
+    expect(h.authClose).toHaveBeenCalledTimes(2)
+  })
+
   it('Symbol.asyncDispose는 close에 위임한다(await using 지원)', async () => {
     const client = KeycloakClient.create(input)
     await client.admin()
@@ -135,22 +163,20 @@ describe('close / asyncDispose', () => {
     const token = vi.fn().mockResolvedValue({ accessToken: 'at', expiresIn: 300 })
     ;(h.authInstance as { clientCredentialsToken?: unknown }).clientCredentialsToken = token
 
-    // 가짜 Date — 유효기간 300 > skew 이므로 캐시 수명은 300 - 120 = 180 초다. 배선이 빠져 기본값 30 이 쓰이면 수명이
+    // 가짜 단조 시계 — 유효기간 300 > skew 이므로 캐시 수명은 300 - 120 = 180 초다. 배선이 빠져 기본값 30 이 쓰이면 수명이
     // 270 초라 180 초에도 캐시되어 1회로 끝난다. (예전에는 유효기간 == skew 로 「수명 0」을 쟀다 — 짧은 토큰도 이제
     // floor(expiresIn / 2) 앞당김으로 캐시된다, 등록부 token-cache-margin-is-clock-skew.)
-    const t0 = Date.UTC(2026, 11, 19)
-    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.useFakeTimers({ toFake: ['performance'] })
     try {
-      vi.setSystemTime(t0)
       const client = KeycloakClient.create({ ...input, clockSkewSeconds: skew })
       await client.admin()
 
       const provider = h.adminCreate.mock.calls[0]?.[1] as { getAccessToken(): Promise<string> }
       await provider.getAccessToken()
-      vi.setSystemTime(t0 + (300 - skew) * 1000 - 1)
+      vi.advanceTimersByTime((300 - skew) * 1000 - 1)
       await provider.getAccessToken()
       expect(token).toHaveBeenCalledTimes(1)
-      vi.setSystemTime(t0 + (300 - skew) * 1000)
+      vi.advanceTimersByTime(1)
       await provider.getAccessToken()
       expect(token).toHaveBeenCalledTimes(2)
     } finally {

@@ -1,0 +1,4 @@
+langs: ruby
+section: Security
+---
+Ruby: `create_authorization_request` 에 빈 `state` · `nonce`(빈 문자열 · 공백 · `false`)나 배열 · 해시를 주면 `ConfigError` 로 거부한다 — 전에는 URL 에서 조용히 빠지거나 `state[]=` 로 나가 CSRF · 재생 검사가 없는 로그인이 나갔다. `nil` 은 안 준 것과 같이 새로 만든다. ⚠️ 문자열이 아닌 값은 보낸 문자열(`to_s`)로 돌려준다.

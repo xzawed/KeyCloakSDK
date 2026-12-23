@@ -915,7 +915,7 @@ sd_nonce_create() {
     dotnet) printf '%s' 'var nonce = CryptoRandom.CreateUniqueId' ;;
     php)    printf '%s' "'nonce' => \$nonce" ;;
     rust)   printf '%s' 'Nonce::new_random' ;;
-    ruby)   printf '%s' 'nonce: SecureRandom.urlsafe_base64(24)' ;;
+    ruby)   printf '%s' 'nonce = AuthorizationUrl.one_time_value(:nonce, nonce)' ;;
     kotlin) printf '%s' 'val nonce = Nonce()' ;;
   esac
 }

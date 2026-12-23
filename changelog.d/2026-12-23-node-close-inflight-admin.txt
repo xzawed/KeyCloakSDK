@@ -1,0 +1,4 @@
+langs: node
+section: Fixed
+---
+Node: `KeycloakClient.close()` 가 아직 생성 중인 `admin()` 을 기다려 함께 닫는다 — 전에는 그 admin 의 연결 풀이 열린 채 남았다. admin 정리가 실패해도 auth 는 닫는다.

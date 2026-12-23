@@ -19,6 +19,34 @@ final class TokenSetTest extends TestCase
         self::assertSame(1300, $ts->expiresAt);
     }
 
+    /** 터무니없는 `expires_in` 은 int 덧셈이 float 로 넘쳐 원시 `\\TypeError` 로 샜다 — 먼 미래로 포화한다. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('hugeExpiresIn')]
+    public function testExpiresInOverflowSaturates(int|float|string $expiresIn): void
+    {
+        $ts = TokenSet::fromArray(['access_token' => 'at', 'expires_in' => $expiresIn], now: 1000);
+        self::assertSame(PHP_INT_MAX, $ts->expiresIn);
+        self::assertSame(PHP_INT_MAX, $ts->expiresAt);
+        self::assertFalse($ts->isExpired(now: 1000, skew: 30));
+    }
+
+    /** @return array<string, array{int|float|string}> */
+    public static function hugeExpiresIn(): array
+    {
+        return [
+            'int max' => [PHP_INT_MAX],
+            'json integer past int max' => [1e19],
+            'json 1e400' => [INF],
+            'numeric string' => ['99999999999999999999'],
+        ];
+    }
+
+    public function testExpiresInAtTheEdgeIsNotRounded(): void
+    {
+        $ts = TokenSet::fromArray(['access_token' => 'at', 'expires_in' => PHP_INT_MAX - 1000], now: 1000);
+        self::assertSame(PHP_INT_MAX - 1000, $ts->expiresIn);
+        self::assertSame(PHP_INT_MAX, $ts->expiresAt);
+    }
+
     public function testIsExpired(): void
     {
         $ts = TokenSet::fromArray(['access_token' => 'at', 'expires_in' => 300], now: 1000);

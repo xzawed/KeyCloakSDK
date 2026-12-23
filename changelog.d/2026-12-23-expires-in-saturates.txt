@@ -1,0 +1,4 @@
+langs: java kotlin php
+section: Fixed
+---
+터무니없이 큰 `expires_in` 이 SDK 밖의 예외로 새지 않는다 — Java · Kotlin 은 `DateTimeException`, PHP 의 토큰 공급자는 `TypeError` 였고 PHP auth 는 이미 만료된 토큰을 돌려줬다. 이제 만료 시각이 표현할 수 있는 끝 값으로 포화한다(Go · .NET · Rust 와 같다).
