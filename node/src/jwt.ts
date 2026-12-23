@@ -594,7 +594,9 @@ export class JwtValidator {
       // 같은 거부를 먼저, 고정 문구로 한다. jose 가 아는 이름은 `b64` 하나다(그 거부 문구는 고정이다).
       const crit = header?.crit
       if (Array.isArray(crit) && crit.some((name) => typeof name === 'string' && name !== 'b64')) {
-        throw new joseErrors.JOSENotSupported('a "crit" (Critical) Header Parameter is not recognized')
+        throw new joseErrors.JOSENotSupported(
+          'a "crit" (Critical) Header Parameter is not recognized',
+        )
       }
       const { payload } = await jwtVerify(token, this.keys, {
         algorithms: this.opts.allowedAlgs, // alg 핀 — jose는 `alg:none`을 항상 거부
