@@ -119,5 +119,5 @@ def test_an_uninstalled_source_tree_sends_the_name_alone(monkeypatch: pytest.Mon
     def missing(_name: str) -> str:
         raise importlib.metadata.PackageNotFoundError
 
-    monkeypatch.setattr(user_agent.metadata, "version", missing)
+    monkeypatch.setattr(importlib.metadata, "version", missing)
     assert user_agent.value() == "keycloak-sdk-python"

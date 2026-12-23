@@ -122,8 +122,8 @@ const facts = {
   nodeEnginesMajor: (r) => majorOf(JSON.parse(r('node/package.json')).engines?.node, 'node/package.json engines.node'),
   typesNodeMajor: (r) => majorOf(JSON.parse(r('node/package.json')).devDependencies?.['@types/node'], "node/package.json devDependencies['@types/node']"),
   undiciRange: (r) => need(JSON.parse(r('node/package.json')).dependencies?.undici, 'node/package.json dependencies.undici'),
-  // 요청을 내장 fetch 로 보내고 undici 에서는 Agent 만 가져오는가 — node/src 전체에서 'undici' 지정자가 나오는 자리는
-  // connect-pool.ts 의 `import { Agent } from 'undici'` 하나뿐이어야 한다. connect-pool.ts 만 보면 auth.ts · admin/http.ts 가
+  // 요청을 내장 fetch 로 보내고 undici 에서는 그 dispatcher(Agent · EnvHttpProxyAgent)만 가져오는가 — node/src 전체에서 'undici' 지정자가 나오는 자리는
+  // connect-pool.ts 의 `import { Agent, EnvHttpProxyAgent } from 'undici'` 하나뿐이어야 한다. connect-pool.ts 만 보면 auth.ts · admin/http.ts 가
   // undici 의 fetch 로 옮겨도 초록이었다(Cursor Bugbot, #1528). 어긋난 자리를 한 줄로 돌려준다(없으면 null).
   // 규칙은 주석을 해석하지 않는다 — 따옴표로 감싼 'undici'(또는 "undici", `import(\`undici\`)`)는 주석이든 코드든 node/src
   // 전체에 그 한 줄만 있어야 한다. 주석을 정규식으로 걷거나 주석 줄을 건너뛰면 문자열 속 "/*" · `*/ import …` 줄이 import 를
@@ -136,11 +136,11 @@ const facts = {
     for (const f of files) {
       for (const m of r(f).matchAll(/^.*(['"]undici(\/[^'"]*)?['"]|(import|require)\s*\(\s*`undici).*$/gm)) {
         const line = m[0].trim()
-        if (f === 'node/src/connect-pool.ts' && /^import\s*(type\s*)?\{\s*Agent\s*\}\s*from\s*'undici'\s*;?\s*(\/\/.*)?$/.test(line)) agent++
+        if (f === 'node/src/connect-pool.ts' && /^import\s*(type\s*)?\{\s*Agent,\s*EnvHttpProxyAgent\s*\}\s*from\s*'undici'\s*;?\s*(\/\/.*)?$/.test(line)) agent++
         else return `${f}: ${line}`
       }
     }
-    return agent === 1 ? null : `node/src/connect-pool.ts 의 \`import { Agent } from 'undici'\` 가 ${agent}개다`
+    return agent === 1 ? null : `node/src/connect-pool.ts 의 \`import { Agent, EnvHttpProxyAgent } from 'undici'\` 가 ${agent}개다`
   },
   dotnetTfms: (r) => {
     const t = dotnetTfms(r('dotnet/Directory.Build.props'))
@@ -195,7 +195,7 @@ export const JOINS = {
     },
   },
   // undici 8 의 Agent 는 Node 22·24 내장 fetch 가 거절하고 Node 26 은 받는다(#1519 CI). ignore 의 전제는 셋이다 — 하한 < 26 ·
-  // 범위가 7 메이저 하나(`^7 || ^8` 은 이미 8 을 들인다 — Grok 레그) · undici 에서 Agent 만 가져와 내장 fetch 에 넘긴다.
+  // 범위가 7 메이저 하나(`^7 || ^8` 은 이미 8 을 들인다 — Grok 레그) · undici 에서 dispatcher(Agent · EnvHttpProxyAgent — 8 의 것은 둘 다 거절된다)만 가져와 내장 fetch 에 넘긴다.
   'npm /node undici': {
     shape: MAJOR,
     check: (r) => {
@@ -204,7 +204,7 @@ export const JOINS = {
       const range = facts.undiciRange(r)
       if (!/^\^7(\.\d+){0,2}$/.test(range)) return `undici 범위 "${range}" 가 ^7 하나가 아니다 — ignore(메이저)의 전제가 움직였다. Node 22·24 내장 fetch 와 함께 다시 판정한다`
       const off = facts.undiciOffAgent(r)
-      return off ? `undici 를 Agent(내장 fetch 의 dispatcher) 말고도 쓴다 — ${off}. ignore 의 이유가 바뀌었을 수 있다. 다시 판정한다` : null
+      return off ? `undici 를 내장 fetch 의 dispatcher(Agent · EnvHttpProxyAgent) 말고도 쓴다 — ${off}. ignore 의 이유가 바뀌었을 수 있다. 다시 판정한다` : null
     },
   },
   'nuget /dotnet Microsoft.Extensions.DependencyInjection.Abstractions': { shape: MAJOR, check: net8 },

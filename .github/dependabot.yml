@@ -120,8 +120,8 @@ updates:
       # 타입 bump가 그 결정을 대신 끌고 가서는 안 된다. engines를 올릴 때 이 핀도 같이 올린다.
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
-      # undici 메이저는 engines 하한 Node 의 **내장 fetch** 가 받아들이는 판이다 — 요청은 내장 fetch 로 보내고 `Agent` 만
-      # 이 패키지에서 온다(`src/connect-pool.ts`). undici 8 의 Agent 를 Node 22·24 내장 fetch 에 넘기면 `UND_ERR_INVALID_ARG`
+      # undici 메이저는 engines 하한 Node 의 **내장 fetch** 가 받아들이는 판이다 — 요청은 내장 fetch 로 보내고 `Agent` ·
+      # `EnvHttpProxyAgent` 만 이 패키지에서 온다(`src/connect-pool.ts`). undici 8 의 Agent 를 Node 22·24 내장 fetch 에 넘기면 `UND_ERR_INVALID_ARG`
       # 로 모든 요청이 `fetch failed` 다(#1519 CI: Node 22·24 빨강 · Node 26 초록). 해제 조건: engines 하한 ≥ 26(그때
       # 하한 Node 로 connect-timeout 시험을 다시 잰다) 또는 undici 자신의 fetch 로 옮기기(오류 모양을 다시 잰다).
       - dependency-name: 'undici'
