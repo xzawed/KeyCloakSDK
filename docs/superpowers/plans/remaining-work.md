@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 298건 (열림 22)
+## C. 품질 부채 — 298건 (열림 21)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -538,7 +538,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 - [x] `analysis-1223-fixed` **[M/M · 닫힘 2026-12-23]** 재판정: `CRITCANARY` · `source.?deadline` · `rfc1421` · `expires.?in.?overflow`
 - [x] `jvm-admin-realm-path-raw-reserved` **[L/S · 기각 2026-12-23]** java · kotlin 이 realm 의 `;` 를 날것으로 보낸다 — 26.6 은 400 이고 그런 realm 을 못 만든다 · 되살릴 조건: `;x` 를 떼는 서버
-- [ ] `release-publish-job-runs-build-code` **[M/M · P2]** 게시 잡(`id-token`)이 핀 없는 도구 · 패키지 코드를 돌린다(python · ruby · rust · node) — 빌드와 나눈다 · `.github/workflows/python-release.yml:140`
+- [x] `release-publish-job-runs-build-code` **[M/M · P2 · 닫힘 2026-12-23]** 읽기 전용 `build` 잡이 만들고 게시 잡은 받아서 올린다 — 고정: `scripts/test/test-publish-job-minimal.sh` · 첫 실증은 다음 물결
 - [ ] `jwt-signed-token-divergences` **[L/M · P3]** 서명된 토큰만: `exp: 1e400`(node · php) · 문자열 `exp`(php · .NET) · 배열 `iss`(rust) · 비객체 페이로드(python) · `crit` 무시(php · rust · .NET · ruby)
 - [ ] `ruby-role-removal-blank-list` **[L/S · P3]** 역할 회수에 `""` → 본문 없는 DELETE · `ruby/lib/keycloak_sdk/admin/users.rb:157`
 - [ ] `list-server-default-page-undocumented` **[L/S · P3]** php `search` · `members` · ruby `members` 는 `max` 없이 보낸다
