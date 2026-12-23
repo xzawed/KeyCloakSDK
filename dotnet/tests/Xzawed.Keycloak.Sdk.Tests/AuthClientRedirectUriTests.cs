@@ -4,7 +4,7 @@ using Xunit;
 namespace Xzawed.Keycloak.Sdk.Tests;
 
 /// <summary>
-/// <see cref="AuthClient.CreateAuthorizationRequest"/> 는 URL 을 만들기 전에 redirect_uri 를 검사한다(등록부
+/// <see cref="AuthClient.CreateAuthorizationRequest(string)"/> 는 URL 을 만들기 전에 redirect_uri 를 검사한다(등록부
 /// <c>authz-request-redirect-unvalidated</c>). R1 — RFC 6749 §3.1.2 의 절대 URI(<c>^[A-Za-z][A-Za-z0-9+.-]*:</c> — null 도 여기다) ·
 /// R2 — fragment 성분이 없다(빈 fragment <c>#</c> 도 성분이다) · R3 — Keycloak 이 받는 URI 문자열이다(RFC 3986 §2 — Keycloak 의
 /// <c>RedirectUtils.toUri</c> 는 <c>java.net.URI.create</c> 가 던지면 어느 클라이언트 등록에서든 거부한다: U+0000–U+0020 ·

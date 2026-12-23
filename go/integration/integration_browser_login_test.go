@@ -29,22 +29,39 @@ const loginFormID = "kc-form-login"
 
 var (
 	htmlFormTag  = regexp.MustCompile(`(?is)<form\b[^>]*>`)
+	htmlInputTag = regexp.MustCompile(`(?is)<input\b[^>]*>`)
 	htmlTagAttrs = regexp.MustCompile(`(?is)([a-z][a-z0-9_:.-]*)\s*=\s*"([^"]*)"`)
 )
 
-// loginFormAction returns the entity-decoded action of <form id="kc-form-login"> ("" when absent).
-// No HTML parser: the module does not import one and the form tag is all we need.
-func loginFormAction(page string) string {
-	for _, tag := range htmlFormTag.FindAllString(page, -1) {
+// tagAttr returns the entity-decoded attribute want of the first tag whose id is id ("" when absent).
+// No HTML parser: the module does not import one and single tags are all we need.
+func tagAttr(page string, tagPattern *regexp.Regexp, id, want string) string {
+	for _, tag := range tagPattern.FindAllString(page, -1) {
 		attrs := map[string]string{}
 		for _, m := range htmlTagAttrs.FindAllStringSubmatch(tag, -1) {
 			attrs[strings.ToLower(m[1])] = html.UnescapeString(m[2])
 		}
-		if attrs["id"] == loginFormID {
-			return attrs["action"]
+		if attrs["id"] == id {
+			return attrs[want]
 		}
 	}
 	return ""
+}
+
+func loginFormAction(page string) string { return tagAttr(page, htmlFormTag, loginFormID, "action") }
+
+// prefilledUsername GETs the login page req leads to and returns what its username field already holds.
+func prefilledUsername(t *testing.T, req keycloak.AuthorizationRequest) string {
+	t.Helper()
+	get, err := http.NewRequest(http.MethodGet, req.URL, nil)
+	if err != nil {
+		t.Fatalf("authorization URL: %v", err)
+	}
+	page, body := loginRoundTrip(t, &http.Client{Timeout: 30 * time.Second}, get)
+	if page.StatusCode != http.StatusOK || loginFormAction(body) == "" {
+		t.Fatalf("login page did not render:\n%s", loginSnippet(page, body))
+	}
+	return tagAttr(body, htmlInputTag, "username", "value")
 }
 
 func loginSnippet(resp *http.Response, body string) string {

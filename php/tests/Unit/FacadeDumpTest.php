@@ -356,6 +356,7 @@ final class FacadeDumpTest extends TestCase
             'admin()' => $admin,
             'users()' => $admin->users(), 'clients()' => $admin->clients(), 'realms()' => $admin->realms(),
             'roles()' => $admin->roles(), 'groups()' => $admin->groups(),
+            'forRealm()' => $admin->forRealm('other'), 'forRealm()->users()' => $admin->forRealm('other')->users(),
             'createAuthorizationRequest' => $ar,
             'AuthClient' => $auth, 'clientCredentialsToken' => $ts, 'introspect' => $ir, 'validate' => $vt,
             'ClientCredentialsTokenProvider' => $provider,

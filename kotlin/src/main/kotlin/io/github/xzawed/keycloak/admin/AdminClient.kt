@@ -2,6 +2,7 @@ package io.github.xzawed.keycloak.admin
 
 import io.github.xzawed.keycloak.AdminJsonBody
 import io.github.xzawed.keycloak.ClientAssertionFilter
+import io.github.xzawed.keycloak.ConfigRules
 import io.github.xzawed.keycloak.KeycloakAdminException
 import io.github.xzawed.keycloak.KeycloakAuthException
 import io.github.xzawed.keycloak.KeycloakConfig
@@ -59,12 +60,7 @@ import org.keycloak.OAuth2Constants
 import org.keycloak.admin.client.JacksonProvider
 import org.keycloak.admin.client.Keycloak
 import org.keycloak.admin.client.KeycloakBuilder
-import org.keycloak.admin.client.resource.ClientResource
-import org.keycloak.admin.client.resource.GroupResource
 import org.keycloak.admin.client.resource.RealmResource
-import org.keycloak.admin.client.resource.RoleResource
-import org.keycloak.admin.client.resource.RoleScopeResource
-import org.keycloak.admin.client.resource.UserResource
 import org.keycloak.admin.client.spi.StreamMessageBodyReader
 import java.io.IOException
 import java.io.InputStream
@@ -86,6 +82,9 @@ public class AdminClient internal constructor(
     private val config: KeycloakConfig,
     private val keycloak: Keycloak,
 ) : AutoCloseable {
+    // 설정된 realm 의 자원 넷 — [forRealm] 이 돌려주는 것과 같은 조립이다.
+    private val own = RealmAdmin(keycloak, config.serverUrl, config.realm)
+
     /**
      * Production entry point. Always injects `config`'s connect/read timeouts into admin-client's JAX-RS client
      * (`resteasyClient`) — without them, an admin call waits indefinitely and holds the calling thread
@@ -96,29 +95,28 @@ public class AdminClient internal constructor(
     /** Escape hatch for endpoints the facade does not wrap (§4 documented hiding exception — exposes the underlying [Keycloak]). */
     public fun raw(): Keycloak = keycloak
 
-    /** User CRUD facade (isomorphic with Java `UsersResource`). */
-    public fun users(): UsersResource {
-        val users = collection("users")
-        return UsersResource(
-            keycloak.realm(config.realm).users(),
-            users,
-            adminItems(keycloak, users, UserResource::class.java),
-            adminItems(keycloak, users, GroupMembership::class.java),
-            adminItems(keycloak, users, RoleScopeResource::class.java),
-            adminItems(keycloak, users, UserCredential::class.java),
-        )
+    /**
+     * The user, client, role and group facades of another realm: `admin.forRealm("customers").users()`. Only the realm in the
+     * request path changes. The token is still obtained in the configured realm with the configured client, so that client's
+     * service account needs admin rights in the other realm (for example, a client in `master`). Nothing is sent by this call,
+     * there is nothing extra to close, and this client keeps using its configured realm.
+     *
+     * Pass a realm name your application chose, never one taken from a request: the rights of the service account decide what
+     * the server allows, and with a `master` account that is every realm.
+     *
+     * @param realm the realm's name, not percent-encoded — it is sent as one path segment, as the configured realm is
+     * @throws KeycloakConfigException when the name is one [KeycloakConfig] refuses (blank, `.` or `..`)
+     */
+    public fun forRealm(realm: String): RealmAdmin {
+        ConfigRules.requireRealm(realm)
+        return RealmAdmin(keycloak, config.serverUrl, realm)
     }
 
+    /** User CRUD facade (isomorphic with Java `UsersResource`). */
+    public fun users(): UsersResource = own.users()
+
     /** Client CRUD facade (isomorphic with Java `ClientsResource`). */
-    public fun clients(): ClientsResource {
-        val clients = collection("clients")
-        return ClientsResource(
-            keycloak.realm(config.realm).clients(),
-            clients,
-            adminItems(keycloak, clients, ClientResource::class.java),
-            adminItems(keycloak, clients, RoleResource::class.java),
-        )
-    }
+    public fun clients(): ClientsResource = own.clients()
 
     /**
      * Realm lookup/create/delete facade (isomorphic with Java `RealmsResource` — a top-level API with no realm scope). A realm
@@ -130,24 +128,10 @@ public class AdminClient internal constructor(
     }
 
     /** Role CRUD facade (isomorphic with Java `RolesResource`). */
-    public fun roles(): RolesResource =
-        RolesResource(keycloak.realm(config.realm).roles(), adminItems(keycloak, collection("roles"), RoleResource::class.java))
+    public fun roles(): RolesResource = own.roles()
 
     /** Group CRUD facade (isomorphic with Java `GroupsResource`). */
-    public fun groups(): GroupsResource {
-        val groups = collection("groups")
-        return GroupsResource(keycloak.realm(config.realm).groups(), groups, adminItems(keycloak, groups, GroupResource::class.java))
-    }
-
-    // `{serverUrl}/admin/realms/{realm}/{name}` — 그 컬렉션의 create 가 가는 URL, admin-client 의 프록시가 짓는 그대로(그
-    // RealmsResource 경로 · 인코딩된 조각 하나인 realm · 컬렉션). create 는 답의 Location 을 이것에 대해 풀고(createdId.kt — Java 동형),
-    // 한 자원은 이것에 인코딩된 조각 하나를 붙인 것이다(adminItems).
-    private fun collection(name: String): URI =
-        UriBuilder
-            .fromUri(config.serverUrl)
-            .path("/admin/realms/{realm}")
-            .path(name)
-            .build(config.realm)
+    public fun groups(): GroupsResource = own.groups()
 
     override fun close() {
         keycloak.close()

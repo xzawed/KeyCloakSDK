@@ -525,6 +525,47 @@ internal class FullFlowIT {
 
     // admin 의 자기 토큰 그랜트가 틀린 client secret 으로 실패하면(실 Keycloak 은 401) 전송 오류도 admin 계열도 아니라 인증
     // 오류다(등록부 token-response-class-divergent D4). 전에는 KeycloakTransportException 이었다.
+
+    /**
+     * `AdminClient.forRealm` 을 실서버로 — master 렐름의 서비스 계정이 보기로 it-realm 의 사용자를 만들고 읽고 지운다. 그 사용자가 정말
+     * it-realm 에 있다: 그 렐름 자신의 클라이언트가 돌려받은 id 로 읽고, master 자신의 `users()` 에는 없다.
+     */
+    @Test
+    fun `forRealm — the master service account manages a user of another realm`(): Unit =
+        runBlocking {
+            KeycloakClient.create(masterAdminConfig()).use { master ->
+                KeycloakClient.create(config()).use { itRealm ->
+                    val users = master.admin.forRealm("it-realm").users()
+                    val name = "kotlin-it-other-realm-${UUID.randomUUID()}"
+                    val id =
+                        users.create(
+                            UserRepresentation().apply {
+                                username = name
+                                isEnabled = true
+                            },
+                        )
+                    var deleted = false
+                    try {
+                        assertEquals(name, users.get(id).username)
+                        assertEquals(
+                            name,
+                            itRealm.admin
+                                .users()
+                                .get(id)
+                                .username,
+                        )
+                        assertFailsWith<KeycloakAdminException.NotFound> { master.admin.users().get(id) }
+
+                        users.delete(id)
+                        deleted = true
+                        assertFailsWith<KeycloakAdminException.NotFound> { users.get(id) }
+                    } finally {
+                        if (!deleted) runCatching { users.delete(id) }
+                    }
+                }
+            }
+        }
+
     @Test
     fun `a wrong client secret fails the admin call as an auth failure`(): Unit =
         runBlocking {

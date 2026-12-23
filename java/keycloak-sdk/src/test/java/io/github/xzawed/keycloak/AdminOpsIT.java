@@ -7,6 +7,7 @@ import io.github.xzawed.keycloak.admin.ClientsResource;
 import io.github.xzawed.keycloak.admin.GroupsResource;
 import io.github.xzawed.keycloak.admin.RealmsResource;
 import io.github.xzawed.keycloak.admin.RolesResource;
+import io.github.xzawed.keycloak.admin.UsersResource;
 import io.github.xzawed.keycloak.core.KeycloakConfig;
 import io.github.xzawed.keycloak.core.exception.KeycloakAuthException;
 import io.github.xzawed.keycloak.core.exception.KeycloakNotFoundException;
@@ -264,6 +265,37 @@ class AdminOpsIT {
         assertThrows(KeycloakNotFoundException.class, () -> realms.get(name));
       } finally {
         if (!deleted) deleteQuietly(() -> realms.delete(name));
+      }
+    }
+  }
+
+  /**
+   * {@code AdminClient.forRealm} on a real server — the {@code master} service account creates, reads and deletes a
+   * user of {@code it-realm} through the view, while its own {@code users()} stays on {@code master}. The user really is in
+   * {@code it-realm}: that realm's own client reads it by the returned id.
+   */
+  @Test
+  void forRealm_asTheMasterAdmin_managesAUserOfAnotherRealm() {
+    try (KeycloakClient master = KeycloakClient.create(masterAdminConfig());
+        KeycloakClient itRealm = KeycloakClient.create(config())) {
+      UsersResource users = master.admin().forRealm("it-realm").users();
+      String username = "java-it-other-realm-" + UUID.randomUUID();
+      UserRepresentation rep = new UserRepresentation();
+      rep.setUsername(username);
+      rep.setEnabled(true);
+
+      String id = users.create(rep);
+      boolean deleted = false;
+      try {
+        assertEquals(username, users.get(id).orElseThrow().getUsername());
+        assertEquals(username, itRealm.admin().users().get(id).orElseThrow().getUsername());
+        assertThrows(KeycloakNotFoundException.class, () -> master.admin().users().get(id));
+
+        users.delete(id);
+        deleted = true;
+        assertThrows(KeycloakNotFoundException.class, () -> users.get(id));
+      } finally {
+        if (!deleted) deleteQuietly(() -> users.delete(id));
       }
     }
   }

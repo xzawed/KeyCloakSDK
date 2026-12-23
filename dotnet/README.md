@@ -66,6 +66,19 @@ Console.WriteLine($"created userId={userId}");
 
 > **Signed JWT (`private_key_jwt`)** — a confidential client that proves itself with a key pair (RFC 7523, Keycloak's *Signed JWT* client authenticator, with the client's certificate or JWKS uploaded in Keycloak) sets `ClientAuthentication = ClientAuthentication.PrivateKeyJwt(pem, algorithm, keyId)` and leaves `ClientSecret` unset. `pem` is exactly one unencrypted PKCS#8 private-key block (`-----BEGIN PRIVATE KEY-----` … `-----END PRIVATE KEY-----`, surrounding whitespace allowed, no other text or blocks; convert a PKCS#1 or SEC1 key with `openssl pkcs8 -topk8 -nocrypt`). `algorithm` defaults to `RS256` and may be `RS256/384/512`, `PS256/384/512` (RSA, at least 2048 bits) or `ES256`/`ES384` (P-256/P-384; ES512 is not offered); match it to the client's *Signature algorithm* in Keycloak if one is set. `keyId` (optional) is sent as the header `kid` and must then match the key Keycloak holds. The key is parsed once, in `PrivateKeyJwt`, which throws `KeycloakConfigException` for an algorithm outside that list, a key that is not unencrypted PKCS#8, a key type or curve that does not match the algorithm, a short RSA key or an empty `keyId`; the message never quotes the key. Every request that names the client — the three grants, introspection, logout, `ClientCredentialsTokenProvider` and the admin facade's own grant — then carries a freshly signed `client_assertion` (iss = sub = `ClientId`, aud = the realm issuer the SDK validates tokens against — the `FrontendUrl` one when set — a random `jti`, `exp` = `iat` + 60 s) with `client_id` in the form, and no `Authorization` header or `client_secret`. `AdminAsync` builds without a secret; setting `ClientSecret` too is a `KeycloakConfigException` (`ClientSecret must not be set when client authentication is private_key_jwt`). `ToString()` and JSON show only `private_key_jwt`. The parsed key lives as long as the `ClientAuthentication` value.
 
+To send a user to the login page, build the authorization URL. An overload of `CreateAuthorizationRequest` adds query parameters to it, such as `login_hint` (pre-fills the username) and `prompt`:
+
+```csharp
+var request = kc.Auth.CreateAuthorizationRequest("https://app.example.com/callback", new Dictionary<string, string>
+{
+    ["login_hint"] = "alice@example.com",
+    ["prompt"] = "login",
+});
+// Keep request.State, request.Nonce and request.CodeVerifier for the callback, then redirect the browser to request.Url.
+```
+
+A parameter the SDK sets itself (`client_id`, `redirect_uri`, `scope`, `state`, …) or that must not be on this URL (`request`, `response_mode`, `client_secret`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, a name given twice (names are compared ignoring case) and a value that is null or holds an unpaired surrogate are refused with `KeycloakConfigException`, which never quotes the value.
+
 Dependency injection is **optional** — `KeycloakClient.Create(config)` works standalone. If you do use a container, register the client as a singleton:
 
 ```csharp
@@ -116,6 +129,14 @@ var online = await admin.Users.SessionsAsync(userId);                       // o
 ```
 
 An empty role list changes nothing; the four mapping writes refuse `null` with `ArgumentNullException` before sending anything, because Keycloak answers a removal without a list by removing every mapping of that kind (realm, or that client).
+
+`ForRealm` gives the same `Users`, `Clients`, `Roles` and `Groups` for another realm:
+
+```csharp
+var user = await admin.ForRealm("customers").Users.GetAsync(userId);
+```
+
+The access token still comes from the configured realm, so the service account needs rights in the other realm (for example an account in `master`). ⚠️ Pass a realm name your application chose, never one taken from a request: the account's rights decide what the server allows, and with a `master` account that can be every realm.
 
 When a facade call (not `Raw`) is answered HTTP 401, the token provider's optional `ITokenInvalidator.Invalidate(token)` hears the bearer that call sent; the built-in provider then drops that token if it is still the cached one, so the next call fetches a new one. The 401 call itself still fails and is not retried.
 

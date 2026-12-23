@@ -267,7 +267,15 @@ func TestE2ECodeExchange(t *testing.T) {
 	kc := webClient(t, serverURL, "it-web", nil)
 
 	t.Run("BindsTokensToTheNonceAndUser", func(t *testing.T) {
-		req, code := aliceLogin(t, kc)
+		const hint = "김 철수+a@ex.com"
+		req, err := kc.Auth.BuildAuthorizationRequestWithParams(itRedirectURI, map[string]string{"login_hint": hint})
+		if err != nil {
+			t.Fatalf("authorization request: %v", err)
+		}
+		if got := prefilledUsername(t, req); got != hint {
+			t.Fatalf("login_hint must pre-fill the username field: got %q, want %q", got, hint)
+		}
+		code := browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
 		alice := aliceID(ctx, t, serverURL)
 		var tokens, refreshed *keycloak.TokenSet
 		var afterLogout error
@@ -352,7 +360,9 @@ func TestE2ECodeExchange(t *testing.T) {
 	})
 
 	t.Run("RefusesANonceTheServerDidNotSign", func(t *testing.T) {
-		req, code := aliceLogin(t, kc)
+		// 폐기된 진입점도 실서버 로그인을 한 번 거친다 — 나머지 시험은 BuildAuthorizationRequest 쪽을 탄다.
+		req := kc.Auth.CreateAuthorizationRequest(itRedirectURI)
+		code := browserLogin(t, req, itRedirectURI, itAlice, itAlicePassword)
 		tokens, err := kc.Auth.ExchangeCode(ctx, code, itRedirectURI, req.CodeVerifier, "x"+req.Nonce)
 		ae := requireAuthError(t, err, "wrong nonce")
 		if ae.Msg != msgBadNonce || ae.OAuthError != "" { // the SDK refused, not the server

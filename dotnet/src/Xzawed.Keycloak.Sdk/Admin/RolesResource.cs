@@ -8,11 +8,17 @@ namespace Xzawed.Keycloak.Admin;
 public sealed class RolesResource
 {
     private readonly AdminClient _a;
-    internal RolesResource(AdminClient a) => _a = a;
+    private readonly string _realm;   // the realm's path segment, already encoded (RealmAdmin)
+
+    internal RolesResource(AdminClient a, string realmSegment)
+    {
+        _a = a;
+        _realm = realmSegment;
+    }
 
     public async Task CreateAsync(RoleRepresentation role, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"admin/realms/{_a.RealmSegment}/roles")
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"admin/realms/{_realm}/roles")
         { Content = JsonContent.Create(role) };
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
@@ -21,22 +27,22 @@ public sealed class RolesResource
     /// every method below that takes one.</summary>
     public async Task<RoleRepresentation> GetAsync(string name, CancellationToken ct = default)
         => await _a.GetJsonAsync<RoleRepresentation>(JsonTokenType.StartObject,
-            $"admin/realms/{_a.RealmSegment}/roles/{AdminPathSegment.EncodeNonNull(name)}", ct).ConfigureAwait(false);
+            $"admin/realms/{_realm}/roles/{AdminPathSegment.EncodeNonNull(name)}", ct).ConfigureAwait(false);
 
     public async Task<IReadOnlyList<RoleRepresentation>> ListAsync(CancellationToken ct = default)
-        => await _a.GetJsonAsync<List<RoleRepresentation>>(JsonTokenType.StartArray, $"admin/realms/{_a.RealmSegment}/roles", ct).ConfigureAwait(false);
+        => await _a.GetJsonAsync<List<RoleRepresentation>>(JsonTokenType.StartArray, $"admin/realms/{_realm}/roles", ct).ConfigureAwait(false);
 
     /// <summary>Update a realm role, addressed by its CURRENT name (rename by giving the new name in <paramref name="role"/>).</summary>
     public async Task UpdateAsync(string name, RoleRepresentation role, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_a.RealmSegment}/roles/{AdminPathSegment.EncodeNonNull(name)}")
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"admin/realms/{_realm}/roles/{AdminPathSegment.EncodeNonNull(name)}")
         { Content = JsonContent.Create(role) };
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 
     public async Task DeleteAsync(string name, CancellationToken ct = default)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_a.RealmSegment}/roles/{AdminPathSegment.EncodeNonNull(name)}");
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"admin/realms/{_realm}/roles/{AdminPathSegment.EncodeNonNull(name)}");
         await _a.WriteRawAsync(req, ct).ConfigureAwait(false);
     }
 }

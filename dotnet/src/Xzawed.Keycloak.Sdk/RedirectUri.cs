@@ -2,7 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Xzawed.Keycloak;
 
-/// <summary>What <see cref="AuthClient.CreateAuthorizationRequest"/> checks on the caller's redirect URI before it builds
+/// <summary>What <see cref="AuthClient.CreateAuthorizationRequest(string)"/> checks on the caller's redirect URI before it builds
 /// anything, in this order, each refusal a <see cref="KeycloakConfigException"/> with a fixed message that quotes no part of
 /// the value: R1, an absolute URI (RFC 6749 §3.1.2 — an RFC 3986 scheme followed by <c>:</c>; null is not one); R2, no
 /// fragment component (RFC 6749 §3.1.2 — a <c>#</c> anywhere, the empty fragment included); R3, URI text Keycloak accepts

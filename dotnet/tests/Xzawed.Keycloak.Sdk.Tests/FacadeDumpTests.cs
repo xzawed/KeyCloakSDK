@@ -351,6 +351,7 @@ public sealed class FacadeDumpTests
         {
             ("ClientCredentialsTokenAsync", ts), ("CreateAuthorizationRequest", ar), ("IntrospectAsync", ir),
             ("ValidateAsync", vt), ("ClientCredentialsTokenProvider", provider), ("AdminAsync", admin),
+            ("AdminClient.ForRealm", admin.ForRealm("other")),
             ("AdminClient.CreateAsync (injected provider)", injected), ("KeycloakClient.Create", kc),
             ("KeycloakConfig", cfg), ("OidcEndpoints.For", ep), ("JwtValidatorOptions", opts),
             ("JwtValidator (public ctor)", validator), ("AuthClient (public ctor)", lowLevel),

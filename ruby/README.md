@@ -103,6 +103,32 @@ An empty role Array changes nothing; the four mapping writes refuse `nil` with a
 
 When an admin resource call (not `raw`) gets HTTP 401, the SDK passes the bearer it sent to the token provider's optional `invalidate(token)` and raises the 401 error as before, without resending. The built-in provider then drops that token if it is still the cached one, so the next call fetches a new token. A provider of your own can implement `invalidate(token)` to do the same.
 
+### Another realm
+
+The admin resources work on the configured realm. `admin.for_realm` returns the same `users`, `clients`, `roles` and `groups` for another realm:
+
+```ruby
+tenant = client.admin.for_realm("tenant-a")
+tenant_user_id = tenant.users.create({ username: "alice", enabled: true })
+```
+
+The token still comes from the configured realm, so the service account needs admin rights in the other realm too — a client in the `master` realm can be given them for any realm. The view shares the client's token, connections and settings, sends nothing when it is created, and ends when the client is closed. ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide what the server allows, and with a `master` account that is every realm.
+
+### Extra login parameters
+
+`create_authorization_request` takes `extra_params:`, added to the authorization URL:
+
+```ruby
+request = client.auth.create_authorization_request(
+  redirect_uri: "https://app.example.com/callback",
+  extra_params: { login_hint: "alice@example.com", prompt: "login" }
+)
+```
+
+A parameter the SDK sets itself (`state`, `scope`, `redirect_uri`, …; `state:`, `nonce:` and `scopes:` keep their own keywords), one that would replace the request, move the answer or put a secret in the URL (`request`, `request_uri`, `response_mode`, `client_secret`, …), a name given twice (case is ignored, as Keycloak does), a name with characters outside `A-Z a-z 0-9 . _ ~ -` and a value that is not a String with a UTF-8 form are refused with `KeycloakSdk::ConfigError`.
+
+`state` and `nonce` are generated unless you pass them. A value you pass is sent as its `to_s`; a blank one, an Array or a Hash is refused with `KeycloakSdk::ConfigError`.
+
 ## Security defaults
 
 The SDK replaces the unsafe library defaults rather than inheriting them:

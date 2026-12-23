@@ -78,13 +78,20 @@ public sealed record KeycloakConfig
     /// authenticates.</summary>
     internal KeycloakConfig NormalizedForAdmin() => NormalizedCore(requireClientId: false);
 
+    /// <summary>The rule for a realm name an application configures: <see cref="Realm"/> and
+    /// <c>AdminClient.ForRealm</c>.</summary>
+    internal static void RequireRealm(string realm)
+    {
+        Require(realm, nameof(Realm));
+        // 점 조각은 경로 조립 시 realm 을 접어 없앤다(/admin/users/u1). 정확히 "." / ".." 만 거부 — 서수 비교.
+        if (realm is "." or "..")
+            throw new KeycloakConfigException($"{nameof(Realm)} cannot be \".\" or \"..\"");
+    }
+
     private KeycloakConfig NormalizedCore(bool requireClientId)
     {
         Require(ServerUrl, nameof(ServerUrl));
-        Require(Realm, nameof(Realm));
-        // 점 조각은 경로 조립 시 realm 을 접어 없앤다(/admin/users/u1). 정확히 "." / ".." 만 거부 — 서수 비교.
-        if (Realm is "." or "..")
-            throw new KeycloakConfigException($"{nameof(Realm)} cannot be \".\" or \"..\"");
+        RequireRealm(Realm);
         if (requireClientId)
             Require(ClientId, nameof(ClientId));
         // tls_client_auth 는 인증서로, private_key_jwt 는 서명한 assertion 으로 인증한다 — 시크릿을 함께 두면 어느 쪽을 보낼지

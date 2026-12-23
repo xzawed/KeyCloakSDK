@@ -383,6 +383,36 @@ final class FullFlowIT extends TestCase
         }
     }
 
+    /**
+     * `forRealm()` 을 실서버로 — master 렐름의 서비스계정이 보기로 it-realm 의 사용자를 만들고 읽고 지운다. 그 사용자가 정말 it-realm 에
+     * 있다: 그 렐름 자신의 클라이언트가 같은 id 로 읽고, master 자신의 `users()` 에는 없다.
+     */
+    public function testForRealmManagesAUserOfAnotherRealm(): void
+    {
+        $master = KeycloakClient::create(new KeycloakConfig(
+            serverUrl: self::$baseUrl,
+            realm: 'master',
+            clientId: self::MASTER_ADMIN_CLIENT_ID,
+            clientSecret: self::MASTER_ADMIN_CLIENT_SECRET,
+        ))->admin();
+        $users = $master->forRealm('it-realm')->users();
+        $username = 'php-it-other-realm-' . bin2hex(random_bytes(4));
+
+        $users->create(new User(enabled: true, username: $username));
+        $id = $users->findIdByUsername($username);
+        self::assertNotNull($id);
+        try {
+            self::assertSame($username, $users->get($id)->getUsername());
+            self::assertSame($username, self::$client->admin()->users()->get($id)->getUsername());
+            self::assertNotFound(static fn () => $master->users()->get($id), 'a user of another realm');
+
+            $users->delete($id);
+            self::assertNotFound(static fn () => $users->get($id), 'a deleted user');
+        } finally {
+            self::deleteIfPresent(static fn () => $users->delete($id));
+        }
+    }
+
     public function testCloseDropsTheAdminFacadeAndTheNextOneStillWorks(): void
     {
         // close() 는 지연 생성한 admin 을 놓는다(PHP 는 닫을 풀이 없다) — 그 뒤의 admin() 은 새 파사드를 만들고, 그 파사드가

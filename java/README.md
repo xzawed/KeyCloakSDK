@@ -110,7 +110,28 @@ users.resetPassword(userId, newPassword, true);                        // tempor
 users.logout(userId);                                                  // ends all sessions; also sessions, credentials, deleteCredential
 ```
 
+To work on another realm with the same client, take its resources from `admin().forRealm(name)`:
+
+```java
+RealmAdmin customers = client.admin().forRealm("customers");           // users(), clients(), roles(), groups()
+String id = customers.users().create(user);
+```
+
+The token still comes from the configured realm, so the client's service account needs admin rights in the other realm (for example, a client in `master`). The realm collection and `raw()` stay on the admin client, and a name the config refuses throws `KeycloakConfigException`. ⚠️ Pass a realm name your application chose, never one taken from a request — the service account's rights decide what the server allows, and with a `master` account that is every realm.
+
 > **Audience on a default realm** — `validate()` requires the token's `aud` to contain `expectedAudience`, which defaults to your `clientId`. A stock Keycloak realm does *not* put the client id into a client-credentials token's `aud`, so on a default realm step 2 fails. To fix it, either set `.expectedAudience("my-api")` to the audience your realm actually issues (also the right setting when the token targets a resource server rather than the requesting client), or add an *Audience* protocol mapper to the client in Keycloak.
+
+### Extra parameters on the login URL
+
+`createAuthorizationRequest(redirectUri, extraParams)` adds your own parameters to the login URL, next to the ones the SDK sets:
+
+```java
+AuthorizationUrlRequest request = client.auth().createAuthorizationRequest(
+    URI.create("https://app.example.com/callback"),
+    Map.of("login_hint", "alice@example.com", "prompt", "login"));   // also kc_idp_hint, ui_locales, acr_values, max_age, ...
+```
+
+A name the SDK sets or that does not belong on this URL (`state`, `redirect_uri`, `client_secret`, `response_mode`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, a name repeated ignoring case, and a value that is null or cannot be encoded as UTF-8 throw `KeycloakConfigException`.
 
 ### Client authentication without a secret (`tls_client_auth`)
 

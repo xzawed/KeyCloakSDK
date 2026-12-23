@@ -44,7 +44,7 @@ internal static class EncodableBody
     }
 
     /// <summary>A high surrogate with no low one after it, or a low one with no high one before it.</summary>
-    private static bool HasUnpairedSurrogate(string text)
+    internal static bool HasUnpairedSurrogate(string text)
     {
         for (var i = 0; i < text.Length; i++)
         {

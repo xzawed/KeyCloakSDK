@@ -590,6 +590,14 @@ export class JwtValidator {
       ) {
         throw new joseErrors.JWKSNoMatchingKey()
       }
+      // ⚠️ jose 는 모르는 `crit` 이름을 메시지에 그대로 인용한다(CR·LF 까지) — 서명 전이라 키 없는 토큰도 로그 한 줄을 지어냈다.
+      // 같은 거부를 먼저, 고정 문구로 한다. jose 가 아는 이름은 `b64` 하나다(그 거부 문구는 고정이다).
+      const crit = header?.crit
+      if (Array.isArray(crit) && crit.some((name) => typeof name === 'string' && name !== 'b64')) {
+        throw new joseErrors.JOSENotSupported(
+          'a "crit" (Critical) Header Parameter is not recognized',
+        )
+      }
       const { payload } = await jwtVerify(token, this.keys, {
         algorithms: this.opts.allowedAlgs, // alg 핀 — jose는 `alg:none`을 항상 거부
         issuer: this.opts.issuer, // iss 정확일치

@@ -47,6 +47,35 @@ public class E2ETests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => admin.Realms.GetAsync(KeycloakFixture.Realm));
     }
 
+    /// <summary>A service account in master creates, reads and deletes a user in it-realm through
+    /// <see cref="AdminClient.ForRealm"/>. The user is not in master, and it-realm's own client sees it.</summary>
+    [Fact]
+    public async Task For_realm_manages_a_second_realm()
+    {
+        KeycloakClient Client(string realm, string id, string secret) => KeycloakClient.Create(
+            new KeycloakConfig { ServerUrl = _kc.BaseUrl, Realm = realm, ClientId = id, ClientSecret = secret });
+        await using var masterClient = Client("master", KeycloakFixture.MasterClientId, KeycloakFixture.MasterClientSecret);
+        await using var ownClient = Client(KeycloakFixture.Realm, KeycloakFixture.ClientId, KeycloakFixture.ClientSecret);
+        var master = await masterClient.AdminAsync();
+        var own = await ownClient.AdminAsync();
+        var view = master.ForRealm(KeycloakFixture.Realm);
+
+        var name = $"for-realm-{Guid.NewGuid():N}";
+        var id = await view.Users.CreateAsync(new UserRepresentation { Username = name, Enabled = true });
+        try
+        {
+            Assert.Equal(name, (await view.Users.GetAsync(id)).Username);
+            Assert.Equal(name, (await own.Users.GetAsync(id)).Username);
+            await Assert.ThrowsAsync<KeycloakNotFoundException>(() => master.Users.GetAsync(id));
+            await view.Users.DeleteAsync(id);
+            await Assert.ThrowsAsync<KeycloakNotFoundException>(() => view.Users.GetAsync(id));
+        }
+        finally
+        {
+            await BestEffortAsync(() => own.Users.DeleteAsync(id));
+        }
+    }
+
     // Client roles · client secret · client role mappings · password · credentials · sessions — the fifteen facade methods in one
     // flow. The password login goes through the client this test creates, with its regenerated secret.
     [Fact]

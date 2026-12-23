@@ -111,6 +111,49 @@ describe('Keycloak E2E (testcontainers · 실제 Keycloak 26.6)', () => {
     await expect(admin.users.get(id)).rejects.toBeInstanceOf(KeycloakNotFoundError)
   })
 
+  it('master 의 서비스 계정이 withOptions({ realm }) 로 다른 realm 의 사용자를 만들고 읽고 지운다', async () => {
+    const bootstrap = await AdminClient.create(
+      defineConfig({ serverUrl: harness.url, realm: 'master', clientId: 'admin-cli' }),
+      masterTokenProvider(harness.url),
+    )
+    const clientId = `e2e-master-sa-${randomUUID().slice(0, 12)}`
+    const clientSecret = 'e2e-master-sa-secret'
+    const clientUuid = await bootstrap.clients.create({
+      clientId,
+      secret: clientSecret,
+      publicClient: false,
+      serviceAccountsEnabled: true,
+    })
+    const master = KeycloakClient.create({
+      serverUrl: harness.url,
+      realm: 'master',
+      clientId,
+      clientSecret,
+    })
+    try {
+      const account = await bootstrap.raw().clients.getServiceAccountUser({ id: clientUuid })
+      const role = await bootstrap.roles.get('admin')
+      await bootstrap.users.addRealmRoles(account.id ?? '', [role])
+
+      const admin = await master.admin()
+      const { users } = admin.withOptions({ realm: 'it-realm' })
+      const username = `e2e-other-realm-${randomUUID().slice(0, 12)}`
+      const id = await users.create({ username, enabled: true })
+      try {
+        expect((await users.get(id)).username).toBe(username)
+        // 설정한 realm(master)에는 없다 — 뷰의 호출이 정말 다른 realm 으로 갔다.
+        await expect(admin.users.get(id)).rejects.toBeInstanceOf(KeycloakNotFoundError)
+      } finally {
+        await users.delete(id)
+      }
+      await expect(users.get(id)).rejects.toBeInstanceOf(KeycloakNotFoundError)
+    } finally {
+      await master.close()
+      await bootstrap.clients.delete(clientUuid)
+      await bootstrap.close()
+    }
+  })
+
   it('raw()로 파사드가 감싸지 않은 엔드포인트에 접근한다', async () => {
     const admin = await client.admin()
     const realm = await admin.raw().realms.findOne({ realm: 'it-realm' })

@@ -262,12 +262,12 @@ try {
   const vt = await client.auth.validate(token.accessToken)
   console.log(`subject=${vt.subject} aud=${vt.audience.join(',')}`)
 
-  // 3) Admin API — admin is lazily created on first access (client_secret required). create() returns the new id.
+  // 3) Admin API — admin is lazily created on first access (needs a secret or clientAuthentication). create() returns the new id.
   const admin = await client.admin()
   const userId = await admin.users.create({ username: 'alice', enabled: true })
   console.log(`created user_id=${userId}`)
 } finally {
-  await client.close() // close protocol; both halves are no-ops today (global `fetch` holds no connections). Also possible via `await using` (Symbol.asyncDispose).
+  await client.close() // closes the connection pools. Also possible via `await using` (Symbol.asyncDispose).
 }
 ```
 
@@ -282,7 +282,7 @@ Go **`1.26`** is required by both the tree and every release since `go/v1.1.0` (
 
 ⚠️ **`go/v1.0.0` needed only Go 1.25.** A Go consumer resolves the *tag's* `go.mod`, so a module still on 1.25 stays on `v1.0.0`. The raise was not our choice: `golang.org/x/oauth2` v0.37 and `golang.org/x/sync` v0.23 both declare `go 1.26.0`, and taking either raises our directive (reproduce: `cd go && go get golang.org/x/oauth2@v0.37.0 && grep '^go ' go.mod`). Go's own support window already excludes 1.25 — current stable is 1.27.x — so the new floor is the oldest *supported* Go.
 
-The idiom is sync + `context.Context` (every network method takes `ctx` as its first argument, and only `BuildAuthorizationRequest` is synchronous). Docker is needed only for integration tests.
+The idiom is sync + `context.Context` (every network method takes `ctx` as its first argument, and only `BuildAuthorizationRequest` and `BuildAuthorizationRequestWithParams` need none). Docker is needed only for integration tests.
 
 ### 2) Local installation (development)
 
@@ -346,7 +346,7 @@ func main() {
 	}
 	fmt.Println(vt.Subject, vt.Audience)
 
-	// 3) Admin API — admin is lazily created on first access (clientSecret required). Branch on errors with the errors.Is sentinels.
+	// 3) Admin API — admin is lazily created on first access (needs a secret or ClientAuthentication). Branch on errors with the errors.Is sentinels.
 	admin, err := client.Admin(ctx)
 	if err != nil {
 		panic(err)
@@ -389,7 +389,7 @@ The package ID is `Xzawed.Keycloak.Sdk`, and the root namespace is `Xzawed.Keycl
 dotnet add package Xzawed.Keycloak.Sdk --version 1.2.0   # or omit --version for latest
 ```
 
-> A plain `dotnet add package Xzawed.Keycloak.Sdk` now resolves `1.2.0`. While only the RC existed it failed outright ("There are no stable versions available") — opting in took `--prerelease` or the exact version. Releases remain human-gated: a publish runs only when a human pushes a `dotnet-v*` tag to trigger [`.github/workflows/dotnet-release.yml`](../../.github/workflows/dotnet-release.yml) (requires the `NUGET_API_KEY` secret). For the future language expansion roadmap, see the [language support roadmap](../roadmap/language-support.md).
+> A plain `dotnet add package Xzawed.Keycloak.Sdk` now resolves `1.2.0`. While only the RC existed it failed outright ("There are no stable versions available") — opting in took `--prerelease` or the exact version. Releases remain human-gated: a publish runs only when a human pushes a `dotnet-v*` tag to trigger [`.github/workflows/dotnet-release.yml`](../../.github/workflows/dotnet-release.yml) (nuget.org Trusted Publishing — no stored API key). For the future language expansion roadmap, see the [language support roadmap](../roadmap/language-support.md).
 
 ### 4) Minimal usage example
 
@@ -416,7 +416,7 @@ Console.WriteLine(tokens);
 var vt = await kc.Auth.ValidateAsync(tokens.AccessToken);
 Console.WriteLine($"subject={vt.Subject} aud=[{string.Join(",", vt.Audience)}]");
 
-// 3) Admin API — admin is lazily created on first access (clientSecret required). CreateAsync() returns the created user id.
+// 3) Admin API — admin is lazily created on first access (needs a secret or ClientAuthentication). CreateAsync() returns the created user id.
 var admin = await kc.AdminAsync();
 var userId = await admin.Users.CreateAsync(new UserRepresentation { Username = "alice", Enabled = true });
 Console.WriteLine($"created userId={userId}");

@@ -10,7 +10,7 @@ use crate::private_key_jwt::{ClientAssertion, assertion_fields};
 use crate::tokens::TokenSet;
 use async_trait::async_trait;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::OnceCell;
 
 #[async_trait]
@@ -58,8 +58,31 @@ type Outcome = std::result::Result<String, KeycloakError>;
 /// 에서 내려가므로, 그 뒤에 와서 캐시가 비었거나 만료된 것을 본 호출자는 새 부여를 연다(실패를 캐시하지 않는다).
 #[derive(Default)]
 struct GrantState {
-    cache: Option<TokenSet>,
+    cache: Option<CachedGrant>,
     inflight: Option<Arc<OnceCell<Outcome>>>,
+}
+
+/// 캐시한 토큰과 그것을 쓰는 기한 — **단조 시계**의 시각이다. 벽시계(`TokenSet::expires_at`)로 재면 부여 뒤 뒤로 간 시계(NTP ·
+/// VM 재개)가 만료된 토큰을 계속 주고, 앞으로 간 시계가 산 토큰을 다시 부여받게 했다(등록부 token-cache-wall-clock).
+struct CachedGrant {
+    set: TokenSet,
+    /// `None` 은 `Instant` 이 담지 못하는 먼 미래다(터무니없는 `expires_in`).
+    fresh_until: Option<Instant>,
+}
+
+impl CachedGrant {
+    /// 지금 받은 토큰의 캐시 — `expires_in` 이 0(없음)이면 만료를 모르므로 캐시하지 않는다.
+    fn new(set: TokenSet, clock_skew: u64) -> Option<Self> {
+        let lifetime = set.expires_in - cache_lead(set.expires_in, clock_skew);
+        (set.expires_in > 0).then(|| Self {
+            set,
+            fresh_until: Instant::now().checked_add(Duration::from_secs(lifetime)),
+        })
+    }
+
+    fn is_fresh(&self) -> bool {
+        self.fresh_until.is_none_or(|until| Instant::now() < until)
+    }
 }
 
 /// 합류한 호출자에게 돌려줄 같은 계급 · 같은 문구의 오류. `KeycloakError` 는 `Clone` 이 아니다(공개 API 를 늘리지 않는다)
@@ -88,7 +111,7 @@ fn duplicate(e: &KeycloakError) -> KeycloakError {
 /// How long before its expiry a cached token stops being served: the clock skew when `expires_in` is longer than it,
 /// else `expires_in / 2` (floor). With the skew as every token's lead, one that lived no longer than the skew was never
 /// cached and every admin call made a grant (registry `token-cache-margin-is-clock-skew`). An `expires_in` of 0 has no
-/// `expires_at`, so [`TokenSet::is_expired`] calls it expired whatever the lead, as before.
+/// known expiry, so such a token is not cached ([`CachedGrant::new`]), as before.
 fn cache_lead(expires_in: u64, clock_skew: u64) -> u64 {
     if expires_in > clock_skew {
         clock_skew
@@ -152,7 +175,7 @@ impl ClientCredentialsTokenProvider {
         }
         fetched.map(|ts| {
             let token = ts.access_token.clone();
-            state.cache = Some(ts);
+            state.cache = CachedGrant::new(ts, self.config.clock_skew);
             token
         })
     }
@@ -304,13 +327,8 @@ impl TokenProvider for ClientCredentialsTokenProvider {
     async fn access_token(&self) -> Result<String> {
         let cell = {
             let mut state = self.state();
-            if let Some(ts) = state.cache.as_ref()
-                && !ts.is_expired(
-                    now_secs(),
-                    cache_lead(ts.expires_in, self.config.clock_skew),
-                )
-            {
-                return Ok(ts.access_token.clone());
+            if let Some(cached) = state.cache.as_ref().filter(|c| c.is_fresh()) {
+                return Ok(cached.set.access_token.clone());
             }
             state
                 .inflight
@@ -330,7 +348,7 @@ impl TokenProvider for ClientCredentialsTokenProvider {
         if state
             .cache
             .as_ref()
-            .is_some_and(|ts| ts.access_token == token)
+            .is_some_and(|cached| cached.set.access_token == token)
         {
             state.cache = None;
         }
@@ -369,8 +387,8 @@ mod tests {
     /// 캐시 계약(등록부 tokenprovider-cache-contract-untested) — 위 시험은 「다시 받는다」를 보지 않는다(만료를 안 보는 변이에도
     /// 초록이었다). 앞당김(lead)은 expires_in > clock_skew 면 clock_skew, 아니면 floor(expires_in / 2) 다(등록부
     /// token-cache-margin-is-clock-skew — 예전에는 늘 clock_skew 라 expires_in ≤ 30 인 토큰은 받자마자 만료였고 admin 호출마다
-    /// 부여했다). 공급자는 `SystemTime` 을 읽으므로 「k 초 뒤」는 캐시된 `expires_at` 을 k 초 당기는 것이다 — 판정
-    /// `now + lead < expires_at` 에서 같은 비교다. 각 시점은 경계에서 1 초 넘게 떨어져 있어, 시험 중 초가 바뀌어도 결과가 같다.
+    /// 부여했다). 공급자는 `Instant` 를 읽으므로 「k 초 뒤」는 캐시된 기한(`fresh_until`)을 k 초 당기는 것이다 — 같은 비교다.
+    /// 각 시점은 경계에서 1 초 넘게 떨어져 있어, 시험이 느려도 결과가 같다.
     async fn short_lived_token_cached_case(expires_in: u64, inside: u64, past_the_boundary: u64) {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -384,8 +402,10 @@ mod tests {
         let p = ClientCredentialsTokenProvider::new(cfg(&server.uri()), reqwest::Client::new());
         let later = |secs: u64| {
             let mut state = p.state();
-            let ts = state.cache.as_mut().expect("a cached token");
-            ts.expires_at = ts.expires_at.map(|at| at - secs);
+            let cached = state.cache.as_mut().expect("a cached token");
+            cached.fresh_until = cached
+                .fresh_until
+                .map(|until| until - Duration::from_secs(secs));
         };
         assert_eq!(p.access_token().await.unwrap(), "AT");
         assert_eq!(p.access_token().await.unwrap(), "AT");
@@ -637,7 +657,7 @@ mod tests {
 
     /// 서버가 준 `expires_in` 이 터무니없이 커도(`u64::MAX` · 받은 때와 더하면 꼭 1 넘치는 값) 패닉하지 않고 캐시한다 —
     /// 예전 `now + expires_in` 은 디버그에서 패닉, 릴리스에서 감겨 `expires_at` 이 과거가 되어 매 호출이 다시 부여했다.
-    /// 포화 덧셈이라 `expires_at` 은 `u64::MAX`(먼 미래)이고, 두 번 불러도 부여는 1 번이다.
+    /// 이제 기한은 `Instant` 이고, 담지 못하면 먼 미래(`None`)다. 두 번 불러도 부여는 1 번이다.
     #[tokio::test]
     async fn expires_in_overflow_is_cached_as_far_future() {
         for expires_in in [u64::MAX, u64::MAX - now_secs() + 1] {
@@ -659,9 +679,8 @@ mod tests {
                 "{expires_in}: two calls, one grant"
             );
             let state = p.state();
-            let ts = state.cache.as_ref().expect("a cached token");
-            assert_eq!(ts.expires_at, Some(u64::MAX), "{expires_in}");
-            assert!(!ts.is_expired(now_secs(), 30), "{expires_in}");
+            let cached = state.cache.as_ref().expect("a cached token");
+            assert!(cached.is_fresh(), "{expires_in}");
         }
     }
 

@@ -71,7 +71,7 @@ try {
   const users = await admin.users.search(undefined, 0, 10)
   console.log(`users=${users.map((u) => u.username).join(', ')}`)
 } finally {
-  await client.close() // close protocol; both halves are no-ops today (global `fetch` holds no connections)
+  await client.close() // closes the connection pools; a request made through this client afterwards fails
 }
 ```
 
@@ -112,7 +112,35 @@ When an admin facade call (not `raw()`) is answered HTTP 401, the SDK passes the
 
 For the browser/authorization-code flow, start with `client.auth.createAuthorizationRequest(redirectUri)` and exchange the callback with `client.auth.exchangeCode(code, redirectUri, codeVerifier, nonce)`. Pass `nonce` back: openid-client compares the claim, then the exchange runs `validateIdToken`. If you omit it, openid-client refuses an id_token that carries a nonce (the other eight SDKs skip the id_token check). `redirectUri` must be an absolute URL without a query or a fragment. Both calls send it normalized (`http://localhost:3000` goes out as `http://localhost:3000/`), because Keycloak requires the two requests to carry the same string. Register that form, or a `/*` wildcard, in the client's Valid Redirect URIs.
 
-To cancel an auth call, pass `{ signal }` as its last argument: `clientCredentialsToken({ signal })`, `refresh(token, { signal })`, `introspect(token, { signal })`, `logout(token, { signal })` and `exchangeCode(code, redirectUri, codeVerifier, nonce, { signal })`. A signal that is already aborted sends nothing, and one that aborts while the request is in flight closes it. Either way the call rejects with the signal's `reason` (an `AbortError` unless you gave one), not with `KeycloakTransportError`, so your own cancellation is not mistaken for a network failure. `readTimeoutMs` still applies. The id_token check after an exchange and `validate()` are not cancelled: a JWKS fetch runs to completion. Admin calls take no signal yet.
+To add parameters to the authorization URL, pass `extraParams`:
+
+```ts
+const request = client.auth.createAuthorizationRequest('https://app.example.com/callback', {
+  extraParams: { login_hint: 'alice@example.com', prompt: 'login' },
+})
+```
+
+A parameter the SDK sets itself (`state`, `scope`, `redirect_uri`, …), one that would replace the request, move the answer or put a secret in the URL (`request`, `request_uri`, `response_mode`, `client_secret`, …), a name given twice (case is ignored, as Keycloak does), a name with characters outside `A-Z a-z 0-9 . _ ~ -` and a value that is not a well-formed string are refused with `KeycloakConfigError`.
+
+To cancel an auth call, pass `{ signal }` as its last argument: `clientCredentialsToken({ signal })`, `refresh(token, { signal })`, `introspect(token, { signal })`, `logout(token, { signal })` and `exchangeCode(code, redirectUri, codeVerifier, nonce, { signal })`. A signal that is already aborted sends nothing, and one that aborts while the request is in flight closes it. Either way the call rejects with the signal's `reason` (an `AbortError` unless you gave one), not with `KeycloakTransportError`, so your own cancellation is not mistaken for a network failure. `readTimeoutMs` still applies. The id_token check after an exchange and `validate()` are not cancelled: a JWKS fetch runs to completion.
+
+To cancel admin calls, make them through `withOptions({ signal })`, which gives the same five resources:
+
+```ts
+const admin = await client.admin()
+const user = await admin.withOptions({ signal: AbortSignal.timeout(2_000) }).users.get(id)
+```
+
+The call rejects with the signal's `reason`, as above. Aborting a write does not undo it, because the server may already have applied it. A token grant that other calls also wait for is not cancelled, and `raw()` takes no signal from here.
+
+To administer another realm, pass its name as `realm`; `realm` and `signal` can be given together:
+
+```ts
+const tenant = admin.withOptions({ realm: 'tenant-a' })
+const tenantUserId = await tenant.users.create({ username: 'alice', enabled: true })
+```
+
+The token still comes from the configured realm, so the service account needs admin rights in the other realm too — a client in the `master` realm can be given them for any realm. `users`, `clients`, `roles` and `groups` work on that realm; `realms` is the realm collection either way. ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide what the server allows, and with a `master` account that is every realm.
 
 ### Client authentication by TLS certificate
 

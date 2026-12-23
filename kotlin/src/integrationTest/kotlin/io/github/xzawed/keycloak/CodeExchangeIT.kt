@@ -120,6 +120,8 @@ internal class CodeExchangeIT {
     fun `exchangeCode binds tokens to the nonce and the user, then refresh, introspect and logout`(): Unit =
         runBlocking {
             KeycloakClient.create(webConfig()).use { kc ->
+                val hint = "김 철수+a@ex.com"
+                assertEquals(hint, prefilledUsername(kc.auth.createAuthorizationRequest(REDIRECT_URI, mapOf("login_hint" to hint))))
                 val (request, code) = login(kc)
                 val tokens = kc.auth.exchangeCode(code, request.codeVerifier, REDIRECT_URI, expectedNonce = request.nonce)
                 assertTrue(tokens.accessToken.isNotBlank())

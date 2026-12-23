@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import re
 import time
 import uuid
 from collections.abc import Callable
@@ -80,19 +81,24 @@ AssertionFields = Callable[[], dict[str, str]]
 
 def _loaded(pem: object) -> tuple[object, bytes]:
     """Rule 2 — the one unencrypted PKCS#8 private key `pem` is, as `cryptography` loads it, and
-    its DER. The two markers are the text's only `-----` runs, at its two ends."""
+    the algorithm OID (DER value) its PKCS#8 names. The two markers are the text's only
+    `-----` runs, at its two ends."""
     text = pem.strip() if isinstance(pem, str) else ""
     if not (text.startswith(_BEGIN) and text.endswith(_END) and text.count("-----") == 4):
         raise KeycloakConfigError(_PEM_ERROR)
     key: object = None
-    der = b""
+    algorithm = b""
     # Refused below, outside this block — nothing of the parser's error is kept.
-    with contextlib.suppress(ValueError, TypeError, UnsupportedAlgorithm):
-        key = serialization.load_pem_private_key(text.encode("utf-8"), password=None)
-        der = base64.b64decode(text[len(_BEGIN) : -len(_END)])
+    with contextlib.suppress(ValueError, TypeError, UnsupportedAlgorithm, IndexError):
+        loaded = serialization.load_pem_private_key(text.encode("utf-8"), password=None)
+        body = text[len(_BEGIN) : -len(_END)]
+        if ":" in body:  # RFC 1421 headers (`Name: value` lines up to a blank line) — skipped
+            body = re.split(r"\r?\n[ \t]*\r?\n", body.strip(), maxsplit=1)[-1]
+        algorithm = _key_algorithm(base64.b64decode(body))
+        key = loaded
     if key is None:
         raise KeycloakConfigError(_PEM_ERROR)
-    return key, der
+    return key, algorithm
 
 
 def _content(der: bytes, at: int) -> tuple[int, int]:
@@ -119,7 +125,7 @@ def parse_signing_key(pem: object, algorithm: object) -> SigningKey:
     `KeycloakConfigError` otherwise."""
     if not isinstance(algorithm, str) or algorithm not in ALGORITHMS:
         raise KeycloakConfigError(_ALGORITHM_ERROR)
-    key, der = _loaded(pem)
+    key, key_algorithm = _loaded(pem)
     mismatch = KeycloakConfigError(f"private_key_jwt key does not match algorithm {algorithm}")
     curve = _CURVES.get(algorithm)
     if curve is not None:
@@ -127,7 +133,7 @@ def parse_signing_key(pem: object, algorithm: object) -> SigningKey:
             raise mismatch
         ec_key: ECKey = ECKey.import_key(key)  # joserfc 1.8 types import_key as Any
         return ec_key
-    if not isinstance(key, rsa.RSAPrivateKey) or _key_algorithm(der) != _RSA_ENCRYPTION:
+    if not isinstance(key, rsa.RSAPrivateKey) or key_algorithm != _RSA_ENCRYPTION:
         raise mismatch
     if key.key_size < _MIN_RSA_BITS:
         raise KeycloakConfigError(_SIZE_ERROR)

@@ -271,7 +271,9 @@ module FacadeDumpSpec
       auth = @kc.auth
       @roots.merge!("KeycloakClient.new" => @kc, "admin" => admin, "admin.users" => admin.users,
                     "admin.clients" => admin.clients, "admin.realms" => admin.realms, "admin.roles" => admin.roles,
-                    "admin.groups" => admin.groups, "client_credentials_token" => auth.client_credentials_token,
+                    "admin.groups" => admin.groups, "admin.for_realm" => admin.for_realm("other"),
+                    "admin.for_realm.users" => admin.for_realm("other").users,
+                    "client_credentials_token" => auth.client_credentials_token,
                     "create_authorization_request" => auth.create_authorization_request(redirect_uri: CALLBACK),
                     "introspect" => auth.introspect(ACCESS), "validate" => auth.validate(@jwt))
     end

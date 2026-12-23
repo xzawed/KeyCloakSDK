@@ -58,7 +58,7 @@ This is a client library: the [Keycloak](https://www.keycloak.org/) server is a 
 
 | Piece | What it does |
 |---|---|
-| `KeycloakClient::create($config)` | The entry point. Assembles `auth()` immediately, with no network call; `admin()` is created lazily on its first call and needs a client secret. `close()` drops the admin facade if one was built |
+| `KeycloakClient::create($config)` | The entry point. Assembles `auth()` immediately, with no network call; `admin()` is created lazily on its first call and needs a client secret or `clientAuthentication`. `close()` drops the admin facade if one was built |
 | `auth()` → `AuthClient` | The token flows, built on `league/oauth2-client` and `stevenmaguire/oauth2-keycloak`. `validate()` and `validateIdToken()` go through the SDK's own `JwtValidator` and `JwksStore` |
 | `admin()` → `AdminClient` | Five resources, built on `fschmtt/keycloak-rest-api-client-php`. It owns its token — it does not depend on `auth()`, and you cannot inject a token source |
 | `admin()->raw()` | The underlying `Fschmtt\Keycloak\Keycloak` client, for anything the facade does not cover. Errors from it are the library's own |
@@ -170,6 +170,17 @@ header('Location: ' . $req->url);
 exit;
 ```
 
+To add your own parameters to the login URL, pass them as the second argument of `createAuthorizationRequest()`:
+
+```php
+$req = $auth->createAuthorizationRequest($callback, [
+    'login_hint' => 'alice@example.com', // pre-fills the username
+    'prompt' => 'login',                 // also kc_idp_hint, ui_locales, acr_values, max_age, ...
+]);
+```
+
+A name the SDK sets or that does not belong on this URL (`state`, `redirect_uri`, `client_secret`, `response_mode`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, a name repeated ignoring case, and a value that is not a UTF-8 string throw `KeycloakConfigError`.
+
 **The callback route** — Keycloak redirects the browser here with `code` and `state`:
 
 ```php
@@ -201,7 +212,7 @@ $tokens = $auth->exchangeCode($code, $kc['verifier'], $kc['nonce'], $callback);
 | Method | Returns | What it does |
 |---|---|---|
 | `clientCredentialsToken()` | `TokenSet` | A token for this client itself, for service-to-service calls (client-credentials grant) |
-| `createAuthorizationRequest($redirectUri = null)` | `AuthorizationRequest` | The login URL, plus the `state`, PKCE `codeVerifier` and `nonce` your app keeps in the session |
+| `createAuthorizationRequest($redirectUri = null, $extraParams = [])` | `AuthorizationRequest` | The login URL, plus the `state`, PKCE `codeVerifier` and `nonce` your app keeps in the session |
 | `exchangeCode($code, $codeVerifier, $expectedNonce = null, $redirectUri = null)` | `TokenSet` | Swaps the callback's code for tokens; if you pass the nonce, it also checks the `id_token` |
 | `refresh($refreshToken)` | `TokenSet` | A new token set from a refresh token |
 | `validate($accessToken)` | `ValidatedToken` | The SDK's hardened local check of an access token — see [Security defaults](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#security-defaults) |
@@ -243,6 +254,14 @@ Five resources, five operations each. Methods take the library's representation 
   ```
 
   Also `clients()->roles()`, `updateRole()` (current name first), `deleteRole()` and `getSecret()`, and `users()->clientRoles()` (direct mappings only), `removeClientRoles()`, `credentials()`, `deleteCredential()` and `sessions()` (online sessions, as decoded arrays).
+- **Another realm** — `forRealm()` returns the `users()`, `clients()`, `roles()` and `groups()` of a realm other than the configured one:
+
+  ```php
+  $customers = $client->admin()->forRealm('customers');
+  $customers->users()->create(new User(username: 'alice', enabled: true));
+  ```
+
+  The token still comes from the configured realm, so the client's service account needs admin rights in the other realm (for example, a client in `master`). `realms()` and `raw()` stay on `admin()`, and a name the config refuses throws `KeycloakConfigError`. ⚠️ Pass a realm name your application chose, never one taken from a request — the service account's rights decide what the server allows, and with a `master` account that is every realm.
 - **Each id or name is sent as a single path segment.** `get`, `update` and `delete` refuse `.` and `..` before any request (`KeycloakTransportError`). For any other value, they percent-encode every byte outside the RFC 3986 unreserved set.
 - **Need something else?** `admin()->raw()` returns the underlying `Fschmtt\Keycloak\Keycloak` client. The [Admin capability matrix](https://github.com/xzawed/KeyCloakSDK/blob/main/docs/reference/admin-capability.md#admin-capability-matrix) shows what each language's facade covers.
 

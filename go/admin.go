@@ -26,7 +26,7 @@ type AdminClient struct {
 	// (`strings.TrimRight(url, "/")`). put(Realms.Update · Clients.UpdateRole)만 raw PUT을 쓰는데, 경로를 만드는
 	// gocloak의 getAdminRealmURL이 비공개라 여기서 같은 모양으로 조립해야 하기 때문이다.
 	baseURL string
-	realm   string // the configured realm name, as configured — a path carries realmPath() (adminpath.go)
+	realm   string // the configured realm name, as configured (ForRealm's in its copy) — a path carries realmPath() (adminpath.go)
 	tp      TokenProvider
 
 	Users   *UsersResource

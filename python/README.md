@@ -62,7 +62,9 @@ with KeycloakClient.create(config) as kc:
     kc.admin.users.join_group(user_id, group_id)
     members = kc.admin.groups.members(group_id, first=0, max=20)
     # Client roles are addressed by the client's internal UUID (not its clientId) and the role name.
-    client_uuid = kc.admin.clients.find_by_client_id("my-api")
+    client_uuid = kc.admin.clients.find_by_client_id("my-api")  # None when absent
+    if client_uuid is None:
+        raise SystemExit("no client named my-api")
     kc.admin.clients.create_role(client_uuid, {"name": "reader"})
     reader = kc.admin.clients.get_role(client_uuid, "reader")
     kc.admin.users.add_client_roles(user_id, client_uuid, [reader])
@@ -75,6 +77,17 @@ with KeycloakClient.create(config) as kc:
 ```
 
 `validate()` expects the token's `aud` to contain `client_id` by default, but a stock realm does not put the client id into a client-credentials token. Either set `expected_audience="my-api"` on the config to check the audience your tokens actually carry, or add an audience mapper to the client in Keycloak (Client scopes → dedicated scope → Add mapper → Audience). `expected_audience` applies to access tokens only: the id_token that `exchange_code(..., nonce=...)` verifies must always carry `client_id` in `aud` (OIDC Core §3.1.3.7).
+
+### Another realm
+
+The admin resources work on the configured realm. `admin.for_realm(...)` (sync and `aio`; it is not a coroutine) returns the same `users`, `clients`, `roles` and `groups` for another realm:
+
+```python
+tenant = kc.admin.for_realm("tenant-a")
+user_id = tenant.users.create({"username": "alice", "enabled": True})
+```
+
+The token still comes from the configured realm, so the service account needs admin rights in the other realm too — a client in the `master` realm can be given them for any realm. The view shares the client's token, connections and settings, sends nothing when it is created, and ends when the client is closed. ⚠️ Pass a realm name your application chose, never one taken from a request: the service account's rights decide what the server allows, and with a `master` account that is every realm.
 
 ### Client authentication without a secret (`tls_client_auth`)
 
@@ -146,6 +159,19 @@ async def run(config: KeycloakConfig) -> None:
 ```
 
 Of the auth client's methods, only `authorization_url` stays synchronous — it builds a URL and needs no network.
+
+### Extra login parameters
+
+`authorization_url` (sync and `aio`) takes `extra_params`, added to the authorization URL:
+
+```python
+request = kc.auth.authorization_url(
+    "https://app.example.com/callback",
+    extra_params={"login_hint": "alice@example.com", "prompt": "login"},
+)
+```
+
+A parameter the SDK sets itself (`state`, `scope`, `redirect_uri`, …), one that would replace the request, move the answer or put a secret in the URL (`request`, `request_uri`, `response_mode`, `client_secret`, …), a name given twice (case is ignored, as Keycloak does), a name with characters outside `A-Z a-z 0-9 . _ ~ -` and a value that is not a `str` encodable as UTF-8 are refused with `KeycloakConfigError`.
 
 ## Security defaults
 

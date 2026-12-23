@@ -101,6 +101,17 @@ val config = KeycloakConfig(
 )
 ```
 
+**Extra parameters on the login URL** — `createAuthorizationRequest(redirectUri, extraParams)` adds your own parameters next to the ones the SDK sets:
+
+```kotlin
+val request = client.auth.createAuthorizationRequest(
+    "https://app.example.com/callback",
+    mapOf("login_hint" to "alice@example.com", "prompt" to "login"), // also kc_idp_hint, ui_locales, acr_values, max_age, ...
+)
+```
+
+A name the SDK sets or that does not belong on this URL (`state`, `redirect_uri`, `client_secret`, `response_mode`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, a name repeated ignoring case, and a value that cannot be encoded as UTF-8 throw `KeycloakConfigException`.
+
 To look a user up by exact username, call `admin.users().findByUsername("alice")` — it returns the user or `null`, and throws `KeycloakAdminException.Conflict` if Keycloak ever returns two; `users().search(...)` is a substring match.
 
 To map realm roles to a user, pass the representations `admin.roles().get(name)` returns (they carry both `id` and `name`) to `admin.users().addRealmRoles(userId, roles)` / `removeRealmRoles(userId, roles)`; `realmRoles(userId)` lists the roles mapped directly to the user (not the effective set). Group membership is `admin.users().joinGroup(userId, groupId)` / `leaveGroup(userId, groupId)`, listed by `admin.users().groups(userId, first, max)` and `admin.groups().members(groupId, first, max)`.
@@ -116,6 +127,15 @@ val secret = clients.regenerateSecret(clientUuid).value        // the old secret
 users.resetPassword(userId, newPassword, temporary = true)     // must be changed at the next login
 users.logout(userId)                                           // ends all sessions; also sessions, credentials, deleteCredential
 ```
+
+To work on another realm with the same client, take its resources from `admin.forRealm(name)`:
+
+```kotlin
+val customers = admin.forRealm("customers")                    // users(), clients(), roles(), groups()
+val id = customers.users().create(user)
+```
+
+The token still comes from the configured realm, so the client's service account needs admin rights in the other realm (for example, a client in `master`). The realm collection and `raw()` stay on the admin client, and a name the config refuses throws `KeycloakConfigException`. ⚠️ Pass a realm name your application chose, never one taken from a request — the service account's rights decide what the server allows, and with a `master` account that is every realm.
 
 Admin failures surface as the sealed `KeycloakAdminException` (`NotFound` / `Conflict` / `Forbidden` / `Other`, each carrying `status`), or `KeycloakTransportException` on a network failure — so a `when` over them is exhaustive.
 

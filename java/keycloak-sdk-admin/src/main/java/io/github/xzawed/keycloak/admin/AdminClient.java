@@ -31,12 +31,7 @@ import org.keycloak.OAuth2Constants;
 import org.keycloak.admin.client.JacksonProvider;
 import org.keycloak.admin.client.Keycloak;
 import org.keycloak.admin.client.KeycloakBuilder;
-import org.keycloak.admin.client.resource.ClientResource;
-import org.keycloak.admin.client.resource.GroupResource;
 import org.keycloak.admin.client.resource.RealmResource;
-import org.keycloak.admin.client.resource.RoleResource;
-import org.keycloak.admin.client.resource.RoleScopeResource;
-import org.keycloak.admin.client.resource.UserResource;
 import org.keycloak.admin.client.spi.StreamMessageBodyReader;
 
 /**
@@ -61,6 +56,8 @@ public final class AdminClient implements AutoCloseable {
 
   private final KeycloakConfig config;
   private final Keycloak keycloak;
+  /** 설정된 realm 의 자원 넷 — {@link #forRealm} 이 돌려주는 것과 같은 조립이다. */
+  private final RealmAdmin own;
 
   /**
    * 패키지 전용 — 테스트가 {@link Keycloak} 을 주입하는 시임이자, 공개 생성자가 조립한 것도 지나는 운영 경로다(시임이 운영과
@@ -69,6 +66,7 @@ public final class AdminClient implements AutoCloseable {
   AdminClient(KeycloakConfig config, Keycloak keycloak) {
     this.config = config;
     this.keycloak = keycloak;
+    this.own = new RealmAdmin(keycloak, config.getServerUrl(), config.getRealm());
   }
 
   /**
@@ -240,19 +238,34 @@ public final class AdminClient implements AutoCloseable {
     return keycloak;
   }
 
+  /**
+   * The user, client, role and group facades of another realm: {@code admin.forRealm("customers").users()}. Only the realm in
+   * the request path changes. The token is still obtained in the configured realm with the configured client, so that
+   * client's service account needs admin rights in the other realm (for example, a client in {@code master}). Nothing is sent
+   * by this call, there is nothing extra to close, and this client keeps using its configured realm.
+   *
+   * <p>⚠️ Pass a realm name your application chose, never one taken from a request: the rights of the service account decide
+   * what the server allows, and with a {@code master} account that is every realm.
+   *
+   * @param realm the realm's name, not percent-encoded — it is sent as one path segment, as the configured realm is
+   * @throws KeycloakConfigException when the name is one {@code KeycloakConfig} refuses (null, blank, {@code "."} or
+   *     {@code ".."})
+   */
+  public RealmAdmin forRealm(String realm) {
+    // 이름의 판정은 설정의 것을 그대로 빌린다(규칙 · 예외 · 문구가 한 벌이다) — 이 설정은 검사만 하고 버린다
+    KeycloakConfig checked = KeycloakConfig.builder().serverUrl(config.getServerUrl()).realm(realm)
+        .clientId(config.getClientId()).build();
+    return new RealmAdmin(keycloak, config.getServerUrl(), checked.getRealm());
+  }
+
   /** User CRUD facade (WBS 4.3). */
   public UsersResource users() {
-    URI users = collection("users");
-    return new UsersResource(raw().realm(config.getRealm()).users(), users,
-        AdminPath.items(keycloak, users, UserResource.class), AdminPath.items(keycloak, users, GroupMembership.class),
-        AdminPath.items(keycloak, users, RoleScopeResource.class), AdminPath.items(keycloak, users, UserCredential.class));
+    return own.users();
   }
 
   /** Client CRUD facade (WBS 4.4). */
   public ClientsResource clients() {
-    URI clients = collection("clients");
-    return new ClientsResource(raw().realm(config.getRealm()).clients(), clients,
-        AdminPath.items(keycloak, clients, ClientResource.class), AdminPath.items(keycloak, clients, RoleResource.class));
+    return own.clients();
   }
 
   /** Realm lookup/create/delete facade (WBS 4.5). A realm is {@code {serverUrl}/admin/realms/{name}}. */
@@ -263,25 +276,12 @@ public final class AdminClient implements AutoCloseable {
 
   /** Role CRUD facade (WBS 4.6). */
   public RolesResource roles() {
-    return new RolesResource(raw().realm(config.getRealm()).roles(),
-        AdminPath.items(keycloak, collection("roles"), RoleResource.class));
+    return own.roles();
   }
 
   /** Group CRUD facade (WBS 4.7). */
   public GroupsResource groups() {
-    URI groups = collection("groups");
-    return new GroupsResource(raw().realm(config.getRealm()).groups(), groups,
-        AdminPath.items(keycloak, groups, GroupResource.class));
-  }
-
-  /**
-   * {@code {serverUrl}/admin/realms/{realm}/{name}} — the URL a create of that collection is sent to, built the way the
-   * admin-client's proxy builds it (its {@code RealmsResource} path, the realm as one encoded segment, the collection). A
-   * create resolves its answer's {@code Location} against it ({@link CreatedIds}); a single item is that URL plus one
-   * encoded segment ({@link AdminPath#items}).
-   */
-  private URI collection(String name) {
-    return UriBuilder.fromUri(config.getServerUrl()).path("/admin/realms/{realm}").path(name).build(config.getRealm());
+    return own.groups();
   }
 
   @Override

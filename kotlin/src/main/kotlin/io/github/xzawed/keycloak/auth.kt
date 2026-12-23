@@ -74,32 +74,49 @@ public class AuthClient internal constructor(
      * once, first, then the other configured scopes in order, the same as Java. A [redirectUri] that is not an absolute
      * URI (RFC 6749 §3.1.2) is refused with [KeycloakConfigException] before anything is built.
      */
-    public fun createAuthorizationRequest(redirectUri: String): AuthorizationRequest {
+    public fun createAuthorizationRequest(redirectUri: String): AuthorizationRequest = createAuthorizationRequest(redirectUri, emptyMap())
+
+    /**
+     * Builds the same URL with extra parameters on it — `login_hint`, `prompt`, `kc_idp_hint`, `ui_locales`, `acr_values`,
+     * `max_age` and so on — next to the ones the SDK sets. A name is one or more of `A-Z a-z 0-9 . _ ~ -`; a value may be
+     * empty and arrives exactly as given. After the redirect URI and before anything is generated, [extraParams] is checked
+     * entry by entry: a malformed name, a name the SDK sets or that does not belong on this URL (`state`, `client_secret`,
+     * `response_mode`, …), a name repeated ignoring case, and a value with no UTF-8 encoding are refused with
+     * [KeycloakConfigException], whose message never quotes a value.
+     */
+    public fun createAuthorizationRequest(
+        redirectUri: String,
+        extraParams: Map<String, String>,
+    ): AuthorizationRequest {
         val redirect = redirectUri(redirectUri)
         requireAbsoluteRedirectUri(redirect) // 상대 참조는 Nimbus build() 가 통과시킨다 — 검사만 한다(redirectUri.kt)
-        val codeVerifier = CodeVerifier()
-        val state = State()
-        val nonce = Nonce()
         // scope 는 늘 정확한 "openid" 를 담는다([authorizationScope]) — 그래서 언제나 OIDC 인가 요청이다. Java 자매와 동형.
         // ⚠️ 파싱을 통과한 URI 도 Nimbus 가 build() 에서 다시 검사한다 — fragment(RFC 6749 §3.1.2)·금지
         // scheme(javascript·data 등)·금지 쿼리 파라미터(code·state 등)를 IllegalStateException 으로 거부한다.
         // build() 를 try 로 감싸 [redirectUri] 와 같은 분류로 바꾼다. Nimbus 사유(`message`)만
         // 싣고 입력 URI 전체는 되울리지 않는다.
+        val request =
+            AuthenticationRequest
+                .Builder(ResponseType(ResponseType.Value.CODE), authorizationScope(), ClientID(config.clientId), redirect)
+                .endpointURI(URI(endpoints.authorization))
+        try {
+            request.build() // redirect_uri 만 판정한다 — 추가 매개변수보다, state · PKCE · nonce 를 만드는 것보다 먼저다
+        } catch (e: IllegalStateException) {
+            throw KeycloakConfigException("invalid redirect_uri: ${e.message}", e)
+        }
+        val extras = extraAuthorizationQuery(extraParams)
+        val codeVerifier = CodeVerifier()
+        val state = State()
+        val nonce = Nonce()
         val built =
-            try {
-                AuthenticationRequest
-                    .Builder(ResponseType(ResponseType.Value.CODE), authorizationScope(), ClientID(config.clientId), redirect)
-                    .endpointURI(URI(endpoints.authorization))
-                    .state(state)
-                    .nonce(nonce)
-                    .codeChallenge(codeVerifier, CodeChallengeMethod.S256)
-                    .build()
-            } catch (e: IllegalStateException) {
-                throw KeycloakConfigException("invalid redirect_uri: ${e.message}", e)
-            }
+            request
+                .state(state)
+                .nonce(nonce)
+                .codeChallenge(codeVerifier, CodeChallengeMethod.S256)
+                .build()
         // ⚠️ Nimbus toURI() 는 URIUtils.stripQueryString 이 디코드된 getPath() 로 경로를 다시 지어 realm 조각을 풀었다 —
         // `a%2Fb` → `a/b` · `%C3%A9` → 날것 é(실측, RealmIssuerSegmentTest). 쿼리만 Nimbus 것을 쓰고 경로는 엔드포인트 그대로다.
-        val url = "${endpoints.authorization}?${built.toURI().rawQuery}"
+        val url = "${endpoints.authorization}?${built.toURI().rawQuery}$extras"
         return AuthorizationRequest(url, codeVerifier.value, state.value, nonce.value)
     }
 
@@ -343,7 +360,10 @@ public class AuthClient internal constructor(
         issuedAtEpoch: Long,
     ): TokenSet {
         val at = tokens.accessToken
-        val expiresAt = Instant.ofEpochSecond(issuedAtEpoch + at.lifetime)
+        // 서버가 준 수명이다 — 터무니없이 크면 「먼 미래」로 포화한다(예전에는 원시 DateTimeException, 더하기가 넘치면 과거로 감겼다).
+        // 끝 값은 소비자가 Instant.toEpochMilli() 로 옮길 수 있는 마지막 초다. 0 이하는 받은 때 = 이미 만료. Java `expiry` 동형.
+        val lifetime = at.lifetime.coerceIn(0, Long.MAX_VALUE / 1000 - issuedAtEpoch)
+        val expiresAt = Instant.ofEpochSecond(issuedAtEpoch + lifetime)
         val refresh = tokens.refreshToken?.value
         val idToken = (tokens as? OIDCTokens)?.getIDToken()?.serialize()
         return TokenSet(at.value, refresh, idToken, "Bearer", at.scope?.toString(), expiresAt)

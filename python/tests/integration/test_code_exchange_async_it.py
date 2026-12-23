@@ -19,7 +19,7 @@ from keycloak_sdk import (
 )
 from keycloak_sdk.aio import AsyncKeycloakClient
 from keycloak_sdk.auth import AuthorizationUrl
-from tests.integration.browser_login import browser_login
+from tests.integration.browser_login import browser_login, prefilled_username
 from tests.integration.conftest import (
     ALICE,
     EXTRA_API,
@@ -45,6 +45,12 @@ async def kc(keycloak_url: str) -> AsyncIterator[AsyncKeycloakClient]:
 def _login(kc: AsyncKeycloakClient) -> tuple[AuthorizationUrl, str]:
     request = kc.auth.authorization_url(REDIRECT_URI)
     return request, browser_login(request, REDIRECT_URI, *ALICE)
+
+
+async def test_extra_params_login_hint_prefills_the_username(kc: AsyncKeycloakClient) -> None:
+    hint = "김 철수+a@ex.com"
+    request = kc.auth.authorization_url(REDIRECT_URI, extra_params={"login_hint": hint})
+    assert prefilled_username(request.url) == hint
 
 
 async def test_exchange_code_binds_tokens_to_the_nonce_and_user(

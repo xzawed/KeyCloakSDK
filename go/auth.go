@@ -96,14 +96,20 @@ func (a *AuthClient) codeConfig(redirectURI string) *oauth2.Config {
 // with a *ConfigError and otherwise builds the same request. The behaviour of
 // CreateAuthorizationRequest is unchanged.
 func (a *AuthClient) CreateAuthorizationRequest(redirectURI string) AuthorizationRequest {
+	return a.authorizationRequest(redirectURI, nil)
+}
+
+// authorizationRequest 는 세 공개 메서드의 몸통이다 — extras 는 이미 검사한 것이다(authorization_params.go). SDK 의
+// 파라미터와 이름이 겹치지 않으므로(예약 이름은 거부됐다) 옵션의 순서는 결과를 바꾸지 않는다.
+func (a *AuthClient) authorizationRequest(redirectURI string, extras []oauth2.AuthCodeOption) AuthorizationRequest {
 	verifier := oauth2.GenerateVerifier()
 	state := oauth2.GenerateVerifier()
 	nonce := oauth2.GenerateVerifier()
-	u := a.codeConfig(redirectURI).AuthCodeURL(state,
+	u := a.codeConfig(redirectURI).AuthCodeURL(state, append([]oauth2.AuthCodeOption{
 		oauth2.S256ChallengeOption(verifier),
 		oauth2.SetAuthURLParam("scope", a.scope()),
 		oauth2.SetAuthURLParam("nonce", nonce),
-	)
+	}, extras...)...)
 	return AuthorizationRequest{URL: u, CodeVerifier: verifier, State: state, Nonce: nonce}
 }
 
@@ -126,7 +132,26 @@ func (a *AuthClient) CreateAuthorizationRequest(redirectURI string) Authorizatio
 // the URL carries redirectURI exactly as given, and ExchangeCode must be
 // passed the same string.
 func (a *AuthClient) BuildAuthorizationRequest(redirectURI string) (AuthorizationRequest, error) {
-	return checkedAuthorizationRequest(redirectURI, a.CreateAuthorizationRequest)
+	return a.BuildAuthorizationRequestWithParams(redirectURI, nil)
+}
+
+// BuildAuthorizationRequestWithParams is BuildAuthorizationRequest with extra
+// query parameters on the authorization URL — login_hint, prompt, kc_idp_hint,
+// ui_locales, acr_values, max_age, claims, kc_action and any other name the
+// server knows. A nil or empty map adds none. Each value is percent-encoded and
+// arrives exactly as given; an empty one is sent as "name=".
+//
+// redirectURI is checked first, as in BuildAuthorizationRequest, then the
+// entries in sorted name order, all before anything is generated. Each refusal
+// is a *ConfigError: a name that is not one or more of A-Z a-z 0-9 . _ ~ -; a
+// name the SDK sets itself or that must not be on this URL, ignoring case
+// (response_type, client_id, redirect_uri, scope, state, nonce, code_challenge,
+// code_challenge_method, request, request_uri, response_mode, client_secret,
+// client_assertion, client_assertion_type, code_verifier); a name that differs
+// from another only in case; and a value that is not valid UTF-8. The message
+// never quotes a value.
+func (a *AuthClient) BuildAuthorizationRequestWithParams(redirectURI string, extraParams map[string]string) (AuthorizationRequest, error) {
+	return checkedAuthorizationRequest(redirectURI, extraParams, a.authorizationRequest)
 }
 
 // ClientCredentialsToken obtains a service-account token via the

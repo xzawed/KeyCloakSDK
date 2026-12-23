@@ -438,6 +438,8 @@ class FacadeDumpTest {
     roots.put("realms()", admin.realms());
     roots.put("roles()", admin.roles());
     roots.put("groups()", admin.groups());
+    roots.put("forRealm()", admin.forRealm("other"));
+    roots.put("forRealm().users()", admin.forRealm("other").users());
     roots.put("clientCredentialsToken", cc);
     roots.put("createAuthorizationRequest", ar);
     roots.put("exchangeCode", code);

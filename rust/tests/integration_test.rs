@@ -4,6 +4,7 @@
 //! `full_flow` — 5 admin 리소스 전부 커버 — client-credentials → validate(실 JWKS·RS256 강화) →
 //! introspect → user/client/role/group CRUD(+ delete 후 조회 → NotFound) → 관계(역할 매핑 · 그룹 멤버십) → raw() 스모크 → realm
 //! CRUD(master-admin).
+//! `for_realm_manages_a_second_realm` — master 의 서비스 계정이 `for_realm` 으로 it-realm 의 사용자를 만들고 읽고 지운다.
 //! `client_roles_credentials_and_sessions` — 클라이언트 역할 · 시크릿 · 비밀번호 · 자격 증명 · 세션(파사드 메서드 열다섯).
 //! `code_exchange` — 브라우저 없는 로그인으로 받은 **실서버의** 인가 코드를 교환한다(nonce·서명·재사용).
 //! SDK 소스는 수정하지 않는다(공개 API만 소비). 실 KC로 버그 발견 시 보고.
@@ -11,7 +12,7 @@
 mod browser_login;
 
 use async_trait::async_trait;
-use browser_login::browser_login;
+use browser_login::{browser_login, prefilled_username};
 use keycloak::prelude::reqwest;
 use keycloak::types::{
     ClientRepresentation, GroupRepresentation, RealmRepresentation, RoleRepresentation,
@@ -87,6 +88,10 @@ impl TokenProvider for MasterTokenProvider {
     }
 }
 
+/// master realm 의 부트스트랩 관리자 서비스 계정 — `for_realm_manages_a_second_realm` 이 쓴다.
+const MASTER_CLIENT_ID: &str = "rust-it-master-admin";
+const MASTER_CLIENT_SECRET: &str = "rust-it-master-secret";
+
 /// KC 26.6 기동 — it-realm import(`--import-realm` + copy_to) 후 매핑된 호스트 포트로 base URL 조립.
 async fn start_keycloak() -> (ContainerAsync<GenericImage>, String) {
     let realm = std::fs::read("tests/testdata/it-realm-realm.json")
@@ -96,6 +101,8 @@ async fn start_keycloak() -> (ContainerAsync<GenericImage>, String) {
         .with_wait_for(WaitFor::message_on_stdout("Listening on:"))
         .with_env_var("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
         .with_env_var("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
+        .with_env_var("KC_BOOTSTRAP_ADMIN_CLIENT_ID", MASTER_CLIENT_ID)
+        .with_env_var("KC_BOOTSTRAP_ADMIN_CLIENT_SECRET", MASTER_CLIENT_SECRET)
         .with_env_var("KC_HEALTH_ENABLED", "true")
         .with_cmd(["start-dev", "--import-realm"])
         .with_copy_to("/opt/keycloak/data/import/it-realm-realm.json", realm)
@@ -643,6 +650,44 @@ async fn full_flow() {
     );
 }
 
+/// master 의 서비스 계정이 `for_realm` 으로 it-realm 의 사용자를 만들고 읽고 지운다. 그 사용자는 master 에 없고, it-realm 에
+/// 설정된 클라이언트에는 보인다.
+#[tokio::test]
+#[ignore = "Docker 필요 — 실제 Keycloak 26.6 기동"]
+async fn for_realm_manages_a_second_realm() {
+    let (_container, base) = start_keycloak().await;
+    wait_until_realm_ready(&base).await;
+    let client = |realm: &str, id: &str, secret: &str| {
+        let cfg = KeycloakConfig::new(base.as_str(), realm, id)
+            .unwrap()
+            .with_client_secret(secret);
+        KeycloakClient::new(cfg).unwrap()
+    };
+    let master = client("master", MASTER_CLIENT_ID, MASTER_CLIENT_SECRET);
+    let own = client("it-realm", "it-client", "it-secret");
+    let view = master.admin().for_realm("it-realm").unwrap();
+
+    let uid = view
+        .create_user(UserRepresentation {
+            username: Some("rust-it-for-realm".into()),
+            enabled: Some(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .expect("user id");
+    for admin in [&view, own.admin()] {
+        let user = admin.get_user(&uid).await.unwrap();
+        assert_eq!(user.username.as_deref(), Some("rust-it-for-realm"));
+    }
+    let not_found = |r: SdkResult<UserRepresentation>| {
+        matches!(r, Err(KeycloakError::Admin(AdminError::NotFound)))
+    };
+    assert!(not_found(master.admin().get_user(&uid).await));
+    view.delete_user(&uid).await.unwrap();
+    assert!(not_found(view.get_user(&uid).await));
+}
+
 /// 클라이언트 역할 · 시크릿 · 사용자의 자격 증명 · 세션 — 파사드 메서드 열다섯을 실서버 한 흐름으로.
 /// 비밀번호 로그인은 이 시험이 만든 클라이언트로 하고 그 시크릿은 재발급한 것이다 — 옛 시크릿은 거부된다.
 #[tokio::test]
@@ -1017,7 +1062,19 @@ fn assert_invalid_grant<T: std::fmt::Debug>(result: &SdkResult<T>, what: &str) {
 
 async fn exchange_binds_tokens_to_the_nonce_and_user(env: Arc<Env>, redirect: Redirect) {
     let kc = web_client(&env.base, IT_WEB, RS256_ONLY, redirect);
-    let (request, code) = login(&kc, redirect).await;
+    let hint = "김 철수+a@ex.com";
+    let request = kc
+        .auth()
+        .create_authorization_request_with_params(
+            match redirect {
+                Redirect::Config => None,
+                Redirect::PerCall => Some(REDIRECT_URI),
+            },
+            &[("login_hint", hint)],
+        )
+        .unwrap();
+    assert_eq!(prefilled_username(&request).await, hint);
+    let code = browser_login(&request, REDIRECT_URI, ALICE.0, ALICE.1).await;
     let tokens = exchange(&kc, redirect, &code, &request, Some(&request.nonce))
         .await
         .expect("the exchange must succeed with the nonce the SDK issued");

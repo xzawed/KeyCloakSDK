@@ -95,8 +95,11 @@ public sealed class CodeExchangeTests
     [Fact]
     public async Task Exchange_code_binds_tokens_to_the_nonce_and_user()
     {
+        const string hint = "김 철수+a@ex.com";
         await using var kc = WebClient();
-        var (request, code) = await LoginAsync(kc);
+        var request = kc.Auth.CreateAuthorizationRequest(RedirectUri, new Dictionary<string, string> { ["login_hint"] = hint });
+        Assert.Equal(hint, await BrowserLogin.PrefilledUsernameAsync(request));
+        var code = await BrowserLogin.LoginAsync(request, RedirectUri, AliceName, AlicePassword);
         var tokens = await kc.Auth.ExchangeCodeAsync(code, RedirectUri, request.CodeVerifier, request.Nonce);
         Assert.False(string.IsNullOrEmpty(tokens.AccessToken));
         Assert.False(string.IsNullOrEmpty(tokens.RefreshToken));

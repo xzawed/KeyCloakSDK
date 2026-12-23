@@ -1,0 +1,4 @@
+langs: node dotnet
+section: Fixed
+---
+`ClientCredentialsTokenProvider` 가 토큰 소스를 60 초까지만 기다린다(Go 와 같다) — 제 타임아웃이 없는 소비자 소스가 한 번 멈추면 그 뒤 모든 admin 호출이 그 부여에 합류해 프로세스를 다시 띄울 때까지 막혔다. 기다리던 호출은 전송 오류(`token source did not answer within 60 seconds`)로 끝나고, 늦은 답은 버리며, 다음 호출이 다시 묻는다. .NET 은 소스에 그때 취소되는 `CancellationToken` 을 준다. ⚠️ 읽기 타임아웃을 60 초 넘게 둔 설정도 admin 토큰 발급은 60 초에 끊긴다.

@@ -126,6 +126,7 @@
       "ruby/lib/keycloak_sdk/admin/call.rb",
       "ruby/lib/keycloak_sdk/admin/clients.rb",
       "ruby/lib/keycloak_sdk/admin/groups.rb",
+      "ruby/lib/keycloak_sdk/admin/realm_admin.rb",
       "ruby/lib/keycloak_sdk/admin/realms.rb",
       "ruby/lib/keycloak_sdk/admin/roles.rb",
       "ruby/lib/keycloak_sdk/admin/settle_body.rb",
@@ -137,6 +138,7 @@
     "owners": {
       "ruby/lib/keycloak_sdk/admin/bearer_auth.rb:BearerAuth#invalidate": "unit:ledger",
       "ruby/lib/keycloak_sdk/admin/call.rb:Call#unparsable_error_status": "unit:ledger",
+      "ruby/lib/keycloak_sdk/admin/realm_admin.rb:RealmAdmin#inspect": "unit:ledger",
       "ruby/lib/keycloak_sdk/admin/settle_body.rb:SettleBody.facade?": "unit:ledger",
       "ruby/lib/keycloak_sdk/admin/settle_body.rb:SettleBody#refuse!": "unit:ledger"
     }
@@ -156,6 +158,7 @@
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/BearerHandler.cs",
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/ClientsResource.cs",
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/GroupsResource.cs",
+      "dotnet/src/Xzawed.Keycloak.Sdk/Admin/RealmAdmin.cs",
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/RealmsResource.cs",
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/RolesResource.cs",
       "dotnet/src/Xzawed.Keycloak.Sdk/Admin/UsersResource.cs",
@@ -221,6 +224,7 @@
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/GrantGate.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/GroupMembership.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Groups.kt",
+      "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/RealmAdmin.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Realms.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/Roles.kt",
       "kotlin/src/main/kotlin/io/github/xzawed/keycloak/admin/TokenLead.kt",

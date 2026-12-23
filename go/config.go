@@ -188,6 +188,26 @@ func (c Config) withAssertionKey(k *assertionKey) Config {
 	return c
 }
 
+// checkRequired refuses a required value that is empty or only whitespace.
+func checkRequired(name, val string) error {
+	if strings.TrimSpace(val) == "" {
+		return &ConfigError{Msg: "missing required config: " + name}
+	}
+	return nil
+}
+
+// checkRealm is the rule for a realm name an application configures: Config.Realm and AdminClient.ForRealm. A realm of
+// exactly "." or ".." is a dot path segment: it would fold the admin/token URL path onto another resource.
+func checkRealm(realm string) error {
+	if err := checkRequired("Realm", realm); err != nil {
+		return err
+	}
+	if realm == "." || realm == ".." {
+		return &ConfigError{Msg: `invalid config: Realm cannot be "." or ".."`}
+	}
+	return nil
+}
+
 // checkFields is checked's part that does not concern ClientAuthentication.
 func (c Config) checkFields(requireClientID bool) error {
 	for _, f := range []struct{ name, val string }{
@@ -196,14 +216,12 @@ func (c Config) checkFields(requireClientID bool) error {
 		if f.name == "ClientID" && !requireClientID {
 			continue
 		}
-		if strings.TrimSpace(f.val) == "" {
-			return &ConfigError{Msg: "missing required config: " + f.name}
+		if err := checkRequired(f.name, f.val); err != nil {
+			return err
 		}
 	}
-	// A realm of exactly "." or ".." is a dot path segment: it would fold the
-	// admin/token URL path onto another resource.
-	if c.Realm == "." || c.Realm == ".." {
-		return &ConfigError{Msg: `invalid config: Realm cannot be "." or ".."`}
+	if err := checkRealm(c.Realm); err != nil {
+		return err
 	}
 	if reason := serverURLProblem(c.ServerURL); reason != "" {
 		return &ConfigError{Msg: "invalid config: ServerURL must be an absolute http(s) URL: " + reason}

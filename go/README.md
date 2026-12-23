@@ -35,7 +35,7 @@ cd go && go build ./... && go test ./...
 
 ## Quickstart
 
-The SDK is synchronous, and every network method takes a `context.Context` as its first argument. `BuildAuthorizationRequest` needs no context, because it performs no I/O. It replaces the deprecated `CreateAuthorizationRequest`, which cannot report an invalid redirect URI.
+The SDK is synchronous, and every network method takes a `context.Context` as its first argument. `BuildAuthorizationRequest` and `BuildAuthorizationRequestWithParams` need no context, because they perform no I/O. They replace the deprecated `CreateAuthorizationRequest`, which cannot report an invalid redirect URI.
 
 ```go
 package main
@@ -92,6 +92,21 @@ func main() {
 
 A stock realm does **not** put the client id in a client-credentials token's `aud`, so step 2 fails until the audience matches. Either add an *Audience* protocol mapper to the client in Keycloak, or set `Config.ExpectedAudience` to the value your tokens actually carry (the API/resource name, when the token is meant for a resource server).
 
+To send a user to the login page, build the authorization URL. `BuildAuthorizationRequestWithParams` adds query parameters to it, such as `login_hint` (pre-fills the username) and `prompt`:
+
+```go
+req, err := client.Auth.BuildAuthorizationRequestWithParams("https://app.example.com/callback", map[string]string{
+	"login_hint": "alice@example.com",
+	"prompt":     "login",
+})
+if err != nil {
+	return err
+}
+// Keep req.State, req.Nonce and req.CodeVerifier for the callback, then redirect the browser to req.URL.
+```
+
+A parameter the SDK sets itself (`client_id`, `redirect_uri`, `scope`, `state`, …) or that must not be on this URL (`request`, `response_mode`, `client_secret`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -`, two names that differ only in case and a value that is not valid UTF-8 are refused with a `*ConfigError` that never quotes the value.
+
 Errors are values, not panics. Use `errors.Is` to match the sentinel errors `ErrNotFound` / `ErrConflict` / `ErrForbidden`, or `errors.As` to reach the concrete `*AuthError`, `*AdminError`, `*TokenValidationError` or `*TransportError`. On the token, introspection and admin-login requests, `*TransportError` means the request was not sent or the response did not arrive in full (network failure, timeout, a body cut short, a response over the size cap). On those requests, a response that arrived but is not usable is an `*AuthError`, whatever its HTTP status, so a token endpoint's 404 never matches `ErrNotFound`.
 
 When an admin facade request is answered with HTTP 401, the call fails with its `*AdminError` (no retry), and the facade hands the bearer that request sent to the provider's optional `TokenInvalidator` hook (`InvalidateToken(token string)`). The SDK's own provider drops that token if it is still the cached one, so the next admin call fetches a new token; a provider you pass to `NewAdminClient` can implement the hook to do the same. Requests made through `Raw()` do not call it.
@@ -119,6 +134,18 @@ err = admin.Users.Logout(ctx, userID)                           // ends all the 
 ```
 
 Also there: `Clients.Roles` / `UpdateRole` (current name first, so a rename works) / `DeleteRole` / `GetSecret`, and `Users.ClientRoles` / `RemoveClientRoles` / `Credentials` / `DeleteCredential` / `Sessions`. An empty or nil role list adds or removes nothing.
+
+`admin.ForRealm(realm)` gives the same `Users`, `Clients`, `Roles` and `Groups` for another realm:
+
+```go
+other, err := admin.ForRealm("customers")
+if err != nil {
+	return err // a *ConfigError: the name is empty, "." or ".."
+}
+user, err := other.Users.Get(ctx, userID)
+```
+
+The access token still comes from the configured realm, so the service account needs rights in the other realm (for example an account in `master`). ⚠️ Pass a realm name your application chose, never one taken from a request: the account's rights decide what the server allows, and with a `master` account that can be every realm.
 
 ## Client authentication
 
@@ -165,7 +192,7 @@ client, err := keycloak.New(keycloak.Config{
 - **DoS-safe JWKS** — a fetched key set is used for 300 seconds; after that the next validation fetches it again as on a cold cache and fails if that fetch fails (expired keys are never used, not even during an IdP outage). Until then a refetch is triggered only by an unresolved key ID (rotation) and never by a bad signature, and is rate-limited by `Config.JwksMinRefetch` (default 30s), where 0 means the default (an explicit zero interval cannot be expressed before the next major) — so **while the key set is fresh**, no number of forged random `kid`s can make the SDK send more than one JWKS request per interval. A *failed* fetch is bounded separately: consecutive failures back off exponentially (0.2s, doubling, capped at 5s, with jitter), and inside that window the SDK **fails fast without contacting the IdP**. So a cold or expired cache during an IdP outage no longer turns every validation into a request (measured: 20 attempts → 1 request, down from 20). ⚠️ The SDK never sleeps — it returns the error immediately, so you decide how to pace retries.
 - **Secret handling** — `Config`, `TokenSet` and `AuthorizationRequest` mask secrets, tokens and the PKCE verifier fully (`***`, no prefix) in both `String()` and their `slog.LogValuer` hook; TLS verification is on by default and both connect and read timeouts are always applied.
 
-Masking covers this SDK's own `String()` methods, which `%v`/`%s` formatting reaches; its `GoString()` methods, which `%#v` reaches; its `Format` methods (`fmt.Formatter`), which every other verb reaches (`%d`, `%e`, `%t` … print fmt's wrong-verb form around the masked text, such as `%!d(keycloak.Config=Config{…})`); and its `LogValue() slog.Value` hook, which `log/slog`'s JSON and Text handlers reach. ⚠️ `%p` with a value (not a pointer) is the one case fmt handles before it calls any method, so it still prints the fields; `go vet` flags such a call. The masked types are `Config`, `TokenSet`, `AuthorizationRequest`, `*Client` (a copied `Client` value holds a mutex — `go vet` flags the copy — and prints its fields), `AuthClient`, `AdminClient` and the provider that `NewClientCredentialsTokenProvider` returns. It does not cover a third-party structured logger that reflects over the struct fields without honouring `slog.LogValuer` — masking is defence in depth, not a guarantee about your logs. (⚠️ This line used to say `%#v` was *not* covered; `GoString()` landed on all three masked types and [SECURITY.md](../SECURITY.md) already said so.)
+Masking covers this SDK's own `String()` methods, which `%v`/`%s` formatting reaches; its `GoString()` methods, which `%#v` reaches; its `Format` methods (`fmt.Formatter`), which every other verb reaches (`%d`, `%e`, `%t` … print fmt's wrong-verb form around the masked text, such as `%!d(keycloak.Config=Config{…})`); and its `LogValue() slog.Value` hook, which `log/slog`'s JSON and Text handlers reach. ⚠️ `%p` with a value (not a pointer) is the one case fmt handles before it calls any method, so it still prints the fields; `go vet` flags such a call. The masked types are `Config`, `TokenSet`, `AuthorizationRequest`, `*Client` (a copied `Client` value holds a mutex — `go vet` flags the copy — and prints its fields), `AuthClient`, `AdminClient`, `RealmAdmin` and the provider that `NewClientCredentialsTokenProvider` returns. It does not cover a third-party structured logger that reflects over the struct fields without honouring `slog.LogValuer` — masking is defence in depth, not a guarantee about your logs. (⚠️ This line used to say `%#v` was *not* covered; `GoString()` landed on all three masked types and [SECURITY.md](../SECURITY.md) already said so.)
 
 ## Versioning and support
 

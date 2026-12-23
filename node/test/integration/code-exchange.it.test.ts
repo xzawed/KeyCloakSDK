@@ -11,7 +11,7 @@ import { AuthClient } from '../../src/auth.js'
 import { defineConfig } from '../../src/config.js'
 import { JwtValidator } from '../../src/jwt.js'
 import { oidcEndpoints } from '../../src/oidc-metadata.js'
-import { browserLogin, stripNonce } from './browser-login.js'
+import { browserLogin, prefilledUsername, stripNonce } from './browser-login.js'
 import { startKeycloak, type KeycloakHarness } from './support.js'
 
 /**
@@ -163,6 +163,14 @@ describe('인가 코드 교환 E2E (실제 Keycloak 26.6 · 브라우저 없는 
       await service.close()
     }
   }, 240_000)
+
+  it('extraParams 의 login_hint 가 로그인 페이지의 사용자명 칸을 채운다', async () => {
+    const hint = '김 철수+a@ex.com'
+    const { url } = kc.auth.createAuthorizationRequest(REDIRECT_URI, {
+      extraParams: { login_hint: hint },
+    })
+    expect(await prefilledUsername(url)).toBe(hint)
+  })
 
   afterAll(async () => {
     await kc?.close()

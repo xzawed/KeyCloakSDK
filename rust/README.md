@@ -6,7 +6,7 @@ Part of a **nine-language polyglot SDK** (Java · Python · Node · Go · C# · 
 
 > **`1.3.0` is on crates.io** — a minor release on top of `1.2.0`; `1.0.0` was the first release that carries the stability guarantee (a breaking change to the public API requires a major bump). The bare `cargo add keycloak-sdk` below resolves `1.3.0`, and a hand-written `keycloak-sdk = "1"` or `keycloak-sdk = "1.0"` matches it too. **Added**: `KeycloakClient::with_frontend_url`, a public URL for deployments where the app reaches Keycloak at an internal address while browsers and the token's `iss` use a public one — the expected issuer and the authorization URL use it, every request the SDK sends still goes to `server_url`; `tls_root_certificates_pem` · `tls_identity_pem` on `KeycloakClient::builder(..)`, a private CA and a client certificate (mTLS) for every request the SDK sends — a CA you give replaces the default trust list, and certificate verification stays on; two ways for a confidential client to authenticate without a secret, `ClientAuthentication::TlsClientAuth` (RFC 8705) and `ClientAuthentication::PrivateKeyJwt(PrivateKeyJwt::new(pem, …)?)` (RFC 7523), set with the builder's `client_authentication`; and `TokenProvider::invalidate`, a new default method (the default does nothing) — when an admin facade request gets HTTP 401 the SDK calls it with the bearer it sent, and the SDK's `ClientCredentialsTokenProvider` drops the cached token if it equals that value, so the next call gets a new one (the 401 call itself still fails with `Admin(AdminError::Other { status: 401 })`, and is not retried). **Security**: admin requests send `Accept-Encoding: identity`, and the admin client `KeycloakClient::new` builds no longer decompresses a 2xx body even when another dependency turns on reqwest's `gzip`, `brotli`, `deflate` or `zstd` feature — in such a build a gzip response of about 65 KB inflated to 64 MiB; a compressed 2xx body is now a `Transport` error. Build the `reqwest::Client` you pass to the low-level `AdminClient::new` with `.no_gzip().no_brotli().no_deflate().no_zstd()` — the SDK cannot reconfigure it. It also carries 3 more security fixes and 14 fixes. ⚠️ Behaviour that changed: `KeycloakConfig::new`, `KeycloakClient::new` and `AuthClient::new` now refuse a `server_url` that is not an absolute http(s) URL with a host and a port in 1–65535 (`ftp://…` and `kc.example:8080` used to fail only at the first call), and `KeycloakClient::new` refuses a `read_timeout` of 0; `HS256`, `HS384` and `HS512` in `signature_algorithms` are refused when the validator is built; `TokenSet::token_type` from `AuthClient`'s grants is the string the server sent (a `DPoP` token read `Extension("dpop")`); and a realm name you set already percent-encoded (`my%20realm`) is now encoded again — set the realm name as is. Read the [CHANGELOG](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) before upgrading.
 >
-> `1.2.0` was a minor release on top of `1.1.5`. **Added**: `AuthClient::validate_id_token`, which validates an id_token by the rules the code exchange applies. **Security**: the admin facade put a caller's id or name into the request path as is, and the HTTP client folded a `..` segment — `users().delete("..")` sent `DELETE /admin/realms/<realm>/`, and Keycloak 26.6 answers that request by **deleting the realm**. The facade's get · update · delete methods now refuse `.` and `..` before any request (a transport error, `admin request failed: a path segment cannot be "." or ".."`) and send every other value as one path segment, each byte outside RFC 3986 unreserved written as `%XX`. **If your app passes user input as an id or name, upgrade.** (`\` was not encoded either, so `x\..\..` did the same.) It also carries 9 more security fixes, and 10 of its entries open with ⚠️ — behaviour that changed (refused redirect URIs, token and introspection responses accepted on HTTP 200 only, `logout` successful on 204 only, among others). Read the [CHANGELOG](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) before upgrading.
+> `1.2.0` was a minor release on top of `1.1.5`. **Added**: `AuthClient::validate_id_token`, which validates an id_token by the rules the code exchange applies. **Security**: the admin facade put a caller's id or name into the request path as is, and the HTTP client folded a `..` segment — `delete_user("..")` sent `DELETE /admin/realms/<realm>/`, and Keycloak 26.6 answers that request by **deleting the realm**. The facade's get · update · delete methods now refuse `.` and `..` before any request (a transport error, `admin request failed: a path segment cannot be "." or ".."`) and send every other value as one path segment, each byte outside RFC 3986 unreserved written as `%XX`. **If your app passes user input as an id or name, upgrade.** (`\` was not encoded either, so `x\..\..` did the same.) It also carries 9 more security fixes, and 10 of its entries open with ⚠️ — behaviour that changed (refused redirect URIs, token and introspection responses accepted on HTTP 200 only, `logout` successful on 204 only, among others). Read the [CHANGELOG](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) before upgrading.
 >
 > `1.1.5` was a patch release on top of `1.1.4`. **Security**: the admin client now applies one rule, shared by all nine SDKs, to the access token it sends as a Bearer: leading and trailing SP, HTAB, CR and LF are stripped, and unless what remains is a non-empty RFC 6750 `b64token` (ASCII letters and digits and `-._~+/`, with `=` only at the end) the request is not sent and the call ends with the existing error, which does not quote the token — `Transport` from the facade, the token supplier's `HttpFailure` 401 from `raw()`, and `Auth` from the provider, which does not cache such a token. Characters above U+00FF used to go out as raw UTF-8 header bytes, and inner spaces and Latin-1 as is. ⚠️ A token that ends in a newline used to be rejected and is now stripped and sent. A JWKS key set now expires 300 seconds after the load that fetched it finished, and an expired set is treated as a cold cache: the next validation fetches it again through the cold-load path (the same single flight and the same failure backoff) and rejects the token if that fetch fails, instead of validating with the stale keys. Until now the Rust SDK gave a key set no lifetime, so it kept accepting a key the IdP had removed until a token with a new `kid` arrived. ⚠️ If the JWKS cannot be reached for more than 300 seconds, validation fails — by design, because the SDK cannot tell an unreachable JWKS from a key the IdP has removed. The failure backoff's jitter (×[0.5, 1.0)) was drawn again at every check, so the same failure could refuse a validation at 190 ms and send the next one to the IdP at 191 ms; it is now drawn once, when the failure happens. **Fixed**: the auth client accepted bytes after the JSON value of a token or introspection response — oauth2 reads only one value, so `client_credentials_token`, `refresh`, `exchange_code` (and `exchange_code_with_redirect`), `introspect` and the `TokenProvider` of `AuthClient` returned `{…}garbage`, `{…}{…}` or `{…}` followed by NUL as a success, and a 400 error body with the same tail gave `Auth`, while the admin client's `ClientCredentialsTokenProvider` rejected the same body as `Transport` (measured). Those calls now reject it, whatever the status, with the `KeycloakError::Transport` that other malformed responses give (`token request failed: Failed to parse server response`); a body followed only by JSON whitespace (SP, HTAB, LF, CR) is accepted as before. **Changed**: the documentation docs.rs renders (public items and module docs) and the comments of `examples/quickstart.rs`, which this README links, are now in English; the code is unchanged. No public API changed.
 >
@@ -73,19 +73,22 @@ audience matches. Either add an *Audience* protocol mapper to the client in Keyc
 `.with_expected_audience("…")` onto the config with the value your tokens actually carry (the API/resource
 name, when the token is meant for a resource server).
 
-`search_users` matches `username` as a substring. For one user by exact username use `find_user_by_username(username)`: `Ok(None)` when there is none, and `Admin(AdminError::Conflict)` if Keycloak ever returns two.
+### Extra login parameters
 
-Role mappings and group membership go through the facade too. Pass the role as `get_role` returns it (the SDK does not resolve names); `user_realm_roles` lists the user's direct realm role mappings only, not roles reached through a composite or a group. `user_groups` and `group_members` take `first` and `max` — neither is optional, because Keycloak applies a default cap when `max` is absent:
+To send a user to the login page, build the authorization URL. `create_authorization_request_with_params` adds query
+parameters to it, such as `login_hint` (pre-fills the username) and `prompt`:
 
 ```rust
-let admin = client.admin();
-let role = admin.get_role("editor").await?;
-admin.add_user_realm_roles(&user_id, vec![role]).await?; // remove_user_realm_roles takes the same Vec
-let roles = admin.user_realm_roles(&user_id).await?;
-admin.join_group(&user_id, &group_id).await?; // leave_group(user_id, group_id) undoes it
-let groups = admin.user_groups(&user_id, 0, 100).await?;
-let members = admin.group_members(&group_id, 0, 100).await?;
+let request = client.auth().create_authorization_request_with_params(
+    Some("https://app.example.com/callback"), // None: the config's redirect_uri
+    &[("login_hint", "alice@example.com"), ("prompt", "login")],
+)?;
+// Keep request.state, request.nonce and request.code_verifier for the callback, then redirect the browser to request.url.
 ```
+
+A parameter the SDK sets itself (`client_id`, `redirect_uri`, `scope`, `state`, …) or that must not be on this URL
+(`request`, `response_mode`, `client_secret`, …), a name with a character outside `A-Z a-z 0-9 . _ ~ -` and a name given
+twice (names are compared ignoring case) are refused with `KeycloakError::Config`, which never quotes the value.
 
 ### Client authentication
 
@@ -151,6 +154,20 @@ The Admin representation types (`UserRepresentation`, `ClientRepresentation`, `R
 `RoleRepresentation`, `GroupRepresentation`, `CredentialRepresentation`, `UserSessionRepresentation`) are re-exported from `keycloak_sdk::types`, so the `keycloak`
 crate does not need to be a direct dependency of your project.
 
+`search_users` matches `username` as a substring. For one user by exact username use `find_user_by_username(username)`: `Ok(None)` when there is none, and `Admin(AdminError::Conflict)` if Keycloak ever returns two.
+
+Role mappings and group membership go through the facade too. Pass the role as `get_role` returns it (the SDK does not resolve names); `user_realm_roles` lists the user's direct realm role mappings only, not roles reached through a composite or a group. `user_groups` and `group_members` take `first` and `max`, and both are required:
+
+```rust
+let admin = client.admin();
+let role = admin.get_role("editor").await?;
+admin.add_user_realm_roles(&user_id, vec![role]).await?; // remove_user_realm_roles takes the same Vec
+let roles = admin.user_realm_roles(&user_id).await?;
+admin.join_group(&user_id, &group_id).await?; // leave_group(user_id, group_id) undoes it
+let groups = admin.user_groups(&user_id, 0, 100).await?;
+let members = admin.group_members(&group_id, 0, 100).await?;
+```
+
 Client roles, the client secret, and a user's password, credentials and sessions are on the same facade. `client_uuid` is the client's internal id, not its `clientId`. `client_roles` takes `first` and `max`, the same contract as `user_groups`:
 
 ```rust
@@ -176,6 +193,14 @@ let online = admin.user_sessions(&user_id).await?;                      // onlin
 An empty role `Vec` changes nothing. Keycloak answers a removal whose body is missing or `null` by removing every mapping of that kind (realm, or that client); the facade always sends a JSON array, so `vec![]` removes nothing.
 
 `CredentialRepresentation` is the `keycloak` crate's type and its `Debug` prints the secret, so do not log it.
+
+`for_realm` returns an `AdminClient` for another realm:
+
+```rust
+let user = client.admin().for_realm("customers")?.get_user(&user_id).await?;
+```
+
+It shares the HTTP client and the access token, which still comes from the configured realm, so the service account needs rights in the other realm (for example an account in `master`). `get_realm` then reads that realm; the other realm methods and `raw()` are unchanged. ⚠️ Pass a realm name your application chose, never one taken from a request: the account's rights decide what the server allows, and with a `master` account that can be every realm.
 
 When an admin facade call gets HTTP 401, the facade passes the Bearer it sent to `TokenProvider::invalidate` and the call fails with `Admin(AdminError::Other { status: 401 })`, without a retry. The SDK's own provider then drops that token if it is still the cached one, so the next call fetches a new token. If you inject your own `TokenProvider` into `AdminClient::new`, implement `invalidate` to get the same behaviour; the default does nothing.
 

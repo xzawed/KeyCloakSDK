@@ -1,4 +1,6 @@
-<!-- doc-budget: max-bytes=4831 -->
+<!-- doc-budget: max-bytes=5031 -->
+<!-- 4831 → 5031 (2026-12-23, +200B). Rule (1): the new names are the Go and Rust login-with-parameters methods, which
+     `scripts/check-auth-surface.mjs` compares with the sources — without them the table is false and the guard is red. -->
 
 # Auth surface reference
 
@@ -16,7 +18,7 @@ column with `close` → `aclose`, and the guard checks that too). A cell lists e
 
 | Operation | Java | Kotlin | Node | Go | .NET | PHP | Rust | Ruby | Python |
 |---|---|---|---|---|---|---|---|---|---|
-| Authorization URL (PKCE) | `createAuthorizationRequest` | `createAuthorizationRequest` | `createAuthorizationRequest` | `CreateAuthorizationRequest` · `BuildAuthorizationRequest` | `CreateAuthorizationRequest` | `createAuthorizationRequest` | `create_authorization_request` · `create_authorization_request_with_redirect` | `create_authorization_request` | `authorization_url` |
+| Authorization URL (PKCE) | `createAuthorizationRequest` | `createAuthorizationRequest` | `createAuthorizationRequest` | `CreateAuthorizationRequest` · `BuildAuthorizationRequest` · `BuildAuthorizationRequestWithParams` | `CreateAuthorizationRequest` | `createAuthorizationRequest` | `create_authorization_request` · `create_authorization_request_with_redirect` · `create_authorization_request_with_params` | `create_authorization_request` | `authorization_url` |
 | Code exchange | `exchangeCode` | `exchangeCode` | `exchangeCode` | `ExchangeCode` | `ExchangeCodeAsync` | `exchangeCode` | `exchange_code` · `exchange_code_with_redirect` | `exchange_code` | `exchange_code` |
 | Client credentials | `clientCredentialsToken` | `clientCredentialsToken` | `clientCredentialsToken` | `ClientCredentialsToken` | `ClientCredentialsTokenAsync` | `clientCredentialsToken` | `client_credentials_token` | `client_credentials_token` | `client_credentials_token` |
 | Refresh | `refresh` | `refresh` | `refresh` | `Refresh` | `RefreshAsync` | `refresh` | `refresh` | `refresh` | `refresh` |
@@ -32,6 +34,7 @@ Declared divergences:
 
 - Go `BuildAuthorizationRequest` is the error-returning variant of `CreateAuthorizationRequest` (it refuses an invalid redirect URI).
 - Rust `create_authorization_request` takes the redirect URI from the config; the `_with_redirect` pair takes it per call.
+- Go `…WithParams` and Rust `…_with_params` add extra login parameters; elsewhere the listed method takes them.
 - Front-channel logout URL: PHP only.
 - Access token string: Rust (the `TokenProvider` trait method) and Ruby (the `TokenProvider` contract) only.
 - Close: Kotlin, Node, Go and Python only.

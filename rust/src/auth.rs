@@ -9,6 +9,7 @@ use crate::error::{
     KeycloakError, Result, answer_refusal, carries_oauth_error, error_answer_code,
     is_answer_refusal, refusal_error, token_content_type_is_json, token_http_error, unusable_body,
 };
+use crate::extra_params::check_extra_params;
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
 use crate::oidc::{OidcEndpoints, authorization_scopes};
@@ -305,7 +306,7 @@ impl AuthClient {
     /// `redirect_uri` is taken from the config — an app with several callbacks uses
     /// [`Self::create_authorization_request_with_redirect`].
     pub fn create_authorization_request(&self) -> AuthorizationRequest {
-        self.authorization_request(None)
+        self.authorization_request(None, &[])
     }
 
     /// The variant that takes a callback URL for this request only. It is there so that an app with several callbacks
@@ -325,9 +326,39 @@ impl AuthClient {
         &self,
         redirect_uri: &str,
     ) -> Result<AuthorizationRequest> {
+        self.create_authorization_request_with_params(Some(redirect_uri), &[])
+    }
+
+    /// The variant that adds query parameters to the authorization URL — `login_hint`, `prompt`, `kc_idp_hint`,
+    /// `ui_locales`, `acr_values`, `max_age`, `claims`, `kc_action` and any other name the server knows. Each value is
+    /// percent-encoded and arrives exactly as given; an empty one is sent as `name=`.
+    ///
+    /// `redirect_uri`: `None` uses the config value, as [`Self::create_authorization_request`] does; `Some` goes through
+    /// the checks of [`Self::create_authorization_request_with_redirect`], and the same value must then be passed to
+    /// [`Self::exchange_code_with_redirect`].
+    ///
+    /// ⚠️ The redirect URI is judged first, then `extra_params` entry by entry in the given order, all before anything is
+    /// generated. Each refusal is `KeycloakError::Config` and never quotes a value: a name that is not one or more of
+    /// `A-Z a-z 0-9 . _ ~ -`; a name the SDK sets itself or that must not be on this URL, ignoring case
+    /// (`response_type`, `client_id`, `redirect_uri`, `scope`, `state`, `nonce`, `code_challenge`,
+    /// `code_challenge_method`, `request`, `request_uri`, `response_mode`, `client_secret`, `client_assertion`,
+    /// `client_assertion_type`, `code_verifier`); and a name given twice, ignoring case — Keycloak answers a repeated
+    /// name with `invalid_request`.
+    pub fn create_authorization_request_with_params(
+        &self,
+        redirect_uri: Option<&str>,
+        extra_params: &[(&str, &str)],
+    ) -> Result<AuthorizationRequest> {
+        let uri = redirect_uri.map(Self::checked_redirect_url).transpose()?;
+        check_extra_params(extra_params)?;
+        Ok(self.authorization_request(uri, extra_params))
+    }
+
+    /// 인가요청이 싣는 호출당 redirect_uri — 상류의 파싱(R1) 뒤 `check_redirect_uri`(R2 · R3 · R4).
+    fn checked_redirect_url(redirect_uri: &str) -> Result<RedirectUrl> {
         let uri = Self::redirect_url(redirect_uri)?;
         check_redirect_uri(&uri)?;
-        Ok(self.authorization_request(Some(uri)))
+        Ok(uri)
     }
 
     /// 상류 `RedirectUrl` 조립 — 파싱 오류를 경계에서 SDK 타입으로 바꾼다(§4).
@@ -336,7 +367,12 @@ impl AuthClient {
             .map_err(|e| KeycloakError::Config(format!("invalid redirect_uri: {e}")))
     }
 
-    fn authorization_request(&self, redirect_uri: Option<RedirectUrl>) -> AuthorizationRequest {
+    /// 세 공개 메서드의 몸통 — `extra_params` 는 이미 검사한 것이다(`check_extra_params`).
+    fn authorization_request(
+        &self,
+        redirect_uri: Option<RedirectUrl>,
+        extra_params: &[(&str, &str)],
+    ) -> AuthorizationRequest {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
         // nonce는 openidconnect가 auth URL에 실어 Keycloak이 id_token에 담아 돌려준다. 호출자에게
         // 함께 돌려줘 콜백 후 exchange_code(expected_nonce)로 넘기면 id_token 재생을 막는다.
@@ -356,6 +392,9 @@ impl AuthClient {
         if let Some(uri) = redirect_uri {
             builder = builder.set_redirect_uri(std::borrow::Cow::Owned(uri));
         }
+        let builder = extra_params
+            .iter()
+            .fold(builder, |b, &(name, value)| b.add_extra_param(name, value));
         let (url, csrf, nonce) = builder.url();
         AuthorizationRequest {
             url: url.to_string(),
