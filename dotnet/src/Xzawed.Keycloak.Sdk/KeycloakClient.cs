@@ -97,13 +97,17 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
             Interlocked.Exchange(ref _admin, admin);
             if (IsDisposed)
             {
-                Interlocked.Exchange(ref _admin, null)?.Dispose();
+                DisposeStoredAdmin();
                 throw new ObjectDisposedException(nameof(KeycloakClient));
             }
             return admin;
         }
         finally { _adminGate.Release(); }
     }
+
+    // Null when no facade was stored, or when the other side of the AdminAsync / Dispose race took it first. One method for
+    // both callers: inlined in AdminAsync, that null side ran only inside a race window, so the coverage ledger flipped.
+    private void DisposeStoredAdmin() => Interlocked.Exchange(ref _admin, null)?.Dispose();
 
     private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
@@ -127,7 +131,7 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        Interlocked.Exchange(ref _admin, null)?.Dispose();
+        DisposeStoredAdmin();
         _httpClient.Dispose();
         GC.SuppressFinalize(this);
     }

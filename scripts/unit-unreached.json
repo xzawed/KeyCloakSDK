@@ -95,11 +95,6 @@
       "branches": 2,
       "why": "defensive: `RequestMessage?` · `Authorization?` 의 null 쪽 — HttpClient 는 응답에 그 요청을 단다. 모든 admin 요청(형식 · raw REST · Raw)은 BearerHandler 를 지나고 거기서 Authorization 을 달지 않으면 보내기 전에 던진다"
     },
-    "dotnet/src/Xzawed.Keycloak.Sdk/KeycloakClient.cs:KeycloakClient.AdminAsync": {
-      "lines": 0,
-      "branches": 1,
-      "why": "defensive: `Interlocked.Exchange(ref _admin, null)?.Dispose()` 의 null 쪽 — 빌더가 지은 파사드를 _admin 에 넣은 뒤 IsDisposed 를 읽기 전에 Dispose 가 표시하고 그 파사드를 먼저 꺼내 간 경우다(그때 폐기는 Dispose 몫). 그 창은 두 Interlocked 사이의 몇 명령이라 AdminAsync 안에 이음매 없이는 결정적으로 열 수 없다 — 바깥 두 순서(빌드 중 Dispose · 저장 뒤 Dispose)는 KeycloakClientLifecycleTests 가 잰다"
-    },
     "dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:AuthClient.TryDecode": {
       "lines": 3,
       "branches": 0,
