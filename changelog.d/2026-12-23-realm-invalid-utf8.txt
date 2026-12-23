@@ -1,0 +1,4 @@
+langs: java node go dotnet php ruby kotlin
+section: Fixed
+---
+UTF-8 로 쓸 수 없는 realm 이름(짝 없는 서로게이트 · 잘못된 바이트)을 설정과 다른 realm 의 admin 양쪽에서 설정 오류로 거부한다. 전에는 `%3F` · `%EF%BF%BD` · `%FF` 로 바뀌어 다른 이름으로 요청이 나갔다. Keycloak 에 있을 수 없는 이름이라 동작하던 설정은 달라지지 않는다.

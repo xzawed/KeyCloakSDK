@@ -267,6 +267,22 @@ RSpec.describe KeycloakSdk::Admin::AdminClient, "#clients / #users client roles,
       expect([error.class, error.message, error.cause, sent, tokens])
         .to eq([KeycloakSdk::TransportError, "role list is null", nil, [], 0])
     end
+
+    # A blank String went out as a request without a body, and "null" is JSON's nil: Keycloak removes every mapping
+    # for both.
+    ["", " \r\n", "null", " null "].each do |blank|
+      it "#{name}(#{blank.inspect}) is refused as nil is" do
+        error, sent, tokens = scene.run { |a| call.call(a, blank) }
+        expect([error.class, error.message, error.cause, sent, tokens])
+          .to eq([KeycloakSdk::TransportError, "role list is null", nil, [], 0])
+      end
+    end
+
+    it "#{name}: an already serialized list goes out as it is" do
+      result, sent, = scene.run { |a| call.call(a, "[]") }
+      expect(result).to be_nil
+      expect(sent.map(&:last)).to eq(["[]"])
+    end
   end
 
   # 비밀번호와 시크릿은 오류에 실리지 않는다.

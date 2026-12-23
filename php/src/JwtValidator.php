@@ -200,6 +200,11 @@ final class JwtValidator
         if ($kid === null) {
             throw new TokenValidationError('missing kid');
         }
+        // crit names header parameters the verifier must understand (RFC 7515 §4.1.11). This SDK understands none, so a header
+        // that has one is refused whatever its value — php-jwt ignores it. The names are the token's, so they are not quoted.
+        if (\array_key_exists('crit', $header)) {
+            throw new TokenValidationError('critical header parameters are not supported');
+        }
         // ⚠️ 헤더 배열은 여기서 놓는다 — firebase 가 헤더를 다시 디코드하는 동안 둘이 함께 살면 할당이 두 배다
         // (깊이 500 중첩 배열 헤더가 상한 길이에서 42 MB → 21 MB, 실측).
         unset($header);
@@ -236,6 +241,10 @@ final class JwtValidator
         $claims = Scalar::stringKeyed((array) $payload);
         if (!isset($claims['exp'])) {
             throw new TokenValidationError('exp claim is required');
+        }
+        // php-jwt compares exp with the clock as it is: 1e400 decodes to INF and never expires, and a numeric string passes too.
+        if (!\is_int($claims['exp']) && !(\is_float($claims['exp']) && is_finite($claims['exp']))) {
+            throw new TokenValidationError('exp claim is not a finite number');
         }
         $iss = isset($claims['iss']) ? Scalar::toStr($claims['iss']) : '';
         if ($iss !== $this->endpoints->issuer()) {

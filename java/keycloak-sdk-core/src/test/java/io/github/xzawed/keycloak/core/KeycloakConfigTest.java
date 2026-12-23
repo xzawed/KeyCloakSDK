@@ -358,6 +358,15 @@ class KeycloakConfigTest {
       assertTrue(e.getMessage().contains("realm"), e.getMessage());
     }
   }
+  // 짝 없는 서로게이트는 UTF-8 이 없다 — getBytes 가 '?' 로 바꿔 다른 realm 의 이름(%3F)을 내보냈다.
+  @Test void configRealmWithoutUtf8Encoding_isRejectedAtBuildTime() {
+    for (String bad : new String[] {String.valueOf((char) 0xD800), "a" + (char) 0xDC00}) {
+      KeycloakConfig.Builder b = KeycloakConfig.builder().serverUrl("https://kc.example.com").realm(bad).clientId("app");
+      assertEquals("realm has no valid UTF-8 encoding", assertThrows(KeycloakConfigException.class, b::build).getMessage());
+    }
+    String ok = new String(Character.toChars(0x1F600)) + (char) 0xFFFD + (char) 0xE9;
+    assertEquals(ok, KeycloakConfig.builder().serverUrl("https://kc.example.com").realm(ok).clientId("app").build().getRealm());
+  }
   @Test void configRealmDotSegment_otherValuesStayAccepted() {
     for (String ok : new String[] {"%2e%2e", "a/b", "...", "myrealm", "a b"}) {
       assertEquals(ok, KeycloakConfig.builder().serverUrl("https://kc.example.com").realm(ok).clientId("app").build().getRealm());

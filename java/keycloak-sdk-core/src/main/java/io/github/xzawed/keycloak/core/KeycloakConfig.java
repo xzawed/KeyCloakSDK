@@ -169,6 +169,9 @@ public final class KeycloakConfig {
       // ⚠️ realm 이 정확히 "." · ".." 이면 /admin/realms/{realm} · /realms/{realm}/… 경로가 접힌다(admin 인자 쪽 규칙과 동형).
       if (realm.equals(".") || realm.equals(".."))
         throw new KeycloakConfigException("realm cannot be \".\" or \"..\"", null);
+      // 짝 없는 서로게이트 — Keycloak 에 있을 수 없는 이름이고, getBytes 는 '?' 로 바꿔 다른 realm 을 부른다.
+      if (!java.nio.charset.StandardCharsets.UTF_8.newEncoder().canEncode(realm))
+        throw new KeycloakConfigException("realm has no valid UTF-8 encoding", null);
       requireNoNulls(scopes, "scopes"); requireNoNulls(signatureAlgorithms, "signatureAlgorithms");
       if (signatureAlgorithms.isEmpty())
         throw new KeycloakConfigException("signatureAlgorithms must be non-empty", null);

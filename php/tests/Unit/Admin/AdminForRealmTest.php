@@ -191,7 +191,7 @@ final class AdminForRealmTest extends TestCase
     /** @return array<string, array{string}> */
     public static function refusedNames(): array
     {
-        return ['empty' => [''], 'blank' => [' '], 'dot' => ['.'], 'dot-dot' => ['..']];
+        return ['empty' => [''], 'blank' => [' '], 'dot' => ['.'], 'dot-dot' => ['..'], 'not UTF-8' => ["\xff"]];
     }
 
     #[DataProvider('refusedNames')]

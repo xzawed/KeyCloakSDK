@@ -113,6 +113,16 @@ def refuse_missing_kid(token: str, allowed_algs: Collection[str]) -> None:
         raise TokenKeyError(UNKNOWN_KID)
 
 
+def refuse_critical_header(token: str) -> None:
+    """`crit` 가 있는 헤더를 **키를 찾기 전에** 거부한다.
+
+    `crit` 는 검증기가 알아야 하는 헤더 매개변수를 부르고(RFC 7515 §4.1.11) 이 SDK 가 아는 것은
+    없다. 토큰이 고른 이름은 싣지 않는다. `refuse_missing_kid` 바로 뒤, 같은 세 자리가 부른다.
+    """
+    if "crit" in _header(token):
+        raise TokenValidationError("critical header parameters are not supported")
+
+
 def _header(token: str | bytes) -> dict[str, Any]:
     """보호 헤더 — joserfc 와 같은 디코더로 읽는다. 읽을 수 없으면(객체가 아니어도) 빈 dict."""
     try:
@@ -200,13 +210,18 @@ class JwtValidator:
         check_token_size(token)
         refuse_hs_algorithm(token, self._algs)
         refuse_missing_kid(token, self._algs)
+        refuse_critical_header(token)
         decoded = self._decode(token, key_set)
         if isinstance(decoded, TokenValidationError):
             # ⚠️ `except` 블록 **밖**에서 던진다 — 안에서 던지면 `from None` 이어도 `__context__` 에
             # joserfc 예외가 남고, 그 메시지가 kid · alg 를 그대로(CR LF 까지) 싣는다.
             raise decoded
 
-        claims: dict[str, Any] = dict(decoded.claims)
+        # joserfc 는 유효한 JSON 이면 무엇이든 준다 — `dict()` 는 이름 · 값 쌍의 목록도 읽었다.
+        payload: object = decoded.claims
+        if not isinstance(payload, dict):
+            raise TokenValidationError("JWT payload is not a JSON object")
+        claims: dict[str, Any] = dict(payload)
         # 클레임 검사는 변환하지 않고 타입을 먼저 본다(`_instant`) — 예전의 `float(exp)` 는 문자열을
         # 받아 주고(`"9999999999"`) 그 밖의 값에서 값을 인용하는 raw 예외를 던져 `Malformed claim
         # value` 로 덮었다. 이제 거부는 전부 고정 문구의 `TokenValidationError` 다.

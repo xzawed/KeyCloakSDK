@@ -742,16 +742,17 @@ final class JwtValidatorTest extends TestCase
 
     public function testAcceptsNonStringScalarClaims(): void
     {
-        // 일부 IdP/버전은 sub를 int, iat를 float, exp를 숫자문자열로 실어보내기도 한다 —
-        // toStr/toInt의 int·float·numeric-string 강제변환 분기를 실제로 행사한다.
+        // sub 가 int, iat 가 float · 숫자문자열이어도 받는다 — toStr/toInt 의 강제변환 분기를 실제로 행사한다.
+        // exp 는 다르다: 수가 아니면 거부다(JwtShapeTest).
         $c = $this->goodClaims();
         $c['sub'] = 12345;
-        $c['iat'] = (float) time();
-        $c['exp'] = (string) (time() + 300);
-        $vt = $this->validator()->validate($this->sign($c));
-        self::assertSame('12345', $vt->subject);
-        self::assertIsInt($vt->issuedAt);
-        self::assertIsInt($vt->expiresAt);
+        $c['exp'] = (float) (time() + 300);
+        foreach ([(float) time(), (string) time()] as $iat) {
+            $vt = $this->validator()->validate($this->sign(['iat' => $iat] + $c));
+            self::assertSame('12345', $vt->subject);
+            self::assertIsInt($vt->issuedAt);
+            self::assertIsInt($vt->expiresAt);
+        }
     }
 
     /**

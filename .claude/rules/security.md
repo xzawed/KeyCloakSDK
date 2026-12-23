@@ -10,7 +10,8 @@ paths:
   - "rust/**"
   - "ruby/**"
 ---
-<!-- doc-budget: max-bytes=10522 -->
+<!-- doc-budget: max-bytes=10681 -->
+<!-- 10522 → 10681 (2026-12-23 · jwt-signed-token-divergences): 래칫 조건 (1) — Token kind 줄에 토큰 모양 넷을 넣었다; 아홉 언어 시험 `jwt.?shape` 가 잰다(수정 전 RED: 아홉 언어 모두 — 측정표는 PR 본문). -->
 <!-- 10442 → 10522 (2026-12-21 · public-internal-url-split-absent): 래칫 조건 (1) — 교환: 「issuer = {serverUrl}/realms/ · OIDC URL 전부 그것」은 frontendUrl 로 거짓이 되어 지웠고, 그 자리를 아홉 언어 시험 `frontend.?url` 이 잰다(수정 전 RED: go 5/6 · node 53/61 · dotnet 39/45 · rust 5/6 · ruby 32/32 · java 8/9 · php 24/24 · python 17/17 · kotlin 컴파일 실패). 실 Keycloak 26.6 실측(hostname v2 + backchannel-dynamic · realm frontendUrl): iss 는 공개 URL, 그랜트 · refresh · introspection · logout POST · JWKS 는 내부 URL 에서 성공. -->
 <!-- 10164 → 10442 (2026-12-18 · error-message-surface-unspecified 서버 본문 갈래): 래칫 조건 (1) — admin 오류 본문 줄은 여섯 언어 시험 `admin.?body.?withheld` 가 잰다(수정 전 RED: go 7 · node 44 · .NET 19 · java · kotlin · python 전부 — 측정표는 PR 본문). 판정 PM 봉인 S = Grok S(위임). -->
 <!-- 10016 → 10164 (2026-12-14 · config-server-url-issuer-normalisation): 래칫 조건 (1) — serverUrl 줄에 빈 포트 · userinfo 거부와 정규형(scheme 소문자 · 포트 앞 0 · 80/443 제거 · host 그대로)을 넣었다; 아홉 언어 시험 `config.?server.?url`(정규형 시험 이름은 `canonical` 도 맞는다 — 수정 전 RED: go 5 · node 42 · rust 5 · java 7 · kotlin 6 · .NET 39 · python 17 · ruby 21 · php 15)이 잰다. 실 Keycloak 26.6.4 실측: iss 는 scheme 소문자 · 기본/앞 0 포트 제거, host 대소문자는 보존(`--hostname=http://LocalHost:…` 도). -->
@@ -215,6 +216,7 @@ The guard is `scripts/test/test-security-defaults.sh`, which inspects the code, 
 ## Token kind
 
 ⚠️ **All nine: the access `validate` accepts only payload `typ` `Bearer`·`DPoP`, ASCII case ignored (Keycloak's own `TokenTypeCheck`); id_tokens need `typ` `ID`, then `azp` (OIDC Core §3.1.3.7).** **A rejection quotes no value the token chose — not in its message or cause chain** (log forgery). Tests: `token.?value.?echo`.
+⚠️ **All nine refuse a header with `crit`, whatever it names; `exp` is a finite JSON number, `iss` a string, the payload an object.** Tests: `jwt.?shape`.
 <!-- 왜: 그 전에는 id_token(aud = client id = 기본 expected audience)이 액세스 토큰으로 통과했고(#1131 거부 목록), 거부 목록은
      typ 이 없는 JARM 인가 응답 JWT(26.6.9 AuthorizationResponseToken — realm 키 서명, aud = client id)를 받았다. 허용 목록이
      대소문자를 무시하는 이유: formatTokenType 이 클라이언트 옵션으로 "bearer" 를 쓰고, Keycloak 의 TokenVerifier.TokenTypeCheck

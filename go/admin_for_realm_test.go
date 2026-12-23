@@ -215,7 +215,7 @@ func TestAdminForRealmSendsTheOtherRealmWithTheConfiguredRealmsToken(t *testing.
 func TestAdminForRealmRefusesTheNamesTheConfigRefuses(t *testing.T) {
 	p := newForRealmIdP(t)
 	a := p.admin(t)
-	for _, name := range []string{"", " ", "\t\n", ".", ".."} {
+	for _, name := range []string{"", " ", "\t\n", ".", "..", "\xff"} {
 		_, want := New(Config{ServerURL: p.srv.URL, Realm: name, ClientID: "c"})
 		v, err := a.ForRealm(name)
 		var ce *ConfigError

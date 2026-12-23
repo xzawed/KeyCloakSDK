@@ -279,7 +279,7 @@ class AdminForRealmTest {
   @Test
   void aNameTheConfigRefuses_isRefusedAlike_beforeAnyRequest() {
     try (AdminClient admin = new AdminClient(config("r"))) {
-      for (String name : Arrays.asList(null, "", " ", ".", "..")) {
+      for (String name : Arrays.asList(null, "", " ", ".", "..", "a" + (char) 0xD800)) {
         KeycloakConfigException wanted = assertThrows(KeycloakConfigException.class, () -> config(name));
         KeycloakConfigException e = assertThrows(KeycloakConfigException.class, () -> admin.forRealm(name), "" + name);
         assertEquals(wanted.getMessage(), e.getMessage());

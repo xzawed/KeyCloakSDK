@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -361,6 +362,10 @@ public sealed class JwtValidator
         // kid-less token whose signature no cached key verified asked for a forced refetch.
         if (header is not null && alg is not null && PinAllows(tvp, alg) && !HasStringKid(header))
             throw UnknownKid();
+        // crit names header parameters the verifier must understand (RFC 7515 §4.1.11). This SDK understands none, so a header
+        // that has one is refused whatever its value — IdentityModel ignores it. The names are the token's: not quoted.
+        if (header is not null && alg is not null && PinAllows(tvp, alg) && header.TryGetHeaderValue<object>("crit", out _))
+            throw new KeycloakTokenValidationException("critical header parameters are not supported");
         var closedWindow = (tvp.ConfigurationManager as ForcedRefetchConfigurationManager)?.WatchClosedWindow();
         var result = await ResultAsync(token, tvp).WaitAsync(ct).ConfigureAwait(false);
         if (!result.IsValid)
@@ -368,6 +373,8 @@ public sealed class JwtValidator
 
         var jwt = (JsonWebToken)result.SecurityToken;
         RequireKidSelectedKey(jwt);
+        if (!ExpIsNumber(Base64UrlEncoder.DecodeBytes(jwt.EncodedPayload)))
+            throw new KeycloakTokenValidationException("payload is not a JSON object with a numeric exp");
         lastCheck(jwt);
         var claims = result.Claims.ToDictionary(kv => kv.Key, kv => (object?)kv.Value); // matches IntrospectAsync projection; no CS8620
         return new ValidatedToken(
@@ -394,6 +401,27 @@ public sealed class JwtValidator
     }
 
     /// <summary>Whether the header carries a <c>kid</c> that is a non-empty JSON string.</summary>
+    // IdentityModel reads a string exp ("9999999999") as a number and keeps only the number, so the payload itself is read again.
+    // Every top-level exp counts — a repeated member included. IdentityModel stops at the object's end: bytes after it throw here.
+    private static bool ExpIsNumber(byte[] payload)
+    {
+        var reader = new Utf8JsonReader(payload);
+        try
+        {
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1 && reader.ValueTextEquals("exp"u8)
+                    && reader.Read() && reader.TokenType != JsonTokenType.Number)
+                    return false;
+            }
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool HasStringKid(JsonWebToken jwt) => jwt.TryGetHeaderValue<string>("kid", out var kid) && kid is { Length: > 0 };
 
     /// <summary>The unresolved kid's refusal — its message and inner type, the IDX code included.</summary>

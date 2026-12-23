@@ -592,9 +592,9 @@ export class JwtValidator {
         throw new joseErrors.JWKSNoMatchingKey()
       }
       // ⚠️ jose 는 모르는 `crit` 이름을 메시지에 그대로 인용한다(CR·LF 까지) — 서명 전이라 키 없는 토큰도 로그 한 줄을 지어냈다.
-      // 같은 거부를 먼저, 고정 문구로 한다. jose 가 아는 이름은 `b64` 하나다(그 거부 문구는 고정이다).
-      const crit = header?.crit
-      if (Array.isArray(crit) && crit.some((name) => typeof name === 'string' && name !== 'b64')) {
+      // 같은 거부를 먼저, 고정 문구로 한다. 이 SDK 가 아는 이름은 없으므로 값과 무관하게 거부한다(RFC 7515 §4.1.11) — jose 는
+      // 제가 아는 `b64` 가 true 면 받았다.
+      if (header !== undefined && 'crit' in header) {
         throw new joseErrors.JOSENotSupported(
           'a "crit" (Critical) Header Parameter is not recognized',
         )
@@ -606,6 +606,12 @@ export class JwtValidator {
         clockTolerance: this.opts.clockSkewSeconds, // exp/nbf ± skew
         requiredClaims: ['exp'], // exp 존재 강제 — jose는 exp가 있을 때만 만료검사하므로 부재 시 무만료 토큰이 통과한다(Go/Rust/Python 동형 심층방어)
       })
+      // `JSON.parse('1e400')` 은 Infinity 다 — jose 는 수이기만 하면 견주어, 만료되지 않는 토큰이 됐다.
+      if (!Number.isFinite(payload.exp)) {
+        throw new KeycloakTokenValidationError(
+          'JWT validation failed: "exp" claim must be a finite number',
+        )
+      }
       // 검증을 통과한 클레임만 본다 — 검증 전 클레임으로 판정하지 않는다. 전부 KeycloakTokenValidationError 라 아래 catch 가
       // 감싸지 않는다. id_token 은 종류(typ "ID")를 azp 보다 먼저 본다 — 그 토큰이 id_token 인지가 azp 를 읽을 전제다.
       if (this.idToken) {

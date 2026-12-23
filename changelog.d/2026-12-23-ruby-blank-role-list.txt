@@ -1,0 +1,4 @@
+langs: ruby
+section: Fixed
+---
+역할 매핑 넷(`add_realm_roles` · `remove_realm_roles` · `add_client_roles` · `remove_client_roles`)이 빈 문자열과 `"null"` 을 `nil` 처럼 요청 전에 `TransportError` 로 거부한다. 전에는 `""` 가 본문 없는 DELETE 로 나가 Keycloak 이 그 경로의 매핑을 **전부** 지웠다. 배열과 이미 직렬화한 목록(`"[…]"`)은 그대로다.

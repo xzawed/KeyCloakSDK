@@ -446,6 +446,20 @@ internal class ConfigTest {
         }
     }
 
+    // 짝 없는 서로게이트는 UTF-8 이 없다 — toByteArray 가 '?' 로 바꿔 다른 realm 의 이름(%3F)을 내보냈다.
+    @Test
+    fun `config realm without a UTF-8 encoding is rejected at construction`() {
+        for (bad in listOf(Char(0xD800).toString(), "a" + Char(0xDC00))) {
+            val e =
+                assertFailsWith<KeycloakConfigException> {
+                    KeycloakConfig(serverUrl = "http://x", realm = bad, clientId = "c")
+                }
+            assertEquals("realm has no valid UTF-8 encoding", e.message)
+        }
+        val ok = String(Character.toChars(0x1F600)) + Char(0xFFFD) + Char(0xE9)
+        assertEquals(ok, KeycloakConfig(serverUrl = "http://x", realm = ok, clientId = "c").realm)
+    }
+
     @Test
     fun `configRealmDotSegment other values stay accepted`() {
         for (ok in listOf("%2e%2e", "a/b", "...", "myrealm", "a b")) {
