@@ -51,7 +51,7 @@ assert_ok env PATH="$TMP/bin:$PATH" sh "$TMP/scripts/regen-harness-rust-lock.sh"
 ARGS="$(cat "$STUB_ARGS")"
 assert_contains "$ARGS" "generate-lockfile" "cargo 에게 락 생성을 시켜야 한다"
 # (1) MSRV 인지 해석 — 이 플래그가 빠지면 resolver v2 가 MSRV 를 무시하고 최신 크레이트를 고른다.
-assert_contains "$ARGS" "incompatible-rust-versions" "MSRV 인지 해석을 켜야 한다(edition 2021 은 기본이 아니다)"
+assert_contains "$ARGS" "incompatible-rust-versions=\"fallback\"" "MSRV 인지 해석을 켜야 한다(edition 2021 은 기본이 아니다)"
 
 # (2) path 의존이 호스트에서 해석 가능한 경로로 바뀌었는가 — 컨테이너 경로가 남으면 안 된다.
 SEEN="$(cat "$STUB_MANIFEST")"
@@ -61,6 +61,26 @@ assert_contains "$SEEN" "rust-version" "재기입이 매니페스트의 나머�
 # (3) 산출물이 제자리에 놓였는가 — 낡은 락이 실제로 교체돼야 한다.
 assert_not_contains "$(cat "$TMP/harness/apps/rust/Cargo.lock")" "STALE" "낡은 락이 교체돼야 한다"
 assert_contains "$(cat "$TMP/harness/apps/rust/Cargo.lock")" "version = 4" "생성된 락이 제자리에 놓여야 한다"
+
+# (4) `--check` — 커밋된 락을 `--locked` 로 판정만 하고, 락은 안 건드린다.
+cat > "$TMP/bin/cargo" <<'STUB'
+#!/bin/sh
+echo "$@" > "$STUB_ARGS"
+cp Cargo.toml "$STUB_MANIFEST"
+grep -q FRESH Cargo.lock
+STUB
+printf 'FRESH\n' > "$TMP/harness/apps/rust/Cargo.lock"
+assert_ok env PATH="$TMP/bin:$PATH" sh "$TMP/scripts/regen-harness-rust-lock.sh" --check
+assert_contains "$(cat "$STUB_ARGS")" "metadata --locked" "--check 는 --locked 로 물어야 한다 — 없으면 cargo 가 락을 고쳐 쓰고 통과한다"
+assert_not_contains "$(cat "$STUB_MANIFEST")" 'path = "/src/rust"' "--check 도 path 를 바꿔야 호스트에서 해석된다"
+printf 'STALE\n' > "$TMP/harness/apps/rust/Cargo.lock"
+assert_fails env PATH="$TMP/bin:$PATH" sh "$TMP/scripts/regen-harness-rust-lock.sh" --check
+assert_eq "STALE" "$(cat "$TMP/harness/apps/rust/Cargo.lock")" "--check 는 락을 고치지 않는다"
+assert_fails env PATH="$TMP/bin:$PATH" sh "$TMP/scripts/regen-harness-rust-lock.sh" --chek
+# 배선 — rust-ci 가 이 판정을 돌리고, 앱 · 스크립트만 바뀐 PR 에서도 깨어난다.
+WF="$DIR/../../.github/workflows/rust-ci.yml"
+assert_eq "1" "$(grep -cE '^ +(- )?run: sh scripts/regen-harness-rust-lock\.sh --check$' "$WF")" "rust-ci 가 락 판정을 돌려야 한다"
+assert_eq "2" "$(grep -E '^ +paths:' "$WF" | grep -F "'harness/apps/rust/**'" | grep -cF "'scripts/regen-harness-rust-lock.sh'")" "rust-ci 의 push · pull_request paths 가 앱과 스크립트를 받아야 한다"
 
 # ⚠️ 대조군 — cargo 가 실패하면 스크립트도 실패해야 한다(`set -e`). 조용히 낡은 락을 남기면
 # 재생성했다고 믿은 채 감사와 빌드가 계속 갈라진다.

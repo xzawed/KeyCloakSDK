@@ -5,9 +5,9 @@ on:
   # `scripts/unit-unreached.json` — unit-unreached 잡의 장부다(장부만 고친 PR 에서도 실제 단위 실행과 대조한다).
   push:
     branches: [main]
-    paths: ['rust/**', '.github/workflows/rust-ci.yml', 'scripts/check-hp-attest.mjs', 'scripts/check-canaries-ran.mjs', 'scripts/test/test-lane-canaries.sh', 'scripts/test/test-security-defaults.sh', 'scripts/check-rendered-docs-hangul.mjs', 'scripts/integration-coverage.mjs', 'scripts/integration-coverage.json', 'scripts/unit-unreached.json','scripts/coverage-boundary.mjs', 'scripts/lib/dotnet-tfm.mjs', 'scripts/check-known-gaps.mjs']
+    paths: ['rust/**', 'harness/apps/rust/**', 'scripts/regen-harness-rust-lock.sh', '.github/workflows/rust-ci.yml', 'scripts/check-hp-attest.mjs', 'scripts/check-canaries-ran.mjs', 'scripts/test/test-lane-canaries.sh', 'scripts/test/test-security-defaults.sh', 'scripts/check-rendered-docs-hangul.mjs', 'scripts/integration-coverage.mjs', 'scripts/integration-coverage.json', 'scripts/unit-unreached.json','scripts/coverage-boundary.mjs', 'scripts/lib/dotnet-tfm.mjs', 'scripts/check-known-gaps.mjs']
   pull_request:
-    paths: ['rust/**', '.github/workflows/rust-ci.yml', 'scripts/check-hp-attest.mjs', 'scripts/check-canaries-ran.mjs', 'scripts/test/test-lane-canaries.sh', 'scripts/test/test-security-defaults.sh', 'scripts/check-rendered-docs-hangul.mjs', 'scripts/integration-coverage.mjs', 'scripts/integration-coverage.json', 'scripts/unit-unreached.json','scripts/coverage-boundary.mjs', 'scripts/lib/dotnet-tfm.mjs', 'scripts/check-known-gaps.mjs']
+    paths: ['rust/**', 'harness/apps/rust/**', 'scripts/regen-harness-rust-lock.sh', '.github/workflows/rust-ci.yml', 'scripts/check-hp-attest.mjs', 'scripts/check-canaries-ran.mjs', 'scripts/test/test-lane-canaries.sh', 'scripts/test/test-security-defaults.sh', 'scripts/check-rendered-docs-hangul.mjs', 'scripts/integration-coverage.mjs', 'scripts/integration-coverage.json', 'scripts/unit-unreached.json','scripts/coverage-boundary.mjs', 'scripts/lib/dotnet-tfm.mjs', 'scripts/check-known-gaps.mjs']
   # 주간 레인 건강검진(환경 드리프트) — 근거는 .claude/rules/ci.md, 슬롯 표는 ci.yml 옆 주석.
   # ⚠️ 이 레인은 `stable` 레그가 floating clippy 를 무는 것이 **의도**다(governance/rejected.md) —
   # 주간 실행이 그 조기경보를 실제로 울리게 하는 자리이기도 하다.
@@ -169,6 +169,11 @@ jobs:
       # rust 1.2.0 게시 로그의 경고로만 드러났다). 대안 판이 없는 yank 면 이 잡이 빨갛게 남는다 — 그때도 끄지 말고 판정을 적는다.
       # security-audit.yml 의 두 rust 잡도 같은 플래그를 단다.
       - run: cargo audit --deny yanked --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
+      # 하네스 앱의 락은 이 매니페스트를 path 로 문다 — 의존만 바꾼 PR 이 그 락을 낡게 두면 야간 하네스가 빨개진다(#1543).
+      - name: 하네스 rust 락이 rust/Cargo.toml 과 맞는가
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: sh scripts/regen-harness-rust-lock.sh --check
 
   semver:
     name: cargo-semver-checks (공개 API 파괴적 변경)
