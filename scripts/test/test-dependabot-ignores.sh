@@ -51,7 +51,7 @@ assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한�
 fresh; edit node/package.json 's|"undici": "^7"|"undici": "^7 \|\| ^8"|'; guard
 assert_eq 1 "$RC" '범위가 8 을 함께 들이면(^7 || ^8) exit 1 — 첫 정수만 읽으면 초록이었다(Grok 레그)'
 assert_contains "$OUT" 'npm /node undici' 'undici 항목을 이름으로 말한다(^7 || ^8)'
-fresh; edit node/src/connect-pool.ts "s|^import { Agent } from 'undici'|import { Agent, fetch } from 'undici'|"; guard
+fresh; edit node/src/connect-pool.ts "s|^import { Agent, EnvHttpProxyAgent } from 'undici'|import { Agent, EnvHttpProxyAgent, fetch } from 'undici'|"; guard
 assert_eq 1 "$RC" 'undici 자신의 fetch 를 가져오면 exit 1 — ignore 의 이유(내장 fetch)가 바뀌었다'
 assert_contains "$OUT" 'connect-pool.ts' 'connect-pool.ts 를 말한다'
 # 다른 모듈이 undici 를 직접 쓰면 빨갛다 — connect-pool.ts 만 보던 판은 초록이었다(Cursor Bugbot, #1528).
@@ -79,7 +79,7 @@ assert_eq 1 "$RC" "주석 속 따옴표 'undici' 도 exit 1(안전 쪽)"
 fresh; printf "/**\n * the \`undici\` package docs\n */\nexport const x = 1\n" > "$T/node/src/notes.ts"; guard
 assert_eq 0 "$RC" "주석 속 백틱 낱말은 초록 ($OUT)"
 # 허용 import 에 꼬리 주석이 붙어도 Agent 하나다(Cursor Bugbot).
-fresh; edit node/src/connect-pool.ts "s|^import { Agent } from 'undici'\$|import { Agent } from 'undici' // dispatcher only|"; guard
+fresh; edit node/src/connect-pool.ts "s|^import { Agent, EnvHttpProxyAgent } from 'undici'\$|import { Agent, EnvHttpProxyAgent } from 'undici' // dispatcher only|"; guard
 assert_eq 0 "$RC" "꼬리 주석이 붙은 Agent import 는 초록 ($OUT)"
 # 빈 목록은 「어긋난 자리 없음」이 아니다 — connect-pool.ts 가 없으면 모른다(exit 2).
 fresh; rm "$T/node/src/connect-pool.ts"; guard

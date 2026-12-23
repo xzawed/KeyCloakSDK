@@ -1,5 +1,7 @@
 # 기각 레지스트리
-<!-- doc-budget: max-bytes=13836 -->
+<!-- doc-budget: max-bytes=14085 -->
+<!-- 13836 → 14085 (2026-12-23, +249B = 새 기각 **1건**: 재시도 · 요청 로깅 훅 — 등록부 cross-cutting-http-capabilities, 사용자 판정
+     「권장의견을 따른다」). revive-watch 에 MANUAL · SUBSTITUTES(기대는 가드 없음)로 분류했다. -->
 <!-- 13606 → 13836 (2026-12-18, +230B = 새 기각 **1건**: 비밀번호(ROPC) 그랜트 공개 API — 등록부 auth-ropc-password-grant).
      revive-watch 에 MANUAL · SUBSTITUTES(기대는 가드 없음 — 근거는 RFC 9700 의 금지)로 분류했다. PM · Grok 독립 일치(PR 본문). -->
 <!-- 13316 → 13606 (2026-12-16, +290B = 새 기각 **1건**: 게시 잡에서 contents: write 만 떼는 분리 — 등록부
@@ -121,6 +123,7 @@
 | 게시 잡에서 `contents: write` 만 떼는 분리 | dotnet 잡은 빌드와 게시 키(`id-token`)를 같이 쥐어 뗄 권한이 더 작고, php 잡은 제3자 코드를 안 돌린다 | 둘 중 하나가 바뀔 때(`revive-watch.mjs --tree`) · Release 가 설치 경로가 될 때 |
 | 하네스 이미지에 dependabot `docker` | 떠다니는 마이너가 패치를 받고, 봇이 낼 것은 하한에 묶인 줄(rust · node · php · net8.0)의 범프다. EOL 은 주간 `check-base-image-eol.mjs` | 안 묶인 줄이 낡아 사고가 날 때 |
 | 비밀번호(ROPC) 그랜트 공개 API | RFC 9700 §2.4 「MUST NOT be used」. 하네스는 refresh · logout 시험용 사용자 토큰 픽스처로만 쓴다 | 하네스 밖 소비자의 요구 + BCP 가 금지를 풀 때 |
+| 재시도 · 요청 로깅 훅 | 다시 보내도 되는지와 마감은 호출자만 안다(`security.md` — 간격은 소비자 몫). 훅은 bearer · 시크릿을 로깅 코드에 넘긴다 | 호출 밖에서 풀 수 없는 소비자 요구 |
 
 <!-- GitHub Release 대칭화 행의 「23태그 중 15개」재판정 (2026-08-28 · 2026-09-22 재측정):
      `git ls-remote --tags origin | grep -v '\^{}' | grep -vc archive/` → 37 ·

@@ -1,0 +1,4 @@
+langs: node
+section: Fixed
+---
+Node 의 프록시 스위치(`NODE_USE_ENV_PROXY=1` · `--use-env-proxy`)를 켜면 SDK 의 요청도 `HTTP_PROXY` · `HTTPS_PROXY` · `NO_PROXY` 를 따른다 — 요청마다 자기 연결 풀을 실어 앱의 다른 요청과 달리 프록시를 건너뛰었다. 스위치가 꺼져 있으면 전과 같다. 쓸 수 없는 프록시 URL 은 값을 인용하지 않는 `KeycloakConfigError` 다.

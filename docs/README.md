@@ -1,4 +1,5 @@
-<!-- doc-budget: max-bytes=8389 -->
+<!-- doc-budget: max-bytes=8611 -->
+<!-- 8389 → 8611 (2026-12-23, +222B): 규약 (2) — 새 소비자 가이드 proxies-retries-logging.md 의 행이다(사용자 판정 「권장의견을 따른다」). 검사 9 가 그 행을 요구한다. -->
 <!-- 8163 → 8389 (2026-12-18, +226B): 규약 (2) — 사람 판정으로 CLAUDE.md 의 의존성 표가 새 문서 governance/dependencies.md 로 옮겨 갔다. 검사 9 가 그 문서의 행을 이 지도에 요구한다. -->
 <!-- 7873 → 8163 (2026-12-15, auth-surface-parity-unguarded): 래칫 조건 (1) — 새 행이 가리키는 문서의 두 표를 check-auth-surface.mjs 가 아홉 소스와 집합으로 대조한다. -->
 <!-- 8124 → 7873 (2026-11-30): 계획서 changelog-fragments 를 내렸다(PR 3) — §3 행을 지웠다. -->
@@ -44,6 +45,7 @@ SDK를 **쓰는** 사람을 위한 문서다. 영문으로 유지하며 한글 �
 | [Development environment setup](guides/development-setup.md) | 운영 | 새 PC에서 언어별 툴체인을 세우는 **절차**와 `node scripts/doctor.mjs` 사용법. `KCSDK_*` 변수 표는 여기에만 있다. |
 | [Deploying a Keycloak server](guides/deploying-keycloak-server.md) | 운영 | SDK가 아니라 **상대편 서버**를 세우는 법 — 단일 VM + Docker Compose + Caddy 자동 TLS 프로덕션 구성. |
 | [Verifying a release](guides/verifying-releases.md) | 운영 | 레지스트리별 게시물 검증 명령(서명 · 출처 증명 · 재빌드)과 그것이 증명하지 않는 것. |
+| [Proxies, retries and request logging](guides/proxies-retries-logging.md) | 운영 | 언어별로 프록시를 거는 자리(환경 변수 · Node 스위치 · JVM 속성)와, 재시도 · 로깅 훅이 없는 까닭. |
 | [Add-a-language playbook](guides/add-a-language-playbook.md) | 운영 | 10번째 언어를 추가할 때 밟는 순서. **코드 생성기도 저품질 티어도 두지 않는다**는 depth-first 원칙과 그 이유. **§4 계약의 진실 원천은 [CLAUDE.md](../CLAUDE.md)다**(원본 스펙이 아니라). |
 | [Language support roadmap](roadmap/language-support.md) | 운영 | 다음에 어떤 언어를, 왜 그 순서로 하는지. 채택/기각된 후보와 판단 근거. |
 

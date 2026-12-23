@@ -1,6 +1,22 @@
-import { Agent } from 'undici'
+import { Agent, EnvHttpProxyAgent } from 'undici'
 import type { KeycloakTlsConfig } from './config.js'
+import { KeycloakConfigError } from './errors.js'
 import { identified } from './user-agent.js'
+
+/**
+ * Whether the application turned on Node's own proxy switch — `NODE_USE_ENV_PROXY=1` or `--use-env-proxy`. Node applies
+ * it to its global dispatcher only, and every SDK request carries this pool instead, so the SDK reads the switch itself
+ * (which also makes it work on a Node 22 that predates it).
+ */
+export function envProxyEnabled(
+  env: Record<string, string | undefined> = process.env,
+  execArgv: readonly string[] = process.execArgv,
+): boolean {
+  return (
+    env['NODE_USE_ENV_PROXY'] === '1' ||
+    [...execArgv, ...(env['NODE_OPTIONS'] ?? '').split(/\s+/)].includes('--use-env-proxy')
+  )
+}
 
 /**
  * The connection pool one SDK client owns, built with `connectTimeoutMs` as its connect timeout (registry
@@ -21,7 +37,7 @@ import { identified } from './user-agent.js'
  * `RequestInit` typing, so the spread adds it without naming it in a type.
  */
 export class ConnectPool {
-  readonly #agent: Agent
+  readonly #agent: Agent | EnvHttpProxyAgent
   #closed?: Promise<void>
 
   /**
@@ -29,6 +45,10 @@ export class ConnectPool {
    * only the fields that were given, so an unset `ca` keeps Node's default trust and an unset identity sends no
    * client certificate. A given `ca` replaces the default trust anchors (Node `tls.connect` semantics); certificate
    * and hostname verification stay on.
+   *
+   * With {@link envProxyEnabled} the pool follows `HTTP_PROXY` · `HTTPS_PROXY` · `NO_PROXY`. Without it they are ignored,
+   * as 1.x always did — a variable alone must not start sending an existing client's secret through another host. The
+   * TLS settings are for Keycloak: they go inside the tunnel (`requestTls`), never to an `https:` proxy (`proxyTls`).
    */
   constructor(connectTimeoutMs: number, tls?: KeycloakTlsConfig) {
     const connect: {
@@ -41,7 +61,20 @@ export class ConnectPool {
       connect.ca = typeof tls.ca === 'string' || Buffer.isBuffer(tls.ca) ? tls.ca : [...tls.ca]
     if (tls?.cert !== undefined) connect.cert = tls.cert
     if (tls?.key !== undefined) connect.key = tls.key
-    this.#agent = new Agent({ connect })
+    if (!envProxyEnabled()) {
+      this.#agent = new Agent({ connect })
+      return
+    }
+    try {
+      this.#agent = new EnvHttpProxyAgent({
+        connect,
+        requestTls: connect,
+        proxyTls: { timeout: connectTimeoutMs },
+      })
+    } catch {
+      // 원인을 달지 않는다 — `ERR_INVALID_URL` 은 `input` 에 프록시 URL(자격증명 포함)을 싣는다.
+      throw new KeycloakConfigError('HTTP_PROXY or HTTPS_PROXY is not a usable proxy URL')
+    }
   }
 
   /** `init` with this pool as the fetch `dispatcher` and the SDK's `User-Agent` — a new object; `init` is not changed. */
