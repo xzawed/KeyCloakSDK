@@ -480,7 +480,7 @@ final class AuthClient
     {
         return match (true) {
             \is_int($v) => $v,
-            \is_float($v) => (int) $v,
+            \is_float($v) => Scalar::toInt($v),
             default => null,
         };
     }

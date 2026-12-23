@@ -73,12 +73,18 @@ export class KeycloakClient implements AsyncDisposable {
     }
   }
 
-  /** Releases the underlying resources that were created — auth always, admin only if it was created. */
+  /**
+   * Releases the underlying resources that were created — auth always, admin only if it was created. An admin client
+   * whose creation is still in progress is waited for and closed too.
+   */
   async close(): Promise<void> {
-    if (this.#admin !== undefined) {
-      await this.#admin.close()
+    // 생성 실패는 `admin()` 의 호출자가 받는다 — 여기서는 닫을 것이 없을 뿐이다.
+    const admin = this.#admin ?? (await this.#adminInflight?.catch(() => undefined))
+    try {
+      await admin?.close()
+    } finally {
+      await this.auth.close()
     }
-    await this.auth.close()
   }
 
   async [Symbol.asyncDispose](): Promise<void> {

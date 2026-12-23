@@ -1,4 +1,4 @@
-import { KeycloakAuthError } from './errors.js'
+import { KeycloakAuthError, KeycloakTransportError } from './errors.js'
 import type { TokenSet } from './tokens.js'
 
 /** RFC 6750 §2.1 `b64token` — ASCII 영숫자와 `-._~+/`, `=` 는 끝의 덧대기로만. */
@@ -56,8 +56,14 @@ export interface TokenSource {
  * Before expiry it reuses the cache, and concurrent requests are collapsed into a single issuance (single-flight).
  * What it caches is the value {@link sendableBearer} returned — a token that fails that check is not cached and
  * the call fails with `KeycloakAuthError`, so the next call asks the source again.
+ *
+ * How long a token stays cached is measured on the monotonic clock, so a wall clock step does not change it. A source
+ * that has not answered 60 seconds after it was asked fails the callers waiting on it with `KeycloakTransportError`;
+ * its late answer is dropped and the next call asks the source again.
  */
 export class ClientCredentialsTokenProvider implements TokenProvider {
+  // `expiresAt` 은 단조 시계(performance.now, ms)의 시각이다 — 벽시계로 재면 뒤로 간 시계가 만료된 토큰을 계속 주게 했다
+  // (등록부 token-cache-wall-clock).
   #cached?: { token: string; expiresAt: number }
   #inflight?: Promise<string>
 
@@ -68,7 +74,7 @@ export class ClientCredentialsTokenProvider implements TokenProvider {
 
   async getAccessToken(): Promise<string> {
     const cached = this.#cached
-    if (cached && Date.now() < cached.expiresAt) return cached.token
+    if (cached && performance.now() < cached.expiresAt) return cached.token
     if (this.#inflight) return this.#inflight
     this.#inflight = this.#fetch()
     try {
@@ -88,14 +94,39 @@ export class ClientCredentialsTokenProvider implements TokenProvider {
   }
 
   async #fetch(): Promise<string> {
-    const ts = await this.source.clientCredentialsToken()
+    const ts = await withinDeadline(this.source.clientCredentialsToken())
     // 캐시하기 **전에** 거른다 — 던지면 `#cached` 는 그대로라 거부한 토큰이 캐시에 남지 않는다.
     const token = sendableBearer(ts.accessToken)
     this.#cached = {
       token,
-      expiresAt: Date.now() + cacheLifetimeSeconds(ts.expiresIn, this.skewSeconds) * 1000,
+      expiresAt: performance.now() + cacheLifetimeSeconds(ts.expiresIn, this.skewSeconds) * 1000,
     }
     return token
+  }
+}
+
+/**
+ * 부여 하나의 상한(ms) — Go 의 `tokenRefreshTimeout` 과 같다. 이것이 없으면 제 타임아웃이 없는 소비자 {@link TokenSource} 가 한 번
+ * 멈췄을 때 그 뒤 모든 호출이 그 부여에 합류해 영구히 막혔다(실측 2026-12-23).
+ */
+const SOURCE_DEADLINE_MS = 60_000
+
+/** `answer` 를 상한까지만 기다린다. 진 쪽의 결과 · 거부는 버려진다(race 가 둘 다 받아 두므로 미처리 거부가 아니다). */
+async function withinDeadline(answer: Promise<TokenSet>): Promise<TokenSet> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new KeycloakTransportError(
+          `token source did not answer within ${SOURCE_DEADLINE_MS / 1000} seconds`,
+        ),
+      )
+    }, SOURCE_DEADLINE_MS)
+  })
+  try {
+    return await Promise.race([answer, late])
+  } finally {
+    clearTimeout(timer)
   }
 }
 

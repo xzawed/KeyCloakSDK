@@ -1,0 +1,4 @@
+langs: node rust
+section: Fixed
+---
+`ClientCredentialsTokenProvider` 가 캐시한 토큰의 기한을 단조 시계로 잰다(Ruby · Go · .NET 과 같다) — 벽시계가 뒤로 가면(NTP · VM 재개 · 수동 변경) 만료된 토큰을 계속 주고, 앞으로 가면 산 토큰을 두고 다시 부여받았다. 앞당김 규칙과 `TokenSet` 의 만료 판정은 그대로다.

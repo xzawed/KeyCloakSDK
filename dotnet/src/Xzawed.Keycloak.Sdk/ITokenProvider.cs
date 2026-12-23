@@ -58,6 +58,9 @@ internal static class BearerToken
 }
 
 /// <summary>Obtains a fresh token set (e.g. via client-credentials). AuthClient implements this.</summary>
+/// <remarks>Under <see cref="ClientCredentialsTokenProvider"/> the token a source receives is cancelled 60 seconds after the
+/// grant starts. The callers waiting then get <see cref="KeycloakTransportException"/> even if the source ignores it, a late
+/// answer is dropped, and the next call asks the source again.</remarks>
 public interface ITokenSource
 {
     Task<TokenSet> ClientCredentialsTokenAsync(CancellationToken ct = default);
@@ -69,6 +72,10 @@ public interface ITokenSource
 /// when it is the one that request sent (<see cref="Invalidate"/>), so the next call grants again.</summary>
 public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInvalidator
 {
+    // The deadline of one shared grant (Go: tokenRefreshTimeout). Without it a consumer source with no timeout of its own that
+    // stalled once wedged the provider: every later call joined that grant and none started a new one.
+    private static readonly TimeSpan SourceDeadline = TimeSpan.FromSeconds(60);
+
     private readonly ITokenSource _source;
     private readonly int _skewSeconds;
     private readonly TimeProvider _clock;
@@ -103,7 +110,7 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
     /// meanwhile joins, or of a new grant this call starts.</summary>
     /// <param name="ct">Ends this caller's wait with <see cref="OperationCanceledException"/>: at once when it is already
     /// cancelled and nothing fresh is cached (no grant is started). A grant under way is not cancelled with it — other callers
-    /// may be waiting on it — and it completes and fills the cache under the source's own timeouts.</param>
+    /// may be waiting on it — and it completes and fills the cache under the source's own timeouts, 60 seconds at most.</param>
     public async Task<string> GetAccessTokenAsync(CancellationToken ct = default)
     {
         if (Fresh(_cache) is { } fast) return fast;                   // fast path, no lock
@@ -120,8 +127,7 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
                 // Observed here: when every caller joined on it has stopped waiting (WaitAsync(ct)) and the grant then
                 // fails, nobody else reads its exception, and the finalizer would raise TaskScheduler.UnobservedTaskException
                 // (TokenProviderSharedGrantUnobservedTests).
-                _ = owned.Task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                Observe(owned.Task);
                 _inflight = owned.Task;
             }
             flight = _inflight;
@@ -138,8 +144,7 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
         string token;
         try
         {
-            // No caller's token: the grant is shared, so one caller giving up must not fail the others.
-            var ts = await _source.ClientCredentialsTokenAsync(CancellationToken.None).ConfigureAwait(false); // failure => not cached
+            var ts = await AskSourceAsync().ConfigureAwait(false);    // failure => not cached
             // A token the admin facade could not send fails the grant and is not cached — the next call asks the source
             // again. One it can send is cached as it goes out, trimmed.
             token = BearerToken.Sendable(ts.AccessToken) ?? throw new KeycloakAuthException(BearerToken.GrantRefused);
@@ -154,6 +159,28 @@ public sealed class ClientCredentialsTokenProvider : ITokenProvider, ITokenInval
         EndFlight();
         outcome.SetResult(token);
     }
+
+    /// <summary>One answer of the source, waited for until <see cref="SourceDeadline"/>. The source gets the deadline's token
+    /// and no caller's: the grant is shared, so one caller giving up must not fail the others.</summary>
+    private async Task<TokenSet> AskSourceAsync()
+    {
+        using var deadline = new CancellationTokenSource(SourceDeadline, _clock);
+        var answer = _source.ClientCredentialsTokenAsync(deadline.Token);
+        Observe(answer);                                              // a source that ignores the token may still fail later
+        try
+        {
+            return await answer.WaitAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            throw new KeycloakTransportException(
+                $"token source did not answer within {SourceDeadline.TotalSeconds:0} seconds");
+        }
+    }
+
+    private static void Observe(Task task) =>
+        _ = task.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     /// <summary>How long before its expiry a cached token is replaced: the skew while <paramref name="expiresIn"/> is longer,
     /// else half of it (whole seconds) — with the skew alone a token living no longer than it was never cached, and every call

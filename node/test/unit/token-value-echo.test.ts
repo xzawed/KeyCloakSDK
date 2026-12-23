@@ -1,9 +1,9 @@
 /**
- * Token value echo: a JWT rejection from the SDK's own validator quotes no value the token chose — header kid and
- * alg, claims iss, aud, azp, payload typ — neither in the message nor anywhere in its `cause` chain, nor in `String()`,
+ * Token value echo: a JWT rejection from the SDK's own validator quotes no value the token chose — header kid, alg
+ * and crit, claims iss, aud, azp, payload typ — neither in the message nor anywhere in its `cause` chain, nor in `String()`,
  * `stack` or `util.inspect` of the top error. Each kind keeps its own fixed text, and no message carries a CR or LF.
  *
- * Node already holds this (no source change; measured on main 742edf07): jose's messages are fixed and `scrubCause`
+ * jose's messages are fixed except the one naming an unknown `crit` entry, which src/jwt.ts refuses first; `scrubCause`
  * rebuilds the cause from name · message · code · stack. ⚠️ An unresolved kid inside the refetch window throws the very
  * `JWKSNoMatchingKey` jose throws after a refetch (src/jwt.ts), so the two kid cases share one text — one kind here.
  */
@@ -91,6 +91,18 @@ it('quotes no value the token chose, with one distinct fixed text per kind', asy
           raw({ alg: 'XXALGCANARY\r\nINJ', kid: 'k1' }, { sub: 'u', iss: ISS, exp: now + 300 }),
         ),
     ],
+    // jose 는 모르는 crit 이름을 그대로 인용한다 — 서명을 보기 전이라 키 없이 닿는다(2026-12-23 실측).
+    [
+      'unknown crit header parameter',
+      'crit',
+      () =>
+        v.validate(
+          raw(
+            { alg: 'RS256', kid: 'k1', crit: ['CRITCANARY\r\nINJ'], 'CRITCANARY\r\nINJ': 1 },
+            { sub: 'u', iss: ISS, exp: now + 300 },
+          ),
+        ),
+    ],
     ['iss mismatch', 'iss', async () => v.validate(await sign({ iss: 'ISSCANARY\r\nX' }))],
     ['aud mismatch', 'aud', async () => v.validate(await sign({ aud: 'AUDCANARY\r\nX' }))],
     ['payload typ wrong', 'typ', async () => v.validate(await sign({ typ: 'TYPCANARY\r\nX' }))],
@@ -127,5 +139,5 @@ it('quotes no value the token chose, with one distinct fixed text per kind', asy
   const perKind = [...byKind.values()]
   expect(perKind.every((s) => s.size === 1)).toBe(true)
   expect(new Set(perKind.flatMap((s) => [...s])).size).toBe(byKind.size)
-  expect(byKind.size).toBe(6)
+  expect(byKind.size).toBe(7)
 })

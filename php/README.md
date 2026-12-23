@@ -58,7 +58,7 @@ This is a client library: the [Keycloak](https://www.keycloak.org/) server is a 
 
 | Piece | What it does |
 |---|---|
-| `KeycloakClient::create($config)` | The entry point. Assembles `auth()` immediately, with no network call; `admin()` is created lazily on its first call and needs a client secret. `close()` drops the admin facade if one was built |
+| `KeycloakClient::create($config)` | The entry point. Assembles `auth()` immediately, with no network call; `admin()` is created lazily on its first call and needs a client secret or `clientAuthentication`. `close()` drops the admin facade if one was built |
 | `auth()` → `AuthClient` | The token flows, built on `league/oauth2-client` and `stevenmaguire/oauth2-keycloak`. `validate()` and `validateIdToken()` go through the SDK's own `JwtValidator` and `JwksStore` |
 | `admin()` → `AdminClient` | Five resources, built on `fschmtt/keycloak-rest-api-client-php`. It owns its token — it does not depend on `auth()`, and you cannot inject a token source |
 | `admin()->raw()` | The underlying `Fschmtt\Keycloak\Keycloak` client, for anything the facade does not cover. Errors from it are the library's own |

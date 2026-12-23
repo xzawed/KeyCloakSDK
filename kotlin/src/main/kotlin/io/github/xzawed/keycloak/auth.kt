@@ -360,7 +360,10 @@ public class AuthClient internal constructor(
         issuedAtEpoch: Long,
     ): TokenSet {
         val at = tokens.accessToken
-        val expiresAt = Instant.ofEpochSecond(issuedAtEpoch + at.lifetime)
+        // 서버가 준 수명이다 — 터무니없이 크면 「먼 미래」로 포화한다(예전에는 원시 DateTimeException, 더하기가 넘치면 과거로 감겼다).
+        // 끝 값은 소비자가 Instant.toEpochMilli() 로 옮길 수 있는 마지막 초다. 0 이하는 받은 때 = 이미 만료. Java `expiry` 동형.
+        val lifetime = at.lifetime.coerceIn(0, Long.MAX_VALUE / 1000 - issuedAtEpoch)
+        val expiresAt = Instant.ofEpochSecond(issuedAtEpoch + lifetime)
         val refresh = tokens.refreshToken?.value
         val idToken = (tokens as? OIDCTokens)?.getIDToken()?.serialize()
         return TokenSet(at.value, refresh, idToken, "Bearer", at.scope?.toString(), expiresAt)

@@ -1,0 +1,4 @@
+langs: python
+section: Fixed
+---
+Python: 머리 줄(RFC 1421 `이름: 값`)이 달린 RSA PEM 을 `PrivateKeyJwt` 가 받는다 — EC 키는 받으면서 RSA 만 원시 `IndexError` 를 던졌다.

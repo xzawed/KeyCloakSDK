@@ -34,10 +34,33 @@ RSpec.describe KeycloakSdk::AuthClient, "#create_authorization_request URL bytes
   end
 
   # 빈 scopes 는 이제 openid 하나다 — 인가 요청은 늘 openid 를 싣는다(auth_client_spec 의 「auth url openid scope …」).
-  it "drops a blank state and a blank nonce, as before, and sends openid for empty scopes" do
-    req = auth.create_authorization_request(redirect_uri: "https://app/cb", scopes: [], state: "", nonce: " \t")
+  it "sends openid for empty scopes" do
+    req = auth.create_authorization_request(redirect_uri: "https://app/cb", scopes: [], state: "s", nonce: "n")
     expect(req.url).to eq("#{endpoint}?client_id=app&code_challenge=#{challenge(req)}&code_challenge_method=S256" \
-                          "&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid")
+                          "&nonce=n&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid&state=s")
+  end
+
+  # 예전에는 빈 값이 URL 에서 조용히 빠져, CSRF 검사(state)나 재생 방지(nonce)가 없는 로그인이 나갔다.
+  %i[state nonce].each do |name|
+    ["", " \t", [], {}, false, ["b", nil], { a: 1 }].each do |blank|
+      it "refuses the #{name} #{blank.inspect} before the verifier is generated" do
+        allow(SecureRandom).to receive(:urlsafe_base64).and_call_original
+        expect { auth.create_authorization_request(redirect_uri: "https://app/cb", state: "s", nonce: "n", name => blank) }
+          .to raise_error(KeycloakSdk::ConfigError, "invalid #{name}: must be a non-blank string")
+        expect(SecureRandom).not_to have_received(:urlsafe_base64)
+      end
+    end
+
+    it "generates the #{name} when nil is given" do
+      req = auth.create_authorization_request(redirect_uri: "https://app/cb", name => nil)
+      expect(req.public_send(name)).to match(/\A[A-Za-z0-9_-]{32}\z/)
+      expect(req.url).to include("&#{name}=#{req.public_send(name)}")
+    end
+  end
+
+  it "returns the state and nonce as the Strings it sent" do
+    req = auth.create_authorization_request(redirect_uri: "https://app/cb", state: 42, nonce: :sym)
+    expect([req.state, req.nonce]).to eq(%w[42 sym])
   end
 
   it "sends a state or nonce that is not a String as its text, as before" do
@@ -45,10 +68,5 @@ RSpec.describe KeycloakSdk::AuthClient, "#create_authorization_request URL bytes
     expect(req.url).to eq("#{endpoint}?client_id=app&code_challenge=#{challenge(req)}&code_challenge_method=S256" \
                           "&nonce=sym&redirect_uri=https%3A%2F%2Fapp%2Fcb&response_type=code&scope=openid%20a%20b" \
                           "&state=42")
-  end
-
-  it "sends an Array state as repeated state[] pairs, as before" do
-    req = auth.create_authorization_request(redirect_uri: "https://app/cb", state: ["b", nil, "a"], nonce: "n")
-    expect(req.url).to end_with("&response_type=code&scope=openid%20email&state%5B%5D=b&state%5B%5D&state%5B%5D=a")
   end
 end

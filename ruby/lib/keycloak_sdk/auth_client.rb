@@ -54,10 +54,15 @@ module KeycloakSdk
     # answer or leak a secret (`state`, `redirect_uri`, `request`, `response_mode`, `client_secret`, … — `state:`,
     # `nonce:` and `scopes:` have their own keywords), a name given twice, and a value that is not a String with a UTF-8
     # form. Names are compared ignoring case, as Keycloak does. The error never quotes a value.
-    def create_authorization_request(redirect_uri:, scopes: nil, state: SecureRandom.urlsafe_base64(24),
-                                     nonce: SecureRandom.urlsafe_base64(24), extra_params: nil)
+    #
+    # `state` and `nonce` are generated when they are not given (or nil). A given value is sent as its `to_s`, which the
+    # returned request carries too; a blank one ("", only whitespace, false) and an Array or Hash raise ConfigError
+    # — a blank one used to be left out of the URL, so the login went out without its CSRF or replay check.
+    def create_authorization_request(redirect_uri:, scopes: nil, state: nil, nonce: nil, extra_params: nil)
       redirect_uri = RedirectUri.check!(redirect_uri)
       extra = ExtraParams.check!(extra_params)
+      state = AuthorizationUrl.one_time_value(:state, state)
+      nonce = AuthorizationUrl.one_time_value(:nonce, nonce)
       verifier = SecureRandom.urlsafe_base64(64)
       challenge = Base64.urlsafe_encode64(Digest::SHA256.digest(verifier), padding: false)
       params = {

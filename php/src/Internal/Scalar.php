@@ -8,7 +8,7 @@ namespace Xzawed\Keycloak\Internal;
  * Narrows a decoded JSON value to a string — a string as it is, an int · float · bool as PHP's `(string)` cast, anything
  * else (null, array, object) as `''`. The one copy behind token responses (`TokenSet`, `AuthClient`), introspection
  * (`IntrospectionResult`) and JWT claims (`JwtValidator`), which each carried their own — and the same for an array's
- * string keys ({@see self::stringKeyed()}).
+ * string keys ({@see self::stringKeyed()}). And a decoded float to an int ({@see self::toInt()}).
  *
  * @internal
  */
@@ -20,6 +20,16 @@ final class Scalar
             \is_string($v) => $v,
             \is_int($v), \is_float($v), \is_bool($v) => (string) $v,
             default => '',
+        };
+    }
+
+    /** A float as an int, held at the int range's ends — `(int)` wraps or gives 0 past them (`1e19`, `INF`). NaN is 0. */
+    public static function toInt(float $v): int
+    {
+        return match (true) {
+            $v >= PHP_INT_MAX => PHP_INT_MAX,
+            $v <= PHP_INT_MIN => PHP_INT_MIN,
+            default => (int) $v,
         };
     }
 
