@@ -282,8 +282,9 @@ assert_eq "1.0" "$(min_mm 1.4.1 1.0.7 1.2.4)" "[대조군] 맨 앞이 최소가 
 assert_eq "1.9" "$(min_mm 1.10.0 1.9.3)" "[대조군] min_mm 이 사전식으로 비교한다(1.10 < 1.9)"
 assert_eq "0.9" "$(min_mm 2.0.0 1.5.0 0.9.1)" "[대조군] min_mm 이 major 를 먼저 비교하지 않는다"
 # status 배지 추출이 배지의 값을 읽는가(기대값을 돌려주는 추출은 늘 맞는다).
-printf '%s\n' '![Status](https://img.shields.io/badge/status-1.2-brightgreen)' > "$_rb_fx/status.md"
-assert_eq "1.2" "$(status_of "$_rb_fx/status.md")" "[대조군] status_of 가 배지의 major.minor 를 읽지 못한다"
+# 표본 값은 게시될 리 없는 번호다 — 실제 최소와 같으면 이 대조군이 아무것도 못 가른다(물결 10 에서 1.2 가 그랬다).
+printf '%s\n' '![Status](https://img.shields.io/badge/status-987.6-brightgreen)' > "$_rb_fx/status.md"
+assert_eq "987.6" "$(status_of "$_rb_fx/status.md")" "[대조군] status_of 가 배지의 major.minor 를 읽지 못한다"
 # 규칙 7 의 판정기 — 위 함수 그대로 결함 표본에 먹인다.
 printf '%s\n' '<text class="code" x="1"><tspan>token&#160;&#160;= kc.</tspan><tspan>x()</tspan></text>' \
   '<text class="lang" x="2">Go</text>' > "$_rb_fx/a.svg"
