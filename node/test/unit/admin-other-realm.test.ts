@@ -131,7 +131,7 @@ describe('admin other realm — the name', () => {
     throw new Error('the configuration accepted it')
   }
 
-  it.each([[null], [''], ['  '], ['.'], ['..'], [7]])(
+  it.each([[null], [''], ['  '], ['.'], ['..'], ['a' + String.fromCharCode(0xd800)], [7]])(
     '%j is refused as the configuration refuses it, before any request',
     async (realm) => {
       const expected = configError(realm)

@@ -304,7 +304,15 @@ RSpec.describe KeycloakSdk::Config do
       end
     end
 
-    ["%2e%2e", "a/b", "...", "myrealm"].each do |realm|
+    # Keycloak 에 있을 수 없는 이름이다 — 전에는 바이트 그대로 `%FF` 로 나갔다.
+    ["\xFF", "a\xC3", "\xFF".b].each do |realm|
+      it "refuses #{realm.inspect}, which is not valid UTF-8" do
+        expect { valid(realm: realm) }
+          .to raise_error(KeycloakSdk::ConfigError) { |e| expect(e.message).to eq("realm has no valid UTF-8 encoding") }
+      end
+    end
+
+    ["%2e%2e", "a/b", "...", "myrealm", "\u00E9\u{1F600}", "\u00E9".b].each do |realm|
       it "accepts #{realm.inspect}" do
         expect(valid(realm: realm).realm).to eq(realm)
       end

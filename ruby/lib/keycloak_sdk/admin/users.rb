@@ -62,7 +62,7 @@ module KeycloakSdk
       end
 
       # Maps realm roles to the user. `roles` is an Array of role representations as `roles.get(name)` returns them
-      # (`id` and `name`) — the SDK does not resolve names. An empty Array maps nothing; nil raises TransportError
+      # (`id` and `name`) — the SDK does not resolve names. An empty Array maps nothing; nil or "" raises TransportError
       # before any request.
       def add_realm_roles(user_id, roles)
         request { @conn.post(realm_roles_path(user_id), role_list(roles), &SettleBody::MARK) }
@@ -70,8 +70,8 @@ module KeycloakSdk
       end
 
       # Removes realm role mappings from the user — the same representations `add_realm_roles` takes, sent as the
-      # DELETE body. An empty Array removes nothing; nil raises TransportError before any request (Keycloak would remove
-      # every mapping).
+      # DELETE body. An empty Array removes nothing; nil or "" raises TransportError before any request (Keycloak would
+      # remove every mapping).
       def remove_realm_roles(user_id, roles)
         request { @conn.run_request(:delete, realm_roles_path(user_id), role_list(roles), nil, &SettleBody::MARK) }
         nil
@@ -86,15 +86,15 @@ module KeycloakSdk
 
       # Maps roles of one client to the user. `roles` is an Array of role representations as
       # `clients.get_role(client_uuid, name)` returns them — Keycloak needs both `id` and `name`, and either alone is a
-      # 404. An empty Array maps nothing; nil raises TransportError before any request.
+      # 404. An empty Array maps nothing; nil or "" raises TransportError before any request.
       def add_client_roles(user_id, client_uuid, roles)
         request { @conn.post(client_roles_path(user_id, client_uuid), role_list(roles), &SettleBody::MARK) }
         nil
       end
 
       # Removes role mappings of one client from the user — the same representations `add_client_roles` takes. An empty
-      # Array removes nothing; nil raises TransportError before any request (Keycloak would remove every mapping of that
-      # client).
+      # Array removes nothing; nil or "" raises TransportError before any request (Keycloak would remove every mapping
+      # of that client).
       def remove_client_roles(user_id, client_uuid, roles)
         path = client_roles_path(user_id, client_uuid)
         request { @conn.run_request(:delete, path, role_list(roles), nil, &SettleBody::MARK) }
@@ -155,9 +155,15 @@ module KeycloakSdk
       # ⚠️ 역할 매핑 쓰기의 본문 — nil 이면 Faraday 가 본문을 싣지 않고, Keycloak 26.6 은 본문 없는 매핑 DELETE 에 204 로 답하며
       # 그 경로(realm · 그 client)의 매핑을 **전부** 지운다. 빈 Array 는 json 미들웨어가 `[]` 로 싣는다(아무것도 지우지 않는다).
       def role_list(roles)
-        raise TransportError, NULL_ROLE_LIST, cause: nil if roles.nil?
+        raise TransportError, NULL_ROLE_LIST, cause: nil if roles.nil? || blank_json?(roles)
 
         roles
+      end
+
+      # Faraday 는 String 을 직렬화하지 않고 그대로 싣는다 — 빈 String 은 본문 없는 요청이 되고 `null` 은 nil 의 JSON 이다.
+      # 이미 직렬화한 목록(`"[…]"`)은 지금처럼 나간다.
+      def blank_json?(roles)
+        roles.is_a?(String) && ["", "null"].include?(roles.b.strip)
       end
 
       def user_path(user_id, sub)

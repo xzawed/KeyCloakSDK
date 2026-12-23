@@ -37,6 +37,7 @@ module KeycloakSdk
       end
 
       # The users who are members of the group, with Keycloak's query parameters as keywords (`first:`, `max:` …).
+      # Without `max:` Keycloak returns at most 100.
       def members(group_id, **params)
         path = "admin/realms/#{esc(@realm)}/groups/#{esc(group_id)}/members"
         request { @conn.get(path, params, &SettleBody::LIST) }.body

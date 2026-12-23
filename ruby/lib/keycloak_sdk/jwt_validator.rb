@@ -109,6 +109,7 @@ module KeycloakSdk
 
       reject_symmetric!(token) # ⚠️ before `JWT.decode` — the alg pin and the key lookup are both inside it
       reject_kidless!(token) # the same place, the same reason
+      reject_critical!(token)
 
       payload, = JWT.decode(token, nil, true, decode_options(audience, refetch))
       to_validated(payload)
@@ -189,6 +190,14 @@ module KeycloakSdk
       return if head["kid"].is_a?(String) && !head["kid"].empty?
 
       raise TokenValidationError, "JWT validation failed: unknown kid"
+    end
+
+    # `crit` 는 검증기가 알아야 하는 헤더 매개변수를 부른다(RFC 7515 §4.1.11) — 이 SDK 가 아는 것은 없으므로 값과 무관하게
+    # JWKS 요청 전에 거부한다. ruby-jwt 는 보지 않는다. 토큰이 고른 이름은 싣지 않는다.
+    def reject_critical!(token)
+      return unless header(token).key?("crit")
+
+      raise TokenValidationError, "JWT validation failed: critical header parameters are not supported"
     end
 
     # ruby-jwt 의 `valid_alg?` 처럼 대소문자 없이 견준다.

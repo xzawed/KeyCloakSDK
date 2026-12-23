@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	jose "github.com/go-jose/go-jose/v4"
 )
@@ -197,13 +198,17 @@ func checkRequired(name, val string) error {
 }
 
 // checkRealm is the rule for a realm name an application configures: Config.Realm and AdminClient.ForRealm. A realm of
-// exactly "." or ".." is a dot path segment: it would fold the admin/token URL path onto another resource.
+// exactly "." or ".." is a dot path segment: it would fold the admin/token URL path onto another resource. One that is not
+// valid UTF-8 cannot exist in Keycloak.
 func checkRealm(realm string) error {
 	if err := checkRequired("Realm", realm); err != nil {
 		return err
 	}
 	if realm == "." || realm == ".." {
 		return &ConfigError{Msg: `invalid config: Realm cannot be "." or ".."`}
+	}
+	if !utf8.ValidString(realm) {
+		return &ConfigError{Msg: "invalid config: Realm has no valid UTF-8 encoding"}
 	}
 	return nil
 }

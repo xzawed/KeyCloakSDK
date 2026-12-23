@@ -105,7 +105,7 @@ public sealed class AdminForRealmTests
         await using var kc = KeycloakClient.Create(Config(idp));
         var admin = await kc.AdminAsync();
 
-        foreach (var name in new[] { null!, "", " ", "\t\n", ".", ".." })
+        foreach (var name in new[] { null!, "", " ", "\t\n", ".", "..", "a" + (char)0xD800 })
         {
             var config = Assert.Throws<KeycloakConfigException>(() => (Config(idp) with { Realm = name }).Normalized());
             Assert.Equal(config.Message, Assert.Throws<KeycloakConfigException>(() => admin.ForRealm(name)).Message);

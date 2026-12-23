@@ -86,6 +86,9 @@ public sealed record KeycloakConfig
         // 점 조각은 경로 조립 시 realm 을 접어 없앤다(/admin/users/u1). 정확히 "." / ".." 만 거부 — 서수 비교.
         if (realm is "." or "..")
             throw new KeycloakConfigException($"{nameof(Realm)} cannot be \".\" or \"..\"");
+        // 짝 없는 서로게이트는 UTF-8 이 없다 — Encoding.UTF8 은 U+FFFD 로 바꿔 다른 realm 의 이름을 내보냈다.
+        if (!AdminPathSegment.IsEncodable(realm))
+            throw new KeycloakConfigException($"{nameof(Realm)} has no valid UTF-8 encoding");
     }
 
     private KeycloakConfig NormalizedCore(bool requireClientId)

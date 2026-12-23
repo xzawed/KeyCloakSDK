@@ -79,7 +79,7 @@ RSpec.describe KeycloakSdk::Admin::AdminClient do
     end
   end
 
-  [nil, "", "  ", ".", ".."].each do |realm|
+  [nil, "", "  ", ".", "..", "a\xFF"].each do |realm|
     it "refuses #{realm.inspect} as the configuration does, before any request", :aggregate_failures do
       admin = KeycloakSdk::KeycloakClient.new(spec.config).admin
       refused = spec.error { admin.for_realm(realm) }

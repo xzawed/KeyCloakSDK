@@ -345,6 +345,21 @@ func TestConfigServerURLVectors(t *testing.T) {
 	}
 }
 
+// A realm name that is not valid UTF-8 cannot exist in Keycloak; its bytes went out percent-encoded (%FF).
+func TestConfigRealmInvalidUTF8(t *testing.T) {
+	for _, realm := range []string{"\xff", "a\xc3", "\xed\xa0\x80"} {
+		c := Config{ServerURL: "https://kc", Realm: realm, ClientID: "c"}
+		var ce *ConfigError
+		if err := c.validate(); !errors.As(err, &ce) || ce.Msg != "invalid config: Realm has no valid UTF-8 encoding" {
+			t.Errorf("realm %q: got %v", realm, err)
+		}
+	}
+	c := Config{ServerURL: "https://kc", Realm: "\u00e9\U0001f600\ufffd", ClientID: "c"}
+	if err := c.validate(); err != nil {
+		t.Errorf("a realm of valid UTF-8 must stay accepted: %v", err)
+	}
+}
+
 func TestConfigRealmDotSegment(t *testing.T) {
 	for _, realm := range []string{".", ".."} {
 		c := Config{ServerURL: "https://kc", Realm: realm, ClientID: "c"}

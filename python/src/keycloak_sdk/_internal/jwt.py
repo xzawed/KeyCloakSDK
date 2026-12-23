@@ -15,7 +15,12 @@ from collections.abc import Collection
 from typing import Any, Literal
 
 from joserfc import jwt as _jwt
-from joserfc.errors import InvalidKeyIdError, MissingKeyError, UnsupportedAlgorithmError
+from joserfc.errors import (
+    InvalidKeyIdError,
+    InvalidPayloadError,
+    MissingKeyError,
+    UnsupportedAlgorithmError,
+)
 from joserfc.jwk import KeySet
 from joserfc.jws import JWSRegistry
 from joserfc.util import json_b64decode
@@ -58,6 +63,7 @@ _ID_TYP = "ID"
 #: 못했으면 `UNKNOWN_KID_RATE_LIMITED` 다(rust `jwks.rs` 와 같은 문구).
 UNKNOWN_KID = "unknown kid"
 UNKNOWN_KID_RATE_LIMITED = "unknown kid (refetch rate-limited)"
+PAYLOAD_NOT_OBJECT = "JWT payload is not a JSON object"
 
 #: 검증하는 토큰의 종류 — 공통 검사(서명 · iss · aud · exp · nbf) 뒤에 붙는 검사가 종류마다 갈린다.
 #: `access` 는 typ 허용 목록(`_ACCESS_TOKEN_TYPES`)을, `id_token` 은 typ 허용 목록
@@ -111,6 +117,16 @@ def refuse_missing_kid(token: str, allowed_algs: Collection[str]) -> None:
     kid = header.get("kid")
     if isinstance(alg, str) and alg in allowed_algs and not (isinstance(kid, str) and kid):
         raise TokenKeyError(UNKNOWN_KID)
+
+
+def refuse_critical_header(token: str) -> None:
+    """`crit` 가 있는 헤더를 **키를 찾기 전에** 거부한다.
+
+    `crit` 는 검증기가 알아야 하는 헤더 매개변수를 부르고(RFC 7515 §4.1.11) 이 SDK 가 아는 것은
+    없다. 토큰이 고른 이름은 싣지 않는다. `refuse_missing_kid` 바로 뒤, 같은 세 자리가 부른다.
+    """
+    if "crit" in _header(token):
+        raise TokenValidationError("critical header parameters are not supported")
 
 
 def _header(token: str | bytes) -> dict[str, Any]:
@@ -200,13 +216,19 @@ class JwtValidator:
         check_token_size(token)
         refuse_hs_algorithm(token, self._algs)
         refuse_missing_kid(token, self._algs)
+        refuse_critical_header(token)
         decoded = self._decode(token, key_set)
         if isinstance(decoded, TokenValidationError):
             # ⚠️ `except` 블록 **밖**에서 던진다 — 안에서 던지면 `from None` 이어도 `__context__` 에
             # joserfc 예외가 남고, 그 메시지가 kid · alg 를 그대로(CR LF 까지) 싣는다.
             raise decoded
 
-        claims: dict[str, Any] = dict(decoded.claims)
+        # joserfc 1.8 앞 판은 유효한 JSON 이면 무엇이든 준다(1.8 부터는 `InvalidPayloadError` —
+        # `_decode`) — `dict()` 는 이름 · 값 쌍의 목록도 읽었다.
+        payload: object = decoded.claims
+        if not isinstance(payload, dict):
+            raise TokenValidationError(PAYLOAD_NOT_OBJECT)
+        claims: dict[str, Any] = dict(payload)
         # 클레임 검사는 변환하지 않고 타입을 먼저 본다(`_instant`) — 예전의 `float(exp)` 는 문자열을
         # 받아 주고(`"9999999999"`) 그 밖의 값에서 값을 인용하는 raw 예외를 던져 `Malformed claim
         # value` 로 덮었다. 이제 거부는 전부 고정 문구의 `TokenValidationError` 다.
@@ -227,7 +249,7 @@ class JwtValidator:
             claims=claims,
         )
 
-    def _decode(self, token: str, key_set: KeySet) -> _jwt.Token | TokenSignatureError:
+    def _decode(self, token: str, key_set: KeySet) -> _jwt.Token | TokenValidationError:
         """joserfc 디코드 — 실패는 던지지 않고 SDK 거부로 **돌려준다**(던지는 자리는 호출자다).
 
         거부는 종류마다 고정 문구이고 원인을 달지 않는다: joserfc 의 메시지는 토큰이 고른 값을
@@ -243,6 +265,8 @@ class JwtValidator:
         except UnsupportedAlgorithmError:
             # 허용 목록 밖의 alg(joserfc 레지스트리가 모르거나 핀 밖) — 재조회해도 소용없다.
             return TokenSignatureError("algorithm not allowed")
+        except InvalidPayloadError:  # 서명은 맞았다 — 서명 실패로 분류하지 않는다
+            return TokenValidationError(PAYLOAD_NOT_OBJECT)
         except Exception:
             # 서명 불일치·미서명·기형 등 — 재조회해도 소용없는 실패
             return TokenSignatureError("JWT signature/algorithm validation failed")

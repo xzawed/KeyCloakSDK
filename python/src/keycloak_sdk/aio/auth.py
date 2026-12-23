@@ -37,6 +37,7 @@ from .._internal.jwt import (
     JwtValidator,
     TokenKind,
     check_token_size,
+    refuse_critical_header,
     refuse_hs_algorithm,
     refuse_missing_kid,
 )
@@ -384,6 +385,7 @@ class AsyncAuthClient:
         check_token_size(token)
         refuse_hs_algorithm(token, self._config.signature_algorithms)
         refuse_missing_kid(token, self._config.signature_algorithms)
+        refuse_critical_header(token)
         key_set = await self._load_jwks()
         validator = JwtValidator(
             issuer=self._endpoints.issuer,

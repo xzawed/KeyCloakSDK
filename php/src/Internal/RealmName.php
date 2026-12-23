@@ -23,5 +23,9 @@ final class RealmName
         if ($realm === '.' || $realm === '..') {
             throw new KeycloakConfigError('realm cannot be "." or ".."');
         }
+        // Keycloak 에 있을 수 없는 이름이다 — rawurlencode 는 바이트 그대로 `%FF` 로 내보냈다(경로 조각은 PathSegment 가 같은 식으로 거부한다).
+        if (preg_match('//u', $realm) !== 1) {
+            throw new KeycloakConfigError('realm has no valid UTF-8 encoding');
+        }
     }
 }

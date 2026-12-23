@@ -49,6 +49,20 @@ internal static class AdminPathSegment
         return PercentEncode(bytes, keepApostrophe: false);
     }
 
+    /// <summary>Whether <paramref name="value"/> has a UTF-8 encoding — false when it holds an unpaired surrogate.</summary>
+    internal static bool IsEncodable(string value)
+    {
+        try
+        {
+            _ = Strict.GetByteCount(value);
+            return true;
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+    }
+
     /// <summary><paramref name="bytes"/> with RFC 3986 unreserved (<c>A-Z a-z 0-9 - . _ ~</c>) kept — and <c>'</c> too when
     /// <paramref name="keepApostrophe"/> — and every other byte as uppercase <c>%XX</c>. The one encoder behind
     /// <see cref="Encode"/> (admin paths) and <see cref="OidcEndpoints.IssuerSegment"/> (the realm in <c>iss</c>), which

@@ -290,6 +290,11 @@ func (v *Validator) Validate(ctx context.Context, token string) (*ValidatedToken
 	if kid == "" {
 		return nil, &TokenValidationError{Msg: "key: " + errUnknownKid.Error(), Cause: errUnknownKid}
 	}
+	// crit names header parameters the verifier must understand (RFC 7515 §4.1.11). This SDK understands none, so a header
+	// that has one is refused; go-jose accepts the name it knows (b64). The names are the token's, so they are not quoted.
+	if _, ok := parsed.Headers[0].ExtraHeaders["crit"]; ok {
+		return nil, &TokenValidationError{Msg: "critical header parameters are not supported"}
+	}
 
 	key, err := v.resolveKey(ctx, kid)
 	if err != nil {

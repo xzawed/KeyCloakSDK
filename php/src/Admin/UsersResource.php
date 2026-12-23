@@ -83,6 +83,8 @@ final class UsersResource
      * ⚠️ Keycloak matches `username` (and `search`) as a **substring** unless the criteria set `exact` — `username: 'al'`
      * finds `alice` too. For one user by exact username use {@see self::findByUsername()}.
      *
+     * ⚠️ Without `max` in the criteria Keycloak returns at most 100 users. To read them all, page with `first` and `max`.
+     *
      * ⚠️ The search criteria go into the query — just as the cause copy strips the URL's query, they are hidden from a
      * failure error's trace arguments too (findIdByUsername and findByUsername as well).
      */

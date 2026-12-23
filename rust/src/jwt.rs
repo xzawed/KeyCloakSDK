@@ -234,6 +234,13 @@ impl JwtValidator {
             .as_deref()
             .filter(|k| !k.is_empty())
             .ok_or_else(|| KeycloakError::TokenValidation("missing kid".into()))?;
+        // `crit` 는 검증기가 알아야 하는 머리 매개변수를 부른다(RFC 7515 §4.1.11) — 이 SDK 가 아는 것은 없으므로 있으면
+        // 거부한다. jsonwebtoken 은 읽기만 하고 보지 않는다. 토큰이 고른 이름은 싣지 않는다.
+        if header.crit.is_some() {
+            return Err(KeycloakError::TokenValidation(
+                "critical header parameters are not supported".into(),
+            ));
+        }
 
         // (2) JWKS에서 kid로 키 → DecodingKey (키셋 수명 300초 · 그 안에서는 미해결 kid만 DoS-safe 재조회).
         let jwk = self.jwks.get_key(kid).await?;
@@ -273,6 +280,12 @@ impl JwtValidator {
             serde_json::Value::Object(m) => m.into_iter().collect(),
             _ => std::collections::BTreeMap::new(),
         };
+        // ⚠️ iss 는 문자열이어야 한다 — jsonwebtoken 은 배열이면 원소 하나만 맞아도 받는다.
+        if claims.get("iss").and_then(serde_json::Value::as_str) != Some(self.issuer.as_str()) {
+            return Err(KeycloakError::TokenValidation(
+                "token verification failed: issuer mismatch".into(),
+            ));
+        }
         let str_claim = |k: &str| claims.get(k).and_then(|x| x.as_str()).map(String::from);
         Ok(ValidatedToken {
             subject: str_claim("sub").unwrap_or_default(),
@@ -2052,5 +2065,92 @@ mod tests {
                 other => panic!("id_token {kid:?}: want missing kid, got {other:?}"),
             }
         }
+    }
+
+    /// 등록부 jwt-signed-token-divergences — `crit` 는 값과 무관하게 JWKS 요청 전에 거부한다(RFC 7515 §4.1.11). 배열이 아닌
+    /// 값은 jsonwebtoken 의 머리 해석이 거부하고, `null` 만 부재와 같게 읽힌다. 전에는 서명된 토큰이면 받았다.
+    #[tokio::test]
+    async fn jwt_shape_crit_header_is_refused_before_any_jwks_request() {
+        let fx = make_key();
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/certs"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys":[fx.jwk]})))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let cfg = KeycloakConfig::new("http://kc:8080", "it-realm", "it-client").unwrap();
+        let store = JwksStore::new(
+            format!("{}/certs", server.uri()),
+            reqwest::Client::new(),
+            60,
+        );
+        let v = JwtValidator::new(&cfg, &OidcEndpoints::new(&cfg), store).unwrap();
+        let ek = EncodingKey::from_rsa_pem(fx.priv_pem.as_bytes()).unwrap();
+        for crit in [vec!["exp"], vec!["x\r\nforged"], vec!["b64"], vec![]] {
+            let signed = |typ: &str| {
+                let mut c = good_claims();
+                c["typ"] = json!(typ);
+                c["azp"] = json!("it-client");
+                let mut h = Header::new(Algorithm::RS256);
+                h.kid = Some("test-kid".into());
+                h.crit = Some(crit.iter().map(|s| (*s).to_string()).collect());
+                encode(&h, &c, &ek).unwrap()
+            };
+            let want = "critical header parameters are not supported";
+            match v.validate(&signed("Bearer")).await {
+                Err(KeycloakError::TokenValidation(m)) => assert_eq!(m, want, "{crit:?}"),
+                other => panic!("access {crit:?}: want a refusal, got {other:?}"),
+            }
+            match v.validate_id_token(&signed("ID"), "it-client").await {
+                Err(KeycloakError::TokenValidation(m)) => assert_eq!(m, want, "{crit:?}"),
+                other => panic!("id_token {crit:?}: want a refusal, got {other:?}"),
+            }
+        }
+    }
+
+    /// `iss` 는 문자열이어야 한다(RFC 7519 §4.1.1) — jsonwebtoken 은 배열이면 원소 하나가 맞아도 받았고, `issuer` 는 빈
+    /// 문자열로 소비자에게 갔다.
+    #[tokio::test]
+    async fn jwt_shape_iss_exp_and_payload_types_are_checked() {
+        let fx = make_key();
+        let v = validator_for(&fx).await;
+        let iss = "http://kc:8080/realms/it-realm";
+        for bad in [
+            json!([iss]),
+            json!([iss, "http://evil"]),
+            json!({ "a": iss }),
+        ] {
+            let mut c = good_claims();
+            c["iss"] = bad.clone();
+            c["azp"] = json!("it-client");
+            let access = v.validate(&sign(&fx, c.clone(), "test-kid")).await;
+            c["typ"] = json!("ID");
+            let id = v
+                .validate_id_token(&sign(&fx, c, "test-kid"), "it-client")
+                .await;
+            for got in [access, id] {
+                assert!(
+                    matches!(got, Err(KeycloakError::TokenValidation(_))),
+                    "{bad}: {got:?}"
+                );
+            }
+        }
+        // 수가 아닌 exp · 객체가 아닌 페이로드도 받지 않는다(jsonwebtoken 이 거부한다 — 고정해 둔다).
+        let mut c = good_claims();
+        c["exp"] = json!("9999999999");
+        for bad in [c, json!(7), json!("text"), json!(null), json!([])] {
+            let got = v.validate(&sign(&fx, bad.clone(), "test-kid")).await;
+            assert!(
+                matches!(got, Err(KeycloakError::TokenValidation(_))),
+                "{bad}: {got:?}"
+            );
+        }
+        // 대조 — 같은 토큰의 문자열 iss 는 받는다.
+        assert!(
+            v.validate(&sign(&fx, good_claims(), "test-kid"))
+                .await
+                .is_ok()
+        );
     }
 }

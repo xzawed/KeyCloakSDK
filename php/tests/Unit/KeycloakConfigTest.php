@@ -437,6 +437,21 @@ final class KeycloakConfigTest extends TestCase
         (static fn (): KeycloakConfig => new KeycloakConfig(serverUrl: 'http://[]:8080', realm: 'r', clientId: 'c'))();
     }
 
+    /** Keycloak 에 있을 수 없는 이름이다 — 전에는 바이트 그대로 `%FF` 로 나갔다. */
+    public function testConfigRealmInvalidUtf8Rejected(): void
+    {
+        foreach (["\xff", "a\xc3", "\xed\xa0\x80"] as $realm) {
+            try {
+                (static fn (): KeycloakConfig => new KeycloakConfig(serverUrl: 'https://kc:8080', realm: $realm, clientId: 'c'))();
+                self::fail('a realm that is not valid UTF-8 must be rejected at config time: ' . bin2hex($realm));
+            } catch (KeycloakConfigError $e) {
+                self::assertSame('realm has no valid UTF-8 encoding', $e->getMessage());
+            }
+        }
+        $valid = "\u{e9}\u{1f600}\u{fffd}";
+        self::assertSame($valid, (new KeycloakConfig(serverUrl: 'https://kc:8080', realm: $valid, clientId: 'c'))->realm);
+    }
+
     /** @return iterable<string, array{string}> */
     public static function dotSegmentRealms(): iterable
     {

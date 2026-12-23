@@ -189,6 +189,8 @@ internal object ConfigRules {
         if (realm.isBlank()) throw KeycloakConfigException("Missing required config: realm")
         // ⚠️ 정확히 "." · ".." 는 /admin/realms/{realm} · /realms/{realm}/… 경로를 접는다(admin 인자 쪽 규칙과 동형).
         if (realm == "." || realm == "..") throw KeycloakConfigException("realm cannot be \".\" or \"..\"")
+        // 짝 없는 서로게이트 — Keycloak 에 있을 수 없는 이름이고, toByteArray 는 '?' 로 바꿔 다른 realm 을 부른다.
+        if (!Charsets.UTF_8.newEncoder().canEncode(realm)) throw KeycloakConfigException("realm has no valid UTF-8 encoding")
     }
 
     // 비어 있지 않은 serverUrl(requireServerUrlPresent 를 지난 값)을 검사하고 정규형을 돌려준다.

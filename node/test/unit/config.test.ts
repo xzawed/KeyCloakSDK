@@ -313,6 +313,19 @@ describe('defineConfig', () => {
     expect(build).toThrow(new KeycloakConfigError('realm cannot be "." or ".."'))
   })
 
+  // 짝 없는 서로게이트는 UTF-8 이 없다 — TextEncoder 가 U+FFFD 로 바꿔 다른 realm 의 이름을 내보냈다.
+  it('config realm 에 UTF-8 이 없으면 설정 단계에서 거부한다', () => {
+    const config = (realm: string) =>
+      defineConfig({ serverUrl: 'https://kc', realm, clientId: 'c' })
+    for (const bad of [String.fromCharCode(0xd800), 'a' + String.fromCharCode(0xdc00)]) {
+      expect(() => config(bad)).toThrow(
+        new KeycloakConfigError('realm has no valid UTF-8 encoding'),
+      )
+    }
+    const ok = String.fromCodePoint(0x1f600, 0xfffd, 0xe9)
+    expect(config(ok).realm).toBe(ok)
+  })
+
   it.each(['%2e%2e', 'a/b', '...', 'myrealm'])(
     'config realm dot segment 닮은 값 %j 는 받는다',
     (realm) => {

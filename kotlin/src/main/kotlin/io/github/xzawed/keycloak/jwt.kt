@@ -460,6 +460,12 @@ private class KeySelector(
             refused(context, "unknown kid")
             return emptyList()
         }
+        // crit 는 검증기가 알아야 하는 머리 매개변수를 부른다(RFC 7515 §4.1.11) — 이 SDK 가 아는 것은 없으므로 있으면 거부한다.
+        // Nimbus 는 제가 아는 이름(b64)이면 받았다. 토큰이 고른 이름은 싣지 않는다.
+        if (header.criticalParams != null) {
+            refused(context, "critical header parameters are not supported")
+            return emptyList()
+        }
         val found =
             try {
                 nimbus.selectJWSKeys(header, context)

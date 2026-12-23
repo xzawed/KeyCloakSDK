@@ -428,6 +428,10 @@ export function requireRealm(realm: string): void {
   if (realm === '.' || realm === '..') {
     throw new KeycloakConfigError('realm cannot be "." or ".."')
   }
+  // 짝 없는 서로게이트 — Keycloak 에 있을 수 없는 이름이고, TextEncoder 는 U+FFFD 로 바꿔 다른 realm 을 부른다.
+  if (/\p{Surrogate}/u.test(realm)) {
+    throw new KeycloakConfigError('realm has no valid UTF-8 encoding')
+  }
 }
 
 function buildConfig(input: KeycloakConfigInput, requireClientId: boolean): KeycloakConfig {

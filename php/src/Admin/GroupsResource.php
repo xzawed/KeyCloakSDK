@@ -64,6 +64,8 @@ final class GroupsResource
     /**
      * The group's member users (`GET …/groups/{id}/members`); the criteria (`first`, `max`, …) go into the query, as in
      * `users()->search()`. The id is one encoded path segment, as in `get()`.
+     *
+     * ⚠️ Without `max` in the criteria Keycloak returns at most 100 users. To read them all, page with `first` and `max`.
      */
     public function members(string $groupId, #[\SensitiveParameter] ?Criteria $criteria = null): UserCollection
     {
