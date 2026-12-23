@@ -1,4 +1,4 @@
 langs: java python node go dotnet php rust ruby kotlin
 section: Security
 ---
-`crit` 가 있는 JWT 머리를 아홉 언어 모두 거부한다(RFC 7515 §4.1.11 — 이 SDK 가 처리하는 확장 매개변수는 없다). 전에는 realm 키로 서명된 토큰이면 PHP · Rust · .NET · Ruby 는 무엇이 적혀 있든, Java · Kotlin · Go · Node · Python 은 `b64` 면 받을 수 있었다. 기본 설정의 Keycloak 은 `crit` 를 쓰지 않으므로 그 토큰은 달라지지 않는다.
+`crit` 가 있는 JWT 머리를 아홉 언어 모두 거부한다(RFC 7515 §4.1.11 — 이 SDK 가 처리하는 확장 매개변수는 없다 · 아무것도 부르지 않는 `null` 은 Java · Kotlin · Go · Rust 에서 「없음」과 같다). 전에는 realm 키로 서명된 토큰이면 PHP · Rust · .NET · Ruby 는 무엇이 적혀 있든, Java · Kotlin · Go · Node · Python 은 `b64` 면 받을 수 있었다. 기본 설정의 Keycloak 은 `crit` 를 쓰지 않으므로 그 토큰은 달라지지 않는다.

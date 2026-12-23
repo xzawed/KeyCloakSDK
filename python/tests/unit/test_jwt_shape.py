@@ -1,7 +1,8 @@
 """서명된 페이로드가 JSON 객체가 아니면 `TokenValidationError` 다
 (등록부 jwt-signed-token-divergences).
 
-joserfc 는 유효한 JSON 이면 무엇이든 `claims` 로 준다. 수정 전 `dict(decoded.claims)` 는
+joserfc 1.8 앞 판은 유효한 JSON 이면 무엇이든 `claims` 로 준다(1.8 은 제가 거부한다).
+수정 전 `dict(decoded.claims)` 는
 수 · 문자열 · 목록에서 raw `TypeError` · `ValueError` 를 냈고, 이름 · 값 쌍의
 목록(`[["iss", …], …]`)은 클레임으로 **읽었다**.
 """
@@ -17,6 +18,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
 from cryptography.hazmat.primitives.hashes import SHA256
 from joserfc.jwk import KeySet, RSAKey
+from joserfc.jwt import Token
 from joserfc.util import urlsafe_b64encode
 
 from keycloak_sdk._internal.jwt import JwtValidator
@@ -45,7 +47,7 @@ def _validate(payload: str, **header: object) -> object:
 
 @pytest.mark.parametrize(
     "payload",
-    ["7", '"text"', "null", "true", "[]", "[1]", '["ab"]', json.dumps(list(_CLAIMS.items()))],
+    ["{", "7", '"text"', "null", "true", "[]", "[1]", '["ab"]', json.dumps(list(_CLAIMS.items()))],
 )
 def test_payload_that_is_not_an_object_is_refused(payload: str) -> None:
     with pytest.raises(TokenValidationError) as refused:
@@ -55,6 +57,17 @@ def test_payload_that_is_not_an_object_is_refused(payload: str) -> None:
     assert str(refused.value) == "JWT payload is not a JSON object"
     assert refused.value.__cause__ is None
     assert refused.value.__context__ is None
+
+
+def test_claims_that_are_not_an_object_are_refused_on_any_joserfc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """joserfc 1.8 앞 판의 모양 — 설치된 판과 무관하게 이 갈래를 잰다."""
+    pairs: Any = list(_CLAIMS.items())
+    token = _signed(json.dumps(_CLAIMS))
+    monkeypatch.setattr("joserfc.jwt.decode", lambda *_a, **_k: Token({}, pairs))
+    with pytest.raises(TokenValidationError, match="JWT payload is not a JSON object"):
+        JwtValidator(issuer=ISSUER, audience="app").validate(token, KeySet([_KEY]))
 
 
 _CRIT: list[dict[str, object]] = [

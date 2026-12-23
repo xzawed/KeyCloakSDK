@@ -1,4 +1,4 @@
 langs: python node dotnet php rust
 section: Security
 ---
-서명된 토큰의 클레임 모양을 나머지 언어와 맞춘다. `exp` 는 유한한 JSON 수여야 한다 — Node · PHP 는 `1e400` 을 만료되지 않는 토큰으로, PHP · .NET 은 문자열 `exp` 를 받았다. `iss` 는 문자열이어야 한다 — Rust 는 맞는 값이 든 배열도 받았다. 페이로드가 JSON 객체가 아니면 `TokenValidationError` 다 — Python 은 raw `TypeError` · `ValueError` 를 냈고 이름 · 값 쌍의 목록은 클레임으로 읽었다.
+서명된 토큰의 클레임 모양을 나머지 언어와 맞춘다. `exp` 는 유한한 JSON 수여야 한다 — Node · PHP 는 `1e400` 을 만료되지 않는 토큰으로, PHP · .NET 은 문자열 `exp` 를 받았다. `iss` 는 문자열이어야 한다 — Rust 는 맞는 값이 든 배열도 받았다. 페이로드가 JSON 객체가 아니면 `TokenValidationError` 다 — Python 은 joserfc 1.8 앞 판에서 raw `TypeError` · `ValueError` 를 냈고 이름 · 값 쌍의 목록은 클레임으로 읽었다.
