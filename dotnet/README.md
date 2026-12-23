@@ -98,19 +98,37 @@ Admin failures surface as `KeycloakNotFoundException` / `KeycloakConflictExcepti
 
 `Users.SearchAsync(username)` is Keycloak's substring match (`"al"` also finds `sally`). For the one user with exactly that username use `Users.FindByUsernameAsync(username)`: `null` when there is none, and `KeycloakConflictException` if the server ever returns two.
 
-Client roles, the client secret, and a user's password and sessions are on the same facade (`clientUuid` is the client's internal id, not its `clientId`):
+Role mappings and group membership go through the facade too. Pass the role as `Roles.GetAsync` returns it (the SDK does not resolve names); `RealmRolesAsync` lists the user's direct realm role mappings only, not roles reached through a composite or a group. `GroupsAsync` and `Groups.MembersAsync` default to `first = 0`, `max = 100`:
+
+```csharp
+var realmRole = await admin.Roles.GetAsync("editor");
+await admin.Users.AddRealmRolesAsync(userId, new[] { realmRole }); // RemoveRealmRolesAsync takes the same array
+var mapped = await admin.Users.RealmRolesAsync(userId);
+await admin.Users.JoinGroupAsync(userId, groupId);                 // LeaveGroupAsync(userId, groupId) undoes it
+var groups = await admin.Users.GroupsAsync(userId);
+var members = await admin.Groups.MembersAsync(groupId);
+```
+
+Client roles, the client secret, and a user's password, credentials and sessions are on the same facade (`clientUuid` is the client's internal id, not its `clientId`):
 
 ```csharp
 await admin.Clients.CreateRoleAsync(clientUuid, new RoleRepresentation { Name = "reader" });
 // Map the representation a lookup returned: Keycloak needs both its Id and its Name.
 var role = await admin.Clients.GetRoleAsync(clientUuid, "reader");
-await admin.Users.AddClientRolesAsync(userId, clientUuid, new[] { role });
+await admin.Users.AddClientRolesAsync(userId, clientUuid, new[] { role }); // RemoveClientRolesAsync takes the same array
+var direct = await admin.Users.ClientRolesAsync(userId, clientUuid);       // direct mappings only
+var listed = await admin.Clients.RolesAsync(clientUuid);                   // also UpdateRoleAsync, DeleteRoleAsync
 
 await admin.Users.ResetPasswordAsync(userId, newPassword, temporary: true); // must be changed at the next login
 await admin.Users.LogoutAsync(userId);                                      // ends all of the user's sessions
 
+var current = (await admin.Clients.GetSecretAsync(clientUuid)).Value;       // null for a public client
 var secret = (await admin.Clients.RegenerateSecretAsync(clientUuid)).Value; // the old secret stops working at once
+var stored = await admin.Users.CredentialsAsync(userId);                    // DeleteCredentialAsync(userId, credentialId)
+var online = await admin.Users.SessionsAsync(userId);                       // online sessions only
 ```
+
+An empty role list changes nothing; the four mapping writes refuse `null` with `ArgumentNullException` before sending anything, because Keycloak answers a removal without a list by removing every mapping of that kind (realm, or that client).
 
 `ForRealm` gives the same `Users`, `Clients`, `Roles` and `Groups` for another realm:
 

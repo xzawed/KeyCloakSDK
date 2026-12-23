@@ -154,7 +154,21 @@ The Admin representation types (`UserRepresentation`, `ClientRepresentation`, `R
 `RoleRepresentation`, `GroupRepresentation`, `CredentialRepresentation`, `UserSessionRepresentation`) are re-exported from `keycloak_sdk::types`, so the `keycloak`
 crate does not need to be a direct dependency of your project.
 
-Client roles, the client secret, and a user's password and sessions are on the same facade:
+`search_users` matches `username` as a substring. For one user by exact username use `find_user_by_username(username)`: `Ok(None)` when there is none, and `Admin(AdminError::Conflict)` if Keycloak ever returns two.
+
+Role mappings and group membership go through the facade too. Pass the role as `get_role` returns it (the SDK does not resolve names); `user_realm_roles` lists the user's direct realm role mappings only, not roles reached through a composite or a group. `user_groups` and `group_members` take `first` and `max`, and both are required:
+
+```rust
+let admin = client.admin();
+let role = admin.get_role("editor").await?;
+admin.add_user_realm_roles(&user_id, vec![role]).await?; // remove_user_realm_roles takes the same Vec
+let roles = admin.user_realm_roles(&user_id).await?;
+admin.join_group(&user_id, &group_id).await?; // leave_group(user_id, group_id) undoes it
+let groups = admin.user_groups(&user_id, 0, 100).await?;
+let members = admin.group_members(&group_id, 0, 100).await?;
+```
+
+Client roles, the client secret, and a user's password, credentials and sessions are on the same facade. `client_uuid` is the client's internal id, not its `clientId`. `client_roles` takes `first` and `max`, the same contract as `user_groups`:
 
 ```rust
 use keycloak_sdk::types::RoleRepresentation;
@@ -163,13 +177,20 @@ let admin = client.admin();
 admin.create_client_role(&client_uuid, RoleRepresentation { name: Some("reader".into()), ..Default::default() }).await?;
 // Map the representation a lookup returned: Keycloak needs both its id and its name.
 let role = admin.get_client_role(&client_uuid, "reader").await?;
-admin.add_user_client_roles(&user_id, &client_uuid, vec![role]).await?;
+admin.add_user_client_roles(&user_id, &client_uuid, vec![role]).await?; // remove_user_client_roles takes the same Vec
+let direct = admin.user_client_roles(&user_id, &client_uuid).await?;    // direct mappings only
+let listed = admin.client_roles(&client_uuid, 0, 100).await?;           // also update_client_role, delete_client_role
 
 admin.reset_user_password(&user_id, &new_password, true).await?; // true: must be changed at the next login
 admin.logout_user(&user_id).await?;                              // ends all of the user's sessions
 
+let current = admin.get_client_secret(&client_uuid).await?.value;       // None for a public client
 let secret = admin.regenerate_client_secret(&client_uuid).await?.value; // the old secret stops working at once
+let stored = admin.user_credentials(&user_id).await?;                   // delete_user_credential(user_id, credential_id)
+let online = admin.user_sessions(&user_id).await?;                      // online sessions only
 ```
+
+An empty role `Vec` changes nothing. Keycloak answers a removal whose body is missing or `null` by removing every mapping of that kind (realm, or that client); the facade always sends a JSON array, so `vec![]` removes nothing.
 
 `CredentialRepresentation` is the `keycloak` crate's type and its `Debug` prints the secret, so do not log it.
 
