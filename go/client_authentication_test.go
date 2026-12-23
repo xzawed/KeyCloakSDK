@@ -45,7 +45,7 @@ func newClientAuthIdP(t *testing.T) *clientAuthIdP {
 	mux := http.NewServeMux()
 	mux.HandleFunc(base+"/token", func(w http.ResponseWriter, r *http.Request) {
 		site := "token:" + r.PostFormValue("grant_type")
-		if strings.Contains(r.Header.Get("User-Agent"), "resty") { // gocloak's client — the admin lane's own grant
+		if r.PostFormValue("response_type") == "token" { // gocloak's form — the admin lane's own grant
 			site = "admin:" + r.PostFormValue("grant_type")
 		}
 		record(site, r)

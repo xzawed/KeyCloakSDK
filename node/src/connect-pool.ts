@@ -1,5 +1,6 @@
 import { Agent } from 'undici'
 import type { KeycloakTlsConfig } from './config.js'
+import { identified } from './user-agent.js'
 
 /**
  * The connection pool one SDK client owns, built with `connectTimeoutMs` as its connect timeout (registry
@@ -43,9 +44,9 @@ export class ConnectPool {
     this.#agent = new Agent({ connect })
   }
 
-  /** `init` with this pool as the fetch `dispatcher` — a new object; `init` is not changed. */
+  /** `init` with this pool as the fetch `dispatcher` and the SDK's `User-Agent` — a new object; `init` is not changed. */
   init<T extends RequestInit>(init: T): T {
-    return { ...init, dispatcher: this.#agent }
+    return { ...identified(init), dispatcher: this.#agent }
   }
 
   /**

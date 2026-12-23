@@ -419,6 +419,10 @@ type wireScrubTransport struct{ base http.RoundTripper }
 
 func (t wireScrubTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
+	if _, set := req.Header["User-Agent"]; !set { // x/oauth2 and the SDK's own requests set none; the admin lane has one
+		req = req.Clone(ctx) // a RoundTripper must not change the request it is handed
+		req.Header.Set("User-Agent", userAgent())
+	}
 	slot := belowHTTPSlotOf(ctx)
 	slot.began(req)
 	resp, err := t.base.RoundTrip(req)

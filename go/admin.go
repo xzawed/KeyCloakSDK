@@ -63,7 +63,8 @@ func newAdminTransport(cfg Config) (*gocloak.GoCloak, *http.Transport) {
 	tr := cfg.transport()
 	// The pooled transport stays in AdminClient.tr for Close; requests go through the wire scrub (cause.go), and responses
 	// through the body bounds (adminbody.go — resty reads every body to its end).
-	gc.RestyClient().SetTimeout(time.Duration(cfg.ReadTimeout) * time.Millisecond).SetTransport(adminBodyTransport{wireScrubTransport{tr}})
+	// The User-Agent is set on the resty client, not below it, so a consumer can replace it there through Raw().
+	gc.RestyClient().SetHeader("User-Agent", userAgent()).SetTimeout(time.Duration(cfg.ReadTimeout) * time.Millisecond).SetTransport(adminBodyTransport{wireScrubTransport{tr}})
 	// SSRF hardening for the admin lane. resty owns its own *http.Client, so Config.httpClient()'s
 	// CheckRedirect never reached admin requests — including LoginClient, which carries the client
 	// secret. ⚠️ This lane uses the **erroring** mode (see config.go): gocloak's error test is

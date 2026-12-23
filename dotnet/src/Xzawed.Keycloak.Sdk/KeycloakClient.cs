@@ -42,6 +42,7 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
             // with ResponseContentRead) — this bounds that buffer. Measured before: a usable token followed by 32 MiB of
             // whitespace was accepted on every lane (peak 35 → 195 MB). Not on the admin client: it is built separately.
             MaxResponseContentBufferSize = AuthClient.MaxTokenResponseBytes,
+            DefaultRequestHeaders = { UserAgent = { HttpTransport.UserAgent } },
         };
         // FrontendUrl(있으면)는 issuer · 인가 엔드포인트만 옮긴다 — 토큰 · introspection · logout · JWKS 는 ServerUrl 에 남는다.
         var ep = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm, cfg.FrontendUrl);

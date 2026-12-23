@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 298건 (열림 23)
+## C. 품질 부채 — 298건 (열림 22)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -278,7 +278,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `kotlin-oidc-endpoints-raw-server-url` **[L/S · 닫힘 2026-12-14]** 2문자열 `forRealm` 도 config 의 규칙 · 정규형 · 시험 `ConfigServerUrlForRealmTest`
 - [x] `token-provider-cache-invariants` **[L/S · 닫힘 2026-11-20 #1165]** go 비행이 소스 앞에서 캐시를 다시 본다(넷은 잠금 · 게이트가 이미 막았다) · 설정 무시는 다섯 다 없다 · 비행 시험은 결정적
 - [ ] `coverage-omit-hides-security-paths` **[L/L · 진행 2026-11-28 — 단위 미도달 장부 아홉(PR · 장부별 수는 `git show d5b9c2ce:docs/superpowers/plans/remaining-work.md` 의 이 줄) · 통합 장부 #1240 · 방어 넷 #1241]** "네트워크 경계"라는 이름의 파일 단위 커버리지 제외가 보안·오류분류 로직까지 무측정으로 만든다 · 아홉 장부가 다 섰고 단위 장부에 이 id 의 틈은 0 이다(`unit <lang>` 이 찍는다) · 통합 장부 소유 47 은 `unit:ledger`(단위 장부가 재는 만큼 다 닿는다 — `integration-coverage.mjs check` 의 OK 줄) · 남은 것은 admin 표면 일곱: php `*Resource::__debugInfo` 다섯 · rust `admin.rs` 의 `transport` · `unsendable`(표면 관문은 `unit:ledger` 를 안 받는다 — 통합이 돌면 낡은 소유자로 빠진다) · `dotnet/src/Xzawed.Keycloak.Sdk/AuthClient.cs:110`
-- [ ] `cross-language-surface-divergence` **[L/L]** 같은 개념의 공개 표면이 언어마다 갈린다 — 필드·타입명·메서드명·정규화 위치 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/IntrospectionResult.java:5-9`
+- [ ] `cross-language-surface-divergence` **[L/L · 유예 — 다음 메이저(결정 2026-12-23)]** 공개 표면이 언어마다 갈린다 — 필드·타입명·메서드명·정규화 위치 · `java/keycloak-sdk-auth/src/main/java/io/github/xzawed/keycloak/auth/IntrospectionResult.java:5-9`
 - [x] `php-oauth2-delegation-drift` **[L/S · 닫힘 2026-12-14 · 아홉 실측]** 실 Keycloak 에 보인 것은 `logoutUrl` 의 `state` 되울림뿐 — 이제 조립 · 나머지는 26.6.4 가 200 · 되살릴 조건: 빈/모르는 파라미터 거부 · 실측: PR 본문
 - [x] `discovery-roundtrip-divergence` **[L/S · 닫힘 2026-12-14 · 아홉 실측]** node 그랜트 다섯 · .NET 검증기만 discovery 를 왕복해 그 문서의 엔드포인트를 썼다 — 이제 아홉 다 조립한 것만 · 실측: PR 본문 · 시험 `discovery.?document.?never.?fetched`
 - [x] `manifest-comment-drift` **[L/S · 닫힘 2026-12-14]** 주석에서 판 번호를 빼고 이유만 · 재스캔: 매니페스트 주석의 `\d+\.\d+` 를 옆 핀 · 부모 pom 과 대조 · 부류: `stale-comments-nobody-collates`
@@ -514,7 +514,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `ruby-connection-per-request` **[M/M · 닫힘 2026-12-20 · P2]** `Http::ReusingAdapter` · 재판정: `connection_reuse_spec`
 - [x] `ruby-jwks-fetch-holds-mutex` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `jwks_fetch_in_flight_spec`
 - [x] `php-no-psr-cache-hook` **[M/M · 닫힘 2026-12-20 · P2]** JWKS 만 · 재판정: `JwksPsrCache`
-- [ ] `php-fpm-grant-per-request` **[M/S · P3 · 사람 판정]** FPM 은 요청마다 그랜트 — 토큰 공유 캐시는 인메모리 기본선과 충돌
+- [x] `php-fpm-grant-per-request` **[M/S · 기각 2026-12-23]** FPM 은 요청마다 그랜트 — 토큰은 인메모리에만 · 되살릴 조건: 그 기본선이 바뀜
 - [x] `jvm-transport-50-per-route` **[M/S · 닫힘 2026-12-19 · P2]** 재판정: `PoolLease`
 - [x] `python-transport-errors-indistinct` **[M/S · 닫힘 2026-12-19 · P2]** `Can't connect to server: <종류>` · 재판정: `transport.?error.?kind`
 - [ ] `client-auth-secret-post-only` **[L/S · P3 · 유예 2026-12-23 — 다음 메이저]** 빈 시크릿 `""` 은 php · ruby · go 만 「없음」 — 여섯을 맞추면 깨진다: 26.6 은 시크릿이 `""` 로 저장된 클라이언트에 `-u id:` 면 200, 시크릿 없이면 401 · 재판정: `tls.?client.?auth|secretless|private.?key.?jwt`
@@ -589,7 +589,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `admin-family-scope-undeclared` **[M/S · 닫힘 2026-12-15]** admin-capability 의 Scope 절 — 가드 `check-admin-capability.mjs` 가 범위 밖 목록을 아홉 파사드와 대조
 - [x] `tenth-language-registration-registry` **[M/M · 기각 2026-12-15]** → `rejected.md` 「열 번째 언어 등록 지점 목록」
 - [x] `admin-error-echoes-sent-password` **[L/S · 기각 2026-12-23]** 26.6 은 거부 요청 47 꼴에서 보낸 비밀 값을 되적지 않았다 · 되살릴 조건: 값을 되적는 서버 · 프록시 실례 · `node/src/admin/http.ts:261`
-- [ ] `cross-cutting-http-capabilities` **[L/M]** User-Agent·프록시·재시도·로깅 훅이 9개 언어 전부 없다 — 횡단 HTTP 능력이 축에서 빠졌다 · `node/src/config.ts:7`
+- [ ] `cross-cutting-http-capabilities` **[L/M]** 프록시·재시도·로깅 훅이 9개 언어 전부 없다(User-Agent 는 2026-12-23) · `node/src/config.ts:7`
 - [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용)
 
 ### CI·릴리스 미결 — 15

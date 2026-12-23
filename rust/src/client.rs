@@ -33,6 +33,9 @@ enum Decompress {
     Never,
 }
 
+/// The `User-Agent` of every request this client's lanes send — `raw()` included, unless the request sets its own.
+const USER_AGENT: &str = concat!("keycloak-sdk-rust/", env!("CARGO_PKG_VERSION"));
+
 fn build_http(
     config: &KeycloakConfig,
     decompress: Decompress,
@@ -41,6 +44,7 @@ fn build_http(
     // SSRF 하드닝(redirect none) + 타임아웃 + rustls(TLS on) + 소비자의 신뢰 앵커 · 클라이언트 신원(있으면).
     let builder = tls.apply(
         reqwest::Client::builder()
+            .user_agent(USER_AGENT)
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(config.connect_timeout)
             .timeout(config.read_timeout),

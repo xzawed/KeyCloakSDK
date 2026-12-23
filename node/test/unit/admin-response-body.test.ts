@@ -40,6 +40,7 @@ import {
   KeycloakNotFoundError,
   KeycloakTransportError,
 } from '../../src/errors.js'
+import { USER_AGENT } from '../../src/user-agent.js'
 
 const CAP = 1_048_576
 const MIB = 1024 * 1024
@@ -1438,15 +1439,19 @@ const PATH_ARG_PAIRS: ReadonlySet<string> = new Set([
  * 풀지 않는다 · `admin-rest-charset.test.ts` 의 `admin gzip success body`). 쌍둥이(admin-client)는 그 머리를 달지 않아
  * undici 의 fetch 가 자기 `accept-encoding: gzip, deflate` 를 뒤쪽에 붙인다. 쌍둥이 요청 하나에서 그 줄이 정확히 하나이고
  * `accept` 줄이 정확히 하나일 때만, 그 줄을 빼고 `accept` 뒤에 `accept-encoding: identity` 를 넣은 것을 파사드가 보내야 할
- * 와이어로 삼는다 — 그 밖의 차이는 그대로 diff 다. 바꾸지 못하면 `undefined`.
+ * 와이어로 삼는다 — 그 밖의 차이는 그대로 diff 다. 바꾸지 못하면 `undefined`. `user-agent` 는 값이 같고 자리만 다르다 —
+ * 파사드는 자기 머리들 뒤(undici 의 `accept-language` 앞), 쌍둥이는 admin-client 가 맨 앞에 둔다.
  */
 const UNDICI_ACCEPT_ENCODING = 'accept-encoding: gzip, deflate'
 function identityWireOf(r: Seen): Seen | undefined {
   const ours = r.head.filter((line) => line === UNDICI_ACCEPT_ENCODING)
   const accepts = r.head.filter((line) => line.startsWith('accept: '))
   if (ours.length !== 1 || accepts.length !== 1) return undefined
-  const head = r.head.filter((line) => line !== UNDICI_ACCEPT_ENCODING)
+  const agent = `user-agent: ${USER_AGENT}`
+  const head = r.head.filter((line) => line !== UNDICI_ACCEPT_ENCODING && line !== agent)
+  if (head.length !== r.head.length - 2) return undefined
   head.splice(head.indexOf(accepts[0] as string) + 1, 0, 'accept-encoding: identity')
+  head.splice(head.indexOf('accept-language: *'), 0, agent)
   return { ...r, head }
 }
 

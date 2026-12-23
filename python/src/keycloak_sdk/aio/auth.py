@@ -57,6 +57,7 @@ from .._internal.retries import forbid_retries
 from .._internal.tls import apply as apply_tls
 from .._internal.token_cap import Answered, answering, cap_openid
 from .._internal.upstream_url import upstream_server_url
+from .._internal.user_agent import identify
 from .._internal.wire import bound_reads
 from ..auth import AuthorizationUrl, _generate_pkce_pair
 from ..config import KeycloakConfig, PrivateKeyJwt
@@ -110,6 +111,7 @@ class AsyncAuthClient:
         if openid is None:
             # TLS 신뢰 앵커·클라이언트 신원 — 하드닝보다 먼저(sync 미러와 같다, `_internal/tls.py`).
             apply_tls(self._openid.connection, config)
+            identify(self._openid.connection)
         mode = config.client_authentication
         if isinstance(mode, PrivateKeyJwt):
             # private_key_jwt — 클라이언트를 밝히는 요청마다 새 assertion(aud = 검증기가 기대하는

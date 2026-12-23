@@ -76,6 +76,7 @@ public sealed class AdminClient : IAsyncDisposable, IDisposable
         {
             BaseAddress = new Uri(cfg.ServerUrl.TrimEnd('/') + "/"),   // must end with '/'
             Timeout = TimeSpan.FromMilliseconds(cfg.ReadTimeoutMs),
+            DefaultRequestHeaders = { UserAgent = { HttpTransport.UserAgent } },
         };
         try { await tokenProvider.GetAccessTokenAsync(ct).ConfigureAwait(false); } // authenticate on first admin build (§5.1)
         catch { http.Dispose(); throw; }                                            // don't leak the client on failed warm-up

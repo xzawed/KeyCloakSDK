@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -8,6 +10,13 @@ namespace Xzawed.Keycloak;
 /// between them.</summary>
 internal static class HttpTransport
 {
+    /// <summary>The User-Agent of every request the SDK's own clients send: <c>keycloak-sdk-dotnet/&lt;version&gt;</c>. The
+    /// informational version carries a pre-release suffix, which the assembly version drops, and a <c>+commit</c> the header
+    /// does not need.</summary>
+    internal static readonly ProductInfoHeaderValue UserAgent = new("keycloak-sdk-dotnet",
+        typeof(HttpTransport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+            .InformationalVersion.Split('+')[0]);
+
     internal static SocketsHttpHandler CreateHandler(KeycloakConfig cfg)
     {
         var handler = CreateBaseHandler(cfg);

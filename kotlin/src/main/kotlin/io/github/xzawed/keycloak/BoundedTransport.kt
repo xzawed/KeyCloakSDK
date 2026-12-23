@@ -102,7 +102,7 @@ import javax.net.ssl.SSLSocketFactory
  * ⚠️ Kotlin 에서만: 코루틴 취소([onIo] 의 `runInterruptible`)는 이 운송에서 **풀의 기다림만** 끊는다 — 플랫폼 스레드의 소켓 읽기는
  * 인터럽트를 무시한다. 기다림이 끊긴 호출은 연결을 빌리지 않았으므로 남기는 것이 없다(`ConnectionReuseTest` 의 취소 사례들).
  *
- * ⚠️ **HttpURLConnection 과 같아야 하는 것**(실측 대조 — `TransportParityTest`): 요청 머리(User-Agent · Accept · Host · Connection),
+ * ⚠️ **HttpURLConnection 과 같아야 하는 것**(실측 대조 — `TransportParityTest`): 요청 머리(Accept · Host · Connection — User-Agent 는 SDK 의 것이다, [UserAgent]),
  * 제한 헤더를 버리는 규칙([restricted]), 리다이렉트를 따르지 않음, 내용 코딩을 요청하지도 풀지도 않음(상한은 받은 바이트를 센다), 시스템
  * 프록시(`http(s).proxyHost` — `ProxySelector`), 거절된 CONNECT 는 응답이 아니라 IOException, TLS 단계([HucTls]), 연결 재사용, 요청·응답을
  * 로그에 찍지 않음. **따라하지 않는 것**(JVM 전역 훅 — 키클록의 정상 응답에는 닿지 않는다): `CookieHandler` · `ResponseCache` ·
@@ -156,9 +156,6 @@ internal object BoundedTransport {
 
     /** 마감에 아직 오는 응답의 실패 — 읽기 타임아웃과 같은 타입([SocketTimeoutException])이고 응답을 인용하지 않는다([due]). */
     const val LATE: String = RESPONSE_LATE
-
-    /** HttpURLConnection 의 기본 User-Agent — 그 클래스처럼 초기화 때 한 번 읽는다. */
-    val USER_AGENT: String = userAgent(System.getProperty("http.agent"), System.getProperty("java.version"))
 
     /** HttpURLConnection 의 기본 Accept — JDK 21 부터 `*` `/` `*` 다(17 은 옛 목록). */
     val ACCEPT: String = acceptFor(Runtime.version().feature())
@@ -296,7 +293,7 @@ internal object BoundedTransport {
             .setConnectionManagerShared(true)
             .setRoutePlanner(SystemDefaultRoutePlanner(null as ProxySelector?))
             .setRequestExecutor(BoundedExecutor())
-            .setUserAgent(USER_AGENT)
+            .setUserAgent(UserAgent.value)
             .addInterceptorFirst(CONNECTION)
             .setConnectionReuseStrategy(DefaultConnectionReuseStrategy.INSTANCE)
             .setKeepAliveStrategy(KEEP_ALIVE)
@@ -509,11 +506,6 @@ internal object BoundedTransport {
         val port = url.port
         return if (port == -1 || port == url.defaultPort) url.host else "${url.host}:$port"
     }
-
-    fun userAgent(
-        agent: String?,
-        javaVersion: String,
-    ): String = if (agent == null) "Java/$javaVersion" else "$agent Java/$javaVersion"
 
     fun acceptFor(jdkFeature: Int): String = if (jdkFeature >= 21) "*/*" else "text/html, image/gif, image/jpeg, */*; q=0.2"
 

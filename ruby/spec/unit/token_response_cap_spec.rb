@@ -313,7 +313,7 @@ RSpec.describe KeycloakSdk::Http do
         req = body_server.requests.last
         expect([req.verb, req.path, req.body])
           .to eq(["POST", TokenResponseCapSpec::LOGOUT, "client_id=c&client_secret=s&refresh_token=rt"])
-        expect(req.headers).to eq("user-agent" => "Faraday v#{Faraday::VERSION}",
+        expect(req.headers).to eq("user-agent" => "keycloak-sdk-ruby/#{KeycloakSdk::VERSION}",
                                   "content-type" => "application/x-www-form-urlencoded",
                                   "accept-encoding" => "identity", "accept" => "*/*",
                                   "host" => body_server.url.delete_prefix("http://"), "content-length" => "44")
