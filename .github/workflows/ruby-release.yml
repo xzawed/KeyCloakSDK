@@ -177,6 +177,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     permissions:
+      contents: read           # 증명 액션이 저장소를 읽을 때 — 체크아웃은 없다
       id-token: write          # RubyGems Trusted Publishing(OIDC) — 저장 시크릿 없음 · 출처 증명의 서명
       attestations: write      # 출처 증명 — 내용·태그·패키지를 못 건드린다(release.yml 과 같은 이유)
     steps:

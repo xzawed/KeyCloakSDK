@@ -71,6 +71,10 @@ for l in python ruby node rust; do
   assert_eq "1" "$(printf '%s\n' "$j" | grep -cE 'needs:.*[[ ,]build[],]')" "$l: 게시 잡이 build 잡을 기다려야 한다"
   assert_eq "1" "$(printf '%s\n' "$j" | grep -cF 'uses: actions/download-artifact@')" "$l: 게시 잡이 build 잡의 파일을 받아야 한다"
 done
+# 체크아웃이 없으면 저장소의 스크립트로 빌드를 되돌려 들일 수도 없다(BUILD_RE 는 이름 있는 도구만 본다). rust 는 다시 싸야 해 예외다.
+for l in python ruby node; do
+  assert_eq "0" "$(_oidc_jobs "$ROOT/.github/workflows/$l-release.yml" | grep -cF 'uses: actions/checkout@' || true)" "$l: 게시 잡은 체크아웃하지 않는다"
+done
 # rust 는 다시 싸므로 받은 파일과 같은지 재고, 다르면 멈춘다.
 assert_eq "1" "$(_oidc_jobs "$ROOT/.github/workflows/rust-release.yml" | grep -cF 'if [ -z "$want" ] || [ "$want" != "$have" ]; then')" "rust: 검증한 .crate 와 대조해야 한다"
 
