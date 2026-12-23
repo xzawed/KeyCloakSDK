@@ -545,7 +545,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `for-realm-invalid-utf8-unrefused` **[L/S · P3 · 닫힘 2026-12-23]** 아홉 언어 모두 설정 오류다
 - [ ] `jvm-token-cache-wall-clock` **[L/S · 유예 — 다음 메이저]** 공급자의 공개 생성자가 `Clock` 을 받는다
 
-## D. 원장 밖 — 111건 (열림 2)
+## D. 원장 밖 — 111건 (열림 1)
 
 감사가 보지 않은 축 — 유예·미완 마커·로드맵 갭·CI/릴리스·테스트 실행·1.0 이후 운영·완전성 비평.
 
@@ -589,7 +589,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `admin-family-scope-undeclared` **[M/S · 닫힘 2026-12-15]** admin-capability 의 Scope 절 — 가드 `check-admin-capability.mjs` 가 범위 밖 목록을 아홉 파사드와 대조
 - [x] `tenth-language-registration-registry` **[M/M · 기각 2026-12-15]** → `rejected.md` 「열 번째 언어 등록 지점 목록」
 - [x] `admin-error-echoes-sent-password` **[L/S · 기각 2026-12-23]** 26.6 은 거부 요청 47 꼴에서 보낸 비밀 값을 되적지 않았다 · 되살릴 조건: 값을 되적는 서버 · 프록시 실례 · `node/src/admin/http.ts:261`
-- [ ] `cross-cutting-http-capabilities` **[L/M]** 프록시·재시도·로깅 훅이 9개 언어 전부 없다(User-Agent 는 2026-12-23) · `node/src/config.ts:7`
+- [x] `cross-cutting-http-capabilities` **[L/M · 닫힘 2026-12-23]** 프록시 = 런타임의 설정(Node 만 무시했다 — `env-proxy.test.ts`) · 재시도 · 로깅 훅은 기각 → `rejected.md`
 - [x] `dotnet-multi-target-net10` **[H/M · 신규 · 닫힘 2026-11-13 #1052–#1055]** .NET 이 net8.0 · net10.0 을 함께 대상으로(사용자 결정 — .NET 8 · 9 EOL 2026-11-10). 하한 net8.0(admin 의존성이 net8.0 전용)
 
 ### CI·릴리스 미결 — 15

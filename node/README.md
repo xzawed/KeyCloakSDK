@@ -187,6 +187,10 @@ const client = KeycloakClient.create({
 - The key is parsed once, by `defineConfig`. `privateKeyPem` must be exactly one `PRIVATE KEY` block (surrounding whitespace is ignored, any other text is not). A key that is not an unencrypted PKCS#8 PEM (PKCS#1 `RSA PRIVATE KEY`, SEC1 `EC PRIVATE KEY` or an encrypted key) throws `KeycloakConfigError` — convert it with `openssl pkcs8 -topk8 -nocrypt`. So does a key that does not match `algorithm`, or setting `clientSecret` as well. No message quotes the key.
 - The configuration keeps only the parsed key, not the PEM: `JSON.stringify` and `util.inspect` of the configuration show `{ method: 'private_key_jwt', algorithm, keyId }`.
 
+### Outbound proxy
+
+`HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` apply to the SDK's requests when Node's own switch is on: `NODE_USE_ENV_PROXY=1` or `--use-env-proxy`. The SDK reads the switch itself, so it also works on Node 22 releases that do not know it. Without the switch the variables are ignored. The `tls` settings apply to Keycloak inside the tunnel, not to an `https://` proxy. A proxy URL that cannot be used throws `KeycloakConfigError`. The other languages, retries and request logging: [Proxies, retries and request logging](https://github.com/xzawed/KeyCloakSDK/blob/main/docs/guides/proxies-retries-logging.md).
+
 ## Security defaults
 
 Hardened JWT validation, not the unsafe library defaults:
