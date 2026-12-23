@@ -282,7 +282,7 @@ For each language: one-time setup (see §2) → version-bump location → dry-ru
   ```bash
   git tag node-v0.1.0-rc.1 && git push origin node-v0.1.0-rc.1
   ```
-- Deployment check: confirm GitHub Actions `node-release.yml` (OIDC + provenance, including `npm install -g npm@latest`) succeeded → https://www.npmjs.com/package/@xzawed/keycloak-sdk
+- Deployment check: confirm GitHub Actions `node-release.yml` (OIDC + provenance) succeeded → https://www.npmjs.com/package/@xzawed/keycloak-sdk
 - Install: `npm install @xzawed/keycloak-sdk`
 - ⚠️ The publish step derives the dist-tag from the version: a SemVer prerelease (anything containing a hyphen, e.g. `0.1.0-rc.1`) publishes under `rc`, anything else under `latest`. That matters for a release candidate — see §7.
 

@@ -122,15 +122,18 @@ jobs:
       - name: pytest (integration, Docker)
         run: pytest -m integration
 
-  release:
-    needs: [version, verify, integration, install-smoke] # 단위 + 통합 + 설치 스모크 전부 통과해야 발행
+  # 빌드와 게시를 나눈다 — 게시 잡의 `id-token` 이 있는 동안 제3자 코드(빌드 도구 · 의존 · 시험)가 돌면 그 코드가 우리
+  # 이름으로 게시할 수 있다. 여기서 만든 파일이 게시되는 그 파일이다(고정: scripts/test/test-publish-job-minimal.sh).
+  build:
+    needs: version
     timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read # checkout
-      id-token: write # PyPI Trusted Publisher(OIDC)에 필요 — 다른 권한 불필요
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -151,7 +154,25 @@ jobs:
         working-directory: python
         run: python -m twine check --strict dist/*
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: python-dist
+          path: python/dist/
+          if-no-files-found: error
+
+  release:
+    needs: [version, verify, integration, install-smoke, build] # 단위 + 통합 + 설치 스모크 + 빌드 전부 통과해야 발행
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # PyPI Trusted Publisher(OIDC)에 필요 — 체크아웃이 없어 다른 권한 불필요
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: python-dist
+          path: dist
+
       - name: Publish to PyPI (Trusted Publisher / OIDC)
         uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
         with:
-          packages-dir: python/dist
+          packages-dir: dist

@@ -101,8 +101,45 @@ jobs:
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       - run: cargo test --locked --test integration_test -- --ignored
 
+  # 빌드와 게시를 나눈다 — 게시 잡의 `id-token` 이 있는 동안 제3자 코드(빌드 도구 · 의존 · 시험)가 돌면 그 코드가 우리
+  # 이름으로 게시할 수 있다. 여기서 만든 파일이 게시되는 그 파일이다(고정: scripts/test/test-publish-job-minimal.sh).
+  # cargo 는 만들어 둔 `.crate` 를 올릴 수 없다 — 게시 잡이 컴파일 없이 다시 싸고, 여기 것과 sha256 이 같을 때만 게시한다.
+  build:
+    needs: version
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # checkout
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+      # 발행 전 게이트: 태그된 커밋이 green이 아니면 릴리스하지 않는다.
+      # `--locked`는 이 경로에서 특히 중요하다 — 태그가 가리키는 커밋의 rust/Cargo.lock을 그대로
+      # 쓰지 않으면, 게이트가 검증한 의존성 트리와 `cargo package`의 검증 빌드가 쓰는 트리가
+      # 조용히 달라질 수 있다. crates.io는 되돌릴 수 없으므로(yank만 가능) 락이 갱신되어야 하는
+      # 상태면 실패해야 한다.
+      - run: cargo build --locked && cargo test --locked
+      # `--no-verify` 를 붙이지 않는다 — 싼 파일을 풀어 다시 빌드하는 검증은 여기서만 한다.
+      - name: Package + verify build
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cargo package --locked
+          test -s "target/package/keycloak-sdk-${VERSION}.crate"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rust-crate
+          path: rust/target/package/keycloak-sdk-${{ needs.version.outputs.version }}.crate
+          if-no-files-found: error
+
   publish:
-    needs: [version, integration, install-smoke] # 통합 E2E + 설치 스모크 통과 후에만 crates.io로 나간다
+    needs: [version, integration, install-smoke, build] # 통합 E2E + 설치 스모크 + 빌드 통과 후에만 crates.io로 나간다
     timeout-minutes: 15
     runs-on: ubuntu-latest
     # 체크아웃 + crates.io 업로드 — GitHub Release를 만들지 않으므로 contents write는 불필요하다.
@@ -121,26 +158,26 @@ jobs:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
-      # 발행 전 게이트: 태그된 커밋이 green이 아니면 릴리스하지 않는다.
-      # `--locked`는 이 경로에서 특히 중요하다 — 태그가 가리키는 커밋의 rust/Cargo.lock을 그대로
-      # 쓰지 않으면, 게이트가 검증한 의존성 트리와 `cargo publish`의 검증 빌드가 쓰는 트리가
-      # 조용히 달라질 수 있다. crates.io는 되돌릴 수 없으므로(yank만 가능) 락이 갱신되어야 하는
-      # 상태면 실패해야 한다.
-      - run: cargo build --locked && cargo test --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: rust-crate
+          path: ${{ runner.temp }}/verified
       # 아래 출처 증명이 잴 `.crate` 를 **되돌릴 수 없는 게시 전에** 만든다 — `cargo package` 의 산출 자리
       # (`target/package/<이름>-<판>.crate`)다. `cargo publish` 가 남기는 자리에 기대지 않는다: cargo 1.89 는 거기 남겼지만
       # 1.100 은 `target/package/tmp-crate/` 에만 남겨(실측) 1.2.0 의 증명이 「Could not find subject」로 실패했다 — 게시 뒤라
-      # 다시 돌릴 수도 없었다. 그래서 파일이 없으면 여기서, 게시 **전에** 멈춘다. `--no-verify` 는 같은 검증 빌드를 두 번 하지
-      # 않으려는 것이다(아래 `cargo publish` 가 한다). 바이트는 같다 — 실측: rust-v1.2.0 의 LF 체크아웃에서 cargo 1.100.0
-      # `cargo package --no-verify` = crates.io 1.2.0 의 인덱스 `cksum`(CI 의 `cargo publish` 가 올린 것). 게시 뒤 단계가 매번 다시 잰다.
-      - name: Package the crate the attest step covers (before the irreversible publish)
+      # 다시 돌릴 수도 없었다. 바이트는 같다 — 실측: 따로 받은 두 LF 체크아웃의 `cargo package --no-verify` 가 같은 sha256.
+      - name: Package without compiling = the verified crate (before the irreversible publish)
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           cargo package --locked --no-verify
-          # 있되 빈 파일도 멈춘다 — `ls` 는 0 바이트에도 0 을 낸다(독립 레그 지목).
-          test -s "target/package/keycloak-sdk-${VERSION}.crate"
-          ls -l "target/package/keycloak-sdk-${VERSION}.crate"
+          have=$(sha256sum "target/package/keycloak-sdk-${VERSION}.crate" | cut -d' ' -f1)
+          want=$(sha256sum "${RUNNER_TEMP}/verified/keycloak-sdk-${VERSION}.crate" | cut -d' ' -f1)
+          if [ -z "$want" ] || [ "$want" != "$have" ]; then
+            echo "::error::build 잡이 검증한 .crate(${want})와 여기서 싼 것(${have})이 다르다 — 게시하지 않는다."
+            exit 1
+          fi
+          echo "검증한 .crate = 게시할 .crate = ${have}"
       # crates.io Trusted Publishing — 저장 시크릿 대신 OIDC 로 짧은 게시 토큰을 받는다(잡이 끝나면 액션의 post 단계가 회수한다).
       # 물결 9 에서 저장 토큰이 만료돼 게시가 403 으로 멈췄다 — 이 토큰은 매 실행 새로 나오므로 만료될 것이 없다.
       # 정책(crates.io 의 keycloak-sdk → Trusted Publishing: xzawed/KeyCloakSDK · rust-release.yml · environment 비움)이 없거나
@@ -158,7 +195,8 @@ jobs:
             echo "::error::crates.io Trusted Publishing 이 빈 토큰을 냈다 — 배포를 중단한다."
             exit 1
           fi
-          cargo publish --locked
+          # `--no-verify` — 검증 빌드는 build 잡이 했다. 빼면 의존의 build.rs 가 게시 토큰이 있는 이 잡에서 돈다.
+          cargo publish --locked --no-verify
       # 증명할 파일이 **게시한 그 바이트**인지 잰다 — crates.io 인덱스의 `cksum` 이 소비자가 받는 파일의 sha256 이다(cargo 가
       # 내려받을 때 대조한다. 실측(1.1.5): static.crates.io 의 파일 sha256 = 인덱스의 `cksum`). 같을 때만 아래가 증명한다.
       # `cargo publish` 는 인덱스에 보일 때까지 기다린 뒤 끝나지만(「Published … at registry」) CDN 이 늦을 수 있어 몇 번 다시 묻는다.
