@@ -56,10 +56,10 @@ if [ "$CHECK" -eq 1 ]; then
   cp "$APP/Cargo.lock" "$TMP/Cargo.lock"
   # Dockerfile 의 `cargo build --locked` 와 같은 판정을 컴파일 없이 받는다.
   if ! ( cd "$TMP" && cargo metadata --locked --format-version 1 > /dev/null ); then
-    echo "::error::harness/apps/rust/Cargo.lock 이 rust/Cargo.toml 과 어긋난다 — sh scripts/regen-harness-rust-lock.sh 로 다시 만든다"
+    echo "::error::harness/apps/rust/Cargo.lock 이 매니페스트(rust · harness/apps/rust 의 Cargo.toml)와 어긋난다 — sh scripts/regen-harness-rust-lock.sh 로 다시 만든다"
     exit 1
   fi
-  echo "OK: harness/apps/rust/Cargo.lock 이 rust/Cargo.toml 과 맞다"
+  echo "OK: harness/apps/rust/Cargo.lock 이 두 매니페스트와 맞다"
   exit 0
 fi
 

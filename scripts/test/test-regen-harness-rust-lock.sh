@@ -51,7 +51,7 @@ assert_ok env PATH="$TMP/bin:$PATH" sh "$TMP/scripts/regen-harness-rust-lock.sh"
 ARGS="$(cat "$STUB_ARGS")"
 assert_contains "$ARGS" "generate-lockfile" "cargo 에게 락 생성을 시켜야 한다"
 # (1) MSRV 인지 해석 — 이 플래그가 빠지면 resolver v2 가 MSRV 를 무시하고 최신 크레이트를 고른다.
-assert_contains "$ARGS" "incompatible-rust-versions" "MSRV 인지 해석을 켜야 한다(edition 2021 은 기본이 아니다)"
+assert_contains "$ARGS" "incompatible-rust-versions=\"fallback\"" "MSRV 인지 해석을 켜야 한다(edition 2021 은 기본이 아니다)"
 
 # (2) path 의존이 호스트에서 해석 가능한 경로로 바뀌었는가 — 컨테이너 경로가 남으면 안 된다.
 SEEN="$(cat "$STUB_MANIFEST")"
