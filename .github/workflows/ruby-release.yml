@@ -134,15 +134,14 @@ jobs:
       # 브랜치 커버리지가 낮게 나와 process-wide 게이트가 오탐 실패하는 것을 방지 — unit 게이트는 불변).
       - run: RUN_INTEGRATION=1 bundle exec rspec spec/integration --tag integration
 
-  release:
-    needs: [version, integration, install-smoke] # 통합 E2E + 설치 스모크 통과 후에만 rubygems.org로 나간다
+  # 빌드와 게시를 나눈다 — 게시 잡의 `id-token` 이 있는 동안 제3자 코드(빌드 도구 · 의존 · 시험)가 돌면 그 코드가 우리
+  # 이름으로 게시할 수 있다. 여기서 만든 파일이 게시되는 그 파일이다(고정: scripts/test/test-publish-job-minimal.sh).
+  build:
+    needs: version
     timeout-minutes: 5
     runs-on: ubuntu-latest
-    environment: release
     permissions:
-      contents: read
-      id-token: write          # RubyGems Trusted Publishing(OIDC) — 저장 시크릿 없음 · 출처 증명의 서명
-      attestations: write      # 출처 증명 — 내용·태그·패키지를 못 건드린다(release.yml 과 같은 이유)
+      contents: read # checkout
     defaults:
       run:
         working-directory: ruby
@@ -160,16 +159,46 @@ jobs:
       - run: bundle exec rubocop
       - run: bundle exec rspec
       - run: bundle exec bundler-audit check --update
+      - name: Build gem
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gem build keycloak-sdk.gemspec
+          test -s "keycloak-sdk-${VERSION}.gem"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ruby-gem
+          path: ruby/keycloak-sdk-${{ needs.version.outputs.version }}.gem
+          if-no-files-found: error
+
+  release:
+    needs: [version, integration, install-smoke, build] # 통합 E2E + 설치 스모크 + 빌드 통과 후에만 rubygems.org로 나간다
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write          # RubyGems Trusted Publishing(OIDC) — 저장 시크릿 없음 · 출처 증명의 서명
+      attestations: write      # 출처 증명 — 내용·태그·패키지를 못 건드린다(release.yml 과 같은 이유)
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ruby-gem
+          path: pkg
+
+      # `gem push` 를 돌릴 ruby 만 — `bundler-cache` 를 켜지 않는다(켜면 의존 gem 의 설치 코드가 이 잡에서 돈다).
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '3.4'
       # OIDC로 rubygems.org Trusted Publisher 자격증명을 구성(저장 시크릿 없음) — `gem push`가
       # 이 자격증명을 사용한다. rake release는 쓰지 않으므로 git 태그 push는 일어나지 않는다.
       - uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
-      - name: Build and push gem
-        run: |
-          gem build keycloak-sdk.gemspec
-          gem push keycloak-sdk-*.gem
+      - name: Push gem
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: gem push "pkg/keycloak-sdk-${VERSION}.gem"
       # 출처 증명 — `gem push` 가 올린 그 `.gem`. RubyGems 는 받은 바이트를 그대로 준다 — 실측(1.4.1): 내려받은
-      # 파일의 sha256 = API 의 `sha`. 게시 **뒤에** 건다(release.yml 과 같은 원칙). `uses:` 의 경로는 저장소 루트부터다.
+      # 파일의 sha256 = API 의 `sha`. 게시 **뒤에** 건다(release.yml 과 같은 원칙).
       - name: Attest build provenance (게시한 그 바이트)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: 'ruby/keycloak-sdk-*.gem'
+          subject-path: 'pkg/keycloak-sdk-*.gem'

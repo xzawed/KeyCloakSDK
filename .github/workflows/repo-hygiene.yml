@@ -290,6 +290,9 @@ jobs:
         # 태그 전에 막는다. 대상 워크플로는 게시 명령에서 **파생**한다.
         run: sh scripts/test/test-release-attestation.sh
 
+      - name: 게시하는 잡은 빌드하지 않는다(id-token 곁에서 제3자 코드 0)
+        run: sh scripts/test/test-publish-job-minimal.sh
+
       - name: 게시본 하한 오라클 자가테스트(하한 초과 · 증명 고정값 불일치를 잡는지 · 0개를 훑고 통과하지 않는지)
         # 이 오라클만 저장소 **밖**(레지스트리)을 본다. 자가테스트는 repo1 경로 구조를 흉내 낸
         # 픽스처 트리로 전부 검증하므로 **네트워크가 필요 없다** — 실제 네트워크는 예약
