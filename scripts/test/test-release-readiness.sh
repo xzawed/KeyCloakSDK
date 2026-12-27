@@ -41,21 +41,27 @@ assert_eq "ℹ️ 태그 이미 존재" "$(rr_verdict set published present 0.2.
 assert_eq "ℹ️ 이미 게시됨" "$(rr_verdict set published none)" \
   "버전 미지정(좌표 모드)은 예전 동작 그대로 — 하위호환"
 
-# 회귀 가드: `if cmd; then …; fi` **뒤**의 `$?`는 cmd가 아니라 if 문 자체의 코드(조건 거짓 +
-# else 없음 → POSIX가 0으로 정의)다. rr_url_exists가 그 실수를 갖고 있어 4xx에서 rc=0을 보고
-# `-eq 22` 분기를 못 타, **"미게시(exists)" 판정이 죽고** 모든 미게시 좌표가 unknown으로 나왔다.
-# curl 없는 환경에서도 돌도록 curl 자체를 stub해 세 종료코드를 직접 주입한다.
-_probe() { # <curl 종료코드> → rr_url_exists의 반환값을 출력
-  eval "curl() { return $1; }"
+# 상태마다 판정을 고정한다 — 「없다」는 404·410 뿐이다. curl 이 없는 환경에서도 돌도록 curl 을 stub 한다.
+_probe() { # <HTTP 상태 · 연결 실패는 000> → rr_url_exists의 반환값을 출력
+  # curl 처럼 군다: 연결 실패 = 7 · `-f` 가 있고 400 이상 = 22 · `-w '%{http_code}'` 면 상태를 찍는다.
+  eval "curl() {
+    [ $1 = 000 ] && return 7
+    case \" \$* \" in *' -sf'*) [ $1 -lt 400 ] || return 22 ;; esac
+    case \"\$*\" in *http_code*) printf %s $1 ;; esac
+    return 0
+  }"
   # ⚠️ `set -e` 아래서는 비영 반환이 곧바로 서브셸을 죽여 echo에 도달하지 못한다 —
   # `|| rc=$?`로 복합명령을 만들어야 종료코드를 잡을 수 있다.
   rc=0
   rr_url_exists "http://example.invalid" >/dev/null 2>&1 || rc=$?
   echo "$rc"
 }
-assert_eq "0" "$(_probe 0)"  "curl 성공(2xx) → 게시됨(0)"
-assert_eq "1" "$(_probe 22)" "curl 22(4xx/5xx) → 확인된 미게시(1) — if 뒤 \$? 버그가 되살아나면 2가 된다"
-assert_eq "2" "$(_probe 7)"  "curl 7(연결 실패) → unknown(2)"
+assert_eq "0" "$(_probe 200)" "200 → 게시됨(0)"
+assert_eq "1" "$(_probe 404)" "404 → 확인된 미게시(1)"
+assert_eq "1" "$(_probe 410)" "410 → 확인된 미게시(1)"
+# ⚠️ 차단 · 속도 제한 · 장애는 「없다」는 답이 아니다 — 게시된 패키지를 미게시로 말하면 안 된다.
+for _s in 403 429 500 503; do assert_eq "2" "$(_probe $_s)" "$_s → unknown(2)"; done
+assert_eq "2" "$(_probe 000)" "연결 실패 → unknown(2)"
 unset -f curl 2>/dev/null || true
 
 # 스모크: 실제 실행(읽기전용, gh/curl 없어도 크래시 없이 ?로 격리). 행 존재만 본다 —

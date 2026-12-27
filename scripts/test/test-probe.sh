@@ -348,4 +348,26 @@ printf '#!/bin/sh\nexec "%s" "$@"\n' "$PY" > "$SANDBOX/python/.venv/bin/python"
 chmod +x "$SANDBOX/python/.venv/bin/python"
 assert_eq "$_caught" "$(KCSDK_PY='' deps_run --assume-relevant --site 'X = 2' --deps python "$_pymut" sh -c "$_pychk")" \
   "KCSDK_PY 가 없으면 본 트리의 python/.venv 해석기로 잰다(CAUGHT 0)"
+
+# ── 화면에 찍는 근거 — 사람이 이것으로 CAUGHT 를 믿을지 정한다 ──
+shown() { ( cd "$SANDBOX" && sh scripts/probe.sh --no-site "$@" 2>&1 </dev/null ) || true; }
+# 비ASCII 이름의 새 파일이 먼저 오면(git 이 따옴표로 감싸 awk 가 못 연다) 그 뒤 새 파일이 미리보기에서 통째로 빠졌다.
+_o="$(shown "printf 'first\n' > 가-1.txt; printf 'second\n' > 나-2.txt" sh -c '! test -f 가-1.txt')"
+assert_contains "$_o" "+first" "비ASCII 이름의 새 파일도 본문을 보인다"
+assert_contains "$_o" "+second" "그 뒤의 새 파일이 미리보기에서 빠지지 않는다"
+# 단언의 상세에 인용된 ::error:: 줄은 실패한 단언이 아니다. 상세와 뒤따른 셸 오류는 화면에 남아야 한다.
+cat > "$SANDBOX/check.sh" <<'CHK'
+grep -q hello f.txt && exit 0
+printf 'FAIL one\n  [summary\n::error::a\n::error::b] does not contain [y]\n'
+echo 'check.sh: boom: not found'
+exit 127
+CHK
+( cd "$SANDBOX" && git add check.sh && git commit -qm check ) >/dev/null 2>&1
+_o="$(shown "sed -i s/hello/bye/ f.txt" sh check.sh)"
+assert_contains "$_o" "실패한 단언 1건" "단언 상세에 인용된 ::error:: 를 실패 단언으로 세지 않는다"
+assert_contains "$_o" "does not contain [y]" "단언의 상세를 보인다"
+assert_contains "$_o" "boom: not found" "FAIL 뒤에 스크립트가 중단된 흔적을 보인다"
+# 대조군 — FAIL 줄이 없는 검사기의 ::error:: 는 그대로 센다.
+_o="$(shown "sed -i s/hello/bye/ f.txt" sh -c 'grep -q hello f.txt && exit 0; echo ::error::a; echo ::error::b; exit 1')"
+assert_contains "$_o" "실패한 단언 2건" "FAIL 줄이 없으면 ::error:: 줄을 센다"
 assert_report
