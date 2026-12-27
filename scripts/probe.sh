@@ -188,8 +188,9 @@ printf '%s\n' "$CHANGED" | sed 's/^/  /'
 # 그대로 들어갔다. **둘 다 `CAUGHT` 로 위장했다** — 파일명은 맞았기 때문이다. diff 를 보면
 # 두 경우 다 한눈에 틀렸다.
 echo "변이 diff:"
-( cd "$WT" && git diff -- . ; git -C "$WT" ls-files --others --exclude-standard \
-  | while IFS= read -r _f; do printf '+++ (신규) %s\n' "$_f"; awk 'NR <= 20 { print "+" $0 }' "$WT/$_f" 2>/dev/null; done ) \
+# ⚠️ quotePath 를 끈다 — 켜 두면 비ASCII 이름이 따옴표로 감싸여 awk 가 못 연다. 못 여는 파일이 있어도(`set -e`) 그 뒤 파일은 보인다.
+( cd "$WT" && git diff -- . ; git -C "$WT" -c core.quotePath=false ls-files --others --exclude-standard \
+  | while IFS= read -r _f; do printf '+++ (신규) %s\n' "$_f"; awk 'NR <= 20 { print "+" $0 }' "$WT/$_f" 2>/dev/null || echo '  (본문을 읽지 못했다)'; done ) \
   | head -80 | sed 's/^/  /'
 
 # ⚠️ **SILENT 를 선언하기 전에 「검사가 이 파일을 읽기는 하는가」를 본다.** 착지·의미에 이어
@@ -310,7 +311,10 @@ echo "CAUGHT — 검사 명령이 변이를 잡았다."
 # 기록된다 — 실측 2026-09-13: 새 단언이 파일 앞(132행)이고 마스킹 축이 뒤(563행)라 새 단언을
 # **과소** 평가했고, 반대로 `test-deploy-facts.sh` 는 새 단언이 끝(280행)이라 앞(9행)이 잡은
 # 것을 새 단언의 공으로 **과대** 평가했다. 위치 편향이 양방향으로 났다.
-_fails="$(printf '%s\n' "$_out" | grep -aE '^FAIL |^::error::|^  *FAIL ' || true)"
+# ⚠️ FAIL 줄이 있으면 그것만 센다 — `assert_contains` 의 상세는 검사기 출력을 통째로 인용하므로 그 안의 `::error::` 줄은
+# 단언이 아니다. FAIL 줄이 없는 검사기(가드를 직접 돌린 것)만 `::error::` 를 센다.
+_fails="$(printf '%s\n' "$_out" | grep -aE '^ *FAIL ' || true)"
+[ -n "$_fails" ] || _fails="$(printf '%s\n' "$_out" | grep -aE '^::error::' || true)"
 if [ -n "$_fails" ]; then
   _nf="$(printf '%s\n' "$_fails" | grep -c . || true)"
   echo "실패한 단언 ${_nf}건:"
@@ -321,8 +325,9 @@ if [ -n "$_fails" ]; then
     echo "  ⚠️ 실패 단언이 여럿이다 — 이 변이가 **의도한 단언**을 넘어뜨렸는지 위 목록에서 직접 확인하라."
     echo "     (한 축만 겨누려면 다른 축이 안 걸리는 격리 변이를 쓴다.)"
   fi
-else
-  echo "잡은 근거(검사 출력 끝 — 단언 형식이 아니다):"
-  printf '%s\n' "$_out" | tail -12 | sed 's/^/  /'
 fi
+# ⚠️ 출력 끝은 늘 찍는다 — 단언의 상세(expected/actual)와 뒤따른 셸 오류가 여기에만 있다. 제목만 보면 빈 값이나 스크립트
+# 중단이 정상적인 CAUGHT 로 읽힌다.
+echo "검사 출력 끝:"
+printf '%s\n' "$_out" | tail -12 | sed 's/^/  /'
 exit 0

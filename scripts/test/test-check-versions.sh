@@ -156,6 +156,14 @@ mklock "0.0.9"
 assert_fails node "$GUARD" "$TMP"
 OUT="$(node "$GUARD" "$TMP" 2>&1)" || true
 assert_contains "$OUT" 'Gemfile.lock 의 PATH spec "0.0.9"' "PATH spec 드리프트를 지목해야 한다"
+# ⚠️ 락은 `--list` 의 값(언어별 매니페스트 버전)에 영향이 없다 — 낡은 락 하나가 아홉 언어의 파생을 막으면 안 된다.
+lock_list_ok() { # $1 = 무엇이 어긋났나
+  _l="$(node "$GUARD" "$TMP" --list 2>/dev/null)" || true
+  assert_contains "$_l" "$(printf 'ruby\t%s' "$rv")" "--list: $1 — ruby 행이 나온다"
+  assert_contains "$_l" "$(printf 'python\t0.1.0')" "--list: $1 — 다른 언어 행도 나온다"
+  assert_contains "$(node "$GUARD" "$TMP" --list 2>&1 1>/dev/null || true)" '::warning::ruby/Gemfile.lock' "--list: $1 — 경고로는 남긴다"
+}
+lock_list_ok "락이 낡음"
 
 # ⚠️ 절을 안 보면 `DEPENDENCIES` 의 `keycloak-sdk!` 를 집어 추출이 조용히 빈다. PATH 절을
 # 없애고 이름만 남긴 락 — 추출 0건은 통과가 아니라 **실패**여야 한다.
@@ -164,6 +172,7 @@ printf '%s\n' 'GEM' '  remote: https://rubygems.org/' '  specs:' '    faraday (2
 assert_fails node "$GUARD" "$TMP"
 OUT="$(node "$GUARD" "$TMP" 2>&1)" || true
 assert_contains "$OUT" '을 찾지 못했다' "PATH 절 추출 실패를 지목해야 한다"
+lock_list_ok "PATH 절이 없음"
 
 # ⚠️ 그리고 **다른 절의 같은 이름**에 속으면 안 된다 — GEM 절에 버전 붙은 동명 줄을 심는다.
 # 절 판정이 없으면 이 값(9.9.9)을 PATH spec 으로 읽고 gemspec 과 달라 "드리프트"로 오탐한다.

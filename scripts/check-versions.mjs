@@ -43,6 +43,7 @@ const errors = []
 // Kotlin의 Gradle 래퍼↔KGP 밴드 검사도 여기 들어간다. 같은 근거다: 래퍼 버전은 `--list`의 계약
 // (언어별 매니페스트 버전)에 아무 영향도 주지 않으므로, Kotlin 툴체인 정책 하나가 아홉 언어의
 // install-verify 파생을 통째로 죽여서는 안 된다. 차단은 plain 모드(repo-hygiene 머지 게이트)가 한다.
+// `ruby/Gemfile.lock` 대조도 같다 — `--list` 의 ruby 값은 version.rb 에서 읽는다.
 const harnessErrors = []
 const found = []
 
@@ -211,12 +212,12 @@ for (const [lang, p, re] of manifests) {
       }
     }
     if (got === null) {
-      errors.push(
+      harnessErrors.push(
         `${lockPath} 의 PATH 절에서 \`keycloak-sdk (<버전>)\` 을 찾지 못했다 — ` +
           `락 형식이 바뀌었다면 이 가드도 함께 고칠 것(추출 0건은 통과가 아니라 실패다)`,
       )
     } else if (got !== rubyV) {
-      errors.push(
+      harnessErrors.push(
         `${lockPath} 의 PATH spec "${got}" 이 ruby/lib/keycloak_sdk/version.rb 의 "${rubyV}" 와 다르다 — ` +
           `같은 커밋에서 \`cd ruby && bundle install\` 로 재생성하라(ruby-ci 는 이 드리프트에 실패하지 않는다)`,
       )
