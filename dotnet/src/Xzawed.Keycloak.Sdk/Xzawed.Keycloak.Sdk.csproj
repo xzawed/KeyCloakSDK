@@ -17,6 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Duende.IdentityModel" Version="8.1.0" />
+    <!-- Also brings MLDsa to net8.0 (JwtValidator.cs): Microsoft.IdentityModel.Tokens -> Microsoft.Bcl.Cryptography. If an
+         IdentityModel release drops that dependency, the net8.0 build fails with CS0234: reference the package directly. -->
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0" />
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.26.0" />
     <PackageReference Include="Keycloak.AuthServices.Sdk" Version="2.7.0" />
