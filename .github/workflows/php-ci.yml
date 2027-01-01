@@ -160,8 +160,12 @@ jobs:
         with:
           php-version: '8.3'
           tools: composer
+      # ⚠️ **판을 고정한다.** 0.18.0(2026-12-26)이 final 클래스 규칙을 따로 떼어 번호와 등급이 바뀌었다 — 후행 선택적 파라미터
+      # 추가가 V010 에서 V080 이 되어 면제 술어가 못 알아보고(거짓 빨강 · #1559), 거꾸로 final 클래스의 기본값 변경은
+      # V097(MAJOR)에서 V133(MINOR)이 되어 게이트를 그냥 지난다. 고정하지 않으면 코드가 그대로인데 판정이 바뀐다.
+      # 올릴 때: check-php-api-compat.mjs 의 술어와 자가테스트 픽스처(0.17.0 의 실출력)를 새 번호로 함께 다시 잰다.
       - name: 도구 격리 설치 (php/composer.json 을 건드리지 않는다)
-        run: composer create-project --no-interaction --quiet tomzx/php-semver-checker "$RUNNER_TEMP/semver"
+        run: composer create-project --no-interaction --quiet tomzx/php-semver-checker "$RUNNER_TEMP/semver" 0.17.0
       - name: 직전 릴리스 태그의 src 추출
         run: |
           set -euo pipefail
