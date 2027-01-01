@@ -31,7 +31,7 @@ edit() { # <파일> <sed 식> — 식이 아무것도 바꾸지 못하면 즉시
 # ── 1. 실제 트리는 초록이고, 공허하지 않다 ─────────────────────────────────────
 fresh; guard
 assert_eq 0 "$RC" "실제 트리 → exit 0 ($OUT)"
-assert_contains "$OUT" '조인 7건' '조인 일곱을 실제로 잰다(공허한 초록이 아니다)'
+assert_contains "$OUT" '조인 6건' '조인 여섯을 실제로 잰다(공허한 초록이 아니다)'
 
 # ── 2. node — engines 하한과 @types/node 메이저가 갈리면 빨갛다(어느 쪽이 움직이든) ─────
 fresh; edit node/package.json 's|"node": ">=22"|"node": ">=24"|'; guard
@@ -85,11 +85,10 @@ assert_eq 0 "$RC" "꼬리 주석이 붙은 Agent import 는 초록 ($OUT)"
 fresh; rm "$T/node/src/connect-pool.ts"; guard
 assert_eq 2 "$RC" 'connect-pool.ts 가 없으면 exit 2(공허한 초록 금지)'
 
-# ── 3. dotnet — net8.0 이 빠지면 두 ignore 다 해제 조건 충족 ───────────────────────
+# ── 3. dotnet — net8.0 이 빠지면 DI.Abstractions ignore 의 해제 조건 충족 ───────────────────────
 fresh; edit dotnet/Directory.Build.props 's|net8.0;net10.0|net10.0|'; guard
 assert_eq 1 "$RC" 'net8.0 제거 → exit 1'
 assert_contains "$OUT" 'DependencyInjection.Abstractions' 'DI.Abstractions 를 말한다'
-assert_contains "$OUT" 'Microsoft.Bcl.Cryptography' 'Bcl.Cryptography 를 말한다'
 
 # ── 4. ruby — 하한 3.3 + 매트릭스에서 3.2 제거가 **둘 다** 일 때만 해제 ────────────────
 fresh; edit ruby/keycloak-sdk.gemspec 's|">= 3.2"|">= 3.3"|'; guard

@@ -2,7 +2,7 @@
 // dependabot.yml 의 `ignore` 가 기대는 **다른 파일의 사실**이 아직 참인가 — 아니면 exit 1.
 //
 // 왜 필요한가(등록부 dependabot-ignore-joins): 조건부 ignore 는 「X 인 동안 막는다」이고 X 는 다른 파일에 산다
-// (`@types/node` · `undici` ↔ engines 하한 · DI/Bcl 메이저 ↔ net8.0 타깃 · parallel/simplecov ↔ Ruby 3.2 하한 · rust `keycloak`
+// (`@types/node` · `undici` ↔ engines 하한 · DI.Abstractions 메이저 ↔ net8.0 타깃 · parallel/simplecov ↔ Ruby 3.2 하한 · rust `keycloak`
 // ↔ 서버 핀). X 가 움직여도 ignore 는 말이 없다 — 막는 것은 PR 이 **오지 않는** 것이라 아무 CI 도 빨개지지 않는다.
 // 그래서 ignore 하나하나를 아래 두 표 중 하나에 둔다:
 //   JOINS   — 이유가 저장소 안의 사실이면, 그 사실을 읽어 「이 ignore 가 아직 맞는가」를 잰다.
@@ -208,7 +208,6 @@ export const JOINS = {
     },
   },
   'nuget /dotnet Microsoft.Extensions.DependencyInjection.Abstractions': { shape: MAJOR, check: net8 },
-  'nuget /dotnet Microsoft.Bcl.Cryptography': { shape: MAJOR, check: net8 },
   'bundler /ruby parallel': {
     shape: MAJOR,
     // 상한은 정확히 `< 2` 다 — 2.x 가 Ruby 3.3 을 요구한다는 것이 ignore 의 이유라 `< 3` 은 같은 이유가 아니다(Grok 레그 실측).
