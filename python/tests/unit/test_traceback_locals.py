@@ -108,23 +108,29 @@ def _response(id_token: str) -> dict[str, object]:
     }
 
 
-# --- 경우 — (id_token, JWKS 응답 또는 예외, 기대 오류 타입, 원인 타입) ------------------------
+# --- 경우 — (id_token 을 만드는 함수, JWKS 응답 또는 예외, 기대 오류 타입, 원인 타입) ---
 
-_Case = tuple[str, object, type[BaseException], type[BaseException] | None]
+_Case = tuple[Callable[[], str], object, type[BaseException], type[BaseException] | None]
 _JWKS = {"keys": [_KEY.as_dict(private=False)]}
 
+# 토큰은 시험이 돌 때 만든다 — 여기서 만들면 느린 기계에서 만료돼 다른 경로로 실패한다.
 CASES: dict[str, _Case] = {
     # 검증은 통과했고 nonce 만 다르다 — 토큰 응답 전체가 교환 프레임의 로컬에 살아 있다.
-    "nonce mismatch": (_jwt(_KEY, nonce="other"), _JWKS, KeycloakAuthError, None),
+    "nonce mismatch": (lambda: _jwt(_KEY, nonce="other"), _JWKS, KeycloakAuthError, None),
     # 서명 위조 — 사슬 끝의 joserfc 예외 프레임이 JWT 조각을 쥔다.
-    "forged signature": (_jwt(_FORGER), _JWKS, KeycloakAuthError, TokenSignatureError),
+    "forged signature": (lambda: _jwt(_FORGER), _JWKS, KeycloakAuthError, TokenSignatureError),
     # 클레임 거부 — `JwtValidator` 프레임이 원문 JWT 를 쥔다.
-    "foreign audience": (_jwt(_KEY, aud="other"), _JWKS, KeycloakAuthError, TokenValidationError),
+    "foreign audience": (
+        lambda: _jwt(_KEY, aud="other"),
+        _JWKS,
+        KeycloakAuthError,
+        TokenValidationError,
+    ),
     # 미해결 kid — 강제 재조회 후 재시도하는 가지(`TokenKeyError`)를 지난다.
-    "unknown kid": (_jwt(_STRANGER), _JWKS, KeycloakAuthError, TokenKeyError),
+    "unknown kid": (lambda: _jwt(_STRANGER), _JWKS, KeycloakAuthError, TokenKeyError),
     # 교환 도중 JWKS 장애 — 오류는 `KeycloakTransportError` 인데 교환 프레임은 토큰을 쥐고 있다.
     # (클래스로 둔다 — 인스턴스를 공유하면 앞 실행의 traceback 이 다음 raise 에 이어 붙는다.)
-    "jwks down": (_jwt(_KEY), KeycloakTransportError, KeycloakTransportError, None),
+    "jwks down": (lambda: _jwt(_KEY), KeycloakTransportError, KeycloakTransportError, None),
 }
 
 
@@ -182,15 +188,15 @@ async def _acatch(call: Callable[[], Awaitable[Any]]) -> BaseException:
 def _assert_shape(err: BaseException, kind: type[BaseException], cause: type[BaseException] | None):
     """전제 — 정말 그 경로로 실패했다(아니면 누출 검사는 없는 오류를 찾으며 통과한다)."""
     assert type(err) is kind, f"{type(err).__name__}: {err}"
-    if cause is not None:
-        assert type(err.__cause__) is cause, repr(err.__cause__)
+    assert type(err.__cause__) is (cause or type(None)), repr(err.__cause__)
 
 
 @pytest.mark.parametrize("case", list(CASES))
 def test_rejected_exchange_keeps_tokens_out_of_frame_locals(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    id_token, jwks, kind, cause = CASES[case]
+    mint, jwks, kind, cause = CASES[case]
+    id_token = mint()
     client, _ = _sync_client(monkeypatch, id_token, jwks)
 
     err = _catch(lambda: client.exchange_code(CODE, "https://app/cb", VERIFIER, nonce=NONCE))
@@ -203,7 +209,8 @@ def test_rejected_exchange_keeps_tokens_out_of_frame_locals(
 async def test_rejected_exchange_keeps_tokens_out_of_frame_locals_aio(
     monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    id_token, jwks, kind, cause = CASES[case]
+    mint, jwks, kind, cause = CASES[case]
+    id_token = mint()
     client, _ = _aio_client(monkeypatch, id_token, jwks)
 
     err = await _acatch(lambda: client.exchange_code(CODE, "https://app/cb", VERIFIER, nonce=NONCE))
