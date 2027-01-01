@@ -1,5 +1,5 @@
-<!-- doc-budget: max-bytes=11560 -->
-<!-- 11830 → 11560 (2027-01-01). **인하**다 — curve25519-dalek 4.1.4 가 RUSTSEC-2026-0620 을 고쳐 그 예외를 지웠다. 남은 둘의 해제 조건은 판을 지정한 명령으로 고쳤다(`cargo tree -i rsa` 는 두 판이 트리에 있어 모호하다는 오류로 끝난다). -->
+<!-- doc-budget: max-bytes=11619 -->
+<!-- 11830 → 11619 (2027-01-01). **인하**다 — curve25519-dalek 4.1.4 가 RUSTSEC-2026-0620 을 고쳐 그 예외를 지웠다. 남은 둘의 해제 조건은 판을 지정한 명령으로 고쳤다(`cargo tree -i rsa` 는 두 판이 트리에 있어 모호하다는 오류로 끝난다). 지운 거짓: 「the SDK only verifies signatures with public keys」 — private_key_jwt 는 서명한다(ring). -->
 <!-- 11565 → 11830 (2027-01-01, +265B). 규약 (1) — 교환: 「Four documented scope exceptions」가 Ruby 의 simplecov 권고 셋으로
      거짓이 되어 「Five」로 바꾸고, 목록과 다시 재는 명령을 가진 `ruby/.bundler-audit.yml` 을 가리킨다. -->
 <!-- 11301 → 11565 (2026-12-01, +264B). 규약 (1) — 교환: 「Three documented scope exceptions」가 cargo audit 의 세 번째
@@ -158,12 +158,13 @@ vulnerabilities found".
 Four documented scope exceptions:
 
 - Rust ignores `RUSTSEC-2023-0071` (`rsa` 0.9 Marvin timing): it leaks
-  through private-key operations, and the SDK only verifies signatures
-  with public keys. It goes once 0.9 leaves the tree (`cargo tree -i rsa@0.9`).
+  through private-key operations, and the SDK uses that crate only to verify
+  signatures (`private_key_jwt` signs with `ring`). It goes once 0.9 leaves the
+  tree (`cargo tree -i rsa@0.9`).
 - Rust ignores `RUSTSEC-2026-0387` (`crypto-bigint` 0.5 timing, via `p256`/`p384`):
-  the SDK only verifies signatures with public keys — no signing, key
-  generation or ECDH — so no secret integer reaches it. It goes once 0.5
-  leaves the tree (`cargo tree -i crypto-bigint@0.5`).
+  the SDK uses those crates only to verify signatures — no signing (that is
+  `ring`), key generation or ECDH — so no secret integer reaches it. It goes
+  once 0.5 leaves the tree (`cargo tree -i crypto-bigint@0.5`).
 - Ruby ignores three advisories in `simplecov` 1.2, a test-only tool whose fix
   needs Ruby 3.3 while the SDK supports 3.2: none of the affected commands is
   used. The list and the command that re-checks it are in
