@@ -1,4 +1,6 @@
-<!-- doc-budget: max-bytes=11565 -->
+<!-- doc-budget: max-bytes=11830 -->
+<!-- 11565 → 11830 (2027-01-01, +265B). 규약 (1) — 교환: 「Four documented scope exceptions」가 Ruby 의 simplecov 권고 셋으로
+     거짓이 되어 「Five」로 바꾸고, 목록과 다시 재는 명령을 가진 `ruby/.bundler-audit.yml` 을 가리킨다. -->
 <!-- 11301 → 11565 (2026-12-01, +264B). 규약 (1) — 교환: 「Three documented scope exceptions」가 cargo audit 의 세 번째
      Rust 예외(RUSTSEC-2026-0620)로 거짓이 되어 「Four」로 바꾸고, 새 항목에 다시 재는 명령
      (`cargo tree -i curve25519-dalek@4.1.3`)을 둔다 — 그 명령이 비면 예외를 지운다. -->
@@ -152,7 +154,7 @@ Both OSV jobs are **fail-closed** — an empty coordinate list, or a response wh
 length does not match the query, fails the job instead of reporting "no
 vulnerabilities found".
 
-Four documented scope exceptions:
+Five documented scope exceptions:
 
 - Rust ignores `RUSTSEC-2023-0071` (`rsa` 0.9 Marvin timing): it leaks
   through private-key operations, and the SDK only verifies signatures
@@ -165,6 +167,10 @@ Four documented scope exceptions:
   its AVX-512 backend needs a nightly build on an AVX-512 CPU, and the SDK only
   verifies signatures. It goes once 4.1.3 leaves the tree
   (`cargo tree -i curve25519-dalek@4.1.3`).
+- Ruby ignores three advisories in `simplecov` 1.2, a test-only tool whose fix
+  needs Ruby 3.3 while the SDK supports 3.2: none of the affected commands is
+  used. The list and the command that re-checks it are in
+  [`.bundler-audit.yml`](ruby/.bundler-audit.yml).
 - .NET audits the shipped SDK project only, so test-only dependencies (for
   example WireMock's transitive tree) are deliberately out of scope.
 
