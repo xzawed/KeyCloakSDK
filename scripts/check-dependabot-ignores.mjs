@@ -161,7 +161,13 @@ const facts = {
   },
   rustCrateLine: (r) => minorLine(/^keycloak\s*=\s*\{[^}]*version\s*=\s*"~?([^"]+)"/m.exec(r('rust/Cargo.toml'))?.[1], 'rust/Cargo.toml 의 keycloak version'),
   rustCrateMajor: (r) => Number(need(/^version\s*=\s*"(\d+)\./m.exec(r('rust/Cargo.toml'))?.[1], 'rust/Cargo.toml 의 package version')),
-  rustDep: (r, name) => need(new RegExp(`^${name}\\s*=\\s*(?:\\{[^}]*?version\\s*=\\s*)?"([^"]+)"`, 'm').exec(r('rust/Cargo.toml'))?.[1], `rust/Cargo.toml 의 ${name} version`),
+  // 선언이 정확히 하나일 때만 읽는다 — 표([dependencies.x]) · target 별 선언이 더 있으면 첫 줄이 실제 판이라는 보장이 없다.
+  rustDep: (r, name) => {
+    const t = noComments(r('rust/Cargo.toml'), '#')
+    const n = [...t.matchAll(new RegExp(`^\\s*(?:"?${name}"?\\s*[=.]|\\[[^\\]]*dependencies\\."?${name}"?\\])`, 'gm'))].length
+    if (n !== 1) throw new Unreadable(`rust/Cargo.toml 의 ${name} 선언이 ${n}개다(하나여야 읽는다)`)
+    return need(new RegExp(`^${name}\\s*=\\s*(?:\\{[^}]*?version\\s*=\\s*)?"([^"]+)"`, 'm').exec(t)?.[1], `rust/Cargo.toml 의 ${name} version`)
+  },
   serverPins: (r) => {
     const pins = []
     const it = r('rust/tests/integration_test.rs')

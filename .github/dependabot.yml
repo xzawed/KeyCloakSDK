@@ -186,7 +186,8 @@ updates:
         update-types:
           ['version-update:semver-minor', 'version-update:semver-major']
       # jsonwebtoken 메이저는 rust 2.0 까지 닫는다 — 공개 `JwksStore::get_key()` 가 그 크레이트의 `Jwk` 를 돌려주고 루트가
-      # 재노출해, 메이저를 올리면 `jsonwebtoken` 11 을 함께 쓰는 소비자가 컴파일되지 않는다(판정 2027-01-01 · #1576 close).
+      # 재노출해, 메이저를 올리면 그 값을 자기 `jsonwebtoken` 11 에 넘기는 소비자가 컴파일되지 않는다(판정 2027-01-01 ·
+      # #1576 close). ⚠️ cargo-semver-checks 는 이 파괴를 못 본다(#1576 에서 초록).
       # 12 가 지울 cargo audit 예외 둘은 검증에만 쓰는 크레이트의 것이라 급하지 않다(rust-ci.yml audit 잡 주석).
       # 해제 조건: rust 2.0 에 싣는 PR 에서 아래 rsa 와 함께 올리고 둘을 지운다(등록부 rust-jsonwebtoken-12-next-major).
       - dependency-name: 'jsonwebtoken'

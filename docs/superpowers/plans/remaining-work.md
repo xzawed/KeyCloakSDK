@@ -551,19 +551,19 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 
 ### 유예·되살릴 조건 — 13
 
-- [x] `go-release-persist-credentials` **[M/S · 닫힘 2026-09-11 · 계수 정정]** `contents: write` 이면서 체크아웃하는 잡은 셋이었다 — `check-ci-permissions.mjs` 규칙 1b + 공허 하한 `--min-write-checkout` · 변이 3/3 CAUGHT
+- [x] `go-release-persist-credentials` **[M/S · 닫힘 2026-09-11 · 계수 정정]** `contents: write` 이면서 체크아웃하는 잡은 셋이었다 — `check-ci-permissions.mjs` 규칙 1b + 공허 하한 `--min-write-checkout`
 - [x] `revive-conditions-unmeasured` **[M/M · 닫힘 2026-11-16 #1116]** `revive-watch.mjs` — 기각 행마다 탐침(10) 또는 수동 사유(15), 분류 밖 행은 PR 이 빨갛고 주간이 `--require-all` 로 돈다
 - [x] `sonar-tests-revive-instrument` **[M/M · 닫힘 2026-11-14 #1089]** 계측기째 퇴역(#1259)
 - [x] `dependabot-ignore-joins` **[M/M · 닫힘 2026-12-15]** ignore 마다 조인(다른 파일의 사실을 잰다) 또는 못 재는 이유 — 표 밖 · 남은 행 · 넓힘은 빨강 · `scripts/check-dependabot-ignores.mjs`
-- [x] `gate-substitutes-unasserted` **[M/L · 닫힘 2026-12-02 #1263]** 기각 근거의 「대신」을 `revive-watch.mjs` SUBSTITUTES 가 단언(10 행 · 사라지면 exit 1) · 주석 속 「대신」은 `stale-comments-nobody-collates`(dotnet-release 하나 고침)
+- [x] `gate-substitutes-unasserted` **[M/L · 닫힘 2026-12-02 #1263]** 기각 근거의 「대신」을 `revive-watch.mjs` SUBSTITUTES 가 단언(10 행 · 사라지면 exit 1) · 주석 속 「대신」은 `stale-comments-nobody-collates`
 - [x] `java-lint-gate-revived` **[M/M · 닫힘 2026-12-02 #1260 — 사람 판정 「둔다」]** Error Prone `-Perrorprone` · ci.yml `static-analysis`
 - [x] `sonar-suppression-premises` **[M/M · 닫힘 2026-12-01 #1259 — 전제 소멸]** SonarCloud 퇴역으로 억제 셋이 설정 파일째 나갔다
-- [x] `vitest-v4-migration` **[L/M · 닫힘 2026-09-10 #450]** vitest 3에 묶인 유일한 이유가 테스트 두 파일의 `vi.mock` 클래스 팩토리 셋이었다 · `node/test/unit/client.test.ts:1`
+- [x] `vitest-v4-migration` **[L/M · 닫힘 2026-09-10 #450]** vitest 3에 묶인 이유가 테스트 두 파일의 `vi.mock` 클래스 팩토리 셋이었다 · `node/test/unit/client.test.ts:1`
 - [x] `glob-bundled-minimatch` **[L/S · 닫힘 2026-12-17]** 번들이 고친 첫 판 15.0.1(`require('glob').escape('!x').length === 3`) — override `^15.0.1` · 잠금 15.0.5 · `node/package.json`
-- [x] `tenth-language-deferrals` **[L/S · 재판정으로 닫힘 2026-12-15]** `revive-watch.mjs --tree` 가 기각 행 셋을 짚고 `test-lang-universe.sh` 가 코드 속 유예를 잡는다
+- [x] `tenth-language-deferrals` **[L/S · 재판정으로 닫힘 2026-12-15]** 언어를 심으면 `revive-watch.mjs --tree` 가 기각 행 셋을 짚는다(rc 0 → 1) · 코드 속 유예는 `test-lang-universe.sh`
 - [x] `release-readiness-remote-tag-print` **[L/S · 재판정으로 닫힘 2026-12-15]** 기각 행 「원격 태그 대조」가 소유한다 — 사건 조건은 아직 없다(아홉 접두 로컬 = 원격 실측)
 - [ ] `dotnet-eol-dependency-lines` **[M/M · 신규 2026-11-13 · 판정 2026-11-13 유예 유지]** .NET 9 EOL(2026-11-10)로 `DI.Abstractions` 9.x 가 끝났다(9.0.23 마지막) — 10.x 는 net8.0 묶음이 있으나 올리면 net8 소비자의 전이 하한이 오른다(#57 · #1049 가 메이저를 무시로 닫음). admin `Keycloak.AuthServices.Sdk` 는 net8.0 을 싣는 마지막 판이 2.7.0 이다(2.8.0 부터 net10.0 전용 — NuGet 등록 `dependencyGroups`). 되살릴 조건: 9.x · 2.7.0 취약점이나 지원 종료 공지, 또는 net8.0 대상 제거 — 판정 2026-11-13 셋 다 아니다(GHSA `gh api '/advisories?ecosystem=nuget&affects=<패키지>'` 0 · dotnet-ci 전이 취약 감사 0 · 상류 릴리스 노트에 공지 없음 · 대상 `net8.0;net10.0`) · `dotnet/src/Xzawed.Keycloak.Sdk/Xzawed.Keycloak.Sdk.csproj`
-- [ ] `rust-jsonwebtoken-12-next-major` **[M/S · 신규·유예 2027-01-01 — 다음 메이저 · #1576 #1577 close]** 공개 `get_key()` 의 `Jwk` 가 바뀐다 — rust 2.0 에 rsa 0.10 과 함께 싣고 ignore 둘 · cargo audit 예외 둘을 지운다(src 무수정 컴파일) · `rust/src/lib.rs`
+- [ ] `rust-jsonwebtoken-12-next-major` **[M/S · 신규·유예 2027-01-01 — 다음 메이저 · #1576 #1577]** 공개 `get_key()` 의 `Jwk` 가 바뀐다 — rust 2.0 에 rsa 0.10 과 함께 싣고 ignore 둘 · cargo audit 예외 둘을 지운다(`cargo check --lib` 만 무수정 — 시험과 `rand` 는 고친다) · `rust/src/lib.rs`
 
 ### 미완 마커 — 3
 

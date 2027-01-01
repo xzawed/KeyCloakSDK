@@ -124,9 +124,13 @@ assert_contains "$OUT" 'cargo /rust rsa' 'rsa 의 유예도 함께 끝난다'
 fresh; edit rust/src/lib.rs '/^pub use jsonwebtoken::jwk::Jwk;/d'; guard
 assert_eq 1 "$RC" 'Jwk 재노출이 사라지면 exit 1(ignore 의 이유가 없다)'
 assert_contains "$OUT" 'cargo /rust jsonwebtoken' 'jsonwebtoken 항목을 말한다(재노출)'
-fresh; edit rust/Cargo.toml 's|^rsa = "0\.9"|rsa = "0.10"|'; guard
+fresh; edit rust/Cargo.toml 's|^rsa = "0\.9[0-9.]*"|rsa = "0.10"|'; guard
 assert_eq 1 "$RC" 'rsa 만 0.10 으로 옮기면 exit 1'
 assert_contains "$OUT" 'cargo /rust rsa' 'rsa 항목을 말한다'
+fresh; edit rust/Cargo.toml 's|^version = "1\.[0-9.]*"|version = "1.99.0"|'; edit rust/Cargo.toml 's|^jsonwebtoken = { version = "11\.[0-9.]*"|jsonwebtoken = { version = "11.99.0"|'; edit rust/Cargo.toml 's|^rsa = "0\.9[0-9.]*"|rsa = "0.9.99"|'; guard
+assert_eq 0 "$RC" "1.x · 11.x · 0.9.x 안의 상향은 초록 ($OUT)"
+fresh; printf '\n[target."cfg(unix)".dependencies.jsonwebtoken]\nversion = "12"\n' >> "$T/rust/Cargo.toml"; guard
+assert_eq 2 "$RC" '같은 크레이트의 선언이 둘이면 exit 2(첫 줄만 읽고 초록이 되지 않는다)'
 
 # ── 6. 표와 dependabot.yml 의 짝 — 새 ignore · 사라진 ignore · 넓어진 ignore ───────────
 fresh; edit .github/dependabot.yml "/dependency-name: 'simplecov'/i\\      - dependency-name: 'rake'"; guard
