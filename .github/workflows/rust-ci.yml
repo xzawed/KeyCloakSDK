@@ -146,29 +146,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
       # ⚠️ ref 가 곧 설치대상이다 — 올리는 법은 아래 cargo-semver-checks 자리 주석 참조.
       - uses: taiki-e/install-action@3e67821ec5b3a2f80d412686dab9e9d496ea6a23 # cargo-audit
-      # RUSTSEC-2023-0071(rsa "Marvin" — 개인키 연산의 타이밍 사이드채널, 고친 판 >= 0.10.0)은 rsa 0.9 가 jsonwebtoken ·
-      # openidconnect 경유로 **런타임 트리에 있지만**(`cargo tree -e normal -i rsa`) 출하 코드는 공개키 서명검증만 한다 —
+      # RUSTSEC-2023-0071(rsa "Marvin" — 개인키 연산의 타이밍 사이드채널, 고친 판 >= 0.10.0)은 rsa 0.9 가 jsonwebtoken 11
+      # 경유로 **런타임 트리에 있지만**(`cargo tree -e normal -i rsa@0.9`) 출하 코드는 공개키 서명검증만 한다 —
       # rsa 크레이트의 개인키 연산(서명 · 복호)은 #[cfg(test)] 안뿐이라 새는 비밀이 없다 — private_key_jwt 의 서명은 ring 이
-      # 한다(`src/private_key_jwt.rs` · rsa 는 dev 의존). ⚠️ 되살릴 조건(무시를 지운다): `cargo tree -i rsa` 에 0.9 가
-      # 없어질 때, 또는 출하 코드가 rsa 크레이트로 서명 · 복호할 때 — 그 PR 에서 지운다.
+      # 한다(`src/private_key_jwt.rs` · rsa 는 dev 의존). openidconnect 는 4.1.1 부터 고친 0.10 을 쓴다. ⚠️ 되살릴 조건(무시를
+      # 지운다): `cargo tree -i rsa@0.9` 가 「did not match any packages」 로 끝날 때(jsonwebtoken 12 와 우리 dev 의존 `rsa` 를
+      # 함께 올린다), 또는 출하 코드가 rsa 크레이트로 서명 · 복호할 때 — 그 PR 에서 지운다.
       # RUSTSEC-2026-0387(crypto-bigint 0.5 의 「상수 시간」 연산이 비밀에 따라 갈라진다)도 같은 이유다 —
-      # elliptic-curve 0.13 → p256·p384 → jsonwebtoken·openidconnect 로 들어오고, 출하 코드는 ES256·ES384
-      # 를 공개키 **검증**에만 쓴다(서명·키 생성·ECDH 없음 — encode·EncodingKey 는 #[cfg(test)] 안뿐)
+      # elliptic-curve 0.13 → p256·p384 0.13 → jsonwebtoken 11 로 들어오고(openidconnect 는 고친 0.7 을 쓴다), 출하 코드는
+      # ES256·ES384 를 공개키 **검증**에만 쓴다(서명·키 생성·ECDH 없음 — encode·EncodingKey 는 #[cfg(test)] 안뿐)
       # → 그 연산에 비밀 정수가 지나가지 않는다. 고친 판(>= 0.7.6)은 elliptic-curve 0.14 가 있어야 해
-      # semver 안에서 올릴 수 없다. ⚠️ 되살릴 조건(무시를 지운다): 이 무시 없이 `cargo audit` 가 통과할 때
-      # (고친 판이 트리에 들어옴 — `cargo tree -i crypto-bigint`), 또는 출하 코드가 p256 · p384 로 서명(DPoP 포함) ·
-      # 키 생성 · ECDH 를 하게 될 때 — 그 변경과 같은 PR 에서 지운다(private_key_jwt 의 ES256 · ES384 서명은 ring).
-      # RUSTSEC-2026-0620(curve25519-dalek AVX-512 백엔드의 스칼라 곱 오류)은 4.1.3 만 남는다 — jsonwebtoken 11 →
-      # ed25519-dalek 2 경유이고, 고친 판(>= 5.1.0)은 jsonwebtoken 12 가 있어야 한다(재노출한 `Jwk` 가 바뀌는 메이저).
-      # 5.x 경로(openidconnect → ed25519-dalek 3)는 락을 5.1.0 으로 올렸다. 권고 원문: 4.1.3 의 AVX-512 백엔드는 nightly
-      # 로 빌드하고 CPU 가 avx512ifma·avx512vl 일 때만 골라지고(stable 빌드는 serial·AVX2), ed25519-dalek 에서의 최악은
-      # 공격자가 고른 공개키 아래의 정상 서명이 무효로 보이는 것이다. 출하 코드는 JWKS 공개키로 EdDSA 를 **검증**만 한다
-      # → 최악도 거부 쪽이다. ⚠️ 이 무시는 ID 단위라 5.x 가 5.1.0 아래로 돌아가도 가린다. ⚠️ 되살릴 조건(무시를 지운다):
-      # `cargo tree -i curve25519-dalek@4.1.3` 이 비게 될 때(jsonwebtoken 12 로 옮김) — 그 PR 에서 지운다.
+      # jsonwebtoken 12 없이는 올릴 수 없다(재노출한 `Jwk` 가 바뀌는 메이저). ⚠️ 되살릴 조건(무시를 지운다):
+      # `cargo tree -i crypto-bigint@0.5` 가 「did not match any packages」 로 끝날 때(고친 0.7 은 **이미** 트리에 있다 — 그것이
+      # 조건이 아니다), 또는 출하 코드가 p256 · p384 로 서명(DPoP 포함) · 키 생성 · ECDH 를 하게 될 때 —
+      # 그 변경과 같은 PR 에서 지운다(private_key_jwt 의 ES256 · ES384 서명은 ring).
       # `--deny yanked` — 락의 yank 된 판은 기본으로 「allowed warning」이라 초록이었다(pin-project-lite 0.2.17 이 그렇게 남아
       # rust 1.2.0 게시 로그의 경고로만 드러났다). 대안 판이 없는 yank 면 이 잡이 빨갛게 남는다 — 그때도 끄지 말고 판정을 적는다.
       # security-audit.yml 의 두 rust 잡도 같은 플래그를 단다.
-      - run: cargo audit --deny yanked --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620
+      - run: cargo audit --deny yanked --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0387
       # 하네스 앱의 락은 이 매니페스트를 path 로 문다 — 의존만 바꾼 PR 이 그 락을 낡게 두면 야간 하네스가 빨개진다(#1543).
       - name: 하네스 rust 락이 rust/Cargo.toml 과 맞는가
         if: ${{ !cancelled() }}
