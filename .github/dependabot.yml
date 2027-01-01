@@ -156,11 +156,6 @@ updates:
       # 오지 않게 한다. 해제 조건: net8.0 을 타깃에서 뺀다. 재측정: 해당 버전 nuspec 의 dependencies 그룹.
       - dependency-name: 'Microsoft.Extensions.DependencyInjection.Abstractions'
         update-types: ['version-update:semver-major']
-      # Microsoft.Bcl.Cryptography 는 NU1903(GHSA-jhxf-6qff-p2jg) 때문에 10.0.16 하한으로 직접 선언한 전이 의존성이다
-      # (csproj 주석). 11.x nuspec 도 net8.0 그룹이 없고(net462·netstandard2.0/2.1·net10.0·net11.0, #1376 실측)
-      # 상위 Microsoft.IdentityModel 이 10.x 를 요구하는 동안 메이저를 따라가지 않는다. 해제 조건: net8.0 타깃 제거.
-      - dependency-name: 'Microsoft.Bcl.Cryptography'
-        update-types: ['version-update:semver-major']
 
   - package-ecosystem: composer # PHP
     directory: /php
