@@ -1,0 +1,18 @@
+# bundler-audit 가 기본으로 읽는 설정 — ruby-ci · ruby-release · security-audit 와 로컬 실행이 이 한 벌을 쓴다.
+#
+# simplecov 1.2.0 의 권고 셋은 1.3.3 이 고쳤는데, 1.3 부터 Ruby >= 3.3 을 요구한다. SDK 하한은 3.2 라(사람 판정 「자르지 말고
+# 넓힌다」) 올릴 수 없고 1.2 줄에는 고친 판이 없다. simplecov 는 시험 전용이라 gem 에 실리지 않으며, 취약한 길 셋을 쓰지 않는다:
+#   GHSA-22cm-mw22-5p4v — 남이 만든 coverage.json 을 `simplecov serve` · `format_from_json` 으로 그릴 때만(권고 원문: 시험 실행이
+#                         바로 만든 리포트는 해당 없음)
+#   GHSA-4cj5-hmwx-r888 — `simplecov uncovered|patch --annotate github` 명령의 출력
+#   GHSA-v34c-wjr3-v6v9 — 남이 만든 `.resultset.json` 을 합칠 때(`SimpleCov.collate` · `simplecov merge`). 보통의 rspec 도
+#                         `coverage/.resultset.json` 을 합치지만 그것은 이 작업 트리가 방금 만든 것뿐이다
+# 다시 재는 명령(첫째는 출력이 이 파일뿐, 둘째는 출력이 없어야 한다 — 캐시 · 아티팩트로 `ruby/coverage` 를 되살려도 같은 길이다):
+#   git grep -lE 'SimpleCov\.collate|format_from_json|simplecov (serve|uncovered|patch|merge)'
+#   git ls-files '*.resultset.json'; git grep -n 'ruby/coverage' -- .github
+# ⚠️ 지우는 조건: 하한이 3.3 이상으로 올라 Gemfile 의 `< 1.3` 을 걷을 때, 또는 위 명령이 달리 나올 때 — 그 PR 에서 지운다.
+---
+ignore:
+  - GHSA-22cm-mw22-5p4v
+  - GHSA-4cj5-hmwx-r888
+  - GHSA-v34c-wjr3-v6v9
