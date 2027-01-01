@@ -1,5 +1,6 @@
 # CLAUDE.md
-<!-- doc-budget: max-bytes=17976 max-lines=157 -->
+<!-- doc-budget: max-bytes=18090 max-lines=157 -->
+<!-- 17976 → 18090 (2027-01-01). 규약 (1) — 교환이다. 지운 거짓: 「핀 일곱 종류」 — rust `jsonwebtoken` 메이저와 그에 묶인 시험 의존 `rsa` 가 ignore 에 들어가 여덟이 됐다(#1576 · #1577 — 2.0 까지 유예). 증가분은 그 종류의 이름이고 kind=ignores(min=15)가 양방향으로 대조한다. -->
 <!-- 18006 → 17976 (2027-01-01). **인하**다 — IdentityModel 8.26.0 이 안전한 판을 스스로 요구해 `Microsoft.Bcl.Cryptography` 직접 하한과 그 ignore 가 사라졌고, 핀 열거에서 뺐다. -->
 <!-- 17991 → 18006 (2026-12-22, +15B). 규약 (1) — 교환이다. 지운 거짓: 「타깃 TFM 이 허용하는 판」 열거 — node `undici` 메이저가 같은 이유(engines 하한 Node 의
      내장 fetch 가 받는 판 · #1519)로 ignore 에 들어가 그 열거가 불완전해졌다. +15B 는 `undici` 한 낱말과 「런타임」이고 kind=ignores(min=14)가 양방향으로 대조한다. -->
@@ -204,8 +205,8 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
      min 6 → 8 (2026-10-23): commons-codec 두 항목(maven /java · gradle /kotlin) — 다섯째 종류 「상위가
      선언한 판」. 사람 판정이다(#805·#806 의 1.15 → 1.23.0 기각 — 값이 RESTEasy 의 선언을 뜻한다).
      ⚠️ 이 주석은 앵커 **앞**에 둔다 — 검사는 앵커 바로 다음 줄을 문단으로 읽는다. -->
-<!-- doc-guard: kind=ignores source=.github/dependabot.yml min=13 -->
-- ⚠️ **dependabot이 올려서는 안 되는 핀 일곱 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`)·스캐너 지원 상한(KGP `jvm`·`kotlin-test-junit5`)·타깃 런타임이 허용하는 판(`Microsoft.Extensions.DependencyInjection.Abstractions`·`undici`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
+<!-- doc-guard: kind=ignores source=.github/dependabot.yml min=15 -->
+- ⚠️ **dependabot이 올려서는 안 되는 핀 여덟 종류** — 값이 **다른 결정**을 뜻하는 것들: ref가 브랜치인 액션(`rust-toolchain`·`gh-action-pypi-publish`)·소비자에게 보이는 하한(`kotlin-stdlib`·`@types/node`)·CI 매트릭스 하한(`parallel`·`simplecov`)·**대상 서버 라인**(rust `keycloak`)·상위가 선언한 판(`commons-codec`)·스캐너 지원 상한(KGP `jvm`·`kotlin-test-junit5`)·타깃 런타임이 허용하는 판(`Microsoft.Extensions.DependencyInjection.Abstractions`·`undici`)·공개 API 가 타입을 재노출한 크레이트의 메이저(rust `jsonwebtoken`, 묶인 시험 의존 `rsa`). 근거·해제 조건·명령은 `.github/dependabot.yml`의 `ignore` 주석이 소유한다.
 
 ## 확정 의존성
 

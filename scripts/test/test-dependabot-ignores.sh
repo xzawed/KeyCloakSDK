@@ -8,7 +8,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$DIR/assert.sh"
 ROOT="$(cd "$DIR/../.." && pwd)"
 GUARD="$ROOT/scripts/check-dependabot-ignores.mjs"
-FILES='.github/dependabot.yml .github/workflows/ruby-ci.yml node/package.json node/src/connect-pool.ts dotnet/Directory.Build.props ruby/keycloak-sdk.gemspec ruby/Gemfile rust/Cargo.toml rust/tests/integration_test.rs harness/docker-compose.yml harness/install/compose.install.yml'
+FILES='.github/dependabot.yml .github/workflows/ruby-ci.yml node/package.json node/src/connect-pool.ts dotnet/Directory.Build.props ruby/keycloak-sdk.gemspec ruby/Gemfile rust/Cargo.toml rust/src/lib.rs rust/tests/integration_test.rs harness/docker-compose.yml harness/install/compose.install.yml'
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
@@ -31,7 +31,7 @@ edit() { # <파일> <sed 식> — 식이 아무것도 바꾸지 못하면 즉시
 # ── 1. 실제 트리는 초록이고, 공허하지 않다 ─────────────────────────────────────
 fresh; guard
 assert_eq 0 "$RC" "실제 트리 → exit 0 ($OUT)"
-assert_contains "$OUT" '조인 6건' '조인 여섯을 실제로 잰다(공허한 초록이 아니다)'
+assert_contains "$OUT" '조인 8건' '조인 여덟을 실제로 잰다(공허한 초록이 아니다)'
 
 # ── 2. node — engines 하한과 @types/node 메이저가 갈리면 빨갛다(어느 쪽이 움직이든) ─────
 fresh; edit node/package.json 's|"node": ">=22"|"node": ">=24"|'; guard
@@ -112,6 +112,25 @@ fresh; edit rust/tests/integration_test.rs 's|"quay.io/keycloak/keycloak", "26.6
 assert_eq 1 "$RC" 'rust 통합 이미지만 26.7 → exit 1'
 fresh; edit harness/install/compose.install.yml 's|keycloak/keycloak:26.6|keycloak/keycloak:26.7|'; guard
 assert_eq 1 "$RC" '하네스 설치 이미지만 26.7 → exit 1'
+
+# jsonwebtoken · rsa — rust 2.0 까지의 유예다. 2.0 이 오거나 전제(재노출한 Jwk · 두 핀)가 움직이면 빨갛다.
+fresh; edit rust/Cargo.toml 's|^version = "1\.[0-9.]*"|version = "2.0.0"|'; guard
+assert_eq 1 "$RC" '크레이트 2.0 → exit 1(유예의 끝)'
+assert_contains "$OUT" 'cargo /rust jsonwebtoken' 'jsonwebtoken 항목을 말한다'
+fresh; edit rust/Cargo.toml 's|^jsonwebtoken = { version = "11\.[0-9.]*"|jsonwebtoken = { version = "12.0.0"|'; guard
+assert_eq 1 "$RC" 'jsonwebtoken 을 12 로 옮기면 exit 1'
+assert_contains "$OUT" 'cargo /rust jsonwebtoken' 'jsonwebtoken 항목을 말한다(12)'
+assert_contains "$OUT" 'cargo /rust rsa' 'rsa 의 유예도 함께 끝난다'
+fresh; edit rust/src/lib.rs '/^pub use jsonwebtoken::jwk::Jwk;/d'; guard
+assert_eq 1 "$RC" 'Jwk 재노출이 사라지면 exit 1(ignore 의 이유가 없다)'
+assert_contains "$OUT" 'cargo /rust jsonwebtoken' 'jsonwebtoken 항목을 말한다(재노출)'
+fresh; edit rust/Cargo.toml 's|^rsa = "0\.9[0-9.]*"|rsa = "0.10"|'; guard
+assert_eq 1 "$RC" 'rsa 만 0.10 으로 옮기면 exit 1'
+assert_contains "$OUT" 'cargo /rust rsa' 'rsa 항목을 말한다'
+fresh; edit rust/Cargo.toml 's|^version = "1\.[0-9.]*"|version = "1.99.0"|'; edit rust/Cargo.toml 's|^jsonwebtoken = { version = "11\.[0-9.]*"|jsonwebtoken = { version = "11.99.0"|'; edit rust/Cargo.toml 's|^rsa = "0\.9[0-9.]*"|rsa = "0.9.99"|'; guard
+assert_eq 0 "$RC" "1.x · 11.x · 0.9.x 안의 상향은 초록 ($OUT)"
+fresh; printf '\n[target."cfg(unix)".dependencies.jsonwebtoken]\nversion = "12"\n' >> "$T/rust/Cargo.toml"; guard
+assert_eq 2 "$RC" '같은 크레이트의 선언이 둘이면 exit 2(첫 줄만 읽고 초록이 되지 않는다)'
 
 # ── 6. 표와 dependabot.yml 의 짝 — 새 ignore · 사라진 ignore · 넓어진 ignore ───────────
 fresh; edit .github/dependabot.yml "/dependency-name: 'simplecov'/i\\      - dependency-name: 'rake'"; guard

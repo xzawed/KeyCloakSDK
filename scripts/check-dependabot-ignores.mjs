@@ -3,7 +3,7 @@
 //
 // 왜 필요한가(등록부 dependabot-ignore-joins): 조건부 ignore 는 「X 인 동안 막는다」이고 X 는 다른 파일에 산다
 // (`@types/node` · `undici` ↔ engines 하한 · DI.Abstractions 메이저 ↔ net8.0 타깃 · parallel/simplecov ↔ Ruby 3.2 하한 · rust `keycloak`
-// ↔ 서버 핀). X 가 움직여도 ignore 는 말이 없다 — 막는 것은 PR 이 **오지 않는** 것이라 아무 CI 도 빨개지지 않는다.
+// ↔ 서버 핀 · rust `jsonwebtoken`/`rsa` ↔ 크레이트 1.x 와 재노출한 `Jwk`). X 가 움직여도 ignore 는 말이 없다 — 막는 것은 PR 이 **오지 않는** 것이라 아무 CI 도 빨개지지 않는다.
 // 그래서 ignore 하나하나를 아래 두 표 중 하나에 둔다:
 //   JOINS   — 이유가 저장소 안의 사실이면, 그 사실을 읽어 「이 ignore 가 아직 맞는가」를 잰다.
 //   NO_JOIN — 잴 수 없으면 그 이유 한 줄(외부 사건 · 네트워크 해석 · 무조건 구조 · 다른 가드가 소유).
@@ -160,6 +160,14 @@ const facts = {
     return line ? /["']<\s*([\d.]+)["']/.exec(line[1])?.[1] ?? null : null
   },
   rustCrateLine: (r) => minorLine(/^keycloak\s*=\s*\{[^}]*version\s*=\s*"~?([^"]+)"/m.exec(r('rust/Cargo.toml'))?.[1], 'rust/Cargo.toml 의 keycloak version'),
+  rustCrateMajor: (r) => Number(need(/^version\s*=\s*"(\d+)\./m.exec(r('rust/Cargo.toml'))?.[1], 'rust/Cargo.toml 의 package version')),
+  // 선언이 정확히 하나일 때만 읽는다 — 표([dependencies.x]) · target 별 선언이 더 있으면 첫 줄이 실제 판이라는 보장이 없다.
+  rustDep: (r, name) => {
+    const t = noComments(r('rust/Cargo.toml'), '#')
+    const n = [...t.matchAll(new RegExp(`^\\s*(?:"?${name}"?\\s*[=.]|\\[[^\\]]*dependencies\\."?${name}"?\\])`, 'gm'))].length
+    if (n !== 1) throw new Unreadable(`rust/Cargo.toml 의 ${name} 선언이 ${n}개다(하나여야 읽는다)`)
+    return need(new RegExp(`^${name}\\s*=\\s*(?:\\{[^}]*?version\\s*=\\s*)?"([^"]+)"`, 'm').exec(t)?.[1], `rust/Cargo.toml 의 ${name} version`)
+  },
   serverPins: (r) => {
     const pins = []
     const it = r('rust/tests/integration_test.rs')
@@ -233,6 +241,23 @@ export const JOINS = {
       const crate = facts.rustCrateLine(r)
       const off = facts.serverPins(r).filter(([, v]) => v !== crate)
       return off.length ? `크레이트 keycloak ~${crate} 와 서버 핀이 갈렸다(${off.map(([f, v]) => `${f}=${v}`).join(' · ')}) — 서버 라인을 올리는 PR 이 크레이트도 함께 올린다` : null
+    },
+  },
+  // 메이저를 올리면 공개 표면의 `Jwk` 가 다른 타입이 된다 — 크레이트가 1.x 이고 그 타입을 재노출하는 동안만 막는다.
+  'cargo /rust jsonwebtoken': {
+    shape: MAJOR,
+    check: (r) => {
+      const [crate, dep] = [facts.rustCrateMajor(r), facts.rustDep(r, 'jsonwebtoken')]
+      if (!/^11(\.|$)/.test(dep)) return `jsonwebtoken 이 "${dep}" 로 옮겨졌다 — rust 2.0 에 싣는 변경이면 이 ignore 와 rsa ignore 를 함께 지운다(1.x 면 공개 \`Jwk\` 가 깨진다)`
+      if (crate !== 1) return `해제 조건 충족 — 크레이트 ${crate}.x. jsonwebtoken 12 와 rsa 0.10 을 이 메이저에 싣고 두 ignore 를 지운다`
+      return /^pub use jsonwebtoken::jwk::Jwk;/m.test(r('rust/src/lib.rs')) ? null : 'rust/src/lib.rs 가 `jsonwebtoken::jwk::Jwk` 를 재노출하지 않는다 — 공개 표면에서 빠졌으면 메이저를 막을 이유가 없다. 다시 판정한다'
+    },
+  },
+  'cargo /rust rsa': {
+    shape: MINOR_MAJOR,
+    check: (r) => {
+      const [jwt, rsa] = [facts.rustDep(r, 'jsonwebtoken'), facts.rustDep(r, 'rsa')]
+      return /^11(\.|$)/.test(jwt) && /^0\.9(\.|$)/.test(rsa) ? null : `jsonwebtoken "${jwt}" · rsa "${rsa}" — 둘은 함께 오른다(11 ↔ 0.9 · 12 ↔ 0.10). 둘 다 올렸으면 두 ignore 를 지운다`
     },
   },
 }
