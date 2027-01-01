@@ -1485,7 +1485,7 @@ dependencies = [
  "rand 0.8.7",
  "reqwest",
  "ring",
- "rsa 0.9.10",
+ "rsa 0.10.0",
  "serde",
  "serde_json",
  "testcontainers",
