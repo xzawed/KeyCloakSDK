@@ -225,7 +225,7 @@ auth(하위 OIDC 라이브러리 래핑) · admin/(users·clients·realms·roles
 | Node | `@xzawed/keycloak-sdk` (npm) | `node-v*` | 게시됨(`1.2.0`) |
 | Go | `github.com/xzawed/KeyCloakSDK/go` (proxy.golang.org) | `go/v*` | 게시됨(`1.4.0`) |
 | C#/.NET | `Xzawed.Keycloak.Sdk` (NuGet) | `dotnet-v*` | 게시됨(`1.2.0`) |
-| PHP | `xzawed/keycloak-sdk` (Packagist) | `php-v*` | 게시됨(`1.7.0`) |
+| PHP | `xzawed/keycloak-sdk` (Packagist) | `php-v*` | 게시됨(`1.8.0`) |
 | Rust | `keycloak-sdk` (crates.io) | `rust-v*` | 게시됨(`1.3.0`) |
 | Ruby | `keycloak-sdk` (RubyGems) | `ruby-v*` | 게시됨(`1.6.0`) |
 | Kotlin | `io.github.xzawed:keycloak-sdk-kotlin` (Maven Central) | `kotlin-v*` | 게시됨(`1.2.0` · 하한 2.2+) |

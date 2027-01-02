@@ -41,7 +41,7 @@ Each SDK's own SemVer is decoupled from the Keycloak server and underlying libra
 | Node `1.2.0` | 26.6.x (integration tests: actual **26.6**) | `@keycloak/keycloak-admin-client` **26.8.2** · `openid-client` **6.9.1** · `jose` **6.3.1** · Node 22+ |
 | Go `1.4.0` | 26.6.x (integration tests: actual **26.6**) | `Nerzal/gocloak/v13` **13.9.0** · `golang.org/x/oauth2` **0.38.0** · `go-jose/v4` **4.1.9** · Go 1.26+ |
 | C#/.NET `1.2.0` | 26.6.x (integration tests: actual **26.6**) | `Keycloak.AuthServices.Sdk` **2.7.0** · `Duende.IdentityModel` **8.1.0** · `Microsoft.IdentityModel.JsonWebTokens` **8.25.0** · .NET 8+ |
-| PHP `1.7.0` | 26.6.x (integration tests: actual **26.6**, docker CLI shell-out) | `fschmtt/keycloak-rest-api-client-php` **0.44.0** · `league/oauth2-client` **^2.8** · `stevenmaguire/oauth2-keycloak` **^6.1** · `firebase/php-jwt` **^7.1** · PHP 8.3+ |
+| PHP `1.8.0` | 26.6.x (integration tests: actual **26.6**, docker CLI shell-out) | `fschmtt/keycloak-rest-api-client-php` **0.44.0** · `league/oauth2-client` **^2.8** · `stevenmaguire/oauth2-keycloak` **^6.1** · `firebase/php-jwt` **^7.1** · PHP 8.3+ |
 | Rust `1.3.0` | 26.6.x (integration tests: actual **26.6**, Testcontainers) | `keycloak` **~26.6.2** (`reqwest12` feature) · `openidconnect` **4.0.1** · `jsonwebtoken` **11.0.0** · Rust 1.88+ (edition 2024) |
 | Ruby `1.6.0` | 26.6.x (integration tests: actual **26.6**, docker CLI shell-out) | `faraday` **~>2.0** · `jwt` (ruby-jwt) **~>3.2** · Ruby 3.2+ |
 | Kotlin `1.2.0` | 26.6.x (integration tests: actual **26.6**, Testcontainers) | `keycloak-admin-client` **26.0.13** · `oauth2-oidc-sdk` **11.39.1** · `nimbus-jose-jwt` **10.11.1** (same JVM stack as Java) · Kotlin 2.2+ consumers (built with 2.4.21, metadata pinned to 2.2) · JDK 17+ |
