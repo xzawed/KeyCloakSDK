@@ -173,8 +173,10 @@ struct Cached {
 impl JwksStore {
     /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
     /// builder carries, so only the origin of `jwks_uri` can answer with the key set that validation trusts. Everything
-    /// else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no timeout by default, so set one
-    /// on the builder. A builder that reqwest cannot build is `KeycloakError::Config`.
+    /// else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no timeout by default: without
+    /// one on the builder, a fetch from a server that never answers never returns, and validations that need it wait.
+    /// [`crate::AuthClient::with_http_builder`] shows how to set one. A builder that reqwest cannot build is
+    /// `KeycloakError::Config`.
     pub fn with_http_builder(
         jwks_uri: impl Into<String>,
         http: reqwest::ClientBuilder,

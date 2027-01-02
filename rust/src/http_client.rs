@@ -39,7 +39,9 @@ pub(crate) fn build(
                 reqwest::header::HeaderValue::from_static("identity"),
             )])),
     };
-    builder
-        .build()
-        .map_err(|e| KeycloakError::Config(format!("http client: {e}")))
+    builder.build().map_err(|e| {
+        // reqwest 의 문구는 「builder error」뿐이고 까닭은 source 다 — 머리 값 · rustls 의 오류이고 입력을 인용하지 않는다.
+        let cause = std::error::Error::source(&e).map_or_else(String::new, |s| format!(": {s}"));
+        KeycloakError::Config(format!("http client: {e}{cause}"))
+    })
 }

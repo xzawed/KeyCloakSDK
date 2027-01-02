@@ -1,16 +1,18 @@
 //! The low-level constructors that take a `reqwest::ClientBuilder` (`with_http_builder`) — the SDK finishes the client, so
-//! the redirect policy is the SDK's, not the caller's. The deprecated `new` takes a finished `reqwest::Client`, whose
-//! policy nothing can read or change; its rows here are the control that shows the probe sees a followed redirect.
+//! the redirect policy is the SDK's, not the caller's. The deprecated `new` takes a finished `reqwest::Client`, and reqwest
+//! has no API to check or change the policy of one; its rows here are the control that shows the probe sees a followed redirect.
 
 use async_trait::async_trait;
 use keycloak_sdk::jwks::JwksStore;
 use keycloak_sdk::reqwest::redirect::Policy;
-use keycloak_sdk::reqwest::{Client, ClientBuilder};
+use keycloak_sdk::reqwest::{Client, ClientBuilder, Proxy};
 use keycloak_sdk::{
     AdminClient, AuthClient, ClientCredentialsTokenProvider, JwtValidator, KeycloakConfig,
     KeycloakError, OidcEndpoints, TokenProvider,
 };
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use wiremock::matchers::any;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
@@ -35,15 +37,21 @@ fn config(server_url: &str) -> KeycloakConfig {
 
 /// A server that answers every request as a working Keycloak would, so a lane that reaches it succeeds.
 async fn keycloak() -> MockServer {
+    keycloak_after(Duration::ZERO).await
+}
+
+async fn keycloak_after(delay: Duration) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(any())
-        .respond_with(|req: &Request| {
+        .respond_with(move |req: &Request| {
             let body = match req.url.path().rsplit('/').next().unwrap() {
                 "token" => r#"{"access_token":"AT","token_type":"Bearer","expires_in":300}"#,
                 "certs" => r#"{"keys":[{"kty":"RSA","kid":"k","n":"AQAB","e":"AQAB"}]}"#,
                 _ => r#"{"id":"u1","realm":"r"}"#,
             };
-            ResponseTemplate::new(200).set_body_raw(body, "application/json")
+            ResponseTemplate::new(200)
+                .set_body_raw(body, "application/json")
+                .set_delay(delay)
         })
         .mount(&server)
         .await;
@@ -77,8 +85,11 @@ fn auth_parts(cfg: &KeycloakConfig) -> (OidcEndpoints, JwtValidator) {
 }
 
 /// Sends one request through `lane`, wired with `with_http_builder`. `Ok` when the lane got a usable answer.
-async fn via_builder(lane: &str, url: &str, http: ClientBuilder) -> Result<(), KeycloakError> {
-    let cfg = config(url);
+async fn via_builder(
+    lane: &str,
+    cfg: KeycloakConfig,
+    http: ClientBuilder,
+) -> Result<(), KeycloakError> {
     match lane {
         "provider" => ClientCredentialsTokenProvider::with_http_builder(cfg, http)?
             .access_token()
@@ -157,7 +168,7 @@ async fn a_builder_never_follows_a_redirect_whatever_policy_it_carries() {
                     false => ClientBuilder::new(),
                     true => ClientBuilder::new().redirect(Policy::limited(10)),
                 };
-                let result = via_builder(lane, &front.uri(), http).await;
+                let result = via_builder(lane, config(&front.uri()), http).await;
                 let seen = (hits(&front).await, hits(&other).await, result.is_err());
                 if seen != (1, 0, true) {
                     wrong.push(format!("{lane} {status} asked={asked}: {seen:?}"));
@@ -197,7 +208,7 @@ async fn the_rest_of_the_builder_is_kept() {
                 .into_iter()
                 .collect(),
         );
-        via_builder(lane, &server.uri(), http)
+        via_builder(lane, config(&server.uri()), http)
             .await
             .unwrap_or_else(|e| panic!("{lane}: {e:?}"));
         let requests = server.received_requests().await.unwrap();
@@ -212,6 +223,65 @@ async fn the_rest_of_the_builder_is_kept() {
     }
 }
 
+/// The timeouts are the builder's. A short one ends the call although the config allows 30 s, and a short one in the config
+/// does nothing — applying it would replace, unseen, what the caller set.
+#[tokio::test]
+async fn the_timeouts_are_the_builders_not_the_configs() {
+    for lane in LANES {
+        let server = keycloak_after(Duration::from_secs(20)).await;
+        let http = ClientBuilder::new().timeout(Duration::from_millis(200));
+        let started = Instant::now();
+        let result = via_builder(lane, config(&server.uri()), http).await;
+        assert!(
+            result.is_err() && started.elapsed() < Duration::from_secs(10),
+            "{lane}: the builder's 200 ms must end the call, got {result:?} after {:?}",
+            started.elapsed()
+        );
+
+        let server = keycloak_after(Duration::from_millis(400)).await;
+        let mut cfg = config(&server.uri());
+        cfg.read_timeout = Duration::from_millis(50);
+        let http = ClientBuilder::new().timeout(Duration::from_secs(20));
+        let result = via_builder(lane, cfg, http).await;
+        assert!(
+            result.is_ok(),
+            "{lane}: the config's 50 ms must not apply, got {result:?}"
+        );
+    }
+}
+
+/// A proxy on the builder carries the request — `kc.invalid` resolves nowhere, so only the proxy can have received it.
+#[tokio::test]
+async fn a_proxy_on_the_builder_is_used() {
+    for lane in LANES {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = Proxy::all(format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let first_line = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut head = vec![0; 4096];
+            let n = stream.read(&mut head).await.unwrap();
+            stream
+                .write_all(b"HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                .await
+                .unwrap();
+            let head = String::from_utf8_lossy(&head[..n]).into_owned();
+            head.lines().next().unwrap_or_default().to_owned()
+        });
+        let result = via_builder(
+            lane,
+            config("http://kc.invalid"),
+            ClientBuilder::new().proxy(proxy),
+        )
+        .await;
+        assert!(result.is_err(), "{lane}: the proxy answered 503");
+        let line = tokio::time::timeout(Duration::from_secs(5), first_line)
+            .await
+            .unwrap_or_else(|_| panic!("{lane}: nothing reached the proxy, got {result:?}"))
+            .unwrap();
+        assert!(line.contains(" http://kc.invalid/"), "{lane}: {line}");
+    }
+}
+
 /// admin asks for uncompressed bodies on `raw()` too — only the client's default headers reach the crate's own requests.
 /// (That a compressed body is not inflated needs a build with reqwest's `gzip`: `tests/gzip_consumer`.)
 #[tokio::test]
@@ -223,7 +293,9 @@ async fn admin_asks_for_identity_even_when_the_builder_asked_for_gzip() {
                 .into_iter()
                 .collect(),
         );
-        via_builder(lane, &server.uri(), http).await.unwrap();
+        via_builder(lane, config(&server.uri()), http)
+            .await
+            .unwrap();
         let requests = server.received_requests().await.unwrap();
         let sent: Vec<_> = requests[0]
             .headers
@@ -331,9 +403,9 @@ async fn a_changed_server_url_is_made_canonical_again() {
 async fn a_builder_that_cannot_be_built_is_a_config_error() {
     for lane in LANES {
         let http = ClientBuilder::new().user_agent("bad\nagent");
-        let result = via_builder(lane, "https://kc.invalid", http).await;
+        let result = via_builder(lane, config("https://kc.invalid"), http).await;
         assert!(
-            matches!(&result, Err(KeycloakError::Config(m)) if m.starts_with("http client: ") && !m.contains("agent")),
+            matches!(&result, Err(KeycloakError::Config(m)) if m == "http client: builder error: failed to parse header value"),
             "{lane}: {result:?}"
         );
     }

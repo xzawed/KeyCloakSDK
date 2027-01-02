@@ -168,7 +168,8 @@ impl AdminClient {
     /// builder carries, and with response decompression off, as [`crate::KeycloakClient::new`] does for admin (success
     /// bodies are not capped). Its requests send `Accept-Encoding: identity`. [`Self::raw`] uses the same client.
     /// Everything else stays as you set it: TLS, proxy, other default headers and timeouts. reqwest has no timeout by
-    /// default, and the config's `connect_timeout` and `read_timeout` are not applied here, so set them on the builder.
+    /// default and the config's `connect_timeout` and `read_timeout` are not applied here: without one on the builder, a
+    /// call to a server that never answers never returns. [`crate::AuthClient::with_http_builder`] shows how to set them.
     ///
     /// The config is checked again, as its fields are public: a `server_url` or `realm` that [`KeycloakConfig::new`]
     /// refuses is `KeycloakError::Config`, and so is a builder that reqwest cannot build.
@@ -193,7 +194,7 @@ impl AdminClient {
     /// Low-level constructor: `http` is used as-is, including its redirect policy. Build it with
     /// `keycloak_sdk::reqwest::redirect::Policy::none()`, as [`crate::KeycloakClient::new`] does. With reqwest's
     /// default policy a 307/308 to another origin re-sends the Admin API request body (the JSON you send, such as
-    /// a user or client representation). reqwest strips `Authorization` on a cross-host redirect, not the body.
+    /// a user or client representation), and so does a 301/302 for any method but POST (every `update_*`). reqwest strips `Authorization` on a cross-host redirect, not the body.
     /// `raw()` is built from the same `http`, so it inherits the same policy.
     ///
     /// Also build it with `.no_gzip().no_brotli().no_deflate().no_zstd()`, as [`crate::KeycloakClient::new`] does for

@@ -78,7 +78,8 @@ struct Server {
     seen: Arc<Mutex<Vec<Seen>>>,
 }
 
-/// 연결마다 요청 하나 — 토큰 경로(`/openid-connect/token`)면 gzip 토큰 응답, 아니면 [`bomb`]. 둘 다
+/// 연결마다 요청 하나 — 토큰 경로(`/openid-connect/token`)면 gzip 토큰 응답, realm 조회(`/admin/realms/r` — `raw()` 가 부른다)면
+/// 풀기만 하면 해석되는 작은 gzip 객체, 아니면 [`bomb`]. 둘 다
 /// `Content-Type: application/json` · `Content-Encoding: gzip` · `Connection: close` 이고 길이는 알린다.
 fn serve() -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -102,15 +103,19 @@ fn serve() -> Server {
                         .map(|v| v.trim().to_string())
                 });
                 let token = path.ends_with("/openid-connect/token");
+                let realm = path == "/admin/realms/r";
                 log.lock().unwrap().push(Seen {
                     path,
                     accept_encoding,
                 });
-                let token_body;
+                let small;
                 let body: &[u8] = if token {
-                    token_body =
+                    small =
                         gzip(br#"{"access_token":"AT-gz","token_type":"Bearer","expires_in":300}"#);
-                    &token_body
+                    &small
+                } else if realm {
+                    small = gzip(br#"{"realm":"r"}"#);
+                    &small
                 } else {
                     bomb()
                 };
@@ -225,6 +230,10 @@ async fn admin_gzip_success_body_http_builder_is_not_decoded() {
         admin.len() == 1 && admin[0].accept_encoding.as_deref() == Some("identity"),
         "{admin:?}"
     );
+    assert!(
+        a.raw().realm_get("r").await.is_err(),
+        "raw() must not decode a gzip 2xx body either, got Ok"
+    );
 }
 
 /// 남긴 자리(대조) — 소비자가 주입한 클라이언트는 SDK 가 다시 구성할 수 없다. identity 머리는 가지만, 그래도 gzip 으로 온
@@ -250,5 +259,10 @@ async fn admin_gzip_success_body_injected_client_residual() {
     assert!(
         admin.len() == 1 && admin[0].accept_encoding.as_deref() == Some("identity"),
         "an injected client's admin request must still send Accept-Encoding: identity: {admin:?}"
+    );
+    let raw = a.raw().realm_get("r").await;
+    assert!(
+        raw.is_ok(),
+        "residual: raw() on an injected client decodes the same body, got {raw:?}"
     );
 }
