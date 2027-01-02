@@ -210,7 +210,9 @@ jobs:
           fi
       # 그려지는 문서(docs.rs 가 그리는 rustdoc HTML)에 한글 0 — 등록부 korean-api-docs-in-published-packages.
       # `target/doc/src/` 는 소스 보기(내부 주석 포함)라 세지 않는다 — 크레이트 디렉터리만 센다.
-      - name: 그려지는 문서(cargo doc) 한글 0
+      - name: 그려지는 문서(cargo doc) 한글 0 · 경고 0(깨진 링크)
+        env:
+          RUSTDOCFLAGS: -D warnings
         run: |
           cargo doc --no-deps --locked
           node ../scripts/check-rendered-docs-hangul.mjs target/doc/keycloak_sdk --ext=.html --min-files=10
