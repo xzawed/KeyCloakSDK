@@ -471,7 +471,7 @@ final class OAuthErrorCodeEchoTest extends TestCase
     // --- only 200 is a success ---------------------------------------------------------------------------------------------
     // A token or introspection response is a success only at HTTP 200 (RFC 6749 §5.1; for introspection the SDK's rule — RFC
     // 7662 §2.2 names no status, its examples and Keycloak answer 200), in all nine languages:
-    // any other 2xx fails as a 400 with the same body does — the same type and message (its status in it), no token, nothing
+    // any other 2xx, and a 3xx, fails as a 400 with the same body does — the same type and message (its status in it), no token, nothing
     // cached, no admin request, no `active` (registry `token-success-status-range-divergent`). Before (main c4b5096a) the three
     // league grants, introspection and the admin grant took any 2xx as a success; the provider already took only 200.
 
@@ -479,11 +479,11 @@ final class OAuthErrorCodeEchoTest extends TestCase
     private const GOOD_AT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXZhbHVl';
     private const GOOD_TOKEN = '{"access_token":"' . self::GOOD_AT . '","token_type":"Bearer","expires_in":300}';
     private const GOOD_INTROSPECT = '{"active":true,"username":"svc"}';
-    private const NON_200_SUCCESS = [201, 202, 203, 204, 206, 299];
+    private const NON_200_SUCCESS = [201, 202, 203, 204, 206, 299, 301, 302, 303, 307, 308];
 
     /**
      * Every lane against the same body at 400 (pinned — what any other status is held to), at 200 (its success), at each other
-     * 2xx, and at 201 carrying `error` (held to the 400 carrying it): the same type, message and code, the status in the message
+     * 2xx and each redirect, and at 201 carrying `error` (held to the 400 carrying it): the same type, message and code, the status in the message
      * where the 400's has one. A 204 carries no body, so it is held to the 400 without one. No admin request goes out but at
      * 200, and the same provider and facade then ask again at 200.
      */

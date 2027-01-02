@@ -47,6 +47,30 @@ public class E2ETests
         await Assert.ThrowsAsync<ObjectDisposedException>(() => admin.Realms.GetAsync(KeycloakFixture.Realm));
     }
 
+    /// <summary>The constructors that take a handler, wired by hand over one shared handler: a grant, a validation (its JWKS
+    /// fetch) and an introspection against the real server.</summary>
+    [Fact]
+    public async Task The_handler_constructors_work_without_KeycloakClient()
+    {
+        var cfg = new KeycloakConfig
+        {
+            ServerUrl = _kc.BaseUrl,
+            Realm = KeycloakFixture.Realm,
+            ClientId = KeycloakFixture.ClientId,
+            ClientSecret = KeycloakFixture.ClientSecret,
+        };
+        using var handler = new SocketsHttpHandler();
+        var endpoints = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm);
+        var validator = new JwtValidator(endpoints.Issuer,
+            new JwtValidatorOptions { Issuer = endpoints.Issuer, Audiences = new[] { cfg.ClientId } }, handler);
+        var auth = new AuthClient(cfg, endpoints, validator, handler);
+
+        var token = await auth.ClientCredentialsTokenAsync();
+        Assert.Equal(endpoints.Issuer, (await auth.ValidateAsync(token.AccessToken)).Issuer);
+        Assert.True((await auth.IntrospectAsync(token.AccessToken)).Active);
+        Assert.False(handler.AllowAutoRedirect);
+    }
+
     /// <summary>A service account in master creates, reads and deletes a user in it-realm through
     /// <see cref="AdminClient.ForRealm"/>. The user is not in master, and it-realm's own client sees it.</summary>
     [Fact]

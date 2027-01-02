@@ -6,7 +6,8 @@
     <IsTestProject>true</IsTestProject>
     <!-- belt-and-suspenders: no XML docs required for test members (CS1591 would be an error under warnaserror) -->
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- CS0618: the obsolete constructors that take an HttpClient are supported until 2.0, and most tests go through them. -->
+    <NoWarn>$(NoWarn);CS1591;CS0618</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />

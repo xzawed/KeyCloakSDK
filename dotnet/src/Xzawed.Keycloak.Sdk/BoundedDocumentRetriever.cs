@@ -30,7 +30,7 @@ namespace Xzawed.Keycloak;
 /// responses. A Keycloak access token carrying many roles or groups is a legitimately large body
 /// and must not be capped by a JWKS defence. This retriever bounds <b>only</b> the documents the
 /// <c>ConfigurationManager</c> fetches — the JWKS — with that same client. The client is
-/// redirect-hardened only when <c>KeycloakClient.Create</c> built it; one given to the public
+/// redirect-hardened when it runs over the SDK's own handler or one <c>HttpTransport.ClientOver</c> took; one given to the obsolete public
 /// <c>JwtValidator</c> constructor keeps its own redirect handling.
 /// </para>
 /// <para>

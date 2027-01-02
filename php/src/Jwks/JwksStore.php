@@ -89,6 +89,11 @@ final class JwksStore
     private \Closure $wallClock;
 
     /**
+     * @param ClientInterface $http The client the JWKS is fetched with. ⚠️ PSR-18 has no per-request redirect switch, so give
+     *   it one that does not follow redirects. Guzzle's `sendRequest()` turns `allow_redirects` off (not the raw `curl` or
+     *   `stream_context` options, which redirect underneath it). Symfony's `Psr18Client` follows by default: the SDK then
+     *   accepts tokens signed with the keys served at the new location — build it over
+     *   `HttpClient::create(['max_redirects' => 0])`.
      * @param CacheInterface|null $cache Optional PSR-16 cache that shares the JWKS document (public keys only) between
      *   processes — under PHP-FPM every request is a new process, so without it the first validation of every request
      *   fetches the JWKS. Tokens are never put in it: they stay in memory. The entry carries the time the document was

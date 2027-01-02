@@ -35,7 +35,7 @@ public sealed class AuthClient : ITokenSource
     /// <param name="ep">The realm's endpoints.</param>
     /// <param name="validator">The validator for access tokens and id_tokens.</param>
     /// <param name="http">The client every call goes through. ⚠️ It brings its own response limit: the 1,048,576-byte cap
-    /// on token, introspection and logout responses is set only on the client <c>KeycloakClient.Create</c> builds, and a
+    /// on token, introspection and logout responses is set only on a client the SDK builds itself, and a
     /// client passed here keeps whatever <see cref="HttpClient.MaxResponseContentBufferSize"/> it has (the .NET default is
     /// <see cref="int.MaxValue"/> bytes) — and its handler's own drain: after a refused response the .NET default handler
     /// reads up to 1 MiB more of it to reuse the connection, which the SDK's own handler does not.
@@ -48,7 +48,32 @@ public sealed class AuthClient : ITokenSource
     /// Build the handler with <c>AllowAutoRedirect = false</c>, as <c>KeycloakClient.Create</c> does. The
     /// JWKS are fetched with the client given to <paramref name="validator"/>, where a followed redirect decides which keys
     /// are trusted — see <see cref="JwtValidator"/>.</para></param>
+    [Obsolete("Follows redirects when the client's handler does, which re-sends codes, tokens and the client secret; use the constructor that takes an HttpMessageHandler, which turns them off. Removed in 2.0.")]
     public AuthClient(KeycloakConfig cfg, OidcEndpoints ep, JwtValidator validator, HttpClient http)
+        : this(http, cfg, ep, validator) { }
+
+    /// <summary>A client over your own handler, for a proxy or a handler of yours. Without one, use
+    /// <c>KeycloakClient.Create</c>.</summary>
+    /// <param name="cfg">The configuration, checked as <c>KeycloakClient.Create</c> checks it. Its <c>ReadTimeoutMs</c> bounds
+    /// every call; its <c>ConnectTimeoutMs</c>, <c>TrustedRootCertificates</c> and <c>ClientCertificates</c> are checked but
+    /// not applied — they are the handler's.</param>
+    /// <param name="ep">The realm's endpoints.</param>
+    /// <param name="validator">The validator for access tokens and id_tokens. It fetches the JWKS through the handler it was
+    /// given itself.</param>
+    /// <param name="handler">The handler every request goes through. Redirects are turned off on it —
+    /// <c>AllowAutoRedirect = false</c> is set on the <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> at the
+    /// end of a chain of <see cref="DelegatingHandler"/>s, whatever it was built with — so give the SDK a handler of its own, which no
+    /// other client is using.
+    /// Everything else stays as you set it: TLS, proxy, connect timeout, pooling. Token, introspection and logout responses are capped at
+    /// 1,048,576 bytes. The handler stays yours to dispose,
+    /// after the last call. ⚠️ A handler of another kind is used as it is: on a <c>WinHttpHandler</c>, or one that follows
+    /// redirects by itself, turn that off yourself.</param>
+    /// <exception cref="KeycloakConfigException"><paramref name="cfg"/> is refused, a <see cref="DelegatingHandler"/> in the
+    /// chain has no inner handler, or the handler follows redirects and has already sent a request (or is disposed).</exception>
+    public AuthClient(KeycloakConfig cfg, OidcEndpoints ep, JwtValidator validator, HttpMessageHandler handler)
+        : this(HttpTransport.ClientOver(handler, (cfg = cfg.Normalized()).ReadTimeoutMs), cfg, ep, validator) { }
+
+    internal AuthClient(HttpClient http, KeycloakConfig cfg, OidcEndpoints ep, JwtValidator validator)
     {
         _cfg = cfg; _ep = ep; _validator = validator; _http = http;
         _tokenEndpoint = new TokenEndpointInvoker(http);
