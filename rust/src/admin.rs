@@ -5,9 +5,9 @@
 //! with `text()` in `error_check` (a single 64 MiB error body makes the server write all of it and allocation grows to
 //! several times that — measured in `tests/admin_response_body.rs`). The facade picks its errors by status alone, so
 //! that body is never used. Hence the facade itself sends **the same request** as the crate (the query and its order ·
-//! Bearer · JSON body) and drains an error body only up to the cap ([`reject`]). That it is the same request is checked
+//! Bearer · JSON body) and drains an error body only up to the cap (`reject`). That it is the same request is checked
 //! on the wire by that file's `the_facade_sends_what_the_crate_sends` against `raw()`'s crate methods — when upgrading
-//! the crate, start there. ⚠️ **Path segments are the one deliberate difference** ([`segment`], batch w): the facade
+//! the crate, start there. ⚠️ **Path segments are the one deliberate difference** (`segment`, batch w): the facade
 //! refuses `.` · `..` and encodes every byte outside RFC 3986 unreserved; the crate's set leaves `\` `;` and other
 //! reserved bytes raw, and the URL parser resolves dot segments (and reads `\` as `/`) onto the realm path.
 //!
