@@ -48,7 +48,7 @@ public sealed class HandlerConstructorTests : IDisposable
 
         await Assert.ThrowsAnyAsync<KeycloakException>(() => Call(lane, handler));
 
-        Assert.NotEmpty(_keycloak.LogEntries);
+        Assert.NotEmpty(_keycloak.LogEntries);   // the refusal is the answer's, not the constructor's
         Assert.Empty(_other.LogEntries);
     }
 
@@ -86,11 +86,18 @@ public sealed class HandlerConstructorTests : IDisposable
         }
 
         _other.ResetLogEntries();
-        using var off = new SocketsHttpHandler { AllowAutoRedirect = false };
-        using (var used = new HttpClient(off, disposeHandler: false))
-            (await used.GetAsync(_keycloak.Url + "/x")).Dispose();
-        foreach (var lane in Lanes)
-            await Assert.ThrowsAnyAsync<KeycloakException>(() => Call(lane, off));
+        foreach (var off in new HttpMessageHandler[] { new SocketsHttpHandler { AllowAutoRedirect = false }, new HttpClientHandler { AllowAutoRedirect = false } })
+        {
+            using (off)
+            {
+                using (var used = new HttpClient(off, disposeHandler: false))
+                    (await used.GetAsync(_keycloak.Url + "/x")).Dispose();
+                // Built outside the assertions below: a refused handler is a KeycloakException too.
+                var (auth, validator) = (Auth(Config(), off), Validator(off));
+                await Assert.ThrowsAnyAsync<KeycloakException>(() => auth.RefreshAsync("fake-refresh"));
+                await Assert.ThrowsAnyAsync<KeycloakException>(() => validator.ValidateAsync(Token));
+            }
+        }
         Assert.Empty(_other.LogEntries);
     }
 
