@@ -35,19 +35,11 @@ public sealed class KeycloakClient : IAsyncDisposable, IDisposable
         // Single long-lived HttpClient (idiomatic for a one-server SDK client); handler settings
         // (pool lifetime, connect timeout, SSRF redirect hardening) live in HttpTransport so they
         // cannot drift from AdminClient's BearerHandler inner handler.
-        var http = new HttpClient(HttpTransport.CreateHandler(cfg))
-        {
-            Timeout = TimeSpan.FromMilliseconds(cfg.ReadTimeoutMs),
-            // Token, introspection and logout responses are buffered whole (Duende's extension methods and PostAsync read
-            // with ResponseContentRead) — this bounds that buffer. Measured before: a usable token followed by 32 MiB of
-            // whitespace was accepted on every lane (peak 35 → 195 MB). Not on the admin client: it is built separately.
-            MaxResponseContentBufferSize = AuthClient.MaxTokenResponseBytes,
-            DefaultRequestHeaders = { UserAgent = { HttpTransport.UserAgent } },
-        };
+        var http = HttpTransport.CreateClient(HttpTransport.CreateHandler(cfg), disposeHandler: true, cfg.ReadTimeoutMs);
         // FrontendUrl(있으면)는 issuer · 인가 엔드포인트만 옮긴다 — 토큰 · introspection · logout · JWKS 는 ServerUrl 에 남는다.
         var ep = OidcEndpoints.For(cfg.ServerUrl, cfg.Realm, cfg.FrontendUrl);
         var validator = new JwtValidator(ep.Issuer, ep.Jwks, ValidatorOptionsFor(cfg, ep.Issuer), http);
-        var auth = new AuthClient(cfg, ep, validator, http);
+        var auth = new AuthClient(http, cfg, ep, validator);
         return new KeycloakClient(cfg, http, auth);
     }
 

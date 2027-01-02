@@ -17,6 +17,51 @@ internal static class HttpTransport
         typeof(HttpTransport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
             .InformationalVersion.Split('+')[0]);
 
+    /// <summary>The client every auth and JWKS request goes through — over the SDK's own handler (<c>KeycloakClient.Create</c>)
+    /// or over one a caller gave (<see cref="ClientOver"/>), so the two cannot drift apart.</summary>
+    internal static HttpClient CreateClient(HttpMessageHandler handler, bool disposeHandler, int readTimeoutMs) =>
+        new(handler, disposeHandler)
+        {
+            Timeout = TimeSpan.FromMilliseconds(readTimeoutMs),
+            // Token, introspection and logout responses are buffered whole (Duende's extension methods and PostAsync read
+            // with ResponseContentRead) — this bounds that buffer. Measured before: a usable token followed by 32 MiB of
+            // whitespace was accepted on every lane (peak 35 → 195 MB). Not on the admin client: it is built separately.
+            MaxResponseContentBufferSize = AuthClient.MaxTokenResponseBytes,
+            DefaultRequestHeaders = { UserAgent = { UserAgent } },
+        };
+
+    /// <summary>A client over the handler a caller gave a public constructor, with redirects turned off on it. The handler
+    /// stays the caller's to dispose.</summary>
+    /// <exception cref="KeycloakConfigException">The chain of <see cref="DelegatingHandler"/>s has no end, or its last
+    /// handler follows redirects and can no longer be changed.</exception>
+    internal static HttpClient ClientOver(HttpMessageHandler handler, int readTimeoutMs)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        TurnRedirectsOff(handler);
+        return CreateClient(handler, disposeHandler: false, readTimeoutMs);
+    }
+
+    // A finished HttpClient hides its handler, and a request has no redirect switch (measured) — the handler is the only place.
+    // A handler already set that way is left alone: the setter throws once a request went out, even for the same value.
+    // Another kind of handler (a test double, WinHttpHandler) shows no such setting here and is used as it is — documented.
+    private static void TurnRedirectsOff(HttpMessageHandler handler)
+    {
+        var last = handler;
+        while (last is DelegatingHandler outer)
+            last = outer.InnerHandler ?? throw new KeycloakConfigException("the http handler chain ends in a DelegatingHandler without an InnerHandler");
+        try
+        {
+            if (last is SocketsHttpHandler { AllowAutoRedirect: true } sockets)
+                sockets.AllowAutoRedirect = false;
+            else if (last is HttpClientHandler { AllowAutoRedirect: true } client)
+                client.AllowAutoRedirect = false;
+        }
+        catch (InvalidOperationException e)   // it has sent a request, or is disposed
+        {
+            throw new KeycloakConfigException("the http handler follows redirects and can no longer be changed; set AllowAutoRedirect = false before its first use", e);
+        }
+    }
+
     internal static SocketsHttpHandler CreateHandler(KeycloakConfig cfg)
     {
         var handler = CreateBaseHandler(cfg);

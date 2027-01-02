@@ -29,6 +29,11 @@ final class ClientCredentialsTokenProvider implements TokenProvider
 {
     private ?TokenSet $cached = null;
 
+    /**
+     * @param ClientInterface $http The client the grant goes through. ⚠️ PSR-18 has no per-request redirect switch, so give it
+     *   one that does not follow redirects. Guzzle's `sendRequest()` never does. Symfony's `Psr18Client` does by default: the
+     *   token then comes from wherever the redirect points — build it over `HttpClient::create(['max_redirects' => 0])`.
+     */
     public function __construct(
         private readonly KeycloakConfig $config,
         private readonly OidcEndpoints $endpoints,

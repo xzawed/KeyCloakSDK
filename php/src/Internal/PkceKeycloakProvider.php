@@ -180,13 +180,14 @@ final class PkceKeycloakProvider extends Keycloak
      * Attaches the capped sink (`TokenResponseCap::sink()`) to league's `send($request)` — curl cuts the transfer at the chunk
      * that passes cap+1 bytes. A request that ends that way goes out as `ResponseTooLarge`, not as a Guzzle exception
      * (`AuthClient` turns it into `KeycloakTransportError`). The body of an error status (4xx · 5xx) passes through the same
-     * sink too — league reads that body with `parseResponse()`.
+     * sink too — league reads that body with `parseResponse()`. Redirects are turned off on the request, whatever the client's
+     * own setting (the `AuthClient` constructor).
      */
     public function getResponse(RequestInterface $request): ResponseInterface
     {
         $sink = TokenResponseCap::sink();
         try {
-            return $this->getHttpClient()->send($request, ['sink' => $sink]);
+            return $this->getHttpClient()->send($request, ['sink' => $sink, 'allow_redirects' => false]);
         } catch (\Throwable $e) {
             if (TokenResponseCap::overflowed($sink)) {
                 throw new ResponseTooLarge('token response');

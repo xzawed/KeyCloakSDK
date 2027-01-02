@@ -51,13 +51,13 @@ final class AuthClient
 
     /**
      * @param GuzzleClientInterface $http The client the token grants, introspection and logout go through — validate()
-     *   and validateIdToken() fetch the JWKS through the client of the JwksStore behind `$validator`. ⚠️ It is used as-is,
-     *   redirect setting included, and Guzzle's default follows redirects (`allow_redirects`: up to 5), to another origin
-     *   as well — the SDK then uses the answer it gets there. On a 307 or 308 the form body is sent again: the token grants
-     *   (league/oauth2-client authenticates the client in the body) and logout carry the `client_secret` in it, next to
-     *   the authorization code and PKCE `code_verifier` or the `refresh_token`; introspection carries the token being
-     *   introspected. Guzzle drops `Authorization` on a cross-origin redirect, not the body. Pass a client built with
-     *   `['allow_redirects' => false]`, as `KeycloakClient::create()` does. ⚠️ With the curl handler, a POST that meets a
+     *   and validateIdToken() fetch the JWKS through the client of the JwksStore behind `$validator`. Redirects are
+     *   never followed, whatever the client was built with: every request here carries `'allow_redirects' => false`, and a
+     *   3xx ends the call with `KeycloakAuthError`. A followed 307 or 308 would send the form body again — the
+     *   `client_secret`, the authorization code and PKCE `code_verifier`, the `refresh_token` — to another origin as well.
+     *   That holds for a client that honours Guzzle's request options; an implementation of the interface that ignores them
+     *   keeps its own redirect handling. ⚠️ Everything else is used as-is, timeouts included: Guzzle has none by default.
+     *   ⚠️ With the curl handler, a POST that meets a
      *   reused connection broken before any response byte is sent again — a processed code exchange, refresh or logout
      *   reaches the server twice. `KeycloakClient::create()` sends every POST on a fresh connection
      *   (`CURLOPT_FRESH_CONNECT`); a client you build yourself needs the same.
@@ -263,6 +263,7 @@ final class AuthClient
                 'headers' => $headers,
                 'form_params' => $form,
                 'sink' => $sink,
+                'allow_redirects' => false,   // 받은 클라이언트의 설정과 무관하게(생성자 docblock)
             ]);
         } catch (ConnectException $e) {
             throw new KeycloakTransportError('introspection unreachable', previous: SanitizedCause::of($e));
@@ -351,6 +352,7 @@ final class AuthClient
             $response = $this->http->request('POST', $this->endpoints->endSession(), [
                 'form_params' => $form,
                 'sink' => $sink,
+                'allow_redirects' => false,   // 받은 클라이언트의 설정과 무관하게(생성자 docblock)
             ]);
         } catch (ConnectException $e) {
             throw new KeycloakTransportError('logout unreachable', previous: SanitizedCause::of($e));

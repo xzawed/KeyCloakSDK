@@ -38,8 +38,9 @@ public sealed record KeycloakConfig
     /// the validator verifies with a public key, exact case (RS/PS/ES 256–512, plus ML-DSA-44/65/87 where the platform has ML-DSA); <see cref="Normalized"/>
     /// refuses any other (<c>unsupported signature algorithm: &lt;name&gt;</c>).</summary>
     public IReadOnlyList<string> SignatureAlgorithms { get; init; } = new[] { "RS256" };
+    internal const int DefaultReadTimeoutMs = 30_000;
     public int ConnectTimeoutMs { get; init; } = 10_000;
-    public int ReadTimeoutMs { get; init; } = 30_000;
+    public int ReadTimeoutMs { get; init; } = DefaultReadTimeoutMs;
     public int ClockSkewSeconds { get; init; } = 30;
 
     /// <summary>The minimum interval, in seconds, between the JWKS refetches a validation asks for — a token whose key id the
