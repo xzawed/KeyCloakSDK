@@ -34,7 +34,7 @@ internal static class HttpTransport
     /// stays the caller's to dispose.</summary>
     /// <exception cref="KeycloakConfigException">The chain of <see cref="DelegatingHandler"/>s has no end, or its last
     /// handler follows redirects and can no longer be changed.</exception>
-    internal static HttpClient ClientOver(HttpMessageHandler handler, int readTimeoutMs)
+    internal static HttpClient ClientOver(HttpMessageHandler handler, int readTimeoutMs = KeycloakConfig.DefaultReadTimeoutMs)
     {
         ArgumentNullException.ThrowIfNull(handler);
         TurnRedirectsOff(handler);

@@ -30,6 +30,10 @@ final class ConsumerClientRedirectTest extends TestCase
 {
     private const LOCATION = 'https://other.invalid/landing';
 
+    /** 200 이면 어느 기능에서든 쓸 수 있는 답 — 3xx 에 실려도 답이 아니다. */
+    private const ANSWER = '{"access_token":"AT","token_type":"Bearer","expires_in":300,"active":true,"keys":[{"kty":"RSA","kid":"k","n":"AQAB","e":"AQAB"}]}';
+    private const JSON = ['Content-Type' => 'application/json'];
+
     /** @return iterable<string, array{string, int, array<string, mixed>}> */
     public static function cells(): iterable
     {
@@ -80,8 +84,8 @@ final class ConsumerClientRedirectTest extends TestCase
     private static function redirecting(int $status, array $options): array
     {
         $mock = new MockHandler([
-            new Response($status, ['Location' => self::LOCATION]),
-            new Response(200, ['Content-Type' => 'application/json'], '{"access_token":"AT","token_type":"Bearer","expires_in":300,"active":true,"keys":[]}'),
+            new Response($status, ['Location' => self::LOCATION] + self::JSON, self::ANSWER),
+            new Response(200, self::JSON, self::ANSWER),
         ]);
 
         return [$mock, new GuzzleClient(['handler' => HandlerStack::create($mock)] + $options)];

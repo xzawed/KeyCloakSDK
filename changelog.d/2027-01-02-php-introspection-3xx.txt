@@ -1,0 +1,4 @@
+langs: php
+section: Security
+---
+PHP: `introspect()` 가 200 이 아닌 답의 본문을 결과로 받지 않는다. 전에는 `{"active":true}` 를 실은 3xx 가 유효한 토큰으로 읽혔다 — `KeycloakClient::create()` 도 그랬다(`http_errors` 를 끈 클라이언트를 넘기면 400 · 401 · 500 도). 이제 `KeycloakAuthError`(`introspection failed`)다.

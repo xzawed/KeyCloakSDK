@@ -73,7 +73,8 @@ public sealed class JwtValidator
     /// <param name="opts">Hardened validation options.</param>
     /// <param name="handler">The handler every request goes through. Redirects are turned off on it —
     /// <c>AllowAutoRedirect = false</c> is set on the <see cref="SocketsHttpHandler"/> or <see cref="HttpClientHandler"/> at the
-    /// end of a chain of <see cref="DelegatingHandler"/>s, whatever it was built with — so give the SDK a handler of its own.
+    /// end of a chain of <see cref="DelegatingHandler"/>s, whatever it was built with — so give the SDK a handler of its own, which no
+    /// other client is using.
     /// Everything else stays as you set it: TLS, proxy, connect timeout, pooling. A JWKS fetch ends within 30 seconds, body
     /// included (the default of <c>KeycloakConfig.ReadTimeoutMs</c>). The handler stays yours to dispose,
     /// after the last call. ⚠️ A handler of another kind is used as it is: on a <c>WinHttpHandler</c>, or one that follows
@@ -82,7 +83,7 @@ public sealed class JwtValidator
     /// <see cref="DelegatingHandler"/> in the chain has no inner handler, or the handler follows redirects and has already sent
     /// a request (or is disposed).</exception>
     public JwtValidator(string issuer, JwtValidatorOptions opts, HttpMessageHandler handler)
-        : this(issuer, OidcEndpoints.FromIssuer(issuer).Jwks, Checked(opts), HttpTransport.ClientOver(handler, KeycloakConfig.DefaultReadTimeoutMs), null, null) { }
+        : this(issuer, OidcEndpoints.FromIssuer(issuer).Jwks, Checked(opts), HttpTransport.ClientOver(handler), null, null) { }
 
     /// <summary>The public constructor's checks with the JWKS at <paramref name="jwksAddress"/> rather than under
     /// <paramref name="issuer"/> — <c>KeycloakClient.Create</c>: with <c>KeycloakConfig.FrontendUrl</c> set the issuer is the

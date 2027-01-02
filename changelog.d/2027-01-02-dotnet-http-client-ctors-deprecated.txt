@@ -1,4 +1,4 @@
 langs: dotnet
 section: Deprecated
 ---
-.NET: `HttpClient` 를 받는 `AuthClient` · `JwtValidator` 생성자 — 완성된 클라이언트의 리다이렉트 설정은 SDK 가 보지도 바꾸지도 못한다. .NET 기본값이면 다른 오리진으로 간 307 · 308 이 인가 코드와 `code_verifier` · `refresh_token` · introspection 대상 토큰 · (로그아웃) `client_secret` 을 다시 보내고, `JwtValidator` 는 다른 오리진의 키로 검증한다. `HttpMessageHandler` 를 받는 생성자로 옮긴다. 동작은 그대로이고 2.0 에서 뺀다 — 경고를 오류로 짓는 소비자는 CS0618 에 걸린다. `KeycloakClient.Create` 만 쓰는 코드는 바꿀 것이 없다.
+.NET: `HttpClient` 를 받는 `AuthClient` · `JwtValidator` 생성자 — 완성된 클라이언트의 리다이렉트 설정은 SDK 가 보지도 바꾸지도 못한다. .NET 기본값이면 다른 오리진으로 간 307 · 308 이 인가 코드와 `code_verifier` · `refresh_token` · introspection 대상 토큰 · (로그아웃) `client_secret` 을 다시 보내고, `JwtValidator` 는 다른 오리진의 키로 검증한다. `HttpMessageHandler` 를 받는 생성자로 옮긴다. 동작은 그대로이고 2.0 에서 뺀다 — 경고를 오류로 짓는 소비자는 CS0618 에 걸리고, 그 자리에 형 없는 `new()` · `null` · `default` 를 적은 코드는 오버로드가 모호해져(CS0121) 컴파일되지 않는다. `KeycloakClient.Create` 만 쓰는 코드는 바꿀 것이 없다.

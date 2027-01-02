@@ -111,7 +111,7 @@ public sealed class HandlerConstructorTests : IDisposable
         Assert.Throws<ArgumentNullException>(() => Validator(null!));
     }
 
-    /// <summary>A refused argument leaves the caller's handler as it was.</summary>
+    /// <summary>A refused config or algorithm list leaves the caller's handler as it was.</summary>
     [Fact]
     public void A_refused_config_leaves_the_handler_alone()
     {
@@ -146,7 +146,7 @@ public sealed class HandlerConstructorTests : IDisposable
         using var jwks = new Stub(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
         await Assert.ThrowsAnyAsync<KeycloakException>(() => Validator(jwks).ValidateAsync(Token));
         Assert.Equal(HttpTransport.UserAgent.ToString(), jwks.Seen!.Headers.UserAgent.ToString());
-        using var client = HttpTransport.ClientOver(jwks, KeycloakConfig.DefaultReadTimeoutMs);
+        using var client = HttpTransport.ClientOver(jwks);   // as JwtValidator calls it
         Assert.Equal(TimeSpan.FromMilliseconds(new KeycloakConfig { ServerUrl = "https://kc.invalid", Realm = "r", ClientId = "c" }.ReadTimeoutMs), client.Timeout);
     }
 

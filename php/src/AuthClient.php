@@ -55,8 +55,9 @@ final class AuthClient
      *   never followed, whatever the client was built with: every request here carries `'allow_redirects' => false`, and a
      *   3xx ends the call with `KeycloakAuthError`. A followed 307 or 308 would send the form body again — the
      *   `client_secret`, the authorization code and PKCE `code_verifier`, the `refresh_token` — to another origin as well.
-     *   That holds for a client that honours Guzzle's request options; an implementation of the interface that ignores them
-     *   keeps its own redirect handling. ⚠️ Everything else is used as-is, timeouts included: Guzzle has none by default.
+     *   That holds for a client that honours Guzzle's request options and does not redirect underneath them: an implementation
+     *   of the interface that ignores them, or a client built with the raw `curl` option `CURLOPT_FOLLOWLOCATION` or the
+     *   `stream_context` option `follow_location`, still follows. ⚠️ Everything else is used as-is, timeouts included: Guzzle has none by default.
      *   ⚠️ With the curl handler, a POST that meets a
      *   reused connection broken before any response byte is sent again — a processed code exchange, refresh or logout
      *   reaches the server twice. `KeycloakClient::create()` sends every POST on a fresh connection
@@ -289,11 +290,11 @@ final class AuthClient
             throw self::introspectionTooLarge();
         }
         $json = JsonMembers::decode($body);   // 같은 이름을 두 번 실은 객체가 있으면 null — 그 본문의 `error` 는 세지 않는다
-        // 성공은 200 뿐이다(SDK 의 규칙 — RFC 7662 §2.2 는 상태를 정하지 않고 그 예와 Keycloak 이 200 이다) — 다른 2xx 는 오류 상태처럼
+        // 성공은 200 뿐이다(SDK 의 규칙 — RFC 7662 §2.2 는 상태를 정하지 않고 그 예와 Keycloak 이 200 이다) — 다른 2xx 도, 따라가지 않은 3xx 도 오류 상태처럼
         // 실패한다: 같은 문구 · 본문이 실은 코드, 본문의 나머지는 읽지
         // 않는다(`ResponseFailure::of` — 등록부 token-success-status-range-divergent). 그 판정이 JSON 판독보다 앞이다(400 도 그렇다).
         $status = $response->getStatusCode();
-        if ($status > 200 && $status < 300) {
+        if ($status !== 200) {
             throw new KeycloakAuthError('introspection failed', oauthError: OAuthErrorCode::carried(is_array($json) ? ($json['error'] ?? null) : null, $this->config->clientSecret, $token));
         }
         if (is_array($json) && OAuthErrorCode::isErrorResponse($json)) {
