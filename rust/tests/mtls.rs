@@ -266,19 +266,21 @@ impl TokenProvider for FixedToken {
     }
 }
 
-/// (2b) The low-level constructors: a builder with the CA and the identity reaches the server in every lane, and a plain
-/// one is refused in every lane — certificate checks stay on unless the caller turned them off.
+/// (2b) The low-level constructors: a builder with the CA and the identity reaches the server in every lane. Without the CA
+/// every lane is refused, and the identity is still there, so only the check of the server's certificate can refuse it.
 #[tokio::test]
 async fn mtls_http_builder_keeps_its_tls_settings() {
     let s = Stub::start().await;
     for trusted in [false, true] {
         let http = || {
-            let b = reqwest::Client::builder().timeout(Duration::from_secs(30));
-            if !trusted {
-                return b;
+            let b = reqwest::Client::builder()
+                .timeout(Duration::from_secs(30))
+                .identity(reqwest::Identity::from_pem(&client_identity()).unwrap());
+            if trusted {
+                b.add_root_certificate(reqwest::Certificate::from_pem(&pem("ca.pem")).unwrap())
+            } else {
+                b
             }
-            b.add_root_certificate(reqwest::Certificate::from_pem(&pem("ca.pem")).unwrap())
-                .identity(reqwest::Identity::from_pem(&client_identity()).unwrap())
         };
         let cfg = s.config();
         let endpoints = OidcEndpoints::new(&cfg);
@@ -302,7 +304,7 @@ async fn mtls_http_builder_keeps_its_tls_settings() {
                 } else {
                     matches!(r, Err(KeycloakError::Transport(_)))
                 },
-                "{lane}, CA and identity on the builder: {trusted} — {r:?}"
+                "{lane}, CA on the builder: {trusted} — {r:?}"
             );
         }
         assert_eq!(s.paths().await.len(), if trusted { 4 } else { 0 });
