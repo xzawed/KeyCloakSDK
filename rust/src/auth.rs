@@ -210,8 +210,8 @@ fn now_secs() -> u64 {
 impl AuthClient {
     /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
     /// builder carries. Everything else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no
-    /// timeout by default and the config's `connect_timeout` and `read_timeout` are not applied here: without one on the
-    /// builder, a call to a server that never answers never returns.
+    /// timeout by default and the config's `connect_timeout` and `read_timeout` are not applied here: without `timeout`
+    /// or `read_timeout` on the builder, a call to a server that never answers never returns.
     ///
     /// The config is checked again, as its fields are public: a `server_url` or `realm` that [`KeycloakConfig::new`]
     /// refuses is `KeycloakError::Config`. So are a builder that reqwest cannot build and a config `redirect_uri` that

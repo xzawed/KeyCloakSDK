@@ -137,9 +137,9 @@ fn now_secs() -> u64 {
 impl ClientCredentialsTokenProvider {
     /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
     /// builder carries. Everything else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no
-    /// timeout by default and the config's `connect_timeout` and `read_timeout` are not applied here: without one on the
-    /// builder, a call to a server that never answers never returns. [`crate::AuthClient::with_http_builder`] shows how to
-    /// set them.
+    /// timeout by default and the config's `connect_timeout` and `read_timeout` are not applied here: without `timeout`
+    /// or `read_timeout` on the builder, a call to a server that never answers never returns.
+    /// [`crate::AuthClient::with_http_builder`] shows how to set them.
     ///
     /// The config is checked again, as its fields are public: a `server_url` or `realm` that [`KeycloakConfig::new`]
     /// refuses is `KeycloakError::Config`, and so is a builder that reqwest cannot build.

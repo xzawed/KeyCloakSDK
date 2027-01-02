@@ -40,7 +40,8 @@ pub(crate) fn build(
             )])),
     };
     builder.build().map_err(|e| {
-        // reqwest 의 문구는 「builder error」뿐이고 까닭은 source 다 — 머리 값 · rustls 의 오류이고 입력을 인용하지 않는다.
+        // reqwest 의 문구는 「builder error」뿐이고 까닭은 source 다 — 머리 값 · rustls 의 오류라 머리 값이나 키를
+        // 인용하지 않는다(OS 인증서 저장소를 못 읽으면 그 경로는 실린다).
         let cause = std::error::Error::source(&e).map_or_else(String::new, |s| format!(": {s}"));
         KeycloakError::Config(format!("http client: {e}{cause}"))
     })

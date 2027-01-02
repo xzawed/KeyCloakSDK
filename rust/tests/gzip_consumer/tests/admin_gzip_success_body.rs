@@ -79,7 +79,7 @@ struct Server {
 }
 
 /// 연결마다 요청 하나 — 토큰 경로(`/openid-connect/token`)면 gzip 토큰 응답, realm 조회(`/admin/realms/r` — `raw()` 가 부른다)면
-/// 풀기만 하면 해석되는 작은 gzip 객체, 아니면 [`bomb`]. 둘 다
+/// 풀기만 하면 해석되는 작은 gzip 객체, 아니면 [`bomb`]. 셋 다
 /// `Content-Type: application/json` · `Content-Encoding: gzip` · `Connection: close` 이고 길이는 알린다.
 fn serve() -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
