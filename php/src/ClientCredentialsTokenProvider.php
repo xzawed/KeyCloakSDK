@@ -31,8 +31,10 @@ final class ClientCredentialsTokenProvider implements TokenProvider
 
     /**
      * @param ClientInterface $http The client the grant goes through. ⚠️ PSR-18 has no per-request redirect switch, so give it
-     *   one that does not follow redirects. Guzzle's `sendRequest()` never does. Symfony's `Psr18Client` does by default: a 307
-     *   or 308 then sends the `client_secret` on, and the token comes from wherever the redirect points — build it over `HttpClient::create(['max_redirects' => 0])`.
+     *   one that does not follow redirects. Guzzle's `sendRequest()` turns `allow_redirects` off (not the raw `curl` or
+     *   `stream_context` options, which redirect underneath it). Symfony's `Psr18Client` follows by default: a 307 or 308 then
+     *   sends the `client_secret` on, and the token comes from wherever the redirect points — build it over
+     *   `HttpClient::create(['max_redirects' => 0])`.
      */
     public function __construct(
         private readonly KeycloakConfig $config,

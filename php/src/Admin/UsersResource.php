@@ -30,7 +30,8 @@ final class UsersResource
      *   `client_secret` again, and one on `create()` or `update()` the user representation. Guzzle drops the bearer on a
      *   cross-origin redirect, not the body, and the SDK cannot reach that client to turn it off. Build it with
      *   `withHttpClient(new \GuzzleHttp\Client(['allow_redirects' => false]))`, as the admin facade of
-     *   `KeycloakClient::create()` does.
+     *   `KeycloakClient::create()` does. ⚠️ That facade also fails on a 3xx answer; a client you build does not, so a
+     *   redirect it did not follow reads as success — `get()` returns what its body says, `delete()` returns normally.
      * @param string $realm The realm NAME — it goes into every admin path as the realm's issuer segment
      *   ({@see RealmSegment}: `%2e%2e` → `%252e%252e`, `my realm` → `my%20realm`), so a pre-encoded name is encoded again.
      */
