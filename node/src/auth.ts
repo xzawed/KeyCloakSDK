@@ -247,7 +247,7 @@ export class AuthClient {
   /** Issues a service-account token with the `client_credentials` grant. The configured scopes are passed explicitly. */
   clientCredentialsToken(): Promise<TokenSet>
   /** As above, cancelled by `options.signal` ({@link CallOptions}). */
-  clientCredentialsToken(options: CallOptions): Promise<TokenSet>
+  clientCredentialsToken(options?: CallOptions): Promise<TokenSet>
   async clientCredentialsToken(options?: CallOptions): Promise<TokenSet> {
     return this.#grant(
       () =>
@@ -292,8 +292,8 @@ export class AuthClient {
     code: string,
     redirectUri: string,
     codeVerifier: string,
-    nonce: string | undefined,
-    options: CallOptions,
+    nonce?: string,
+    options?: CallOptions,
   ): Promise<TokenSet>
   async exchangeCode(
     code: string,
@@ -359,7 +359,7 @@ export class AuthClient {
   /** Renews the access token with the `refresh_token` grant. */
   refresh(refreshToken: string): Promise<TokenSet>
   /** As above, cancelled by `options.signal` ({@link CallOptions}). */
-  refresh(refreshToken: string, options: CallOptions): Promise<TokenSet>
+  refresh(refreshToken: string, options?: CallOptions): Promise<TokenSet>
   async refresh(refreshToken: string, options?: CallOptions): Promise<TokenSet> {
     return this.#grant(
       () => oidc.refreshTokenGrant(this.#config(), refreshToken),
@@ -372,7 +372,7 @@ export class AuthClient {
   /** RFC 7662 token introspection. For an inactive token, claims other than `active` may be omitted. */
   introspect(token: string): Promise<IntrospectionResult>
   /** As above, cancelled by `options.signal` ({@link CallOptions}). */
-  introspect(token: string, options: CallOptions): Promise<IntrospectionResult>
+  introspect(token: string, options?: CallOptions): Promise<IntrospectionResult>
   async introspect(token: string, options?: CallOptions): Promise<IntrospectionResult> {
     const signal = options?.signal
     try {
@@ -406,7 +406,7 @@ export class AuthClient {
    * As above, cancelled by `options.signal` ({@link CallOptions}) — before the request, while it is in flight, or while
    * the body of an answer other than 204 is read.
    */
-  logout(refreshToken: string, options: CallOptions): Promise<void>
+  logout(refreshToken: string, options?: CallOptions): Promise<void>
   async logout(refreshToken: string, options?: CallOptions): Promise<void> {
     const signal = options?.signal
     const body = new URLSearchParams({
