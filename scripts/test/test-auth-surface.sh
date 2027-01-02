@@ -133,6 +133,19 @@ run "$W"
 assert_eq "1" "$_rc" "[Rust 접근자 · 대조군] exit 1 — 출력: $_out"
 assert_contains "$_out" "auth-surface: Rust OIDC endpoint fields: zz_accessor is public in rust/src/oidc.rs but not declared" "[Rust 접근자] 고정 문구"
 
+# (e3) Rust 인증 기능 — 여러 줄 서명에서도 `self` 로 가른다: 생성자는 세지 않고, 대조군인 `&self` 메서드는 운다.
+fresh
+sed -i 's/^    pub fn create_authorization_request(&self)/    pub fn zz_ctor(\n        x: u8,\n    ) -> Result<Self> {\n        todo!()\n    }\n&/' "$W/rust/src/auth.rs"
+landed rust/src/auth.rs "pub fn zz_ctor(" "Rust 생성자"
+run "$W"
+assert_eq "0" "$_rc" "[Rust 생성자] 세지 않아야 한다 — 출력: $_out"
+fresh
+sed -i 's/^    pub fn create_authorization_request(&self)/    pub async fn zz_op(\n        \&self,\n        x: u8,\n    ) -> u8 {\n        x\n    }\n&/' "$W/rust/src/auth.rs"
+landed rust/src/auth.rs "pub async fn zz_op(" "Rust 여러 줄 메서드"
+run "$W"
+assert_eq "1" "$_rc" "[Rust 여러 줄 메서드 · 대조군] exit 1 — 출력: $_out"
+assert_contains "$_out" "auth-surface: Rust Auth operations: zz_op is public in rust/src/auth.rs but not declared" "[Rust 여러 줄 메서드] 고정 문구"
+
 # (f) Python aio 미러가 갈린다(aclose 이름을 바꾼다) → 자기 문구로 운다.
 fresh
 sed -i 's/^    async def aclose(/    async def aclose_x(/' "$W/python/src/keycloak_sdk/aio/auth.py"
