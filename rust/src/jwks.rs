@@ -1,6 +1,7 @@
 //! DoS-safe JWKS: kid cache (key-set lifetime 300 seconds), within which only an unresolved kid triggers a refetch,
 //! rate-limit + single-flight.
 use crate::error::{KeycloakError, Result, token_http_error};
+use crate::http_client::{self, Decompress};
 use jsonwebtoken::jwk::{AlgorithmParameters, Jwk, JwkSet};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -170,10 +171,30 @@ struct Cached {
 }
 
 impl JwksStore {
+    /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
+    /// builder carries, so only the origin of `jwks_uri` can answer with the key set that validation trusts. Everything
+    /// else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no timeout by default: without
+    /// `timeout` or `read_timeout` on the builder, a fetch from a server that never answers never returns, and
+    /// validations that need it wait. [`crate::AuthClient::with_http_builder`] shows how to set one. A builder that
+    /// reqwest cannot build is `KeycloakError::Config`.
+    pub fn with_http_builder(
+        jwks_uri: impl Into<String>,
+        http: reqwest::ClientBuilder,
+        min_refetch_secs: u64,
+    ) -> Result<Self> {
+        let http = http_client::build(http, Decompress::AsBuilt)?;
+        #[allow(deprecated)] // 2.0 은 `new` 를 `pub(crate)` 로 내린다 — 리다이렉트는 방금 껐다.
+        Ok(Self::new(jwks_uri, http, min_refetch_secs))
+    }
+
     /// Low-level constructor: `http` is used as-is, including its redirect policy. Build it with
     /// `keycloak_sdk::reqwest::redirect::Policy::none()`, as [`crate::KeycloakClient::new`] does. The fetch is a GET
     /// with no body, so nothing is re-sent, but with reqwest's default policy a followed redirect lets another
     /// origin answer with the key set that validation then trusts.
+    #[deprecated(
+        since = "1.4.0",
+        note = "follows redirects when the client does; use `with_http_builder`, which turns them off. Removed in 2.0"
+    )]
     pub fn new(jwks_uri: impl Into<String>, http: reqwest::Client, min_refetch_secs: u64) -> Self {
         Self {
             source: Arc::new(Source {

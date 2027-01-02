@@ -134,6 +134,16 @@ impl KeycloakConfig {
     }
 }
 
+/// The config a `with_http_builder` constructor stores: every field is public, so what [`KeycloakConfig::new`] refused can
+/// be put in afterwards — the same checks on `server_url` and `realm`, and the canonical `server_url` again. The timeouts
+/// are not looked at: those constructors use the builder's.
+pub(crate) fn rechecked(mut config: KeycloakConfig) -> Result<KeycloakConfig> {
+    check_server_url(&config.server_url)?;
+    check_realm(&config.realm)?;
+    config.server_url = canonical_server_url(&config.server_url);
+    Ok(config)
+}
+
 /// Refuses `read_timeout == Duration::ZERO` — `Config("read_timeout must be > 0")`. It is the shared client's whole-request
 /// deadline (`KeycloakClient::new`), and at zero every request fails before it is sent (measured: a wiremock token
 /// endpoint answering 200 at once got 0 of 5 grants, 0 hits, `Transport`). `connect_timeout` zero is left alone: the
@@ -149,7 +159,8 @@ pub(crate) fn check_read_timeout(config: &KeycloakConfig) -> Result<()> {
 /// not), no query, no fragment and no userinfo (`@` in the authority), or that holds a character <= U+0020 or U+007F —
 /// `Config("server_url must be an absolute http(s) URL: <reason>")`. Rule (a) reads the input as given, the rest read
 /// it trailing-`/`-stripped (as `new` stores it).
-/// `KeycloakClient::new` and `AuthClient::new` call it again: `server_url` is a pub field, changeable after `new`.
+/// `KeycloakClient::new`, `AuthClient::new` and [`rechecked`] call it again: `server_url` is a pub field, changeable after
+/// `new`.
 /// ⚠️ The message never carries the input (nor the parser's error text).
 pub(crate) fn check_server_url(raw: &str) -> Result<()> {
     check_absolute_http_url("server_url", raw)
@@ -205,8 +216,8 @@ fn server_url_parts(s: &str) -> Option<(&str, &str, &str)> {
 /// lowercased, the host verbatim (never lowercased), the port as its decimal value without leading zeros and dropped
 /// when it is the scheme default (http 80, https 443), the path verbatim, trailing `/` stripped. Plain string
 /// operations, no URL re-serialisation (`url::Url` lowercases the host and re-encodes the path). `KeycloakConfig::new`
-/// stores it, and `OidcEndpoints::new`, `KeycloakClient::new` and `AuthClient::new` apply it again (`server_url` is a
-/// pub field). A value the check never saw keeps whatever part it cannot read.
+/// stores it, and `OidcEndpoints::new`, `KeycloakClient::new`, `AuthClient::new` and [`rechecked`] apply it again
+/// (`server_url` is a pub field). A value the check never saw keeps whatever part it cannot read.
 pub(crate) fn canonical_server_url(raw: &str) -> String {
     let s = raw.trim_end_matches('/');
     let Some((scheme, authority, path)) = server_url_parts(s) else {

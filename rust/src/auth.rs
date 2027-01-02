@@ -10,6 +10,7 @@ use crate::error::{
     is_answer_refusal, refusal_error, token_content_type_is_json, token_http_error, unusable_body,
 };
 use crate::extra_params::check_extra_params;
+use crate::http_client::{self, Decompress};
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
 use crate::oidc::{OidcEndpoints, authorization_scopes};
@@ -207,6 +208,47 @@ fn now_secs() -> u64 {
 }
 
 impl AuthClient {
+    /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
+    /// builder carries. Everything else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no
+    /// timeout by default and the config's `connect_timeout` and `read_timeout` are not applied here: without `timeout`
+    /// or `read_timeout` on the builder, a call to a server that never answers never returns.
+    ///
+    /// The config is checked again, as its fields are public: a `server_url` or `realm` that [`KeycloakConfig::new`]
+    /// refuses is `KeycloakError::Config`. So are a builder that reqwest cannot build and a config `redirect_uri` that
+    /// [`Self::create_authorization_request_with_redirect`] would refuse.
+    ///
+    /// `validator` fetches its keys with the client of the [`crate::jwks::JwksStore`] it was given, not with this one.
+    ///
+    /// ```no_run
+    /// use keycloak_sdk::jwks::JwksStore;
+    /// use keycloak_sdk::{AuthClient, JwtValidator, KeycloakConfig, KeycloakError, OidcEndpoints, reqwest};
+    /// use std::time::Duration;
+    ///
+    /// fn auth_client(config: KeycloakConfig) -> Result<AuthClient, KeycloakError> {
+    ///     // One builder for each constructor: it is not `Clone`.
+    ///     let http = || {
+    ///         reqwest::Client::builder()
+    ///             .connect_timeout(Duration::from_secs(5))
+    ///             .timeout(Duration::from_secs(30))
+    ///     };
+    ///     let endpoints = OidcEndpoints::new(&config);
+    ///     let jwks = JwksStore::with_http_builder(endpoints.jwks(), http(), config.jwks_min_refetch_secs)?;
+    ///     let validator = JwtValidator::new(&config, &endpoints, jwks)?;
+    ///     AuthClient::with_http_builder(config, endpoints, http(), validator)
+    /// }
+    /// ```
+    pub fn with_http_builder(
+        config: KeycloakConfig,
+        endpoints: OidcEndpoints,
+        http: reqwest::ClientBuilder,
+        validator: JwtValidator,
+    ) -> Result<Self> {
+        let config = crate::config::rechecked(config)?;
+        let http = http_client::build(http, Decompress::AsBuilt)?;
+        #[allow(deprecated)] // 2.0 은 `new` 를 `pub(crate)` 로 내린다 — 리다이렉트는 방금 껐다.
+        Self::new(config, endpoints, http, validator)
+    }
+
     /// Assembles the openidconnect client. A URL parse failure is converted to `KeycloakError::Config`, and so is a
     /// config `redirect_uri` that [`Self::create_authorization_request_with_redirect`] would refuse (a fragment, a
     /// character outside RFC 3986 §2, or a shape Keycloak cannot parse).
@@ -219,6 +261,10 @@ impl AuthClient {
     /// `code_verifier`, the `refresh_token`, the token being introspected, or (`logout`, confidential client) the
     /// `client_secret`. Elsewhere the secret travels in an `Authorization: Basic` header, which reqwest strips
     /// cross-host.
+    #[deprecated(
+        since = "1.4.0",
+        note = "follows redirects when the client does; use `with_http_builder`, which turns them off. Removed in 2.0"
+    )]
     pub fn new(
         mut config: KeycloakConfig,
         endpoints: OidcEndpoints,
@@ -645,7 +691,7 @@ impl AuthClient {
     ///
     /// Only HTTP 204, Keycloak's answer, is success. Any other status is `KeycloakError::Auth`
     /// (`logout failed (HTTP <status>)`) once its body has arrived — the body is read up to 1,048,576 bytes and dropped.
-    /// An answer that does not arrive in full (its body cut short, stalled past `read_timeout` or over that cap) is
+    /// An answer that does not arrive in full (its body cut short, stalled past the HTTP client's timeout or over that cap) is
     /// `KeycloakError::Transport`, like a request that gets no answer.
     pub async fn logout(&self, refresh_token: &str) -> Result<()> {
         // ⚠️ 공개 클라이언트에는 `client_secret` 를 **싣지 않는다**(빈 값도 아니다) — go 의

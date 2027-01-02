@@ -14,6 +14,8 @@
 //! 변형·기대 분류표·판정기는 `hostile_variants` 모듈이 소유한다 — `hostile_path_matrix.rs` 가 같은 변형을
 //! 계급(토큰 부여·코드 교환) 행 전부에 붙이므로 둘이 한 사본을 쓴다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 mod hostile_variants;
 
 use hostile_variants::{

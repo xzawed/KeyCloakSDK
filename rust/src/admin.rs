@@ -20,6 +20,7 @@
 //! unit tests below and `tests/admin_response_body.rs`.
 use crate::config::{KeycloakConfig, check_realm};
 use crate::error::{AdminError, KeycloakError, Result, token_content_type_is_json};
+use crate::http_client::{self, Decompress};
 use crate::jwks::TOKEN_RESPONSE_MAX_BYTES;
 use crate::path_segment::{self, segment};
 use crate::token_provider::{TokenProvider, sendable_bearer};
@@ -163,13 +164,40 @@ async fn reject(mut resp: reqwest::Response) -> KeycloakError {
 }
 
 impl AdminClient {
+    /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
+    /// builder carries, and with response decompression off, as [`crate::KeycloakClient::new`] does for admin (success
+    /// bodies are not capped). Its requests send `Accept-Encoding: identity`. [`Self::raw`] uses the same client.
+    /// Everything else stays as you set it: TLS, proxy, other default headers and timeouts. reqwest has no timeout by
+    /// default and the config's `connect_timeout` and `read_timeout` are not applied here: without `timeout` or
+    /// `read_timeout` on the builder, a call to a server that never answers never returns.
+    /// [`crate::AuthClient::with_http_builder`] shows how to set them.
+    ///
+    /// The config is checked again, as its fields are public: a `server_url` or `realm` that [`KeycloakConfig::new`]
+    /// refuses is `KeycloakError::Config`, and so is a builder that reqwest cannot build.
+    ///
+    /// `token_provider` sends its requests with its own client —
+    /// [`crate::ClientCredentialsTokenProvider::with_http_builder`] turns redirects off there.
+    pub fn with_http_builder(
+        config: &KeycloakConfig,
+        http: reqwest::ClientBuilder,
+        token_provider: Arc<dyn TokenProvider>,
+    ) -> Result<Self> {
+        let config = crate::config::rechecked(config.clone())?;
+        let http = http_client::build(http, Decompress::Never)?;
+        #[allow(deprecated)]
+        // 2.0 은 `new` 를 `pub(crate)` 로 내린다 — 리다이렉트와 압축은 방금 껐다.
+        Ok(Self::new(&config, http, token_provider))
+    }
+
     /// Builds the facade from the shared `http` (the TLS, timeout and SSRF policies come with the client [`crate::KeycloakClient::new`] builds) and the
     /// `TokenProvider`, and assembles `raw()`'s `KeycloakAdmin` from the same two.
     ///
     /// Low-level constructor: `http` is used as-is, including its redirect policy. Build it with
     /// `keycloak_sdk::reqwest::redirect::Policy::none()`, as [`crate::KeycloakClient::new`] does. With reqwest's
     /// default policy a 307/308 to another origin re-sends the Admin API request body (the JSON you send, such as
-    /// a user or client representation). reqwest strips `Authorization` on a cross-host redirect, not the body.
+    /// a user or client representation), and so does a 301/302 for any method but POST (`update_*`,
+    /// `remove_user_*_roles`, and `reset_user_password` with the new password). reqwest strips `Authorization` on a
+    /// cross-host redirect, not the body.
     /// `raw()` is built from the same `http`, so it inherits the same policy.
     ///
     /// Also build it with `.no_gzip().no_brotli().no_deflate().no_zstd()`, as [`crate::KeycloakClient::new`] does for
@@ -177,6 +205,10 @@ impl AdminClient {
     /// client that decompresses inflates a compressed 2xx body without limit. The facade sends
     /// `Accept-Encoding: identity`, but reqwest decides whether to decompress from the client's configuration and the
     /// response's `Content-Encoding`, not from the request header.
+    #[deprecated(
+        since = "1.4.0",
+        note = "follows redirects and decompresses when the client does; use `with_http_builder`, which turns both off. Removed in 2.0"
+    )]
     pub fn new(
         config: &KeycloakConfig,
         http: reqwest::Client,

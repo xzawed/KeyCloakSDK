@@ -13,6 +13,8 @@
 //! 서버가 받은 **날** 요청 대상(요청 줄 그대로 — 원시 TCP 서버)을 비교한다. wiremock 의 `Request::url` 은 다시 파싱한 URL
 //! 이라(점 조각 · `%2E%2E` 를 푼다) 바로 이 결함을 숨긴다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use async_trait::async_trait;
 use keycloak_sdk::types::{
     ClientRepresentation, GroupRepresentation, RealmRepresentation, RoleRepresentation,

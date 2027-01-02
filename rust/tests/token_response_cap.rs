@@ -24,6 +24,8 @@
 //! 상한 1,048,576 은 Keycloak 26.6 이 기본 설정으로 받아들이는 가장 긴 Bearer(65,459 바이트, 2026-10-03 실측 —
 //! java `AdminTokenResponseTest`)의 16 배다. 아래 `KEYCLOAK_MAX_BEARER` 시험이 그 아래쪽을, 16 MiB 시험이 위쪽을 지킨다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use keycloak_sdk::jwks::JwksStore;
 use keycloak_sdk::{
     AuthClient, ClientCredentialsTokenProvider, KeycloakClient, KeycloakConfig, KeycloakError,

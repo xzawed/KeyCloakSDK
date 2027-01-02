@@ -10,6 +10,8 @@
 //! 캐시했다. ⚠️ `raw()` 의 거부는 이제 공급자가 내는 `HttpFailure { status: 401 }` 이다 — `reqwest::Error` 는 공개
 //! 생성자가 없어 crate 의 그 변형을 SDK 가 만들 수 없다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use async_trait::async_trait;
 use keycloak_sdk::{
     AdminClient, ClientCredentialsTokenProvider, KeycloakClient, KeycloakConfig, KeycloakError,

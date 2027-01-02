@@ -1,6 +1,7 @@
 //! TLS trust anchors + client identity (mTLS) — `KeycloakClient::builder(..).tls_root_certificates_pem(..)
 //! .tls_identity_pem(..)` reach every request the SDK sends: the token grant, the JWKS fetch behind `validate`, and the
-//! admin lane (its client-credentials grant on the shared client, its request on its own client).
+//! admin lane (its client-credentials grant on the shared client, its request on its own client). The low-level
+//! `with_http_builder` constructors keep the TLS settings of the builder they are given.
 //!
 //! The server is a rustls front that REQUIRES a client certificate issued by the test CA
 //! (`tests/fixtures/tls`, `scripts/test/gen-test-tls.sh`) and forwards each accepted connection to a wiremock server.
@@ -9,7 +10,11 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use keycloak_sdk::{KeycloakClient, KeycloakConfig, KeycloakError};
+use keycloak_sdk::jwks::JwksStore;
+use keycloak_sdk::{
+    AdminClient, AuthClient, ClientCredentialsTokenProvider, JwtValidator, KeycloakClient,
+    KeycloakConfig, KeycloakError, OidcEndpoints, TokenProvider, reqwest,
+};
 use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
 use rsa::traits::PublicKeyParts;
 use rsa::{RsaPrivateKey, RsaPublicKey};
@@ -249,6 +254,61 @@ async fn mtls_unset_keeps_default_trust() {
                 .any(|r| r.contains("peer sent no certificates")),
         "{refusals:?}"
     );
+}
+
+/// Keeps the admin lane to one request: its own, not a grant.
+struct FixedToken;
+
+#[async_trait::async_trait]
+impl TokenProvider for FixedToken {
+    async fn access_token(&self) -> Result<String, KeycloakError> {
+        Ok("AT".to_string())
+    }
+}
+
+/// (2b) The low-level constructors: a builder with the CA and the identity reaches the server in every lane. Without the CA
+/// every lane is refused, and the identity is still there, so only the check of the server's certificate can refuse it.
+#[tokio::test]
+async fn mtls_http_builder_keeps_its_tls_settings() {
+    let s = Stub::start().await;
+    for trusted in [false, true] {
+        let http = || {
+            let b = reqwest::Client::builder()
+                .timeout(Duration::from_secs(30))
+                .identity(reqwest::Identity::from_pem(&client_identity()).unwrap());
+            if trusted {
+                b.add_root_certificate(reqwest::Certificate::from_pem(&pem("ca.pem")).unwrap())
+            } else {
+                b
+            }
+        };
+        let cfg = s.config();
+        let endpoints = OidcEndpoints::new(&cfg);
+        let jwks = JwksStore::with_http_builder(endpoints.jwks(), http(), 30).unwrap();
+        let validator = JwtValidator::new(&cfg, &endpoints, jwks).unwrap();
+        let auth =
+            AuthClient::with_http_builder(cfg.clone(), endpoints, http(), validator).unwrap();
+        let provider =
+            ClientCredentialsTokenProvider::with_http_builder(cfg.clone(), http()).unwrap();
+        let admin = AdminClient::with_http_builder(&cfg, http(), Arc::new(FixedToken)).unwrap();
+        let lanes = [
+            ("auth", auth.client_credentials_token().await.map(drop)),
+            ("jwks", auth.validate(&s.token()).await.map(drop)),
+            ("provider", provider.access_token().await.map(drop)),
+            ("admin", admin.get_realm().await.map(drop)),
+        ];
+        for (lane, r) in lanes {
+            assert!(
+                if trusted {
+                    r.is_ok()
+                } else {
+                    matches!(r, Err(KeycloakError::Transport(_)))
+                },
+                "{lane}, CA on the builder: {trusted} — {r:?}"
+            );
+        }
+        assert_eq!(s.paths().await.len(), if trusted { 4 } else { 0 });
+    }
 }
 
 /// (3) CA without identity — the server is trusted, but it refuses the handshake for want of a client certificate.

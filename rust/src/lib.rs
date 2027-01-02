@@ -1,5 +1,7 @@
 //! Keycloak SDK for Rust — async OIDC auth + Admin REST.
 #![forbid(unsafe_code)]
+// 단위 시험은 폐기된 `new` 넷을 그대로 쓴다 — 2.0 까지 지원하는 생성자이고, 새 `with_http_builder` 가 그 위에 선다.
+#![cfg_attr(test, allow(deprecated))]
 
 pub mod admin;
 pub mod auth;
@@ -8,6 +10,7 @@ mod client_builder;
 pub mod config;
 pub mod error;
 mod extra_params;
+mod http_client;
 pub mod jwks;
 pub mod jwt;
 pub mod oidc;
@@ -46,8 +49,9 @@ pub mod types {
 // (`KeycloakAdmin`은 foreign, `SdkTokenSupplier`는 우리 것이지만 루트에 없었다).
 pub use admin::SdkTokenSupplier;
 pub use keycloak::KeycloakAdmin;
-// 저수준 주입 지점(`AdminClient::new`·`AuthClient::new`·`ClientCredentialsTokenProvider::new`·
-// `JwksStore::new`)이 받는 공유 HTTP 클라이언트 — SDK가 실제로 쓰는 crate를 그대로 재노출한다.
+// 저수준 주입 지점(`AdminClient`·`AuthClient`·`ClientCredentialsTokenProvider`·`JwksStore`)이 받는 HTTP 클라이언트의
+// 빌더(`with_http_builder` — `reqwest::ClientBuilder`)와 완성품(폐기된 `new` — `reqwest::Client`). SDK가 실제로 쓰는
+// crate를 그대로 재노출한다.
 pub use reqwest;
 // `raw()` 로 얻은 `KeycloakAdmin` 의 **모든** 메서드가 돌려주는 오류다. 루트의 `KeycloakError`
 // 는 **우리 타입**이라 이름이 겹치므로 별칭으로 낸다 — 별칭이 없으면 `raw()` 소비자는 오류를

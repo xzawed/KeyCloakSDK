@@ -36,12 +36,13 @@ fn reexports_cover_the_public_surface() {
         std::any::type_name::<RawKeycloakError>(),
         // `JwksStore::get_key()` 가 돌려주는 JWK
         std::any::type_name::<Jwk>(),
-        // 저수준 주입 생성자 넷이 받는 공유 HTTP 클라이언트
+        // 저수준 주입 생성자 넷이 받는 HTTP 클라이언트 — 빌더(`with_http_builder`)와 완성품(폐기된 `new`)
+        std::any::type_name::<keycloak_sdk::reqwest::ClientBuilder>(),
         std::any::type_name::<keycloak_sdk::reqwest::Client>(),
     ];
     assert_eq!(
         named.len(),
-        11,
+        12,
         "공개 표면의 foreign 타입 수가 바뀌었다 — 재노출과 이 목록을 함께 옮길 것(§4(b))"
     );
     assert!(

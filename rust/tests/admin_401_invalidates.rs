@@ -5,6 +5,8 @@
 //! SDK 의 `ClientCredentialsTokenProvider` 는 캐시된 토큰이 그 값과 같을 때만 버리고, 다음 호출이 새로 부여받는다.
 //! 예전에는 401 뒤에도 만료까지 같은 토큰을 보내, 서버가 그 토큰을 거부하는 동안(세션 폐기 · 키 회전) 모든 호출이 401 이었다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use async_trait::async_trait;
 use keycloak_sdk::{
     AdminClient, AdminError, ClientCredentialsTokenProvider, KeycloakConfig, KeycloakError,

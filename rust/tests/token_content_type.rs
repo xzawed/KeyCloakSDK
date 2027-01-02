@@ -15,6 +15,8 @@
 //!
 //! Introspection is not this rule's. The admin facade's token is the provider's (a column here).
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use keycloak_sdk::{
     AuthClient, ClientCredentialsTokenProvider, KeycloakClient, KeycloakConfig, KeycloakError,
     TokenProvider, reqwest,

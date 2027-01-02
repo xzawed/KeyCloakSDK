@@ -13,7 +13,8 @@
 //   Node       `#`/private/protected 아닌 메서드 · constructor/toJSON/toString 제외
 //   Go         `AuthClient` 수신자의 대문자 메서드(패키지 전체) · String/GoString/Format 제외
 //   PHP        private/protected 아닌 `function` · `__` 매직 메서드 제외
-//   Rust       모든 `impl AuthClient` 블록의 `pub fn`(new 제외) + `impl <Trait> for AuthClient` 의 메서드
+//   Rust       모든 `impl AuthClient` 블록의 `pub fn` + `impl <Trait> for AuthClient` 의 메서드 · 생성자(`self` 를 받지 않고
+//              `Self` · `Result<Self>` 를 돌려주는 것 — new · with_http_builder) 제외. 그 밖의 정적 함수는 센다
 //   Ruby       줄 순서대로 — 맨 `private`/`protected` 는 닫고 맨 `public` 은 연다 · `private :name` 은 그 이름을 닫는다 ·
 //              `def` 와 attr_reader/attr_accessor 를 센다 · initialize · `self.` 제외 · 클래스 직속만(중첩 클래스 제외)
 //   .NET       메서드에 더해 공개 속성(`=>` · `{ get`)도 — 두 표 모두
@@ -280,11 +281,18 @@ function extract(lang, table) {
         const cls = ops ? "AuthClient" : "OidcEndpoints";
         const fnRe = /^ {4}((?:pub(?:\([^)]*\))?\s+)?)(?:(?:const|async|unsafe)\s+)*fn\s+(\w+)/;
         const inherent = blocks(lines, new RegExp(`^impl(?:<[^>]*>)?\\s+${cls}\\s*\\{`), /^\}/);
-        for (const l of inherent) {
+        // 서명 = fn 줄부터 본문을 여는 `{`(선언이면 `;`)로 끝나는 줄까지 — rustfmt 는 긴 인자 목록을 줄마다 나눈다.
+        const signature = (i) => {
+          const end = inherent.findIndex((l, j) => j >= i && /[{;]\s*$/.test(l));
+          return inherent.slice(i, end < 0 ? undefined : end + 1).join("\n");
+        };
+        for (const [i, l] of inherent.entries()) {
           const m = fnRe.exec(l);
-          // 엔드포인트 표는 접근자만 — 그 줄에 `self` 수신자가 없는 연관 함수(new · with_frontend_url 같은 팩터리)는 세지 않는다.
-          // 여러 줄 서명의 접근자를 놓치면 표와 어긋나 운다(조용히 통과하지 않는다).
-          if (m) add(r, m[2], file, m[1].trim() === "pub" && m[2] !== "new" && (ops || /\bself\b/.test(l)));
+          if (!m) continue;
+          const receiver = /\bself\b/.test(signature(i));
+          const ctor = !receiver && /->\s*(?:Result<\s*)?Self\b/.test(signature(i));
+          // 기능 표는 생성자만 뺀다(정적 함수도 기능일 수 있다) — 엔드포인트 표는 접근자만이라 `self` 없는 것을 다 뺀다.
+          add(r, m[2], file, m[1].trim() === "pub" && (ops ? !ctor : receiver));
         }
         if (ops) {
           // `impl <Trait> for AuthClient` — 트레이트 메서드는 타입이 공개면 공개다(lib.rs 가 트레이트를 재노출한다).

@@ -209,7 +209,7 @@ git branch --show-current               # ⚠️ 아래 함정 (e)
 - [x] `facade-wiring-close-contract-unasserted` **[M/S · 닫힘 2026-11-16 #1119]** 파사드 배선 · close 계약을 시험 · 통합이 단언한다 · 재판정: 레인 report 의 「all owned by open registry items」 · 서사: `git show d1bdf137:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [x] `python-aio-security-test-asymmetry` **[M/M · 닫힘 2026-09-12 · 범위 6 → 8]** aio 의 보안 성질 여덟(백오프 두 성질 포함)을 시험으로 고정했다 — 프로덕션 코드는 이미 갖고 있었다 · 변이 6/6 CAUGHT · 남은 비보안 비대칭 넷은 동형성 항목 몫. 서사: `git show 0f86d0a9:docs/superpowers/plans/remaining-work.md`
 
-## C. 품질 부채 — 298건 (열림 17)
+## C. 품질 부채 — 298건 (열림 16)
 
 low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14건.
 
@@ -256,7 +256,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `node-5xx-oauth-error-code-empty` **[L/S · 신규 2026-11-23 · 닫힘 2026-11-25 #1212]** 재현됐다 — 3xx · 5xx 응답이 코드를 비웠다 · 「at any status」 유지 · 재판정: 에코 시험 302 · 500 · 503 칸 · `node/src/token-response-cap.ts`
 - [x] `node-non200-2xx-content-type-unchecked` **[L/S · 신규 2026-11-25 · 닫힘 2026-12-04 — 접음]** 참이고 더 넓었다 → `token-error-content-type-divergent`
 - [x] `rust-lowlevel-ctor-redirect-policy` **[L/S · 닫힘 2026-11-27 #1221 · 길 A]** rustdoc 으로 닫음 · 길 B `rust-lowlevel-ctor-builder` · 서사: #1221 본문
-- [ ] `rust-lowlevel-ctor-builder` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** #1221 의 길 B — `reqwest::ClientBuilder` 를 받아 `Policy::none()` 을 강제하는 생성자를 1.x minor 로 더하고 지금 넷은 폐기해 2.0 에서 뺀다(Grok 권고) · 새 생성자는 config 도 다시 본다(`AdminClient::new` 는 못 거부한다) · 공개 API · semver 판정이다 · `rust/src/token_provider.rs:54`
+- [x] `rust-lowlevel-ctor-builder` **[L/M · 닫힘 2027-01-02 #1579]** 넷에 `with_http_builder` — 리다이렉트를 끄고 짓고 config 를 다시 본다 · 옛 `new` 넷은 폐기(2.0 제거는 `audit-1218-major-removals`) · 가드 `rust/tests/http_builder_ctors.rs`
 - [x] `consumer-http-client-redirect-unmeasured` **[L/M · 닫힘 2026-11-27 #1239 · 길 A]** 문서로 닫음 · 길 B `consumer-http-client-redirect-enforce` · 서사: `git show 5c812c1e:docs/superpowers/plans/remaining-work.md` 의 이 줄
 - [ ] `consumer-http-client-redirect-enforce` **[L/M · 신규 2026-11-27 · 사람 판정 「등록부」]** 위 항목의 길 B — .NET 두 생성자 · PHP `AuthClient` · admin 리소스가 받은 클라이언트의 리다이렉트를 SDK 가 막는다 · .NET `RequestUri` 는 A→B→A 를 못 본다(DETECT 줄) · 안 잰 자리: Guzzle 밖 PSR-18 둘 · php admin 넷 · 공개 API · semver 판정이다 · `php/src/AuthClient.php:53`
 - [x] `admin-create-relative-location` **[L/M · 닫힘 2026-11-21 #1185 · 아홉 언어]** 요청 URL 에 대해 푼 Location 의 마지막 조각(앞 조각 = 컬렉션) · roles · realms 는 그대로 · kotlin 1.0.9 생성자는 실서버 IT 가 돈다
@@ -523,7 +523,7 @@ low 강등분 + 아무 배치도 담당하지 않았던 harness 사각지대 14�
 - [x] `audit-1218-hidden-behaviour` **[L/S · 닫힘 2026-12-20 · P3]** 재판정: `sub.?absent` · `stale.?pkce` · `served_value` · `refresh.?keeps`
 - [x] `reused-conn-post-resend` **[M/S · 닫힘 2026-12-20 · P2]** GET 만 재전송 · 재판정: `reused.?conn.*post`
 - [x] `audit-1218-dead-code` **[L/S · 닫힘 2026-12-20 · P3 · 묶음]** 재판정: `admin.?injected.?provider.?no.?secret` · 남은 것 아래 줄
-- [ ] `audit-1218-major-removals` **[L/S · 유예 — 다음 메이저]** java `TokenStore`(폐기 표시) · 비지 않는 `Optional` · .NET `Issuer` · go `Validator` 비공개화 · go 0 값 표현 · php `read()` 의 `$detectVersion`
+- [ ] `audit-1218-major-removals` **[L/S · 유예 — 다음 메이저]** java `TokenStore`(폐기 표시) · 비지 않는 `Optional` · .NET `Issuer` · go `Validator` 비공개화 · go 0 값 표현 · php `read()` 의 `$detectVersion` · rust 저수준 `new` 넷(`pub(crate)` 로 — 연결 풀을 나눌 길을 먼저 정한다)
 - [x] `audit-1218-duplication` **[L/S · 닫힘 2026-12-22 · P3]** 인코더 하나(5) · php `Scalar` · 둔 것은 PR 본문 · 재측정: jscpd
 - [x] `audit-1218-lifecycle-races` **[L/S · 닫힘 2026-12-19 · P2]** 닫은 뒤 admin 은 예외 · 재판정: `admin.?after.?(close|dispose)`
 - [x] `audit-1218-reparse` **[L/S · 닫힘 2026-12-23 · P3]** 둠: kotlin 캐시 적중 디스패처(16.9 µs — 되살릴 조건: Nimbus 가 캐시 적중을 공개) · 키(java 3.8 µs · rust 0.29 µs · 재판정 `jwk.?parsed.?once`) · 토큰 응답(node 17.9 µs) · admin 본문(go 3.0 µs)

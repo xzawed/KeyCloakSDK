@@ -11,6 +11,8 @@
 //! 그 요청은 `Accept-Encoding: identity` 지만 그래도 온 gzip 은 풀린다. SDK 가 짓는 admin 클라이언트는 아예 풀지 않는다
 //! (`admin_gzip_success_body.rs`).
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use async_trait::async_trait;
 use flate2::Compression;
 use flate2::write::GzEncoder;

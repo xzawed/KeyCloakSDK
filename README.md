@@ -247,7 +247,7 @@ Each language has its own CI and release workflow. A release starts only when a 
 | `raw` | Returns the wrapped client for anything the facade doesn't cover — its errors are not converted to SDK types |
 | Errors | Wrapped-library errors are converted to SDK types at the boundary: Go and Rust return error values; the other seven raise exceptions from a `Keycloak*` hierarchy |
 
-Wrapped-library types stay behind the facade, with four exceptions: admin representation types, `raw()` with its errors ([Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix)), and two in Rust: the `reqwest::Client` that the low-level constructors take and the `Jwk` that `JwksStore::get_key()` returns (both re-exported from `keycloak_sdk`).
+Wrapped-library types stay behind the facade, with four exceptions: admin representation types, `raw()` with its errors ([Admin capability matrix](docs/reference/admin-capability.md#admin-capability-matrix)), and two in Rust: the `reqwest` client or builder the low-level constructors take and the `Jwk` that `JwksStore::get_key()` returns (both re-exported from `keycloak_sdk`).
 
 ### Repository layout
 

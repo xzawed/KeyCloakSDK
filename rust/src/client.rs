@@ -5,7 +5,8 @@ use crate::auth::AuthClient;
 pub use crate::client_builder::KeycloakClientBuilder;
 use crate::client_builder::TlsParts;
 use crate::config::{ClientAuthentication, KeycloakConfig};
-use crate::error::{KeycloakError, Result};
+use crate::error::Result;
+use crate::http_client::{self, Decompress};
 use crate::jwks::JwksStore;
 use crate::jwt::JwtValidator;
 use crate::oidc::OidcEndpoints;
@@ -19,20 +20,6 @@ pub struct KeycloakClient {
     admin: AdminClient,
 }
 
-/// SDK 가 짓는 reqwest 의 응답 압축 — 어느 레인의 클라이언트인가.
-#[derive(Clone, Copy)]
-enum Decompress {
-    /// 공유 클라이언트 — auth · JWKS · 토큰 공급자(admin 의 부여 포함). 소비자 빌드가 압축 기능을 켜면 푼다 — 그 레인의
-    /// 상한은 푼 바이트를 센다(`tests/gzip_consumer/tests/decoded_cap.rs`).
-    AsBuilt,
-    /// admin 레인(파사드 · `raw()`) — 기능이 통합돼도 **풀지 않는다**. admin 2xx 본문에는 상한이 없어(목록은 정당하게 크다)
-    /// 켜진 gzip 이 65 KB 를 64 MiB 로 풀어 그대로 해석했다. `no_*` 는 기능이 없어도 있는 메서드다(reqwest 0.12 — 기능이
-    /// 꺼져 있으면 아무것도 하지 않는다). 기본 머리 `Accept-Encoding: identity` 는 `raw()` 의 crate 요청에도 실린다(파사드는
-    /// 요청마다 싣는다 — `AdminClient::send`). 그래도 온 gzip 2xx 는 날 바이트로 파사드의 엄격한 JSON 읽기에 닿아 `not json`
-    /// 오류다(`tests/gzip_consumer/tests/admin_gzip_success_body.rs`).
-    Never,
-}
-
 /// The `User-Agent` of every request this client's lanes send — `raw()` included, unless the request sets its own.
 const USER_AGENT: &str = concat!("keycloak-sdk-rust/", env!("CARGO_PKG_VERSION"));
 
@@ -41,29 +28,16 @@ fn build_http(
     decompress: Decompress,
     tls: &TlsParts,
 ) -> Result<reqwest::Client> {
-    // SSRF 하드닝(redirect none) + 타임아웃 + rustls(TLS on) + 소비자의 신뢰 앵커 · 클라이언트 신원(있으면).
-    let builder = tls.apply(
-        reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(config.connect_timeout)
-            .timeout(config.read_timeout),
-    );
-    let builder = match decompress {
-        Decompress::AsBuilt => builder,
-        Decompress::Never => builder
-            .no_gzip()
-            .no_brotli()
-            .no_deflate()
-            .no_zstd()
-            .default_headers(reqwest::header::HeaderMap::from_iter([(
-                reqwest::header::ACCEPT_ENCODING,
-                reqwest::header::HeaderValue::from_static("identity"),
-            )])),
-    };
-    builder
-        .build()
-        .map_err(|e| KeycloakError::Config(format!("http client: {e}")))
+    // 타임아웃 + rustls(TLS on) + 소비자의 신뢰 앵커 · 클라이언트 신원(있으면). 리다이렉트 금지(SSRF)는 http_client 가 건다.
+    http_client::build(
+        tls.apply(
+            reqwest::Client::builder()
+                .user_agent(USER_AGENT)
+                .connect_timeout(config.connect_timeout)
+                .timeout(config.read_timeout),
+        ),
+        decompress,
+    )
 }
 
 impl KeycloakClient {
@@ -83,13 +57,17 @@ impl KeycloakClient {
     /// introspection, logout, JWKS and admin requests still go to `server_url`. Exactly `""` means unset — the same
     /// client as [`Self::new`]. It is validated and canonicalised like `server_url` — else
     /// `Config("frontend_url must be an absolute http(s) URL: <reason>")`, a message that never carries the input.
-    /// Low-level wiring passes [`OidcEndpoints::with_frontend_url`] to `AuthClient::new` / `JwtValidator::new`.
+    /// Low-level wiring passes [`OidcEndpoints::with_frontend_url`] to `AuthClient::with_http_builder` /
+    /// `JwtValidator::new`.
     /// Equivalent to `KeycloakClient::builder(config).frontend_url(frontend_url).build()`.
     pub fn with_frontend_url(config: KeycloakConfig, frontend_url: &str) -> Result<Self> {
         // KeycloakConfig 필드가 아니라 인자다 — 그 구조체는 망라형이라 필드 추가가 semver MAJOR 다(2.0 `#[non_exhaustive]`).
         Self::builder(config).frontend_url(frontend_url).build()
     }
 
+    // 폐기된 `new` 넷을 쓴다 — 공유 클라이언트 하나(연결 풀 하나)를 나눠야 하고, 그 클라이언트는 방금 build_http 가 리다이렉트를
+    // 끄고 지은 것이다. 2.0 은 그 넷을 `pub(crate)` 로 내린다.
+    #[allow(deprecated)]
     pub(crate) fn assemble(
         mut config: KeycloakConfig,
         frontend_url: &str,
@@ -143,6 +121,7 @@ impl KeycloakClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::KeycloakError;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 

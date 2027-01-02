@@ -4,6 +4,7 @@ use crate::error::{
     AdminError, KeycloakError, Result, answer_refusal, carries_oauth_error, error_answer_code,
     oauth_error_member, refusal_error, token_content_type_is_json, token_http_error, unusable_body,
 };
+use crate::http_client::{self, Decompress};
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, read_capped};
 use crate::oidc::OidcEndpoints;
 use crate::private_key_jwt::{ClientAssertion, assertion_fields};
@@ -134,11 +135,30 @@ fn now_secs() -> u64 {
 }
 
 impl ClientCredentialsTokenProvider {
+    /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
+    /// builder carries. Everything else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no
+    /// timeout by default and the config's `connect_timeout` and `read_timeout` are not applied here: without `timeout`
+    /// or `read_timeout` on the builder, a call to a server that never answers never returns.
+    /// [`crate::AuthClient::with_http_builder`] shows how to set them.
+    ///
+    /// The config is checked again, as its fields are public: a `server_url` or `realm` that [`KeycloakConfig::new`]
+    /// refuses is `KeycloakError::Config`, and so is a builder that reqwest cannot build.
+    pub fn with_http_builder(config: KeycloakConfig, http: reqwest::ClientBuilder) -> Result<Self> {
+        let config = crate::config::rechecked(config)?;
+        let http = http_client::build(http, Decompress::AsBuilt)?;
+        #[allow(deprecated)] // 2.0 은 `new` 를 `pub(crate)` 로 내린다 — 리다이렉트는 방금 껐다.
+        Ok(Self::new(config, http))
+    }
+
     /// Low-level constructor: `http` is used as-is, including its redirect policy.
     /// Build it with `keycloak_sdk::reqwest::redirect::Policy::none()`, as [`crate::KeycloakClient::new`] does.
     /// With reqwest's default policy a 307/308 to another origin re-sends the token request body (`grant_type`,
     /// `scope`, and a public client's `client_id`). The `client_secret` travels in an `Authorization: Basic` header, as
     /// [`crate::AuthClient::client_credentials_token`] sends it (RFC 6749 §2.3.1), which reqwest strips cross-host.
+    #[deprecated(
+        since = "1.4.0",
+        note = "follows redirects when the client does; use `with_http_builder`, which turns them off. Removed in 2.0"
+    )]
     pub fn new(config: KeycloakConfig, http: reqwest::Client) -> Self {
         let token_url = OidcEndpoints::new(&config).token();
         Self {

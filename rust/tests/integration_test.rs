@@ -19,9 +19,11 @@ use keycloak::types::{
     UserRepresentation,
 };
 use keycloak_sdk::error::Result as SdkResult;
+use keycloak_sdk::jwks::JwksStore;
 use keycloak_sdk::{
-    AdminClient, AdminError, AuthorizationRequest, KeycloakClient, KeycloakConfig, KeycloakError,
-    TokenProvider, TokenSet,
+    AdminClient, AdminError, AuthClient, AuthorizationRequest, ClientCredentialsTokenProvider,
+    JwtValidator, KeycloakClient, KeycloakConfig, KeycloakError, OidcEndpoints, TokenProvider,
+    TokenSet,
 };
 use std::future::Future;
 use std::pin::Pin;
@@ -136,6 +138,29 @@ async fn wait_until_realm_ready(base: &str) {
     panic!("keycloak it-realm not ready after 60s: {url}");
 }
 
+/// 저수준 생성자에 주는 빌더 — 타임아웃은 호출자의 몫이다.
+fn http_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().timeout(Duration::from_secs(30))
+}
+
+/// `KeycloakClient` 없이 공개 생성자로만 배선한다(`full_flow` 의 0 단계).
+async fn low_level_wiring_works(cfg: &KeycloakConfig) {
+    let endpoints = OidcEndpoints::new(cfg);
+    let jwks =
+        JwksStore::with_http_builder(endpoints.jwks(), http_builder(), cfg.jwks_min_refetch_secs)
+            .unwrap();
+    let validator = JwtValidator::new(cfg, &endpoints, jwks).unwrap();
+    let auth =
+        AuthClient::with_http_builder(cfg.clone(), endpoints, http_builder(), validator).unwrap();
+    let token = auth.client_credentials_token().await.unwrap();
+    auth.validate(&token.access_token).await.unwrap();
+    let provider =
+        ClientCredentialsTokenProvider::with_http_builder(cfg.clone(), http_builder()).unwrap();
+    let admin = AdminClient::with_http_builder(cfg, http_builder(), Arc::new(provider)).unwrap();
+    let realm = admin.get_realm().await.unwrap();
+    assert_eq!(realm.realm.as_deref(), Some(cfg.realm.as_str()));
+}
+
 #[tokio::test]
 #[ignore = "Docker 필요 — 실제 Keycloak 26.6 기동"]
 async fn full_flow() {
@@ -151,7 +176,10 @@ async fn full_flow() {
     let cfg = KeycloakConfig::new(base.as_str(), "it-realm", "it-client")
         .unwrap()
         .with_client_secret("it-secret");
-    let client = KeycloakClient::new(cfg).unwrap();
+    let client = KeycloakClient::new(cfg.clone()).unwrap();
+
+    // ── 0) 저수준 배선 — `with_http_builder` 넷만으로 부여 · 검증(JWKS) · admin 조회가 돈다 ──
+    low_level_wiring_works(&cfg).await;
 
     // ── 1) client-credentials ──
     let token = client.auth().client_credentials_token().await.unwrap();
@@ -581,7 +609,8 @@ async fn full_flow() {
     let master_provider: Arc<dyn TokenProvider> = Arc::new(MasterTokenProvider::new(&base));
     let master_cfg = KeycloakConfig::new(base.as_str(), "master", "admin-cli").unwrap();
     let master_admin =
-        AdminClient::new(&master_cfg, reqwest::Client::new(), master_provider.clone());
+        AdminClient::with_http_builder(&master_cfg, http_builder(), master_provider.clone())
+            .unwrap();
 
     let new_realm = format!("rust-it-realm-{suffix}");
     master_admin
@@ -597,7 +626,8 @@ async fn full_flow() {
     // 존재 확인 — 새 realm 스코프 AdminClient로 get_realm(master 토큰은 전역 admin이라 어느 realm이든 조회).
     let verify_cfg = KeycloakConfig::new(base.as_str(), new_realm.as_str(), "admin-cli").unwrap();
     let verify_admin =
-        AdminClient::new(&verify_cfg, reqwest::Client::new(), master_provider.clone());
+        AdminClient::with_http_builder(&verify_cfg, http_builder(), master_provider.clone())
+            .unwrap();
     let got_realm = verify_admin.get_realm().await.unwrap();
     assert_eq!(
         got_realm.realm.as_deref(),
