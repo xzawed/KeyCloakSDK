@@ -10,7 +10,7 @@
 # xdebug 빌드 실패는 "커버리지만 0으로 폴백"이 아니라 스위트 전체를 0-테스트로 만든다(원래 주석의 가정이
 # 틀렸다). linux-headers를 넣으면 xdebug가 빌드돼 68 단위테스트+라인 100% 실측.
 # ⚠️ phpstan은 기본 128M 메모리 한도로 이 코드베이스(level max) 분석 중 크래시한다(defect E 린트실패) →
-# `--memory-limit=512M` 필요(실측 512M로 "No errors").
+# `--memory-limit=512M` 필요(실측 512M로 "No errors"). phpunit 도 같다 — 단위 스위트의 피크가 150M 이다(phpunit 의 `Memory:` 줄 · php-ci 는 148M).
 set -uo pipefail
 cd "$(dirname "$0")/.."          # -> harness/
 ROOT="$(cd .. && pwd)"           # 리포 루트 (php/ 는 $ROOT/php)
@@ -30,7 +30,7 @@ RAW=$(docker run --rm -v "$ROOT/php:/src-ro:ro" php:8.3-alpine sh -c '
   php /tmp/ci.php --install-dir=/usr/local/bin --filename=composer >/dev/null 2>&1
   composer install --no-interaction --quiet >/tmp/install.log 2>&1
   echo "___INSTALLEXIT=$?"
-  XDEBUG_MODE=coverage vendor/bin/phpunit --testsuite unit --coverage-text 2>&1
+  XDEBUG_MODE=coverage php -d memory_limit=512M vendor/bin/phpunit --testsuite unit --coverage-text 2>&1
   echo "___TESTEXIT=$?"
   vendor/bin/phpstan analyse --memory-limit=512M >/tmp/phpstan.log 2>&1
   echo "___LINTEXIT=$?"

@@ -1,4 +1,0 @@
-langs: dotnet
-section: Added
----
-.NET: `AuthClient` · `JwtValidator` 에 `HttpMessageHandler` 를 받는 생성자 — 완성된 `HttpClient` 대신 핸들러를 받아 그 끝의 `SocketsHttpHandler` · `HttpClientHandler` 에서 리다이렉트를 끈다(`DelegatingHandler` 뒤라도). 이미 요청을 보낸 핸들러가 리다이렉트를 따르면 `KeycloakConfigException` 이다. TLS · 프록시 · 연결 타임아웃은 핸들러의 것이고, 읽기 타임아웃과 토큰 응답 1 MiB 상한은 `KeycloakClient.Create` 와 같이 SDK 가 건다. 핸들러의 해제는 호출자의 몫이다.
