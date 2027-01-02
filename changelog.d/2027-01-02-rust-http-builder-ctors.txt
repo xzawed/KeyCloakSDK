@@ -1,4 +1,0 @@
-langs: rust
-section: Added
----
-Rust: 저수준 생성자 넷에 `with_http_builder` — `AdminClient` · `AuthClient` · `ClientCredentialsTokenProvider` · `jwks::JwksStore` 가 완성된 클라이언트 대신 `reqwest::ClientBuilder` 를 받아 리다이렉트를 끄고 짓는다(빌더에 실린 정책은 덮는다). admin 은 압축 해제도 끈다. TLS · 프록시 · 머리 · 타임아웃은 빌더의 것이다 — reqwest 는 타임아웃 기본값이 없으므로 빌더에 건다(설정의 `connect_timeout` · `read_timeout` 은 여기 쓰이지 않는다). 설정을 받는 셋은 `KeycloakConfig::new` 뒤에 바뀐 `server_url` · `realm` 을 다시 검사해 `KeycloakError::Config` 로 거부한다.
