@@ -25,16 +25,16 @@
 - **(Python · .NET · Ruby · Node · Rust · Java · Kotlin · Go)** 로그인(인가) URL 에 추가 매개변수 — `login_hint` · `prompt` · `kc_idp_hint` · `ui_locales` · `acr_values` · `max_age` 등을 이름 → 값으로 넘긴다. 값은 퍼센트 인코딩되어 준 그대로 도착한다. SDK 가 싣는 이름과 URL 에 있어서는 안 되는 이름(`state` · `redirect_uri` · `request` · `response_mode` · `client_secret` 등), 대소문자만 다른 중복, 허용 밖 글자의 이름, UTF-8 이 아닌 값은 설정 오류로 거부하고 문구는 값을 싣지 않는다. 꼴은 언어 관용을 따른다: Go `BuildAuthorizationRequestWithParams` · Rust `create_authorization_request_with_params` · Python `extra_params=` · Ruby `extra_params:` · Node `{ extraParams }` · PHP 둘째 인자 · Java/Kotlin/.NET 오버로드. 기존 호출은 그대로다.
 
 ### Changed
-- **(Python · .NET · Ruby · Node · Rust · Java · Kotlin · Go)** SDK 가 보내는 모든 요청의 `User-Agent` 가 `keycloak-sdk-<언어>/<판>`(예: `keycloak-sdk-node/1.3.0`) 하나다 — 그랜트 · introspection · logout · JWKS · admin · `raw()`. 전에는 하위 라이브러리의 값이거나(`python-requests/…` · `Java/…` · `Go-http-client/…` · `GuzzleHttp/7` …) 없었다(.NET · Rust). ⚠️ 프록시 · WAF · 로그 규칙이 옛 값을 가리면 고친다. JVM 의 `http.agent` 는 그대로 앞에 붙고 이제 admin 에도 붙는다. 소비자가 주입한 HTTP 클라이언트와 `raw()` 에 직접 단 값은 바꾸지 않는다. 판을 알 수 없는 빌드(Go 의 `replace` · 로컬 모듈, PHP 의 브랜치 설치)는 이름만 보낸다.
+- **(Python · .NET · Ruby · Node · Rust · Java · Kotlin · Go)** SDK 가 보내는 모든 요청의 `User-Agent` 가 `keycloak-sdk-<언어>/<판>`(예: `keycloak-sdk-node/1.3.0`) 하나다 — 그랜트 · introspection · logout · JWKS · admin · `raw()`. 전에는 하위 라이브러리의 값이거나(`python-requests/…` · `Java/…` · `Go-http-client/…` · `GuzzleHttp/7` …) 없었다(.NET · Rust). ⚠️ 프록시 · WAF · 로그 규칙이 옛 값을 가리면 고친다. JVM 의 `http.agent` 는 그대로 앞에 붙고 이제 admin 에도 붙는다. 소비자가 주입한 HTTP 클라이언트(Rust 는 `with_http_builder` 의 빌더도)와 `raw()` 에 직접 단 값은 바꾸지 않는다. 판을 알 수 없는 빌드(Go 의 `replace` · 로컬 모듈, PHP 의 브랜치 설치)는 이름만 보낸다.
 
 ### Fixed
-- **(Java · Kotlin)** 터무니없이 큰 `expires_in` 이 SDK 밖의 예외로 새지 않는다 — Java · Kotlin 은 `DateTimeException`, PHP 의 토큰 공급자는 `TypeError` 였고 PHP auth 는 이미 만료된 토큰을 돌려줬다. 이제 만료 시각이 표현할 수 있는 끝 값으로 포화한다(Go · .NET · Rust 와 같다).
+- **(Java · Kotlin)** 터무니없이 큰 `expires_in` 이 SDK 밖의 예외로 새지 않는다 — Java · Kotlin 은 `DateTimeException`, PHP 의 토큰 공급자는 `TypeError` 였고 PHP auth 는 이미 만료된 토큰을 돌려줬다. 이제 만료 시각이 표현할 수 있는 끝 값으로 포화한다(Go · Rust 와 같다 — .NET 은 정수 범위를 넘는 수명을 「모름」으로 읽는다).
 - **(.NET · Ruby · Node · Java · Kotlin · Go)** UTF-8 로 쓸 수 없는 realm 이름(짝 없는 서로게이트 · 잘못된 바이트)을 설정과 다른 realm 의 admin 양쪽에서 설정 오류로 거부한다. 전에는 `%3F` · `%EF%BF%BD` · `%FF` 로 바뀐 이름으로 요청이 나갔고, Ruby 는 UTF-8 문자열이면 Ruby 의 인코딩 예외를 그대로 던졌다. Keycloak 에 있을 수 없는 이름이라 동작하던 설정은 달라지지 않는다.
 - **(Node · Rust)** `ClientCredentialsTokenProvider` 가 캐시한 토큰의 기한을 단조 시계로 잰다(Ruby · Go · .NET 과 같다) — 벽시계가 뒤로 가면(NTP · VM 재개 · 수동 변경) 만료된 토큰을 계속 주고, 앞으로 가면 산 토큰을 두고 다시 부여받았다. 앞당김 규칙과 `TokenSet` 의 만료 판정은 그대로다.
 
 ### Security
 - **(Python · .NET · Node · Rust)** 서명된 토큰의 클레임 모양을 나머지 언어와 맞춘다. `exp` 는 유한한 JSON 수여야 한다 — Node · PHP 는 `1e400` 을 만료되지 않는 토큰으로, PHP · .NET 은 문자열 `exp` 를 받았다. `iss` 는 문자열이어야 한다 — Rust 는 맞는 값이 든 배열도 받았다. 페이로드가 JSON 객체가 아니면 `TokenValidationError` 다 — Python 은 joserfc 1.8 앞 판에서 raw `TypeError` · `ValueError` 를 냈고 이름 · 값 쌍의 목록은 클레임으로 읽었다.
-- **(Python · .NET · Ruby · Node · Rust · Java · Kotlin · Go)** `crit` 가 있는 JWT 머리를 아홉 언어 모두 거부한다(RFC 7515 §4.1.11 — 이 SDK 가 처리하는 확장 매개변수는 없다 · 아무것도 부르지 않는 `null` 은 Java · Kotlin · Go · Rust 에서 「없음」과 같다). 전에는 realm 키로 서명된 토큰이면 PHP · Rust · .NET · Ruby 는 무엇이 적혀 있든, Java · Kotlin · Go · Node · Python 은 `b64` 면(Python · Go 는 빈 목록, Python 은 등록된 머리 이름도) 받을 수 있었다. 기본 설정의 Keycloak 은 `crit` 를 쓰지 않으므로 그 토큰은 달라지지 않는다.
+- **(Python · .NET · Ruby · Node · Rust · Java · Kotlin · Go)** `crit` 가 있는 JWT 머리를 아홉 언어 모두 거부한다(RFC 7515 §4.1.11 — 이 SDK 가 처리하는 확장 매개변수는 없다 · 아무것도 부르지 않는 `null` 은 Java · Kotlin · Go · Rust 에서 「없음」과 같다). 전에는 realm 키로 서명된 토큰이면 PHP · Rust · .NET · Ruby 는 무엇이 적혀 있든, Java · Kotlin · Go · Node · Python 은 `b64` 면(Java · Kotlin · Go · Python 은 빈 목록, Python 은 등록된 머리 이름도) 받을 수 있었다. 기본 설정의 Keycloak 은 `crit` 를 쓰지 않으므로 그 토큰은 달라지지 않는다.
 
 ## [1.3.0] - 2027-01-02 (Python · .NET · Node · Kotlin)
 
@@ -47,6 +47,9 @@
 - **(Node)** Node: `AuthClient` 의 네트워크 메서드 다섯(`clientCredentialsToken` · `exchangeCode` · `refresh` · `introspect` · `logout`)이 마지막 인자로 `{ signal }`(`CallOptions`)을 받는다 — 이미 취소된 신호는 아무것도 보내지 않고, 도중 취소는 요청을 닫는다. 어느 쪽이든 신호의 `reason` 으로 거부한다(`KeycloakTransportError` 가 아니다). `readTimeoutMs` 는 그대로다. 교환 뒤 id_token 검사와 `validate` 는 취소하지 않는다(JWKS 조회는 끝까지 간다). 기존 서명은 오버로드로 남아 선언된 API 줄은 사라지지 않는다.
 - **(Node)** Node: admin 호출도 `AbortSignal` 로 취소한다 — `admin.withOptions({ signal })` 가 같은 다섯 리소스(`AdminResources`)를 돌려주고, 그것으로 하는 모든 호출이 신호를 받는다. 규칙은 auth 와 같다: 이미 취소된 신호는 아무것도(토큰 발급도) 보내지 않고, 도중 취소는 요청을 닫으며, 신호의 `reason` 으로 거부한다. 쓰기의 취소는 되돌리기가 아니다 — 서버가 이미 적용했을 수 있다. 다른 호출과 나눠 쓰는 토큰 발급은 취소하지 않고 그 호출의 기다림만 끝낸다. `raw()` 와 기존 호출은 그대로다.
 - **(.NET)** .NET: `AuthClient` · `JwtValidator` 에 `HttpMessageHandler` 를 받는 생성자 — 완성된 `HttpClient` 대신 핸들러를 받아 그 끝의 `SocketsHttpHandler` · `HttpClientHandler` 에서 리다이렉트를 끈다(`DelegatingHandler` 뒤라도). 이미 요청을 보낸 핸들러가 리다이렉트를 따르면 `KeycloakConfigException` 이다. TLS · 프록시 · 연결 타임아웃은 핸들러의 것이고, 읽기 타임아웃과 토큰 응답 1 MiB 상한은 `KeycloakClient.Create` 와 같이 SDK 가 건다. 핸들러의 해제는 호출자의 몫이다.
+
+### Changed
+- **(.NET)** `Microsoft.IdentityModel.JsonWebTokens` · `Microsoft.IdentityModel.Protocols.OpenIdConnect` 의 하한이 8.25.0 → 8.26.0 이다. ⚠️ 8.25.0 을 직접 고정한 프로젝트는 복원이 `NU1605` 로 실패한다 — 고정을 올린다.
 
 ### Deprecated
 - **(.NET)** .NET: `HttpClient` 를 받는 `AuthClient` · `JwtValidator` 생성자 — 완성된 클라이언트의 리다이렉트 설정은 SDK 가 보지도 바꾸지도 못한다. .NET 기본값이면 다른 오리진으로 간 307 · 308 이 인가 코드와 `code_verifier` · `refresh_token` · introspection 대상 토큰 · (로그아웃) `client_secret` 을 다시 보내고, `JwtValidator` 는 다른 오리진의 키로 검증한다. `HttpMessageHandler` 를 받는 생성자로 옮긴다. 동작은 그대로이고 2.0 에서 뺀다 — 경고를 오류로 짓는 소비자는 CS0618 에 걸리고, 그 자리에 형 없는 `new()` · `null` · `default` 를 적은 코드는 오버로드가 모호해져(CS0121) 컴파일되지 않는다. `KeycloakClient.Create` 만 쓰는 코드는 바꿀 것이 없다.
@@ -91,7 +94,7 @@
 
 같은 물결의 머리말과 여러 절에 걸친 항목은 위 `[물결] - 2027-01-02` 절에 있습니다.
 
-**Java · Go 의 minor 입니다** — 같은 `1.5.0` 이지만 두 언어의 서로 다른 릴리스입니다. 공개 API 는 둘 다 위 물결 절 Added 넷이 전부이고 삭제는 없습니다.
+**Java · Go 의 minor 입니다** — 같은 `1.5.0` 이지만 두 언어의 서로 다른 릴리스입니다. 공개 API 는 둘 다 위 물결 절 Added 넷이 전부이고 삭제는 없습니다(Java core 에는 SDK 가 제 `User-Agent` 값을 읽는 `UserAgent` 클래스도 보입니다).
 
 ### Changed
 - **(Go)** Go: 통합 시험을 제 모듈(`go/integration`)로 옮겨 SDK 의 `go.mod` 에서 `testcontainers-go` 와, 그것이 끌어오거나 바닥을 올리던 간접 의존 48개가 빠졌습니다. 전에는 시험에서만 쓰는 모듈이 소비자의 모듈 그래프(`go list -m all`)와 `go.sum` 에 실렸습니다. 공개 API 와 남은 의존의 버전은 그대로입니다.
@@ -114,7 +117,7 @@
 - **(PHP)** SDK 가 보내는 모든 요청의 `User-Agent` 가 `keycloak-sdk-<언어>/<판>`(예: `keycloak-sdk-node/1.3.0`) 하나다 — 그랜트 · introspection · logout · JWKS · admin · `raw()`. 전에는 하위 라이브러리의 값이거나(`python-requests/…` · `Java/…` · `Go-http-client/…` · `GuzzleHttp/7` …) 없었다(.NET · Rust). ⚠️ 프록시 · WAF · 로그 규칙이 옛 값을 가리면 고친다. JVM 의 `http.agent` 는 그대로 앞에 붙고 이제 admin 에도 붙는다. 소비자가 주입한 HTTP 클라이언트와 `raw()` 에 직접 단 값은 바꾸지 않는다. 판을 알 수 없는 빌드(Go 의 `replace` · 로컬 모듈, PHP 의 브랜치 설치)는 이름만 보낸다.
 
 ### Fixed
-- **(PHP)** 터무니없이 큰 `expires_in` 이 SDK 밖의 예외로 새지 않는다 — Java · Kotlin 은 `DateTimeException`, PHP 의 토큰 공급자는 `TypeError` 였고 PHP auth 는 이미 만료된 토큰을 돌려줬다. 이제 만료 시각이 표현할 수 있는 끝 값으로 포화한다(Go · .NET · Rust 와 같다).
+- **(PHP)** 터무니없이 큰 `expires_in` 이 SDK 밖의 예외로 새지 않는다 — Java · Kotlin 은 `DateTimeException`, PHP 의 토큰 공급자는 `TypeError` 였고 PHP auth 는 이미 만료된 토큰을 돌려줬다. 이제 만료 시각이 표현할 수 있는 끝 값으로 포화한다(Go · Rust 와 같다 — .NET 은 정수 범위를 넘는 수명을 「모름」으로 읽는다).
 - **(PHP)** UTF-8 로 쓸 수 없는 realm 이름(짝 없는 서로게이트 · 잘못된 바이트)을 설정과 다른 realm 의 admin 양쪽에서 설정 오류로 거부한다. 전에는 `%3F` · `%EF%BF%BD` · `%FF` 로 바뀌어 다른 이름으로 요청이 나갔다. Keycloak 에 있을 수 없는 이름이라 동작하던 설정은 달라지지 않는다.
 
 ### Security
