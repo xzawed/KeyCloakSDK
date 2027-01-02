@@ -54,7 +54,7 @@ Get a token, validate it safely and call the Admin REST API — the same concept
 </div>
 
 > [!NOTE]
-> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.7.0`, Ruby `1.6.0`, Java · Go `1.4.0`, Rust `1.3.0`, Python · .NET · Node · Kotlin `1.2.0`. Languages are not released together: a language gets a new version only when it has a change its users can see, and a person approves every release. To upgrade, see [Updating](#updating).
+> **All nine languages have shipped a stable release, and the numbers differ** — PHP `1.8.0`, Ruby `1.6.0`, Java · Go `1.4.0`, Rust `1.3.0`, Python · .NET · Node · Kotlin `1.2.0`. Languages are not released together: a language gets a new version only when it has a change its users can see, and a person approves every release. To upgrade, see [Updating](#updating).
 
 ## At a glance
 

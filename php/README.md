@@ -2,9 +2,9 @@
 
 <p align="center"><b>Keycloak authentication and administration for PHP — one facade, safe by default.</b></p>
 
-> **`1.7.0` is on Packagist** — where `ext-curl` is enabled, `composer require xzawed/keycloak-sdk` resolves it under Composer's default `minimum-stability: stable`. A minor release on top of `1.6.0`. **Added**: `frontendUrl`, a public URL for deployments where the app reaches Keycloak at an internal address while browsers and the token's `iss` use a public one — the expected issuer and the authorization URL use it, every request the SDK sends still goes to `serverUrl`; `tlsCaFile` · `tlsClientCert` · `tlsClientKey`, a private CA and a client certificate (mTLS) for every request the SDK sends; two ways for a confidential client to authenticate without a secret, `ClientAuthentication::tlsClientAuth()` (RFC 8705) and `ClientAuthentication::privateKeyJwt($pem)` (RFC 7523); `users()->findByUsername()`, which returns the one user whose username matches exactly, `null` when there is none, and throws `KeycloakConflictError` (409) instead of picking when two come back; a PSR-16 cache for the JWKS document, passed as `KeycloakClient::create($config, $jwksCache)` (or `JwksStore`'s `cache:`), so under PHP-FPM the first validation of each request no longer fetches the JWKS again (⚠️ anyone who can write that cache can plant a signing key — use a cache only your application writes); and `KeycloakConfig`'s `adminServerVersion` (default `'26.6.0'`), so the admin facade no longer calls `GET /admin/serverinfo` and works for a service account that has `manage-users` without `manage-realm`. **Security**: the `guzzlehttp/guzzle` floor is now `^7.19.1` — below it, Guzzle on a CLI application server used an incoming `Proxy` request header as its HTTP proxy (GHSA-jxpx-53gf-mvvw, high). It also carries 7 more security fixes and 20 fixes. ⚠️ Behaviour that changed: `introspect()` no longer sends `token_type_hint`; `logoutUrl()` adds only `client_id`, `id_token_hint` and `post_logout_redirect_uri`; the SDK's Guzzle clients open a new connection for every POST, so a POST cut off after it was sent is not sent twice; an admin facade request that gets HTTP 401 drops the cached admin token; `KeycloakConfig` checks and canonicalises `serverUrl` and refuses a `signatureAlgorithms` name the validator cannot use; `createAuthorizationRequest()` always puts `openid` first in `scope`; and a realm name you set already percent-encoded (`my%20realm`) is now encoded again — set the realm name as is. Read the [CHANGELOG](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) before you upgrade.
+> **`1.8.0` is on Packagist** — where `ext-curl` is enabled, `composer require xzawed/keycloak-sdk` resolves it under Composer's default `minimum-stability: stable`. A minor release on top of `1.7.0`. **Security — upgrade for these**: `introspect()` accepted a redirect answer as a result, so a 3xx whose body said `"active": true` passed for an active token; an `AuthClient` you build yourself followed redirects when its Guzzle client had default settings, and a 307 or 308 sent the `client_secret`, the authorization code or the refresh token on to the new location; and a signed token passed validation with a `crit` header, or with an `exp` that was text or too large to be a number. **Added**: a user's realm and client roles, groups, credentials, sessions and password reset; client roles and the client secret; the members of a group; `admin()->forRealm('other')` for another realm's users, clients, roles and groups; and login URL parameters such as `login_hint` and `prompt`, as the second argument of `createAuthorizationRequest()`. ⚠️ Some behaviour changed — read [Upgrading from `1.0.0`](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#upgrading-from-100) and the [CHANGELOG](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) before you upgrade.
 >
-> `1.6.0` was a minor release on top of `1.5.2`: it adds `AuthClient::validateIdToken()`, carries security fixes, and changes behaviour in places — read [Upgrading from `1.0.0`](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#upgrading-from-100) and the [CHANGELOG](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) before you upgrade.
+> `1.7.0` was a minor release on top of `1.6.0`. It added `frontendUrl` (a public URL, for an app that reaches Keycloak at an internal address), a private CA and client certificate (`tlsCaFile` · `tlsClientCert` · `tlsClientKey`), client authentication without a secret (`ClientAuthentication::tlsClientAuth()` · `privateKeyJwt($pem)`), `users()->findByUsername()`, a PSR-16 cache for the JWKS document (⚠️ anyone who can write that cache can plant a signing key — use a cache only your application writes) and `adminServerVersion`.
 
 > [!CAUTION]
 > **Upgrade now if your app passes user input as an id or name to the admin API.** Up to `1.5.2` the admin facade put that value into the request path as is, and the HTTP client folded a `..` segment — `users()->delete('..')` sent `DELETE /admin/realms/<realm>/`, and Keycloak 26.6 answers that request by **deleting the realm**. `1.6.0` refuses `.` and `..` before any request and sends every other value as one encoded path segment.
@@ -385,12 +385,13 @@ When an exception from a wrapped library caused the failure, `getPrevious()` is 
 
 ## Upgrading from `1.0.0`
 
-**No public API was removed or changed incompatibly since `1.0.0`.** On every build, CI compares the API with the previous release (see [Versioning and support](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#versioning-and-support)). What changed is **behaviour**, which that comparison cannot see. Below are the changes since `1.1.0` that code written against `1.0.0` can notice without being edited, collected from the release notes and the source diff between the tags (the [changelog](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) has the measurements). Each item names the release that brought it — *after `1.7.0`* means not released yet — so on a later `1.x` you can skip the ones at or below your version.
+**No public API was removed or changed incompatibly since `1.0.0`.** On every build, CI compares the API with the previous release (see [Versioning and support](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#versioning-and-support)). What changed is **behaviour**, which that comparison cannot see. Below are the changes since `1.1.0` that code written against `1.0.0` can notice without being edited, collected from the release notes and the source diff between the tags (the [changelog](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) has the measurements). Each item names the release that brought it — *after `1.8.0`* means not released yet — so on a later `1.x` you can skip the ones at or below your version.
 
 <details>
 <summary><b>Return values</b></summary>
 
 - `TokenSet::isExpired()` returns `true` when the token response had no `expires_in` (`1.1.0`; it returned `false`). `ClientCredentialsTokenProvider` therefore fetches a new token instead of reusing one whose lifetime is unknown.
+- An `expires_in` too large for a timestamp sets the expiry to the latest time that can be represented (`1.8.0`). `AuthClient` used to return a token that was already expired, and `ClientCredentialsTokenProvider` raised `\TypeError`.
 
 </details>
 
@@ -431,13 +432,16 @@ When an exception from a wrapped library caused the failure, `getPrevious()` is 
 - The admin facade's `get`, `update` and `delete` refuse an id or name that is `.` or `..` with `KeycloakTransportError` (`admin request failed: a path segment cannot be "." or ".."`) before any request, and send every other value as one path segment with each byte outside RFC 3986 unreserved written as `%XX` (`1.6.0`). `..` used to be folded by the HTTP client — `users()->delete('..')` sent `DELETE /admin/realms/<realm>/`, which deletes the realm on Keycloak 26.6 — and `/`, `?` and `#` went out raw. `update` on clients and realms now sends only the PUT request.
 - `createAuthorizationRequest()` — and `KeycloakConfig`'s `redirectUri:`, when the config is built — refuse a redirect URI that RFC 6749 §3.1.2 forbids (not absolute: `cb`, `/cb`, `//app/cb`, an empty string; or carrying a fragment, even an empty `#`) and one Keycloak's `URI.create` never accepts (whitespace, control characters, any of `` "<>\^`{|} ``, a broken `%`, invalid UTF-8, nothing after the scheme or after `//`, brackets outside the host, a bracketed host that is not an IPv6 address or whose port is above 2147483647, a zone id not written as `%25`) with `KeycloakConfigError` (`1.6.0`). The value is never rewritten. A relative `redirect_uri` that Keycloak used to resolve against the root URL now fails in the SDK.
 - `createAuthorizationRequest()` refuses when neither the call nor the config gives a redirect URI (`1.6.0`); an empty `redirect_uri=` used to go out.
+- `KeycloakConfig` checks `serverUrl` when it is built — `http://` or `https://`, a host, a port from 1 to 65535, no `?`, `#`, whitespace or control character — and refuses a realm that is exactly `.` or `..` and a `signatureAlgorithms` name the validator cannot use, all with `KeycloakConfigError` (`1.7.0`). A realm name that is not valid UTF-8 is refused too (`1.8.0`).
+- `validate()` and `validateIdToken()` refuse, with `TokenValidationError`, a token whose header has `crit`, and one whose `exp` is not a finite JSON number (`1.8.0`). Keycloak's own tokens are not affected with its default settings; a hand-made test token with `"exp": "1700000000"` is.
 
 </details>
 
 <details>
 <summary><b>Responses that no longer count as success</b></summary>
 
-- Token and introspection responses succeed on HTTP **200** only (`1.6.0`); a 201–299 now fails like a 400 with the same body.
+- Token and introspection responses succeed on HTTP **200** only (`1.6.0`); a 201–299 now fails like a 400 with the same body. `introspect()` still took a 3xx answer as a result until `1.8.0`.
+- An `AuthClient` you build yourself no longer follows redirects, whatever `allow_redirects` its Guzzle client has (`1.8.0`): a 3xx throws `KeycloakAuthError`. If Keycloak sits behind a 307 or 308 redirect, set `serverUrl` to the final address. `KeycloakClient::create()` never followed them.
 - `logout()` succeeds on HTTP **204** only (`1.6.0`) — the only answer Keycloak gives. Every other 2xx and 3xx used to count as success, so an intercepted 200 login page reported the session as ended. Any other status throws `KeycloakAuthError` (`logout failed (HTTP <status>)`). Behind a proxy that turns 204 into 200, fix the proxy.
 - A 200 token response (the grants, `ClientCredentialsTokenProvider`, the admin facade's own token) or introspection response that carries an `error` fails as the same `error` would on a 400, and the rest of the body is not used (`1.6.0`) — the `access_token` that came with it used to be returned, cached and sent to the admin API, and `active: true` read as active. That holds for a non-string `error` too (a number, object, array or boolean, `0` and `false` included); only `null` and `""` count as no error.
 - `1.6.0` also tightens what counts as a usable token, introspection or admin response — the `Content-Type`, a JSON member named twice, an oversized `id_token`, a 3xx answer, a read whose top-level JSON is not the shape it asked for. The **Fixed** entries of the [changelog](https://github.com/xzawed/KeyCloakSDK/blob/main/CHANGELOG.md) list each one.
@@ -464,6 +468,16 @@ Admin writes (`create`, `update`, `delete`, and `import` for clients and realms)
 </details>
 
 <details>
+<summary><b>What the SDK sends</b></summary>
+
+- Every request carries `User-Agent: keycloak-sdk-php/<version>`, or the name alone when the version is unknown (`1.8.0`); it was Guzzle's. Update proxy, firewall or log rules that match the old value. A client you pass in keeps its own.
+- A realm name is percent-encoded by the SDK (`1.7.0`). If you had set it already encoded (`my%20realm`), set the plain name (`my realm`) — it is now encoded again.
+- `introspect()` sends no `token_type_hint`, `logoutUrl()` adds only `client_id`, `id_token_hint` and `post_logout_redirect_uri`, and `createAuthorizationRequest()` always puts `openid` first in `scope` (`1.7.0`).
+- The SDK's own Guzzle clients open a new connection for every POST, so a POST cut off after it was sent is not sent twice, and an admin facade request that gets HTTP 401 drops the cached admin token (`1.7.0`).
+
+</details>
+
+<details>
 <summary><b>What gets printed</b></summary>
 
 - `json_encode()` of `TokenSet`, `KeycloakConfig` and `AuthorizationRequest` masks the tokens, the client secret and the PKCE verifier as `***`, including a `null` token. `AuthorizationRequest` gained `__toString()` (`1.1.0`).
@@ -482,12 +496,12 @@ Admin writes (`create`, `update`, `delete`, and `import` for clients and realms)
 <details>
 <summary><b>Requirements</b></summary>
 
-- `ext-curl` is required, and the floors are `guzzlehttp/guzzle` `^7.15.2` and `guzzlehttp/psr7` `^2.12.3` (`1.5.1`). Without curl, Composer stays on `1.5.0` — see [Requirements](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#requirements).
+- `ext-curl` is required, and the floors are `guzzlehttp/guzzle` `^7.15.2` and `guzzlehttp/psr7` `^2.12.3` (`1.5.1`); the Guzzle floor is `^7.19.1` from `1.7.0`. Without curl, Composer stays on `1.5.0` — see [Requirements](https://github.com/xzawed/KeyCloakSDK/blob/main/php/README.md#requirements).
 - The admin library pin moved from `fschmtt/keycloak-rest-api-client-php` `0.42.0` to `0.43.0` (`1.4.0`) and `0.44.0` (`1.4.1`). `admin()->raw()` returns that library's client, so read its changelog if you call it.
 
 </details>
 
-**Additions** — nothing to do: an optional `$redirectUri` on `createAuthorizationRequest()` and `exchangeCode()` (`1.1.0`), `JwtValidator::validateIdToken()` (`1.3.0`), `AuthClient::validateIdToken()` (`1.6.0`), `SanitizedCause::of()` and `SanitizedCause::$originalClass` (`1.2.0`), and the public constants `JwksStore::JWKS_MAX_BYTES` and `JwksStore::JWKS_READ_CHUNK_BYTES` (`1.1.0`), `ErrorTranslation::TOKEN_PATH` (`1.4.0`) and `JwtValidator::JWT_MAX_BYTES` (`1.5.0`).
+**Additions** — nothing to do: an optional `$redirectUri` on `createAuthorizationRequest()` and `exchangeCode()` (`1.1.0`), `JwtValidator::validateIdToken()` (`1.3.0`), `AuthClient::validateIdToken()` (`1.6.0`), `SanitizedCause::of()` and `SanitizedCause::$originalClass` (`1.2.0`), and the public constants `JwksStore::JWKS_MAX_BYTES` and `JwksStore::JWKS_READ_CHUNK_BYTES` (`1.1.0`), `ErrorTranslation::TOKEN_PATH` (`1.4.0`) and `JwtValidator::JWT_MAX_BYTES` (`1.5.0`). What `1.7.0` and `1.8.0` added is at the top of this page.
 
 ## Upgrading from `0.1.0`
 
