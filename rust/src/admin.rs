@@ -195,9 +195,9 @@ impl AdminClient {
     /// Low-level constructor: `http` is used as-is, including its redirect policy. Build it with
     /// `keycloak_sdk::reqwest::redirect::Policy::none()`, as [`crate::KeycloakClient::new`] does. With reqwest's
     /// default policy a 307/308 to another origin re-sends the Admin API request body (the JSON you send, such as
-    /// a user or client representation), and so does a 301/302 for any method but POST (every `update_*`, and
-    /// `reset_user_password` with the new password). reqwest strips `Authorization` on a cross-host redirect, not the
-    /// body.
+    /// a user or client representation), and so does a 301/302 for any method but POST (`update_*`,
+    /// `remove_user_*_roles`, and `reset_user_password` with the new password). reqwest strips `Authorization` on a
+    /// cross-host redirect, not the body.
     /// `raw()` is built from the same `http`, so it inherits the same policy.
     ///
     /// Also build it with `.no_gzip().no_brotli().no_deflate().no_zstd()`, as [`crate::KeycloakClient::new`] does for
