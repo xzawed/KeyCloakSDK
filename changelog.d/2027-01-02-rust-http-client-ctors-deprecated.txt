@@ -1,0 +1,4 @@
+langs: rust
+section: Deprecated
+---
+Rust: `AdminClient::new` · `AuthClient::new` · `ClientCredentialsTokenProvider::new` · `JwksStore::new` — 받은 `reqwest::Client` 의 리다이렉트 정책을 그대로 쓰고, SDK 는 그것을 읽거나 바꿀 수 없다(reqwest 기본은 따른다 — 다른 오리진의 307 · 308 이 인가 코드 · `refresh_token` 을 다시 보낸다). `with_http_builder` 로 옮긴다. 동작은 그대로이고 2.0 에서 뺀다 — `-D warnings` 로 짓는 소비자는 폐기 경고에 걸린다. `KeycloakClient` 만 쓰는 코드는 바꿀 것이 없다.

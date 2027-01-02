@@ -25,6 +25,8 @@
 //! 않은 자리표시자(`"x"` · `"***"`)를 쥐면 증명이 통과하고, 평범한 이름(`data` · `blob`)의 필드나 인코딩된(base64 등)
 //! 비밀은 이름으로도 카나리아로도 못 잡는다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 mod source_scan;
 
 use base64::Engine;

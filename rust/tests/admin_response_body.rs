@@ -16,6 +16,8 @@
 //! ⚠️ **할당은 이 프로세스 전체를 센다**(`#[global_allocator]`) — 이 바이너리의 시험은 `SERIAL` 로 하나씩 돈다. 가짜 서버는
 //! 큰 본문을 **만들지 않는다**: 정적 공백 버퍼를 조각내 흘려보낸다. `TC_PRINT=1` 이면 사례마다 잰 값을 찍는다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use async_trait::async_trait;
 use keycloak_sdk::types::{
     ClientRepresentation, CredentialRepresentation, GroupRepresentation, RealmRepresentation,

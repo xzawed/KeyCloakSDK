@@ -8,6 +8,8 @@
 //! overlapping no non-empty secret the request sent — neither contains the other, so a truncated or extended echo is
 //! withheld too. The price is pinned below: a secret that is a piece of a registered code (`client`) withholds it.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use base64::Engine as _;
 use keycloak_sdk::{
     AuthClient, ClientCredentialsTokenProvider, KeycloakClient, KeycloakConfig, KeycloakError,

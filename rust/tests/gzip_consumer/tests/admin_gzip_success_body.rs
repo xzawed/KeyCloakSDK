@@ -10,7 +10,10 @@
 //!
 //! ⚠️ 소비자가 주입한 `reqwest::Client`(저수준 `AdminClient::new`)는 SDK 가 다시 구성할 수 없다 — identity 머리는 가지만
 //! 그래도 온 gzip 본문은 풀린다(남긴 자리 — `admin_gzip_success_body_injected_client_residual`). reqwest(tower-http)는 풀면
-//! `Content-Encoding` · `Content-Length` 를 지워 SDK 가 풀렸는지 알아볼 흔적도 없다.
+//! `Content-Encoding` · `Content-Length` 를 지워 SDK 가 풀렸는지 알아볼 흔적도 없다. 빌더를 받는 `with_http_builder` 는 SDK 가
+//! 짓는 것이라 풀지 않는다(`admin_gzip_success_body_http_builder_is_not_decoded`).
+
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
 
 use async_trait::async_trait;
 use flate2::Compression;
@@ -199,6 +202,29 @@ impl TokenProvider for Stub {
     async fn access_token(&self) -> Result<String, KeycloakError> {
         Ok("AT".to_string())
     }
+}
+
+/// `with_http_builder` — 소비자가 빌더에 gzip 을 **켜 두어도** SDK 가 끄고 짓는다. 아래 대조(같은 서버 · 같은 기능 통합 ·
+/// 완성된 클라이언트)는 푼다.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn admin_gzip_success_body_http_builder_is_not_decoded() {
+    let server = serve();
+    let config = KeycloakConfig::new(server.url.as_str(), "r", "it-client").unwrap();
+    let http = keycloak_sdk::reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .gzip(true);
+    let a = AdminClient::with_http_builder(&config, http, Arc::new(Stub)).unwrap();
+    let r = a.search_users(None, 0, -1).await;
+    let admin = admin_requests(&server);
+    assert!(
+        matches!(&r, Err(KeycloakError::Transport(m)) if m == "admin request: error decoding response body"),
+        "a gzip 2xx admin body must not be decoded, got {}",
+        summary(&r)
+    );
+    assert!(
+        admin.len() == 1 && admin[0].accept_encoding.as_deref() == Some("identity"),
+        "{admin:?}"
+    );
 }
 
 /// 남긴 자리(대조) — 소비자가 주입한 클라이언트는 SDK 가 다시 구성할 수 없다. identity 머리는 가지만, 그래도 gzip 으로 온

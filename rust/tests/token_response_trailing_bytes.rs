@@ -12,6 +12,8 @@
 //! 레인이 실제로 내는 결과와 `Debug` 렌더링 전체(변형 · 문구 · `oauth_error`)로 대조한다. 레인 여덟은
 //! `token_response_cap.rs` 와 같다(공개 진입점마다 따로 부른다).
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use keycloak_sdk::{
     AuthClient, ClientCredentialsTokenProvider, KeycloakClient, KeycloakConfig, KeycloakError,
     TokenProvider, reqwest,

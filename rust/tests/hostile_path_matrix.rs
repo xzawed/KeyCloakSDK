@@ -61,6 +61,8 @@
 //!
 //! 재는 명령: `cargo test --test hostile_path_matrix -- --nocapture` — 분류표·판정표·요약이 찍힌다.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 mod hostile_variants;
 mod source_scan;
 
@@ -551,6 +553,7 @@ synth_const! {
     GroupRepresentation => Default::default(), Default::default();
     Vec<RoleRepresentation> => Vec::new(), Vec::new();
     ClientAuthentication => ClientAuthentication::TlsClientAuth, ClientAuthentication::TlsClientAuth;
+    reqwest::ClientBuilder => reqwest::ClientBuilder::new(), reqwest::ClientBuilder::new();
 }
 
 impl<'c> Synth<'c> for reqwest::Client {
@@ -790,20 +793,34 @@ fn drivers() -> Vec<Driver> {
             c.a(),
             c.a()
         )),
+        drv!("AdminClient::with_http_builder", Unit, |_, c| {
+            AdminClient::with_http_builder(c.a(), c.a(), c.a())
+        }),
         drv!("AuthClient::new", Unit, |_, c| AuthClient::new(
             c.a(),
             c.a(),
             c.a(),
             c.a()
         )),
+        drv!("AuthClient::with_http_builder", Unit, |_, c| {
+            AuthClient::with_http_builder(c.a(), c.a(), c.a(), c.a())
+        }),
         drv!("ClientCredentialsTokenProvider::new", Unit, |_, c| {
             ClientCredentialsTokenProvider::new(c.a(), c.a())
         }),
+        drv!(
+            "ClientCredentialsTokenProvider::with_http_builder",
+            Unit,
+            |_, c| ClientCredentialsTokenProvider::with_http_builder(c.a(), c.a())
+        ),
         drv!("JwksStore::new", Unit, |_, c| JwksStore::new(
             c.a::<&str>(),
             c.a(),
             c.a()
         )),
+        drv!("JwksStore::with_http_builder", Unit, |_, c| {
+            JwksStore::with_http_builder(c.a::<&str>(), c.a(), c.a())
+        }),
         drv!("JwtValidator::new", Unit, |_, c| JwtValidator::new(
             c.a(),
             c.a(),

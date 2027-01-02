@@ -10,6 +10,7 @@ use crate::error::{
     is_answer_refusal, refusal_error, token_content_type_is_json, token_http_error, unusable_body,
 };
 use crate::extra_params::check_extra_params;
+use crate::http_client::{self, Decompress};
 use crate::jwks::{TOKEN_RESPONSE_MAX_BYTES, drain_capped, read_capped};
 use crate::jwt::JwtValidator;
 use crate::oidc::{OidcEndpoints, authorization_scopes};
@@ -207,6 +208,28 @@ fn now_secs() -> u64 {
 }
 
 impl AuthClient {
+    /// Low-level constructor: builds its own HTTP client from `http` with redirects turned off, whatever policy the
+    /// builder carries. Everything else stays as you set it: TLS, proxy, default headers and timeouts. reqwest has no
+    /// timeout by default, and the config's `connect_timeout` and `read_timeout` are not applied here, so set them on
+    /// the builder.
+    ///
+    /// The config is checked again, as its fields are public: a `server_url` or `realm` that [`KeycloakConfig::new`]
+    /// refuses is `KeycloakError::Config`. So are a builder that reqwest cannot build and a config `redirect_uri` that
+    /// [`Self::create_authorization_request_with_redirect`] would refuse.
+    ///
+    /// `validator` fetches its keys with the client of the [`crate::jwks::JwksStore`] it was given, not with this one.
+    pub fn with_http_builder(
+        config: KeycloakConfig,
+        endpoints: OidcEndpoints,
+        http: reqwest::ClientBuilder,
+        validator: JwtValidator,
+    ) -> Result<Self> {
+        let config = crate::config::rechecked(config)?;
+        let http = http_client::build(http, Decompress::AsBuilt)?;
+        #[allow(deprecated)] // 2.0 은 `new` 를 `pub(crate)` 로 내린다 — 리다이렉트는 방금 껐다.
+        Self::new(config, endpoints, http, validator)
+    }
+
     /// Assembles the openidconnect client. A URL parse failure is converted to `KeycloakError::Config`, and so is a
     /// config `redirect_uri` that [`Self::create_authorization_request_with_redirect`] would refuse (a fragment, a
     /// character outside RFC 3986 §2, or a shape Keycloak cannot parse).
@@ -219,6 +242,10 @@ impl AuthClient {
     /// `code_verifier`, the `refresh_token`, the token being introspected, or (`logout`, confidential client) the
     /// `client_secret`. Elsewhere the secret travels in an `Authorization: Basic` header, which reqwest strips
     /// cross-host.
+    #[deprecated(
+        since = "1.4.0",
+        note = "follows redirects when the client does; use `with_http_builder`, which turns them off. Removed in 2.0"
+    )]
     pub fn new(
         mut config: KeycloakConfig,
         endpoints: OidcEndpoints,

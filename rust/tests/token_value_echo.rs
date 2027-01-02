@@ -5,6 +5,8 @@
 //! Rust already holds this (no source change; measured on main 742edf07) — a pin, driving the public
 //! `JwtValidator::validate` / `validate_id_token` against a mock JWKS.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};

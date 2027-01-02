@@ -10,6 +10,8 @@
 //! B3: a secret together with `tls_client_auth` is a configuration error that never quotes the secret.
 //! The control (`secret_placement_is_unchanged_when_a_secret_is_configured`) pins today's placement with a secret.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use keycloak_sdk::{
     ClientAuthentication, ClientCredentialsTokenProvider, KeycloakClient, KeycloakConfig,
     KeycloakError, TokenProvider, reqwest,

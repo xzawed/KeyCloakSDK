@@ -13,6 +13,8 @@
 //! ⚠️ 칸 하나를 바꾸면 등록부 `token-response-class-divergent` 의 아홉 언어 표도 함께 본다 — 계급은 언어 사이 계약이다.
 //! 2026-11-04 까지는 R1·R2·R4·R6·E 가 S1 에서 `Transport` 였고, S2 는 R4 만 `Auth` 였다(언어 안 분리).
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use keycloak_sdk::jwks::JwksStore;
 use keycloak_sdk::{
     AdminError, AuthClient, ClientCredentialsTokenProvider, JwtValidator, KeycloakClient,

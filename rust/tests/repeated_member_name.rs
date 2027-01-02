@@ -15,6 +15,8 @@
 //! the last of two `error`s; oauth2 skips an unknown member unread, so not UTF-8 or a lone surrogate escape there did not
 //! withhold the code either.
 
+#![allow(deprecated)] // 폐기된 `new` 는 2.0 까지 지원한다 — `with_http_builder` 는 `http_builder_ctors.rs` 가 잰다
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use keycloak_sdk::{
