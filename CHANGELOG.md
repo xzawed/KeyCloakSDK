@@ -29,12 +29,12 @@
 
 ### Fixed
 - **(Java · Kotlin)** 터무니없이 큰 `expires_in` 이 SDK 밖의 예외로 새지 않는다 — Java · Kotlin 은 `DateTimeException`, PHP 의 토큰 공급자는 `TypeError` 였고 PHP auth 는 이미 만료된 토큰을 돌려줬다. 이제 만료 시각이 표현할 수 있는 끝 값으로 포화한다(Go · .NET · Rust 와 같다).
-- **(.NET · Ruby · Node · Java · Kotlin · Go)** UTF-8 로 쓸 수 없는 realm 이름(짝 없는 서로게이트 · 잘못된 바이트)을 설정과 다른 realm 의 admin 양쪽에서 설정 오류로 거부한다. 전에는 `%3F` · `%EF%BF%BD` · `%FF` 로 바뀌어 다른 이름으로 요청이 나갔다. Keycloak 에 있을 수 없는 이름이라 동작하던 설정은 달라지지 않는다.
+- **(.NET · Ruby · Node · Java · Kotlin · Go)** UTF-8 로 쓸 수 없는 realm 이름(짝 없는 서로게이트 · 잘못된 바이트)을 설정과 다른 realm 의 admin 양쪽에서 설정 오류로 거부한다. 전에는 `%3F` · `%EF%BF%BD` · `%FF` 로 바뀐 이름으로 요청이 나갔고, Ruby 는 UTF-8 문자열이면 Ruby 의 인코딩 예외를 그대로 던졌다. Keycloak 에 있을 수 없는 이름이라 동작하던 설정은 달라지지 않는다.
 - **(Node · Rust)** `ClientCredentialsTokenProvider` 가 캐시한 토큰의 기한을 단조 시계로 잰다(Ruby · Go · .NET 과 같다) — 벽시계가 뒤로 가면(NTP · VM 재개 · 수동 변경) 만료된 토큰을 계속 주고, 앞으로 가면 산 토큰을 두고 다시 부여받았다. 앞당김 규칙과 `TokenSet` 의 만료 판정은 그대로다.
 
 ### Security
 - **(Python · .NET · Node · Rust)** 서명된 토큰의 클레임 모양을 나머지 언어와 맞춘다. `exp` 는 유한한 JSON 수여야 한다 — Node · PHP 는 `1e400` 을 만료되지 않는 토큰으로, PHP · .NET 은 문자열 `exp` 를 받았다. `iss` 는 문자열이어야 한다 — Rust 는 맞는 값이 든 배열도 받았다. 페이로드가 JSON 객체가 아니면 `TokenValidationError` 다 — Python 은 joserfc 1.8 앞 판에서 raw `TypeError` · `ValueError` 를 냈고 이름 · 값 쌍의 목록은 클레임으로 읽었다.
-- **(Python · .NET · Ruby · Node · Rust · Java · Kotlin · Go)** `crit` 가 있는 JWT 머리를 아홉 언어 모두 거부한다(RFC 7515 §4.1.11 — 이 SDK 가 처리하는 확장 매개변수는 없다 · 아무것도 부르지 않는 `null` 은 Java · Kotlin · Go · Rust 에서 「없음」과 같다). 전에는 realm 키로 서명된 토큰이면 PHP · Rust · .NET · Ruby 는 무엇이 적혀 있든, Java · Kotlin · Go · Node · Python 은 `b64` 면 받을 수 있었다. 기본 설정의 Keycloak 은 `crit` 를 쓰지 않으므로 그 토큰은 달라지지 않는다.
+- **(Python · .NET · Ruby · Node · Rust · Java · Kotlin · Go)** `crit` 가 있는 JWT 머리를 아홉 언어 모두 거부한다(RFC 7515 §4.1.11 — 이 SDK 가 처리하는 확장 매개변수는 없다 · 아무것도 부르지 않는 `null` 은 Java · Kotlin · Go · Rust 에서 「없음」과 같다). 전에는 realm 키로 서명된 토큰이면 PHP · Rust · .NET · Ruby 는 무엇이 적혀 있든, Java · Kotlin · Go · Node · Python 은 `b64` 면(Python · Go 는 빈 목록, Python 은 등록된 머리 이름도) 받을 수 있었다. 기본 설정의 Keycloak 은 `crit` 를 쓰지 않으므로 그 토큰은 달라지지 않는다.
 
 ## [1.3.0] - 2027-01-02 (Python · .NET · Node · Kotlin)
 
@@ -70,7 +70,7 @@
 - **(Ruby)** 새 역할 매핑 메서드 넷(`add_realm_roles` · `remove_realm_roles` · `add_client_roles` · `remove_client_roles` — 위 물결 절)은 `nil` · 빈 문자열 · `"null"` 을 요청 전에 `TransportError` 로 거부한다 — 본문 없는 DELETE 를 Keycloak 은 그 경로의 매핑을 **전부** 지우라는 뜻으로 읽는다. 배열과 이미 직렬화한 목록(`"[…]"`)은 받는다.
 
 ### Security
-- **(Ruby)** Ruby: `create_authorization_request` 에 빈 `state` · `nonce`(빈 문자열 · 공백 · `false`)나 배열 · 해시를 주면 `ConfigError` 로 거부한다 — 전에는 URL 에서 조용히 빠지거나 `state[]=` 로 나가 CSRF · 재생 검사가 없는 로그인이 나갔다. `nil` 은 안 준 것과 같이 새로 만든다. ⚠️ 문자열이 아닌 값은 보낸 문자열(`to_s`)로 돌려준다.
+- **(Ruby)** Ruby: `create_authorization_request` 에 빈 `state` · `nonce`(빈 문자열 · 공백 · `false`)나 배열 · 해시를 주면 `ConfigError` 로 거부한다 — 전에는 URL 에서 조용히 빠지거나 `state[]=` · 해시의 `inspect` 글로 나가 CSRF · 재생 검사가 없는 로그인이 나갔다. `nil` 은 이제 안 준 것과 같이 새로 만든다(전에는 `nil` 도 URL 에서 빠졌다). ⚠️ 문자열이 아닌 값은 보낸 문자열(`to_s`)로 돌려준다.
 
 ## [1.4.0] - 2027-01-02 (Rust)
 
